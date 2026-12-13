@@ -243,7 +243,7 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Statement:** Each screen MUST declare its `job` as one plain sentence naming the single user job, its `archetype` from the advisory archetypes, and its `states`; a screen reached by address also declares its `route`.
 
-**Rationale:** A screen without a stated job and archetype is reviewed by feel. One sentence forces the one-job decision up front, `archetype` names intended screen kind without selecting a generated wrapper or layout, `states` state what the page shows while busy or empty, `offers` name available commands, and `leadsTo` name where each path continues.
+**Rationale:** A screen without a stated job and archetype is reviewed by feel. One sentence forces the one-job decision up front, `archetype` names the screen kind, and the stack pack maps each kind to one default page template that the route composes (`litespec/packs/svelte/ui-package#name-one-default-page-template-for-each-archetype`), `states` state what the page shows while busy or empty, `offers` name available commands, and `leadsTo` name where each path continues.
 
 **Example:** Claimwick's expense list declares `route: /expenses`, `archetype: list`, a `job` naming the scan for one expense, `offers` with the list-expenses and submit-expense use cases, `leadsTo` with the expense record screen, and `states` for first-use, no-results, loading and error.
 

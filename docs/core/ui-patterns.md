@@ -15,7 +15,7 @@ A behavioral pattern category names a recurring interface job in stack-agnostic 
 
 **Application Shells** carry the skip link, the single main landmark, the workspace switch, the command palette, and the theme toggle. Claimwick's shell holds its workspace switcher and its `Ctrl+K` palette outside the expense list.
 
-**Page Layouts** carry one visible `h1` per state, the seven lifecycle states `loading`, `empty`, `signedOut`, `noBusiness`, `forbidden`, `error`, and `ready`, and at most four commands outside a hub screen. A library catalogue page shows its one `h1` in the ready state and in the empty state alike.
+**Page Layouts** carry one visible `h1` per state, the seven lifecycle states `loading`, `empty`, `signedOut`, `noBusiness`, `forbidden`, `error`, and `ready`, and at most four commands outside a hub screen. A library catalogue page shows its one `h1` in the ready state and in the empty state alike. Each screen type pattern is realised by one page template of the stack pack, and the Svelte pack names them on its [UI Package page](../packs/svelte/ui-package.md).
 
 **Data Display** carries neutral right-aligned money with `tabular-nums`, row actions shown inline or as one menu decided per table, keyboard sort, selection, and paging, and a narrow-screen reflow that keeps row actions reachable. Claimwick's expense rows align amounts at the right edge and open one expense per row.
 
@@ -47,8 +47,8 @@ Each multi-option pattern states one default and the conditions for each support
 
 | Choice | When to Pick It |
 |:---|:---|
-| Calendar Popover (`DateInput` with its calendar trigger) | Default for scheduling or due dates within a year |
-| Masked or Typed Input (`DateInput`) | Default for birth dates, historical dates, and high-speed keyboard entry |
+| Typed Input with an Optional Calendar (`DateInput`) | Default for every date: the person types the date first, and the calendar trigger beside the field is on unless the field turns it off |
+| Typed Input without a Calendar (`DateInput` with `showCalendarTrigger` off) | Known past dates, such as birth dates, where a calendar grid takes many clicks to reach the year |
 | Range Picker (`DateRangePicker`) | Reporting or filtering date windows |
 
 **Choice Controls**

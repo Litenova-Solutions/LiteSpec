@@ -9582,7 +9582,7 @@
       "trace": false,
       "strength": "required",
       "statement": "Each screen MUST declare its \u0060job\u0060 as one plain sentence naming the single user job, its \u0060archetype\u0060 from the advisory archetypes, and its \u0060states\u0060; a screen reached by address also declares its \u0060route\u0060.",
-      "rationale": "A screen without a stated job and archetype is reviewed by feel. One sentence forces the one-job decision up front, \u0060archetype\u0060 names intended screen kind without selecting a generated wrapper or layout, \u0060states\u0060 state what the page shows while busy or empty, \u0060offers\u0060 name available commands, and \u0060leadsTo\u0060 name where each path continues.",
+      "rationale": "A screen without a stated job and archetype is reviewed by feel. One sentence forces the one-job decision up front, \u0060archetype\u0060 names the screen kind, and the stack pack maps each kind to one default page template that the route composes (\u0060litespec/packs/svelte/ui-package#name-one-default-page-template-for-each-archetype\u0060), \u0060states\u0060 state what the page shows while busy or empty, \u0060offers\u0060 name available commands, and \u0060leadsTo\u0060 name where each path continues.",
       "example": "Claimwick\u0027s expense list declares \u0060route: /expenses\u0060, \u0060archetype: list\u0060, a \u0060job\u0060 naming the scan for one expense, \u0060offers\u0060 with the list-expenses and submit-expense use cases, \u0060leadsTo\u0060 with the expense record screen, and \u0060states\u0060 for first-use, no-results, loading and error."
     },
     {
@@ -10106,7 +10106,7 @@
       "trace": false,
       "when": "project",
       "strength": "required",
-      "statement": "Every frontend change MUST pass \u0060svelte-check\u0060, \u0060dotnet litespec model check\u0060, \u0060dotnet litespec sync --check\u0060, \u0060dotnet litespec agent sync --check\u0060, \u0060knip\u0060, and \u0060eslint\u0060, which runs only the eight \u0060@litespec\u0060 rules \u0060no-raw-color\u0060, \u0060route-imports\u0060, \u0060no-non-const-assertions\u0060, \u0060no-style-element\u0060, \u0060no-unpaired-overflow-x\u0060, \u0060no-sm-container-in-blocks\u0060, \u0060no-iso-date-constructor\u0060, and \u0060block-imports\u0060, with \u0060no-raw-color\u0060 exempting \u0060app.css\u0060.",
+      "statement": "Every frontend change MUST pass \u0060svelte-check\u0060, \u0060dotnet litespec model check\u0060, \u0060dotnet litespec sync --check\u0060, \u0060dotnet litespec agent sync --check\u0060, \u0060knip\u0060, and \u0060eslint\u0060, which runs every \u0060@litespec\u0060 rule in the recommended configuration of \u0060@litespec/eslint-plugin\u0060, with \u0060no-raw-color\u0060 exempting \u0060app.css\u0060.",
       "rationale": "Static checks catch type drift, stale generated contracts, model drift, agent instruction drift, dead exports, and forbidden styling or import patterns before a slower browser run.",
       "example": "Claimwick changes a screen record, runs generated sync, and fails \u0060svelte-check\u0060 until a generated route parameter is supplied; \u0060knip\u0060 then reports a dead module export left by an old table component."
     },
@@ -15450,6 +15450,24 @@
       "example": "The Claimwick console defines its light and dark OKLCH values with one inline theme mapping in its application stylesheet, and every route reads the same values through the primitives, including the input border."
     },
     {
+      "id": "litespec/packs/svelte/ui-package#deliver-each-ui-registry-item-complete",
+      "heading": "Deliver Each UI Registry Item Complete",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "deliver-each-ui-registry-item-complete",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Does the change contain every part the statement lists, and does the starter copy match the source? Diff \u0060registry/blocks/\u0060 against the starter copy and open the item\u0027s Preview demo.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "Every addition or change to a UI Registry item MUST land in one change with its source in \u0060registry/blocks/\u0060, its \u0060registry/registry.json\u0060 entry with the usage contract and provenance \u0060meta\u0060, its mirrored copy in the starter, its row in the catalog table of this page, a UI Registry Preview demo, Vitest cases for its pure helpers, a passing stress and accessibility run, and a visual review of its screenshots.",
+      "rationale": "Each missing part fails in its own way: a missing starter copy ships an older block to a new app, a missing catalog row hides the item from a reader choosing one, and a missing demo leaves its options untested. Listing every part in one provision lets review catch a gap before merge.",
+      "example": "Adding a density control to \u0060DataTable\u0060 updates \u0060registry/blocks/DataTable.svelte\u0060, its \u0060registry.json\u0060 entry, the starter copy, the \u0060litespec-data-table\u0060 row of the catalog table, a demo that shows each density, unit tests for the table helpers, and stress and screenshot checks in light and dark themes."
+    },
+    {
       "id": "litespec/packs/svelte/ui-package#derive-each-form-control-from-the-field-type",
       "heading": "Derive Each Form Control from the Field Type",
       "page": "docs/packs/svelte/ui-package.md",
@@ -15592,6 +15610,24 @@
       "statement": "Every DataTable column MUST declare exactly one kind, \u0060money\u0060, \u0060quantity\u0060, \u0060date\u0060, \u0060date-time\u0060, \u0060status\u0060, \u0060id\u0060, or \u0060text\u0060, taken from the record\u0027s field type.",
       "rationale": "The kind fixes alignment, numerals, truncation, sort, and totals, so a column cannot set its numeric behavior through a separate flag that disagrees with its data.",
       "example": "The Claimwick expense table declares Amount as \u0060kind: \u0027money\u0027\u0060, so it aligns its figures, sorts numerically, and sums exactly without a sort expression."
+    },
+    {
+      "id": "litespec/packs/svelte/ui-package#hide-chrome-when-each-page-template-prints",
+      "heading": "Hide Chrome When Each Page Template Prints",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "hide-chrome-when-each-page-template-prints",
+      "kind": "convention",
+      "mark": "guidance",
+      "evidence": "Does printing a page template from the browser hide its back link, header actions and retry control while the heading and content stay? Print a detail page and a report page, then compare each with its screen.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "component",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "default",
+      "statement": "A page template drawn through \u0060PageFrame\u0060 prints without its back link, header actions and retry control, with the frame width cap and the body shadows removed, the report template also hiding its parameters and exports, and the starter stylesheet hiding \u0060aside\u0060, \u0060header\u0060, the sidebar and any \u0060.no-print\u0060 element.",
+      "rationale": "A reader holding a printed page cannot press a command or follow a back link, so those controls add noise on paper. The heading and the content stay, because they are what the reader prints.",
+      "example": "A printed Claimwick expense list keeps its rows and drops the Submit Expense command from its header."
     },
     {
       "id": "litespec/packs/svelte/ui-package#hide-mode-controls-when-no-row-can-act",
@@ -15753,7 +15789,7 @@
       "strength": "required",
       "statement": "Every in-shell route MUST render inside one consistent left-aligned container width under \u0060Sidebar.Inset\u0060 with no page-container width jumps between list, detail, settings, and form routes, constraining standalone form line-length on the inner body or card instead of shrinking and centering the page container.",
       "rationale": "Switching the outer page container between centered narrow and wide widths shifts the page heading horizontally on every navigation and tempts authors into custom layout hacks, while one stable shell frame keeps navigation calm and predictable.",
-      "example": "In the Claimwick console, every in-shell route shares one left-aligned \u0060max-w-7xl\u0060 frame inside \u0060Sidebar.Inset\u0060, and the standalone submit-expense form caps only its inner body at \u0060max-w-3xl\u0060 while the page heading stays pinned to the same left edge as the expense list."
+      "example": "In the Claimwick console, every in-shell route shares one left-aligned \u0060max-w-frame\u0060 frame (80 rem), and the standalone submit-expense form caps only its inner body at \u0060max-w-form-body\u0060 (40 rem) while the page heading stays pinned to the same left edge as the expense list."
     },
     {
       "id": "litespec/packs/svelte/ui-package#keep-route-imports-inside-the-boundary",

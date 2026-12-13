@@ -161,7 +161,7 @@ Determinate progress renders through the stock `Progress` primitive with a clamp
 
 ### How Routes Meet the Frame and UI Registry Items
 
-A route composes the shared frame with the named UI Registry items in hand-written markup bound to its generated screen contract, so the record stays the source of truth and the route stays plain code. Each state of the screen draws through the frame with one heading, and empty states never duplicate header actions. The Claimwick expense list composes PageFrame with DataTable and TableToolbar and reads its contract for its route, offers, and permissions, so a renamed use case fails the build at the route.
+A route composes the shared frame with the named UI Registry items in hand-written markup bound to its generated screen contract, so the record stays the source of truth and the route stays plain code. Each state of the screen draws through the frame with one heading, and empty states never duplicate header actions. The Claimwick expense list renders `ListPage`, which composes PageFrame with DataTable and TableToolbar, and the route reads its contract for its route, offers, and permissions, so a renamed use case fails the build at the route.
 
 ### Which Lint Rules Guard the Boundary
 
@@ -342,7 +342,7 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Rationale:** Switching the outer page container between centered narrow and wide widths shifts the page heading horizontally on every navigation and tempts authors into custom layout hacks, while one stable shell frame keeps navigation calm and predictable.
 
-**Example:** In the Claimwick console, every in-shell route shares one left-aligned `max-w-7xl` frame inside `Sidebar.Inset`, and the standalone submit-expense form caps only its inner body at `max-w-3xl` while the page heading stays pinned to the same left edge as the expense list.
+**Example:** In the Claimwick console, every in-shell route shares one left-aligned `max-w-frame` frame (80 rem), and the standalone submit-expense form caps only its inner body at `max-w-form-body` (40 rem) while the page heading stays pinned to the same left edge as the expense list.
 
 **Reviewed for:** Do all in-shell routes share one stable left-aligned container width and header alignment, with standalone forms capping only their inner body or card? Check `PageFrame` and the standalone form routes.
 
@@ -986,6 +986,22 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Checked by:** `litespec-maintain validate` confirms every registered UI Registry item has a UI Registry Preview demo loader and matches its starter copy, and `apps/registry` runs `check`, `test:unit`, `build`, and `test:stress` across all registered items.
 
+### Deliver Each UI Registry Item Complete
+
+**ID:** `litespec/packs/svelte/ui-package#deliver-each-ui-registry-item-complete`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** Every addition or change to a UI Registry item MUST land in one change with its source in `registry/blocks/`, its `registry/registry.json` entry with the usage contract and provenance `meta`, its mirrored copy in the starter, its row in the catalog table of this page, a UI Registry Preview demo, Vitest cases for its pure helpers, a passing stress and accessibility run, and a visual review of its screenshots.
+
+**Rationale:** Each missing part fails in its own way: a missing starter copy ships an older block to a new app, a missing catalog row hides the item from a reader choosing one, and a missing demo leaves its options untested. Listing every part in one provision lets review catch a gap before merge.
+
+**Example:** Adding a density control to `DataTable` updates `registry/blocks/DataTable.svelte`, its `registry.json` entry, the starter copy, the `litespec-data-table` row of the catalog table, a demo that shows each density, unit tests for the table helpers, and stress and screenshot checks in light and dark themes.
+
+**Reviewed for:** Does the change contain every part the statement lists, and does the starter copy match the source? Diff `registry/blocks/` against the starter copy and open the item's Preview demo.
+
 ### Record the Pattern, Source and Departures of Each UI Registry Item
 
 **ID:** `litespec/packs/svelte/ui-package#record-the-pattern-source-and-departures-of-each-ui-registry-item`
@@ -1067,6 +1083,24 @@ The template draws the state token it is given, and marks its root `data-state` 
 **Reviewed for:** Does a date-time field use `DateTimeInput`, so the skipped and repeated wall times of the product's zones are handled? Type the two times above and check that the first is refused and the second asks which one.
 
 ## Conventions
+
+### Hide Chrome When Each Page Template Prints
+
+**ID:** `litespec/packs/svelte/ui-package#hide-chrome-when-each-page-template-prints`
+
+**Strength:** default
+
+**Applies to:** artifact: component
+
+**Default:** A page template drawn through `PageFrame` prints without its back link, header actions and retry control, with the frame width cap and the body shadows removed, the report template also hiding its parameters and exports, and the starter stylesheet hiding `aside`, `header`, the sidebar and any `.no-print` element.
+
+**Replacement:** A consumer can replace this default with an explicit local convention that names what its printed pages hide.
+
+**Rationale:** A reader holding a printed page cannot press a command or follow a back link, so those controls add noise on paper. The heading and the content stay, because they are what the reader prints.
+
+**Example:** A printed Claimwick expense list keeps its rows and drops the Submit Expense command from its header.
+
+**Reviewed for:** Does printing a page template from the browser hide its back link, header actions and retry control while the heading and content stay? Print a detail page and a report page, then compare each with its screen.
 
 ### Decide Row Actions per Table
 

@@ -127,7 +127,7 @@ A project can tune copy casing, breadcrumbs, and screen composition limits. How 
 
 **Applies to:** artifact: any; when: project
 
-**Statement:** Every frontend change MUST pass `svelte-check`, `dotnet litespec model check`, `dotnet litespec sync --check`, `dotnet litespec agent sync --check`, `knip`, and `eslint`, which runs only the eight `@litespec` rules `no-raw-color`, `route-imports`, `no-non-const-assertions`, `no-style-element`, `no-unpaired-overflow-x`, `no-sm-container-in-blocks`, `no-iso-date-constructor`, and `block-imports`, with `no-raw-color` exempting `app.css`.
+**Statement:** Every frontend change MUST pass `svelte-check`, `dotnet litespec model check`, `dotnet litespec sync --check`, `dotnet litespec agent sync --check`, `knip`, and `eslint`, which runs every `@litespec` rule in the recommended configuration of `@litespec/eslint-plugin`, with `no-raw-color` exempting `app.css`.
 
 **Rationale:** Static checks catch type drift, stale generated contracts, model drift, agent instruction drift, dead exports, and forbidden styling or import patterns before a slower browser run.
 

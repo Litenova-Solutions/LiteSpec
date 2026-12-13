@@ -183,7 +183,7 @@ Design every UI Registry item to stay stock-first on shadcn-svelte primitives wi
 
 Every addition or change to a UI Registry item ships complete in one change:
 
-1. **Source, manifest, and starter parity:** Update `registry/blocks/`, `registry/registry.json` (`dependencies`, `registryDependencies`, `target`, and the `meta` fields `pattern`, `source` and `departures`), any mirrored copy under `templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/`, and the catalog table in `docs/packs/svelte/ui-package.md`. Keep zero consumer names, zero `<style>` elements, zero raw colors, zero `@sm:` container breakpoints, paired `overflow-x-auto overflow-y-hidden` (or focusable `role="region"`), and Svelte 5 reactive collections (`SvelteMap`, `SvelteSet`).
+1. **Source, manifest, and starter parity:** Update `registry/blocks/`, `registry/registry.json` (`dependencies`, `registryDependencies`, `target`, and the `meta` fields: the provenance fields `pattern`, `source` and `departures`, and the usage contract fields `whenToUse`, `whenNotToUse`, `regions`, `minContainerWidth`, `ownsChrome`, `headingPolicy`, `states` and `archetypes`, with `defaultTemplateFor` on a page template and `extension` on an extension item), any mirrored copy under `templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/`, and the catalog table in `docs/packs/svelte/ui-package.md`. Keep zero consumer names, zero `<style>` elements, zero raw colors, zero `@sm:` container breakpoints, paired `overflow-x-auto overflow-y-hidden` (or focusable `role="region"`), and Svelte 5 reactive collections (`SvelteMap`, `SvelteSet`).
 2. **UI Registry Preview coverage:** Add or update the demo in `apps/registry/src/lib/demos/` and register its loader in `apps/registry/src/lib/demos/index.ts` and `apps/registry/src/lib/catalog.ts`, exercising every supported variant, density, slot, empty/loading/error/refusal state, and long-text stress case.
 3. **Unit tests:** Add positive, negative, and boundary Vitest cases in `apps/registry/` for every pure helper and state transition.
 4. **Browser stress and accessibility checks:** Run `apps/registry/tests/component-stress.spec.ts` across narrow (390px), tablet (768px), and desktop (1280px+) viewports in light and dark themes, verifying zero console or page errors, zero horizontal page overflow, zero serious or critical axe-core violations, keyboard navigation and focus return, and interactive coverage of every configurable mode.
@@ -235,7 +235,7 @@ pnpm --dir apps/registry check && pnpm --dir apps/registry test:unit && pnpm --d
 pnpm --dir apps/site test && pnpm --dir apps/site build
 ```
 
-When changing any UI Registry item, also run the Playwright stress and accessibility suite (`pnpm --dir apps/registry test:stress`) and visually inspect rendered screenshots in light and dark themes at narrow and desktop viewports.
+When changing any UI Registry item, also run the Playwright stress and accessibility suite (`pnpm --dir apps/registry test:stress`), the page-gallery golden check (`pnpm --dir apps/registry test:goldens`), and visually inspect rendered screenshots in light and dark themes at narrow and desktop viewports.
 
 `provisions --check` fails when the provision index is stale, so run `provisions` without `--check` to write it. The pnpm lines are the web jobs CI runs; a change that passes the .NET checks and fails them is not done.
 

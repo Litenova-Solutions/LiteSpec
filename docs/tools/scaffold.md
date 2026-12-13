@@ -57,7 +57,7 @@ When a record file does not parse, the command writes nothing, names each invali
 | Code | Meaning |
 |:--|:--|
 | `0` | The files are written, or `--diff` printed the files it would create. A second run skips every file and exits 0. |
-| `1` | The target names no use case, process or screen, the consumer declares no module project for the module, a step names no command use case, a screen cannot be drawn from its record, or a file cannot be written. |
+| `1` | The target names no use case, process or screen, the consumer declares no module project for the module, a step names no command use case, a screen cannot be drawn from its record (including a screen whose archetype no UI Registry item maps to a default page template), or a file cannot be written. |
 | `2` | The arguments are wrong, the root holds no project file, or a record file does not parse. |
 
 ## Examples

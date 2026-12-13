@@ -186,7 +186,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 <!-- generated:provision-diff -->
 ### Provision Changes Since v6.0.0
 
-Added (660):
+Added (662):
 
 - `litespec/core/access#admit-the-system-identity-on-every-system-run-use-case`
 - `litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind`
@@ -782,6 +782,7 @@ Added (660):
 - `litespec/packs/svelte/ui-package#decide-row-actions-per-table`
 - `litespec/packs/svelte/ui-package#declare-the-usage-contract-of-each-ui-registry-item`
 - `litespec/packs/svelte/ui-package#define-the-theme-once-in-the-application-stylesheet`
+- `litespec/packs/svelte/ui-package#deliver-each-ui-registry-item-complete`
 - `litespec/packs/svelte/ui-package#derive-each-form-control-from-the-field-type`
 - `litespec/packs/svelte/ui-package#draw-a-section-save-as-primary-only-while-its-section-has-changes`
 - `litespec/packs/svelte/ui-package#draw-exact-totals-for-the-summable-columns-of-a-report`
@@ -790,6 +791,7 @@ Added (660):
 - `litespec/packs/svelte/ui-package#draw-the-state-a-template-is-given-and-mark-it`
 - `litespec/packs/svelte/ui-package#fill-the-container-without-margin-or-fixed-width`
 - `litespec/packs/svelte/ui-package#give-every-column-one-kind`
+- `litespec/packs/svelte/ui-package#hide-chrome-when-each-page-template-prints`
 - `litespec/packs/svelte/ui-package#hide-mode-controls-when-no-row-can-act`
 - `litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source`
 - `litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry`
