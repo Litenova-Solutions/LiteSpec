@@ -27,12 +27,29 @@ internal static class ParentChecks
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
         var aggregates = new HashSet<string>(StringComparer.Ordinal);
+        var automationFiles = new HashSet<string>(StringComparer.Ordinal);
+        var automationHomes = new HashSet<string>(StringComparer.Ordinal);
+        var processHomes = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var aggregate in model.Records.Where(record => record.Type == RecordTypes.Aggregate))
+        foreach (var candidate in model.Records)
         {
-            if (Identifiers.TrySplit(aggregate.Id, out _, out _, out var name))
+            if (candidate.Type == RecordTypes.Aggregate
+                && Identifiers.TrySplit(candidate.Id, out _, out _, out var aggregateName))
             {
-                aggregates.Add(name);
+                aggregates.Add(aggregateName);
+            }
+            else if (candidate.Type is RecordTypes.Reaction or RecordTypes.Job)
+            {
+                automationFiles.Add(candidate.File);
+                if (Identifiers.TrySplit(candidate.Id, out _, out _, out var automationName))
+                {
+                    automationHomes.Add(automationName);
+                }
+            }
+            else if (candidate.Type == RecordTypes.Process
+                && Identifiers.TrySplit(candidate.Id, out _, out _, out var processName))
+            {
+                processHomes.Add(processName);
             }
         }
 
@@ -54,7 +71,7 @@ internal static class ParentChecks
                     CheckFlowParent(model, record, findings);
                     break;
                 case "scenario":
-                    CheckScenarioParent(model, record, findings);
+                    CheckScenarioParent(model, record, automationFiles, automationHomes, processHomes, findings);
                     break;
                 case "screen":
                     CheckScreenParent(model, record, findings);
@@ -149,8 +166,17 @@ internal static class ParentChecks
     /// </summary>
     /// <param name="model">The loaded project model that resolves the use case, reaction or job named by the home.</param>
     /// <param name="record">The scenario record whose result, outcome and home are inspected.</param>
+    /// <param name="automationFiles">The files holding a reaction or job record.</param>
+    /// <param name="automationHomes">The names of every reaction or job record in the model.</param>
+    /// <param name="processHomes">The names of every process record in the model.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckScenarioParent(ProjectModel model, Record record, List<Finding> findings)
+    private static void CheckScenarioParent(
+        ProjectModel model,
+        Record record,
+        HashSet<string> automationFiles,
+        HashSet<string> automationHomes,
+        HashSet<string> processHomes,
+        List<Finding> findings)
     {
         if (!Identifiers.TrySplit(record.Id, out _, out var home, out _) || home is null)
         {
@@ -162,9 +188,7 @@ internal static class ParentChecks
         }
 
         // A scenario stored in a reaction or job file belongs to that record, even when a use case shares the name.
-        var inAutomationFile = model.Records.Any(candidate =>
-            candidate.File == record.File
-            && candidate.Type is RecordTypes.Reaction or RecordTypes.Job);
+        var inAutomationFile = automationFiles.Contains(record.File);
 
         if (!inAutomationFile && ModelBuilder.UseCaseOf(model, home) is not null)
         {
@@ -179,15 +203,8 @@ internal static class ParentChecks
             return;
         }
 
-        var automation = inAutomationFile || model.Records.Any(candidate =>
-            candidate.Type is RecordTypes.Reaction or RecordTypes.Job
-            && Identifiers.TrySplit(candidate.Id, out _, out _, out var name)
-            && name == home);
-
-        var processHome = model.Records.Any(candidate =>
-            candidate.Type == RecordTypes.Process
-            && Identifiers.TrySplit(candidate.Id, out _, out _, out var processName)
-            && processName == home);
+        var automation = inAutomationFile || automationHomes.Contains(home);
+        var processHome = processHomes.Contains(home);
 
         if (processHome)
         {

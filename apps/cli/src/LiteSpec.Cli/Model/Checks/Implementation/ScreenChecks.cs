@@ -165,15 +165,6 @@ internal static class ScreenChecks
             || file.StartsWith(path.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, comparison);
     }
 
-    /// <summary>The route elements naming the screen, across every frontend.</summary>
-    /// <param name="model">The loaded project model that holds each marked code element.</param>
-    /// <param name="screenId">The screen record identifier the route must mark.</param>
-    /// <returns>Each route element that marks the screen.</returns>
-    private static IReadOnlyList<MarkedElement> RoutesFor(ProjectModel model, string screenId) =>
-        [.. model.Code.Elements.Where(element =>
-            element.Kind == CodeKind.FrontendRoute
-            && element.Marks.Any(mark => mark.RecordId == screenId))];
-
     /// <summary>The computed screens (routes) naming the screen record.</summary>
     /// <param name="model">The loaded project model that holds each computed screen.</param>
     /// <param name="screenId">The screen record identifier the computed screen must name.</param>
@@ -186,9 +177,23 @@ internal static class ScreenChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckScreenImplemented(ProjectModel model, List<Finding> findings)
     {
+        var implementedScreens = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var element in model.Code.Elements)
+        {
+            if (element.Kind != CodeKind.FrontendRoute)
+            {
+                continue;
+            }
+
+            foreach (var mark in element.Marks)
+            {
+                implementedScreens.Add(mark.RecordId);
+            }
+        }
+
         foreach (var screen in ScreenRecords(model))
         {
-            if (RoutesFor(model, screen.Id).Count > 0)
+            if (implementedScreens.Contains(screen.Id))
             {
                 continue;
             }
@@ -297,11 +302,15 @@ internal static class ScreenChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckScreenCalls(ProjectModel model, List<Finding> findings)
     {
-        foreach (var screen in ScreenRecords(model))
-        {
-            var routes = ReadScreensFor(model, screen.Id);
+        var screens = ScreenRecords(model).ToList();
+        var readScreensByScreenId = model.Screens
+            .Where(screen => screen.ScreenId is not null)
+            .GroupBy(screen => screen.ScreenId!, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<CodeScreen>)[.. group], StringComparer.Ordinal);
 
-            if (routes.Count == 0)
+        foreach (var screen in screens)
+        {
+            if (!readScreensByScreenId.TryGetValue(screen.Id, out var routes) || routes.Count == 0)
             {
                 continue;
             }
@@ -312,9 +321,21 @@ internal static class ScreenChecks
 
             foreach (var pattern in routes.SelectMany(route => route.LinkedPatterns).Distinct(StringComparer.Ordinal))
             {
-                foreach (var linked in ScreenRecords(model))
+                if (pattern.StartsWith("screen/", StringComparison.Ordinal))
                 {
-                    if (linked.Id == screen.Id || LinkNamesScreen(pattern, linked) == false)
+                    if (pattern != screen.Id
+                        && model.ById.TryGetValue(pattern, out var direct)
+                        && direct.Type == RecordTypes.Screen)
+                    {
+                        reached.UnionWith(direct.Ids(RecordFields.Offers));
+                    }
+
+                    continue;
+                }
+
+                foreach (var linked in screens)
+                {
+                    if (linked.Id == screen.Id || !LinkMatchesRoute(pattern, linked.Field(RecordFields.Route)))
                     {
                         continue;
                     }
@@ -355,15 +376,6 @@ internal static class ScreenChecks
             });
         }
     }
-
-    /// <summary>Decides whether a link names a screen record: a pattern that starts with <c>screen/</c> is the screen id a call through the generated contract's <c>leadsTo</c> map names, and any other pattern is a path that must match the screen's route.</summary>
-    /// <param name="pattern">The link pattern or screen id as the route makes it.</param>
-    /// <param name="screen">The screen record under test.</param>
-    /// <returns>True when the link names the screen; otherwise false.</returns>
-    private static bool LinkNamesScreen(string pattern, Record screen) =>
-        pattern.StartsWith("screen/", StringComparison.Ordinal)
-            ? string.Equals(pattern, screen.Id, StringComparison.Ordinal)
-            : LinkMatchesRoute(pattern, screen.Field(RecordFields.Route));
 
     /// <summary>Decides whether a screen link pattern names a screen record's route: a <c>*</c> pattern segment matches any one route segment, a <c>{param}</c> route segment matches any one pattern segment, and other segments match by ordinal equality. Segment counts must be equal; a trailing slash and a query string are ignored.</summary>
     /// <param name="pattern">The link pattern as the route makes it.</param>
@@ -766,9 +778,14 @@ internal static class ScreenChecks
             return;
         }
 
+        if (!text.Contains("permission/", StringComparison.Ordinal))
+        {
+            return;
+        }
+
         var reported = new HashSet<(int Line, string Id)>();
 
-        foreach (Match match in PermissionReference().Matches(CommentStripped(text)))
+        foreach (Match match in PermissionReferenceRegex.Matches(CommentStripped(text)))
         {
             var id = match.Value;
 
@@ -792,8 +809,7 @@ internal static class ScreenChecks
     }
 
     /// <summary>A permission reference: the permission prefix with a kebab-case name.</summary>
-    /// <returns>The permission reference pattern.</returns>
-    private static Regex PermissionReference() =>
+    private static readonly Regex PermissionReferenceRegex =
         new(@"permission/[a-z0-9][a-z0-9-]*", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>The source with its line, block and markup comments replaced by spaces, so a commented permission names nothing. A comment marker inside a string or template literal stays, so the <c>//</c> of a URL inside a literal names its permission. The length and the line breaks stay, so a match index still reads the original line.</summary>

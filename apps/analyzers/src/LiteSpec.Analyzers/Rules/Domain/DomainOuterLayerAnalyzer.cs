@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Threading;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
@@ -17,10 +18,12 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
 {
     // The user-facing copy of this list lives in the Detection Limits section of docs/analyzers/README.md.
     // A namespace matches only when it equals one entry exactly: System.Text is allowed and
-    // System.Text.Json is not. System.Threading and System.Threading.Tasks stay in this list so
-    // their using directives pass, but a written type name is narrower: System.Threading allows
-    // CancellationToken only, and System.Threading.Tasks allows Task, Task of T, ValueTask and
-    // ValueTask of T only on a repository interface, as LS1019 allows.
+    // System.Text.Json is not. System.Diagnostics, System.Security.Cryptography, System.Threading
+    // and System.Threading.Tasks stay in this list so their using directives pass, while written type
+    // names are narrowed to pure BCL types: System.Diagnostics allows UnreachableException and
+    // debugger display attributes only; System.Security.Cryptography allows deterministic hash types
+    // only; System.Threading allows CancellationToken only; and System.Threading.Tasks allows Task,
+    // Task of T, ValueTask and ValueTask of T only on a repository interface, as LS1019 allows.
     /// <summary>The allowed base class library namespaces, matched exactly.</summary>
     private static readonly string[] AllowedBclNamespaces =
     [
@@ -32,6 +35,7 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         "System.Collections.Immutable",
         "System.Collections.ObjectModel",
         "System.ComponentModel",
+        "System.Diagnostics",
         "System.Diagnostics.CodeAnalysis",
         "System.Globalization",
         "System.Linq",
@@ -78,13 +82,13 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (!References.TryResolve(context, node, type => IsOuter(type, map, context.Compilation, node), out var name, out var type)
+        if (!References.TryResolve(context, node, type => IsOuter(type, map, context.Compilation, context.SemanticModel, node, context.CancellationToken), out var name, out var type)
             || type is null)
         {
             return;
         }
 
-        if (IsForeignNamespace(type, context.Compilation, node, out var namespaceName))
+        if (IsForeignNamespace(type, context.Compilation, context.SemanticModel, node, context.CancellationToken, out var namespaceName))
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1001, node.Identifier.GetLocation(), name, namespaceName));
             return;
@@ -125,13 +129,15 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
     /// <param name="type">The type under inspection.</param>
     /// <param name="map">The architectural home of every source file.</param>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>
+    /// <param name="semanticModel">The semantic model for the syntax tree under inspection.</param>
     /// <param name="node">The name syntax under inspection.</param>
+    /// <param name="cancellationToken">The cancellation token for semantic queries.</param>
     /// <returns>True when the type is an outer-layer concern for Domain; otherwise false.</returns>
     // A value type in a module Contracts project or folder is a typed identifier or shared value the module
     // publishes, and an exception there is a rule refusal the module publishes; Domain may name both.
     // A port or an integration event there stays outer.
-    private static bool IsOuter(INamedTypeSymbol type, CodeMap map, Compilation compilation, SyntaxNode node) =>
-        IsForeignNamespace(type, compilation, node, out _)
+    private static bool IsOuter(INamedTypeSymbol type, CodeMap map, Compilation compilation, SemanticModel semanticModel, SyntaxNode node, CancellationToken cancellationToken) =>
+        IsForeignNamespace(type, compilation, semanticModel, node, cancellationToken, out _)
         || (map.ReferencedLayer(type, compilation) is ArchitectureLayer.Application or ArchitectureLayer.Ports or ArchitectureLayer.Infrastructure or ArchitectureLayer.WebApi
             && !((type.IsValueType || IsException(type)) && CodeMap.IsContracts(CodeMap.SourceFileOf(type, compilation))));
 
@@ -154,10 +160,12 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
     /// <summary>Returns true when the type namespace is outside the allowlist; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>
+    /// <param name="semanticModel">The semantic model for the syntax tree under inspection.</param>
     /// <param name="node">The name syntax under inspection.</param>
+    /// <param name="cancellationToken">The cancellation token for semantic queries.</param>
     /// <param name="namespaceName">The namespace name the check resolved.</param>
     /// <returns>True when the type namespace is outside the allowlist; otherwise false.</returns>
-    private static bool IsForeignNamespace(INamedTypeSymbol type, Compilation compilation, SyntaxNode node, out string namespaceName)
+    private static bool IsForeignNamespace(INamedTypeSymbol type, Compilation compilation, SemanticModel semanticModel, SyntaxNode node, CancellationToken cancellationToken, out string namespaceName)
     {
         var containing = type.ContainingNamespace;
         if (containing is null || containing.IsGlobalNamespace)
@@ -166,11 +174,37 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
             return false;
         }
 
+        if (IsSystemTypeNameAccess(type, semanticModel, node, cancellationToken))
+        {
+            namespaceName = string.Empty;
+            return false;
+        }
+
         namespaceName = containing.ToDisplayString();
-        return IsDisallowedThreadingType(type, node)
+        return IsDisallowedNarrowType(type, node)
             || (!IsAllowedNamespace(namespaceName)
                 && !IsKernelAssembly(type.ContainingAssembly?.Name)
                 && !IsProjectNamespace(type, namespaceName, compilation));
+    }
+
+    /// <summary>Returns true when the name reads <see cref="System.Type"/>'s inherited <c>Name</c> property on a <see cref="System.Type"/> receiver; otherwise false.</summary>
+    /// <param name="type">The containing type of the resolved member.</param>
+    /// <param name="semanticModel">The semantic model for the syntax tree under inspection.</param>
+    /// <param name="node">The name syntax under inspection.</param>
+    /// <param name="cancellationToken">The cancellation token for semantic queries.</param>
+    /// <returns>True when the name reads <c>Name</c> on a <see cref="System.Type"/> value; otherwise false.</returns>
+    private static bool IsSystemTypeNameAccess(INamedTypeSymbol type, SemanticModel semanticModel, SyntaxNode node, CancellationToken cancellationToken)
+    {
+        if (node is not IdentifierNameSyntax identifier
+            || identifier.Identifier.ValueText != "Name"
+            || node.Parent is not MemberAccessExpressionSyntax access
+            || !ReferenceEquals(access.Name, node)
+            || type.ToDisplayString() != "System.Reflection.MemberInfo")
+        {
+            return false;
+        }
+
+        return semanticModel.GetTypeInfo(access.Expression, cancellationToken).Type?.ToDisplayString() == "System.Type";
     }
 
     /// <summary>Returns true when the using namespace is outside the allowlist; otherwise false.</summary>
@@ -202,7 +236,7 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
             }
         }
 
-        if (type is not null && IsDisallowedThreadingTypeName(type))
+        if (type is not null && IsDisallowedNarrowTypeName(type))
         {
             return true;
         }
@@ -269,13 +303,13 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
             || (parts[0] == "Kernel" && root == "Kernel");
     }
 
-    /// <summary>Returns true when the type is a System.Threading or System.Threading.Tasks type Domain may not name at this name; otherwise false.</summary>
+    /// <summary>Returns true when the type belongs to a narrowed BCL namespace and Domain may not name it at this location; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <param name="node">The name syntax under inspection.</param>
     /// <returns>True when the type is disallowed at this name; otherwise false.</returns>
-    private static bool IsDisallowedThreadingType(INamedTypeSymbol type, SyntaxNode node)
+    private static bool IsDisallowedNarrowType(INamedTypeSymbol type, SyntaxNode node)
     {
-        if (IsDisallowedThreadingTypeName(type))
+        if (IsDisallowedNarrowTypeName(type))
         {
             return true;
         }
@@ -286,12 +320,20 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
             && !IsInsideRepositoryInterface(node);
     }
 
-    /// <summary>Returns true when the type name alone is disallowed in System.Threading or System.Threading.Tasks; otherwise false.</summary>
+    /// <summary>Returns true when the type name alone is disallowed inside a narrowed BCL namespace; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <returns>True when the type name is disallowed; otherwise false.</returns>
-    private static bool IsDisallowedThreadingTypeName(INamedTypeSymbol type)
+    private static bool IsDisallowedNarrowTypeName(INamedTypeSymbol type)
     {
         var namespaceName = type.ContainingNamespace?.ToDisplayString();
+        if (namespaceName == "System.Diagnostics")
+        {
+            return type.Name is not (
+                "UnreachableException" or
+                "DebuggerDisplayAttribute" or "DebuggerBrowsableAttribute" or
+                "DebuggerBrowsableState" or "DebuggerStepThroughAttribute");
+        }
+
         if (namespaceName == "System.Threading")
         {
             return type.Name != "CancellationToken";

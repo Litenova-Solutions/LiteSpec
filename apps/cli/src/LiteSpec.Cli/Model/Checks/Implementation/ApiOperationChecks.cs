@@ -269,13 +269,12 @@ internal static class ApiOperationChecks
             return "";
         }
 
-        var stripped = RouteConstraintPattern().Replace(route.Trim(), "{$1}");
+        var stripped = RouteConstraintRegex.Replace(route.Trim(), "{$1}");
         return stripped.Length > 1 ? stripped.TrimEnd('/') : stripped;
     }
 
     /// <summary>Matches an inline route parameter constraint such as {id:guid}.</summary>
-    /// <returns>The compiled route constraint regex.</returns>
-    private static Regex RouteConstraintPattern() =>
+    private static readonly Regex RouteConstraintRegex =
         new(@"\{([A-Za-z0-9_]+):[^}]+\}", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>Reports each use case declaring an MCP tool name when the ai-mcp extension is enabled and no backend code mounts that tool.</summary>

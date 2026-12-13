@@ -1011,6 +1011,49 @@ public sealed class DomainOuterLayerAnalyzerTests
             }
             """, path: "Shop.Spending/Domain/Source.cs");
 
+    /// <summary>LS1001 accepts System.Diagnostics.UnreachableException and debugger attributes, and reports Stopwatch in Domain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 accepts UnreachableException and reports Stopwatch in Domain")]
+    public Task AcceptsUnreachableExceptionAndReportsStopwatchInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            using System.Diagnostics;
+
+            namespace Shop.Orders;
+
+            [DebuggerDisplay("{State}")]
+            public sealed class Order
+            {
+                public string State { get; } = "open";
+
+                public int Describe(int code) => code switch
+                {
+                    1 => 1,
+                    _ => throw new UnreachableException("Unexpected state."),
+                };
+
+                public void Time({|LS1001:Stopwatch|} watch)
+                {
+                }
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1001 accepts reading Type.Name on a System.Type receiver and still reports System.Reflection members.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 accepts Type.Name and still reports System.Reflection members")]
+    public Task AcceptsTypeNameAndReportsReflectionMembersInDomain() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>("""
+            namespace Shop.Orders;
+
+            public sealed class Order
+            {
+                public string StateName(object state) => state.GetType().Name + typeof(Order).Name;
+
+                public object[] Attributes() => typeof(Order).{|LS1001:GetCustomAttributes|}(false);
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
     /// <summary>LS1001 reports a namespace nested under System.Buffers.Text in Domain.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>

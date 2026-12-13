@@ -21,7 +21,16 @@ sealed class TestProbeServer : IDisposable
         this.handler = handler;
         listener = new HttpListener();
         listener.Prefixes.Add(BaseUrl + "/");
-        listener.Start();
+        try
+        {
+            listener.Start();
+        }
+        catch
+        {
+            listener.Close();
+            throw;
+        }
+
         worker = Task.Run(Loop);
     }
 
@@ -40,8 +49,21 @@ sealed class TestProbeServer : IDisposable
     /// <summary>Starts a server that answers each request from the handler.</summary>
     /// <param name="handler">The handler that answers one request with a status and a body.</param>
     /// <returns>The running server.</returns>
-    public static TestProbeServer Start(Func<HttpListenerRequest, string?, (int Status, string Body)> handler) =>
-        new(FreePort(), handler);
+    public static TestProbeServer Start(Func<HttpListenerRequest, string?, (int Status, string Body)> handler)
+    {
+        for (var attempt = 0; attempt < 16; attempt++)
+        {
+            try
+            {
+                return new(FreePort(), handler);
+            }
+            catch (HttpListenerException) when (attempt < 15)
+            {
+            }
+        }
+
+        return new(FreePort(), handler);
+    }
 
     /// <summary>Gets or sets the Set-Cookie header every sign-in answer under /auth/ carries, or null for none.</summary>
     public string? SignInCookie { get; set; }

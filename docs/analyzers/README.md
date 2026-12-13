@@ -92,18 +92,22 @@ System.Collections.Generic
 System.Collections.Immutable
 System.Collections.ObjectModel
 System.ComponentModel
+System.Diagnostics
 System.Diagnostics.CodeAnalysis
 System.Globalization
 System.Linq
 System.Numerics
 System.Runtime.CompilerServices
+System.Security.Cryptography
 System.Text
 System.Text.RegularExpressions
 System.Threading
 System.Threading.Tasks
 ```
 
-Every other external namespace reports, including `System.IO`, `System.Net.Http`, `System.Net.Sockets`, `System.Diagnostics.Process`, `System.Reflection`, and `System.Text.Json`, and every unapproved third-party package namespace. A namespace that only shares a prefix with an allowed entry, such as `System.Collections.Concurrent` or `System.Text.Json`, does not match. Domain namespaces, Kernel namespaces, `LiteSpec` namespaces, and rulebook model namespaces are not foreign namespaces. A same-product type from the Application, Ports, Infrastructure, or WebApi layer still reports as that layer, except a value type or an exception from a Contracts project or folder. `System.Threading` and `System.Threading.Tasks` pass `LS1001`; `LS1019` separately limits where a task-returning Domain method may stand.
+Four entries in that list allow only pure base class library types: `System.Diagnostics` allows `UnreachableException` and debugger attributes (`DebuggerDisplayAttribute`, `DebuggerBrowsableAttribute`, `DebuggerBrowsableState`, `DebuggerStepThroughAttribute`), `System.Security.Cryptography` allows deterministic hash types (`SHA256`, `SHA384`, `SHA512`, `HMACSHA256`, `HMACSHA384`, `HMACSHA512`, `CryptographicOperations`), `System.Threading` allows `CancellationToken`, and `System.Threading.Tasks` allows `Task` and `ValueTask` only on a repository interface (`LS1019` separately limits where a task-returning Domain method may stand). Reading `Name` on a `System.Type` value passes even though `Name` is inherited from `System.Reflection.MemberInfo`.
+
+Every other external namespace reports, including `System.IO`, `System.Net.Http`, `System.Net.Sockets`, `System.Diagnostics.Process`, `System.Reflection`, and `System.Text.Json`, and every unapproved third-party package namespace. A namespace that only shares a prefix with an allowed entry, such as `System.Collections.Concurrent` or `System.Text.Json`, does not match. Domain namespaces, Kernel namespaces, `LiteSpec` namespaces, and rulebook model namespaces are not foreign namespaces. A same-product type from the Application, Ports, Infrastructure, or WebApi layer still reports as that layer, except a value type or an exception from a Contracts project or folder.
 
 The other name-based checks work the same way:
 
