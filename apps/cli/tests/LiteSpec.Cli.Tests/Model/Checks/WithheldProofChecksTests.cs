@@ -133,6 +133,9 @@ public sealed class WithheldProofChecksTests
         var read = LiteSpec.Cli.Model.Records.RecordReader.Read(config);
 
         Assert.DoesNotContain(read.Problems, finding => finding.Code == "record-invalid");
+        var docsRoot = config.RecordRoots[0];
+        var walked = LiteSpec.Cli.Model.Consumer.GlobWalker.PageFiles(docsRoot, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        Assert.DoesNotContain(walked, path => path.Contains("withheld", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Runs the withheld-proof check alone and returns its findings.</summary>

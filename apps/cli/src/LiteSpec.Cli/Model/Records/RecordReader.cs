@@ -103,7 +103,7 @@ static class RecordReader
     /// <param name="config">The consumer configuration holding the record roots.</param>
     /// <param name="file">The absolute file path to inspect.</param>
     /// <returns>True when the file holds a held-back proof case rather than a LiteSpec record.</returns>
-    private static bool IsWithheldProofFile(ConsumerConfig config, string file)
+    internal static bool IsWithheldProofFile(ConsumerConfig config, string file)
     {
         foreach (var root in config.RecordRoots)
         {

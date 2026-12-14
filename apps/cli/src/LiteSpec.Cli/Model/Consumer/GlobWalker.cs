@@ -20,6 +20,7 @@ static class GlobWalker
         "**/node_modules/**/*",
         "**/.*",
         "**/.*/**/*",
+        "proof/withheld/**/*",
         .. GeneratedFolders.Names.Order(StringComparer.Ordinal).Select(folder => folder + "/**/*"),
     ];
 
