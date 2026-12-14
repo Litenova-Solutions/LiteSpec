@@ -196,8 +196,8 @@
 	}
 
 	function handleFocus(): void {
-		editing = true;
 		draft = shownText;
+		editing = true;
 	}
 
 	function handleBlur(): void {
