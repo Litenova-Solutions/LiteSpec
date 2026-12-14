@@ -19,8 +19,9 @@ static class UiCommand
         width in each scheme, runs one health script after load, and writes a
         screenshot per page with a JSON report. Without --routes, the routes
         come from the screen records, resolving route parameters from each
-        screen's routeParameters, the cast page's routeParameters, cast entry ids, and
-        aggregate names, and warning on stderr for each route no value resolves.
+        screen's routeParameters, the cast page's routeParameters, verify.values and
+        verify.valuesFrom, cast entry ids, and aggregate names, and warning on
+        stderr for each route no value resolves.
 
           --root              The consumer repository to read. Defaults to the working directory.
           --base-url          The running application to visit, such as http://localhost:3000.

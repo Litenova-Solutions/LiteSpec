@@ -79,9 +79,9 @@ static partial class SyncPlan
             "refusal-codes" or "permissions" or "event-decisions" or "closed-sets" or "module-wiring" or "cast"
             or "typed-ids" or "aggregate-states" or "domain-events" or "domain-exceptions" or "marten-repositories"
             or "efcore-repositories" or "pipeline-definitions" or "use-case-messages" or "webapi-transport"
-            or "svelte-use-case-hooks"))
+            or "svelte-use-case-hooks" or "calculation-examples" or "aggregate-transitions"))
         {
-            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport or svelte-use-case-hooks.";
+            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport, svelte-use-case-hooks, calculation-examples or aggregate-transitions.";
             return false;
         }
 
@@ -223,6 +223,18 @@ static partial class SyncPlan
                 CollectSvelteUseCaseHooks(model, target, files);
                 return files;
             }
+            case "calculation-examples":
+            {
+                var files = new List<SyncedFile>();
+                CollectCalculationExamples(model, target, files);
+                return files;
+            }
+            case "aggregate-transitions":
+            {
+                var files = new List<SyncedFile>();
+                CollectAggregateTransitions(model, target, files);
+                return files;
+            }
             default:
                 return RenderClosedSets(model, target);
         }
@@ -294,6 +306,18 @@ static partial class SyncPlan
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectSvelteUseCaseHooks(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated calculation-examples test data files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectCalculationExamples(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated aggregate-transitions test matrix files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectAggregateTransitions(ProjectModel model, SyncTarget target, List<SyncedFile> files);
 
     /// <summary>Renders the TypeScript files of every frontend that names a client.</summary>
     /// <param name="model">The built project model the files render from.</param>

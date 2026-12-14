@@ -1037,6 +1037,7 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('disabled', 'boolean', false, 'Holds every control of the group. Defaults to false.'),
 		prop('idPrefix', 'string', false, 'The prefix of each control id. Defaults to field-, so two forms on one page pass different prefixes.'),
 		prop('booleanControl', "'checkbox' | 'switch'", false, 'How a boolean draws: a checkbox in a submit form, or a switch that applies at once in a settings section. Defaults to checkbox.'),
+		prop('locale', 'string', false, 'Optional BCP 47 locale tag passed to date inputs in the form.'),
 		classProp
 	],
 	'litespec-unsaved-changes-guard': [
@@ -1050,7 +1051,7 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		classProp
 	],
 	'litespec-value-format': [
-		prop('formatMoney', '(amount, currency, pattern) => string', false, 'Exact decimal amount to the code and the currency own decimals. Refuses text that is not decimal text.'),
+		prop('formatMoney', '(amount, currency, pattern, locale?) => string', false, 'Exact decimal amount to the code, thousands grouping, and the currency own decimals. Refuses text that is not decimal text.'),
 		prop('formatMoment', '(iso, pattern, locale?) => string', false, 'Instant to the wall-clock date and time in its own offset. The zone is stated on every value only by the last pattern.'),
 		prop('formatDay', '(date, locale?) => string', false, 'Calendar date to the day, with no time.'),
 		prop('momentZone', '(isos) => string | null', false, 'The zone a table states once, when every instant shares one offset; null otherwise.'),

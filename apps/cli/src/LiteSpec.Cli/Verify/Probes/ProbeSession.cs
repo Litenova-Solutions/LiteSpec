@@ -152,11 +152,17 @@ internal sealed class ProbeSession : IDisposable
     /// <param name="probe">The probe to classify.</param>
     /// <returns>
     ///     True for a read method probe, or for a non-auth probe that expects a refusal status, because neither
-    ///     changes the cookies or the host state a sibling probe reads. False for a mutating probe and for any
-    ///     probe whose path targets sign-in or sessions, which always gets a fresh sign-in.
+    ///     changes the cookies or the host state a sibling probe reads. False for a multi-step probe, for a
+    ///     mutating probe and for any probe whose path targets sign-in or sessions, which always get a fresh
+    ///     sign-in and run alone in declared order.
     /// </returns>
     public static bool IsReadOnlyOrStatelessRefusal(ProbeCase probe)
     {
+        if (probe.Steps.Count > 1)
+        {
+            return false;
+        }
+
         if (IsAuthPath(probe.Path))
         {
             return false;

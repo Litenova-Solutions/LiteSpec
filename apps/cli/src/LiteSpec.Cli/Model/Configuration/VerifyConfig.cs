@@ -18,6 +18,8 @@ namespace LiteSpec.Cli.Model.Configuration;
 /// <param name="UiBaseUrl">The web UI host address for full verification, or null when omitted.</param>
 /// <param name="Filmstrip">The optional shell command that renders the cast-seeded filmstrip during full verification, or null when omitted.</param>
 /// <param name="Ui">The UI audit options of the <c>verify.ui</c> block, or null when the declaration names none.</param>
+/// <param name="Tests">The optional shell command that runs backend and unit tests with result output before the model check during full verification, or null when omitted.</param>
+/// <param name="Withheld">The optional shell command that executes the held-back proofs under .litespec/proof/withheld/ during full verification, or null when omitted.</param>
 sealed record VerifyConfig(
     string? BaseUrl,
     IReadOnlyList<VerifyRequest> SignIn,
@@ -29,7 +31,9 @@ sealed record VerifyConfig(
     VerifyProduction? Production,
     string? UiBaseUrl = null,
     string? Filmstrip = null,
-    VerifyUi? Ui = null)
+    VerifyUi? Ui = null,
+    string? Tests = null,
+    string? Withheld = null)
 {
     /// <summary>Gets the settings of a declaration with no <c>verify</c> block.</summary>
     public static VerifyConfig Empty { get; } = new(null, [], new Dictionary<string, string>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), null, null, null, null, null, null);
@@ -124,7 +128,9 @@ sealed record VerifyConfig(
             production,
             Text(block, "uiBaseUrl"),
             Text(block, "filmstrip"),
-            ui);
+            ui,
+            Text(block, "tests"),
+            Text(block, "withheld"));
     }
 
     /// <summary>The non-empty string a property holds, or null.</summary>

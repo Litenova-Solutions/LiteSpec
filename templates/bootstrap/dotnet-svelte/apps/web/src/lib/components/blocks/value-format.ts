@@ -52,24 +52,42 @@ export function currencyDigits(currency: string): number {
 	return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
 }
 
+// The grouping and decimal separators of one locale, read from its own number
+// format around a sample value. A locale the runtime refuses falls back to the
+// English separators, a comma group and a point decimal.
+function moneySeparatorsOf(locale: string | undefined): { group: string; decimal: string } {
+	try {
+		const parts = new Intl.NumberFormat(locale ?? 'en').formatToParts(1234567.5);
+		return {
+			group: parts.find((part) => part.type === 'group')?.value ?? ',',
+			decimal: parts.find((part) => part.type === 'decimal')?.value ?? '.'
+		};
+	} catch {
+		return { group: ',', decimal: '.' };
+	}
+}
+
 /**
  * Formats an exact amount with its currency code.
  * @param amount decimal text such as "12.5" or "-0.50". A value that is not decimal text, or that carries more decimals than the currency has, throws a RangeError.
  * @param currency the ISO 4217 code.
  * @param pattern the money pattern the entry point renders.
- * @returns the code, a space, then the amount with the currency's own decimals, such as "USD 12.50" or "JPY 1200".
+ * @param locale the locale whose grouping and decimal separators the amount carries, en by default, so 4625 reads "EUR 4,625.00" and, in nl-NL, "EUR 4.625,00". Grouping is inserted into the decimal text itself, never through a JavaScript number, so an amount of any length stays exact.
+ * @returns the code, a space, then the grouped amount with the currency's own decimals, such as "USD 12.50" or "JPY 1,200".
  */
-export function formatMoney(amount: string, currency: string, pattern: MoneyPattern): string {
+export function formatMoney(amount: string, currency: string, pattern: MoneyPattern, locale?: string): string {
 	const match = decimalText.exec(amount);
 	if (match === null) throw new RangeError(`amount is not decimal text: ${amount}`);
-	const [, sign, whole, fraction = ''] = match;
+	const [, sign, whole = '', fraction = ''] = match;
 	const digits = currencyDigits(currency);
 	if (fraction.length > digits) {
 		throw new RangeError(`amount ${amount} has more decimals than ${currency} carries (${digits})`);
 	}
-	const padded = digits === 0 ? '' : `.${(fraction + '0'.repeat(digits)).slice(0, digits)}`;
+	const { group, decimal } = moneySeparatorsOf(locale);
+	const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, group);
+	const padded = digits === 0 ? '' : `${decimal}${(fraction + '0'.repeat(digits)).slice(0, digits)}`;
 	const shownSign = sign === '-' ? (pattern === 'money-out-in-red-with-a-true-minus' ? trueMinus : '-') : '';
-	return `${currency} ${shownSign}${whole}${padded}`;
+	return `${currency} ${shownSign}${grouped}${padded}`;
 }
 
 /**
@@ -153,10 +171,11 @@ export function momentZone(isos: readonly string[]): string | null {
 export function cellTextOf(
 	kind: DataTableColumnKind,
 	value: TemplateValue | undefined,
-	formats: { money: MoneyPattern; moment: MomentPattern }
+	formats: { money: MoneyPattern; moment: MomentPattern; locale?: string },
+	locale?: string
 ): string {
 	if (value === null || value === undefined) return '';
-	if (typeof value === 'object') return formatMoney(value.amount, value.currency, formats.money);
+	if (typeof value === 'object') return formatMoney(value.amount, value.currency, formats.money, locale ?? formats.locale);
 	if (kind === 'date-time' && typeof value === 'string') return formatMoment(value, formats.moment);
 	if (kind === 'date' && typeof value === 'string') return formatDay(value);
 	return String(value);

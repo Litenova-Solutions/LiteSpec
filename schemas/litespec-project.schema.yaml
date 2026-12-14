@@ -164,7 +164,7 @@ properties:
       - path
       properties:
         kind:
-          description: 'The record facts the target writes: refusal codes, permission ids, domain event decisions, closed value sets, module wiring, cast values, typed ids, aggregate states, domain events, domain exceptions, marten repositories, efcore repositories, pipeline definitions, use-case messages, webapi transport, or svelte use-case hooks.'
+          description: 'The record facts the target writes: refusal codes, permission ids, domain event decisions, closed value sets, module wiring, cast values, typed ids, aggregate states, domain events, domain exceptions, marten repositories, efcore repositories, pipeline definitions, use-case messages, webapi transport, svelte use-case hooks, calculation examples, or aggregate transitions.'
           type: string
           enum:
           - refusal-codes
@@ -183,6 +183,8 @@ properties:
           - use-case-messages
           - webapi-transport
           - svelte-use-case-hooks
+          - calculation-examples
+          - aggregate-transitions
         stack:
           description: 'The stack the target writes for: dotnet writes C#, svelte writes TypeScript. Cast targets support dotnet and svelte; svelte-use-case-hooks supports svelte; event decisions, closed sets, and .NET code generators need a .NET stack.'
           type: string
@@ -588,6 +590,14 @@ properties:
         pattern: '^https?://'
       filmstrip:
         description: Optional shell command run from the consumer root to render the cast-seeded visual filmstrip during full verification.
+        type: string
+        minLength: 1
+      tests:
+        description: Optional shell command run from the consumer root to run backend and unit tests with result output before model and proof checks during full verification.
+        type: string
+        minLength: 1
+      withheld:
+        description: Optional shell command run from the consumer root to execute withheld proof tests under .litespec/proof/withheld/ during full verification.
         type: string
         minLength: 1
       ui:

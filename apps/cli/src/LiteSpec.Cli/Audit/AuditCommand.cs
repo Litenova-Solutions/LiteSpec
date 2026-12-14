@@ -1,6 +1,7 @@
 using System.Text;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Verify.Probes;
 using LiteSpec.CommandLine;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -14,7 +15,13 @@ static class AuditCommand
     /// <summary>Runs the audit: collects the routes, visits each in a browser, and writes the report.</summary>
     /// <param name="args">The command arguments after the subcommand.</param>
     /// <returns>The exit code: 0 for no findings, 1 for findings with --fail-on blocking, 2 for a usage error.</returns>
-    public static int Run(string[] args)
+    public static int Run(string[] args) => Run(args, preResolvedValues: null);
+
+    /// <summary>Runs the audit with verify values the caller already resolved, so <c>verify.valuesFrom</c> does not run again.</summary>
+    /// <param name="args">The command arguments after the subcommand.</param>
+    /// <param name="preResolvedValues">The resolved <c>verify.values</c> and <c>verify.valuesFrom</c> values, or null to resolve them only when a parameterized route stays unresolved.</param>
+    /// <returns>The exit code: 0 for no findings, 1 for findings with --fail-on blocking, 2 for a usage error.</returns>
+    internal static int Run(string[] args, IReadOnlyDictionary<string, string>? preResolvedValues)
     {
         var parsed = CliArgs.Parse(
             args,
@@ -47,7 +54,7 @@ static class AuditCommand
             return openExit;
         }
 
-        var context = ReadRoutesAndMetadata(config, options, out var routesExit);
+        var context = ReadRoutesAndMetadata(config, options, preResolvedValues, out var routesExit);
 
         if (context is null)
         {
@@ -184,11 +191,13 @@ static class AuditCommand
     /// <summary>Reads the audited routes and record metadata (page types and default languages).</summary>
     /// <param name="config">The consumer configuration.</param>
     /// <param name="options">The parsed audit options.</param>
+    /// <param name="preResolvedValues">The resolved verify values the caller passes, or null to resolve them only when a parameterized route stays unresolved.</param>
     /// <param name="exitCode">The exit code for the caller to return when the routes cannot be read.</param>
     /// <returns>The routes with enriched options, or null when the routes cannot be read.</returns>
     static (IReadOnlyList<AuditRoute> Routes, AuditOptions Options)? ReadRoutesAndMetadata(
         ConsumerConfig config,
         AuditOptions options,
+        IReadOnlyDictionary<string, string>? preResolvedValues,
         out int exitCode)
     {
         exitCode = 0;
@@ -231,7 +240,14 @@ static class AuditCommand
             return null;
         }
 
-        var (collectedRoutes, routeWarnings) = AuditRoutes.CollectWithWarnings(read.Records, read.Records);
+        var (collectedRoutes, routeWarnings) = AuditRoutes.CollectWithWarnings(read.Records, read.Records, preResolvedValues);
+
+        if (preResolvedValues is null
+            && routeWarnings.Count > 0
+            && ResolveVerifyValues(config, options) is { } verifyValues)
+        {
+            (collectedRoutes, routeWarnings) = AuditRoutes.CollectWithWarnings(read.Records, read.Records, verifyValues);
+        }
 
         foreach (var warning in routeWarnings)
         {
@@ -245,6 +261,28 @@ static class AuditCommand
             LanguagesByRoute = recordLangsByRoute,
             Policy = AuditPolicy.Build(config),
         });
+    }
+
+    /// <summary>Resolves the verify values for route parameters, or null when the project declares none.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <param name="options">The parsed audit options.</param>
+    /// <returns>The merged <c>verify.values</c> and <c>verify.valuesFrom</c> values, the fixed values when the values command cannot run, or null when the project declares no verify values.</returns>
+    static IReadOnlyDictionary<string, string>? ResolveVerifyValues(ConsumerConfig config, AuditOptions options)
+    {
+        if (config.Verify.Values.Count == 0 && string.IsNullOrWhiteSpace(config.Verify.ValuesFrom))
+        {
+            return null;
+        }
+
+        try
+        {
+            return VerifyValues.Of(config, config.Verify.BaseUrl ?? options.BaseUrl);
+        }
+        catch (ProbeUnreachableException exception)
+        {
+            CliHost.Error.WriteLine($"warning: {exception.Message} Falling back to verify.values for route parameters.");
+            return config.Verify.Values;
+        }
     }
 
     /// <summary>Attempts to read entry-point languages from records without failing a routes-file run.</summary>

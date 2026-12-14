@@ -23,10 +23,12 @@ static class AuditRoutes
     /// <summary>Collects the screen routes and reports each parameterized route no cast value resolves.</summary>
     /// <param name="records">Every written record.</param>
     /// <param name="castRecords">The cast records of the project: the cast page and its party, person, occasion and figure entries.</param>
+    /// <param name="verifyValues">The <c>verify.values</c> and <c>verify.valuesFrom</c> values that fill a route parameter after the screen and cast <c>routeParameters</c>, or null for none.</param>
     /// <returns>The routes in path order, and one warning per parameterized route that stays unresolved, in screen id order.</returns>
     internal static (IReadOnlyList<AuditRoute> Routes, IReadOnlyList<string> Warnings) CollectWithWarnings(
         IReadOnlyList<Record> records,
-        IReadOnlyList<Record> castRecords)
+        IReadOnlyList<Record> castRecords,
+        IReadOnlyDictionary<string, string>? verifyValues = null)
     {
         var castEntries = castRecords
             .Where(record => !record.Derived && record.Type is RecordTypes.Party or RecordTypes.Person or RecordTypes.Occasion or RecordTypes.Figure)
@@ -81,7 +83,7 @@ static class AuditRoutes
                 continue;
             }
 
-            if (TryResolveRoute(route, record, castEntries, castRouteParams, aggregateStems, out var resolved, out var unresolved))
+            if (TryResolveRoute(route, record, castEntries, castRouteParams, aggregateStems, verifyValues, out var resolved, out var unresolved))
             {
                 routes.Add(new AuditRoute(resolved!, record.Id, offers, states));
             }
@@ -191,6 +193,7 @@ static class AuditRoutes
     /// <param name="castEntries">The cast entries in cast order.</param>
     /// <param name="castRouteParams">The explicit route parameter values of the cast page.</param>
     /// <param name="aggregateStems">The normalized aggregate name segments of the project.</param>
+    /// <param name="verifyValues">The <c>verify.values</c> and <c>verify.valuesFrom</c> values, or null for none.</param>
     /// <param name="resolved">The route with every parameter filled, or null when a parameter stays unresolved.</param>
     /// <param name="unresolved">The labels of the parameters no value fills, in route order.</param>
     /// <returns>True when every parameter resolved.</returns>
@@ -200,6 +203,7 @@ static class AuditRoutes
         IReadOnlyList<Record> castEntries,
         IReadOnlyDictionary<string, string> castRouteParams,
         IReadOnlySet<string> aggregateStems,
+        IReadOnlyDictionary<string, string>? verifyValues,
         out string? resolved,
         out IReadOnlyList<string> unresolved)
     {
@@ -215,7 +219,7 @@ static class AuditRoutes
 
             var value = name is null
                 ? null
-                : ResolveParameter(name, screenRouteParams, castEntries, castRouteParams, aggregateStems);
+                : ResolveParameter(name, screenRouteParams, castEntries, castRouteParams, aggregateStems, verifyValues);
 
             if (value is null)
             {
@@ -329,13 +333,15 @@ static class AuditRoutes
     /// <param name="castEntries">The cast entries in cast order.</param>
     /// <param name="castRouteParams">The explicit route parameter values of the cast page.</param>
     /// <param name="aggregateStems">The normalized aggregate name segments of the project.</param>
+    /// <param name="verifyValues">The <c>verify.values</c> and <c>verify.valuesFrom</c> values, or null for none.</param>
     /// <returns>The fixture value, or null when no source names the parameter.</returns>
     static string? ResolveParameter(
         string name,
         Dictionary<string, string> screenRouteParams,
         IReadOnlyList<Record> castEntries,
         IReadOnlyDictionary<string, string> castRouteParams,
-        IReadOnlySet<string> aggregateStems)
+        IReadOnlySet<string> aggregateStems,
+        IReadOnlyDictionary<string, string>? verifyValues)
     {
         if (screenRouteParams.TryGetValue(name, out var screened) && screened.Trim().Length > 0)
         {
@@ -345,6 +351,11 @@ static class AuditRoutes
         if (castRouteParams.TryGetValue(name, out var filed) && filed.Trim().Length > 0)
         {
             return filed;
+        }
+
+        if (VerifyValueFor(name, verifyValues) is { } verified)
+        {
+            return verified;
         }
 
         var stem = name.Length > 2 && name.EndsWith("Id", StringComparison.OrdinalIgnoreCase)
@@ -391,6 +402,93 @@ static class AuditRoutes
         }
 
         return null;
+    }
+
+    /// <summary>Reads the verify value that fills one route parameter, or null when no verify value names it.</summary>
+    /// <param name="name">The parameter name, such as sourceDocumentId.</param>
+    /// <param name="verifyValues">The <c>verify.values</c> and <c>verify.valuesFrom</c> values, or null for none.</param>
+    /// <returns>The verify value for the parameter: an exact name match first, then a case-insensitive or normalized match, then the stem without a trailing <c>Id</c>.</returns>
+    static string? VerifyValueFor(string name, IReadOnlyDictionary<string, string>? verifyValues)
+    {
+        if (verifyValues is null || verifyValues.Count == 0)
+        {
+            return null;
+        }
+
+        if (TryVerifyValue(name, verifyValues, out var value))
+        {
+            return value;
+        }
+
+        if (name.Length > 2 && name.EndsWith("Id", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TryVerifyValue(name[..^2], verifyValues, out value))
+            {
+                return value;
+            }
+        }
+
+        var nameKey = NormalizedKey(name);
+
+        foreach (var (key, candidate) in verifyValues)
+        {
+            if (candidate.Trim().Length == 0
+                || key.Length <= 2
+                || !key.EndsWith("Id", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (NormalizedKey(key[..^2]) == nameKey)
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Reads the verify value a target name matches exactly, case-insensitively, or normalized without hyphens and underscores.</summary>
+    /// <param name="target">The parameter name or its stem to match.</param>
+    /// <param name="verifyValues">The <c>verify.values</c> and <c>verify.valuesFrom</c> values.</param>
+    /// <param name="value">The matching value, or null when no key matches with a non-empty value.</param>
+    /// <returns>True when a key matches the target.</returns>
+    static bool TryVerifyValue(
+        string target,
+        IReadOnlyDictionary<string, string> verifyValues,
+        out string? value)
+    {
+        foreach (var (key, candidate) in verifyValues)
+        {
+            if (string.Equals(key, target, StringComparison.Ordinal) && candidate.Trim().Length > 0)
+            {
+                value = candidate;
+                return true;
+            }
+        }
+
+        foreach (var (key, candidate) in verifyValues)
+        {
+            if (string.Equals(key, target, StringComparison.OrdinalIgnoreCase) && candidate.Trim().Length > 0)
+            {
+                value = candidate;
+                return true;
+            }
+        }
+
+        var targetKey = NormalizedKey(target);
+
+        foreach (var (key, candidate) in verifyValues)
+        {
+            if (NormalizedKey(key) == targetKey && candidate.Trim().Length > 0)
+            {
+                value = candidate;
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
     }
 
     /// <summary>Reads the explicit route parameter values a record declares in its <c>routeParameters</c> field.</summary>

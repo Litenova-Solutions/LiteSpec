@@ -20,7 +20,7 @@ describe('homeFigureText', () => {
 	});
 
 	it('boundary: JPY has no decimals, so the amount is shown whole', () => {
-		expect(homeFigureText('money', { amount: '1200', currency: 'JPY' }, formats)).toBe('JPY 1200');
+		expect(homeFigureText('money', { amount: '1200', currency: 'JPY' }, formats)).toBe('JPY 1,200');
 	});
 
 	it('negative: an amount that is not decimal text is refused', () => {

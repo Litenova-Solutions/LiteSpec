@@ -78,10 +78,66 @@ internal static class ProbeCollector
     private static ProbeCase ReadProbe(Record record, JsonElement probe)
     {
         var asPerson = TextOf(probe, "as");
-        var request = probe.TryGetProperty("request", out var current) && current.ValueKind == JsonValueKind.Object
+
+        if (probe.TryGetProperty("steps", out var rawSteps) && rawSteps.ValueKind == JsonValueKind.Array)
+        {
+            var steps = new List<ProbeStep>();
+
+            foreach (var rawStep in rawSteps.EnumerateArray())
+            {
+                if (rawStep.ValueKind == JsonValueKind.Object)
+                {
+                    steps.Add(ReadStep(rawStep, asPerson));
+                }
+            }
+
+            if (steps.Count > 0)
+            {
+                var final = steps[^1];
+
+                return new ProbeCase(
+                    record.Id,
+                    record.PageId ?? "",
+                    record.File,
+                    record.Line,
+                    final.As,
+                    final.Method,
+                    final.Path,
+                    final.Body,
+                    final.Status,
+                    final.Refusal,
+                    final.Fields,
+                    steps);
+            }
+        }
+
+        var step = ReadStep(probe, null);
+
+        return new ProbeCase(
+            record.Id,
+            record.PageId ?? "",
+            record.File,
+            record.Line,
+            step.As,
+            step.Method,
+            step.Path,
+            step.Body,
+            step.Status,
+            step.Refusal,
+            step.Fields);
+    }
+
+    /// <summary>Reads one probe step from its JSON object, inheriting the probe caller when the step names none.</summary>
+    /// <param name="holder">The step JSON object, or the probe object of a single-step probe.</param>
+    /// <param name="inheritedAs">The probe-level cast person id a step without its own as inherits.</param>
+    /// <returns>The probe step.</returns>
+    private static ProbeStep ReadStep(JsonElement holder, string? inheritedAs)
+    {
+        var asPerson = TextOf(holder, "as") ?? inheritedAs;
+        var request = holder.TryGetProperty("request", out var current) && current.ValueKind == JsonValueKind.Object
             ? current
             : default;
-        var expect = probe.TryGetProperty("expect", out var wanted) && wanted.ValueKind == JsonValueKind.Object
+        var expect = holder.TryGetProperty("expect", out var wanted) && wanted.ValueKind == JsonValueKind.Object
             ? wanted
             : default;
         var method = request.ValueKind == JsonValueKind.Object ? TextOf(request, "method") ?? "GET" : "GET";
@@ -142,18 +198,20 @@ internal static class ProbeCollector
             }
         }
 
-        return new ProbeCase(
-            record.Id,
-            record.PageId ?? "",
-            record.File,
-            record.Line,
-            asPerson,
-            method,
-            path,
-            body,
-            status,
-            refusal,
-            fields);
+        var save = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        if (holder.TryGetProperty("save", out var rawSave) && rawSave.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var entry in rawSave.EnumerateObject())
+            {
+                if (entry.Value.ValueKind == JsonValueKind.String && entry.Value.GetString() is { Length: > 0 } pointer)
+                {
+                    save[entry.Name] = pointer;
+                }
+            }
+        }
+
+        return new ProbeStep(asPerson, method, path, body, status, refusal, fields, save);
     }
 
     /// <summary>Reads one string member of a JSON object, or null when it is missing or not a string.</summary>

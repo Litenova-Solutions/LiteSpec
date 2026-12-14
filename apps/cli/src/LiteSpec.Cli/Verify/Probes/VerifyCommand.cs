@@ -148,8 +148,9 @@ internal static class VerifyCommand
         }
 
         var unknownAs = probes
-            .Where(probe => probe.As is { Length: > 0 } && !IsCastPerson(model, probe.As))
-            .Select(probe => probe.As!)
+            .SelectMany(probe => new[] { probe.As }.Concat(probe.Steps.Select(step => step.As)))
+            .Where(person => person is { Length: > 0 } && !IsCastPerson(model, person))
+            .Select(person => person!)
             .Distinct(StringComparer.Ordinal)
             .OrderBy(id => id, StringComparer.Ordinal)
             .ToList();
@@ -325,6 +326,11 @@ internal static class VerifyCommand
         ConcurrentDictionary<string, string> failedPersons,
         bool parallelizable)
     {
+        if (probe.Steps.Count > 1)
+        {
+            return RunMultiStepProbe(config, probe, baseUrl, values, failedPersons);
+        }
+
         var findings = new List<Finding>();
         var key = probe.As ?? string.Empty;
 
@@ -385,13 +391,138 @@ internal static class VerifyCommand
         return findings;
     }
 
+    /// <summary>Runs one multi-step probe in order on one fresh session per step caller, merging each step's saved values into the values later steps resolve.</summary>
+    /// <param name="config">The consumer configuration holding the verify block.</param>
+    /// <param name="probe">The multi-step probe to run.</param>
+    /// <param name="baseUrl">The API host address.</param>
+    /// <param name="values">The fixed values a path or body names as {name}.</param>
+    /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
+    /// <returns>The findings of this probe, in step order.</returns>
+    private static List<Finding> RunMultiStepProbe(
+        ConsumerConfig config,
+        ProbeCase probe,
+        string baseUrl,
+        IReadOnlyDictionary<string, string> values,
+        ConcurrentDictionary<string, string> failedPersons)
+    {
+        var findings = new List<Finding>();
+        var sessions = new Dictionary<string, ProbeSession>(StringComparer.Ordinal);
+        var merged = new Dictionary<string, string>(values, StringComparer.Ordinal);
+
+        try
+        {
+            for (var index = 0; index < probe.Steps.Count; index++)
+            {
+                var step = probe.Steps[index];
+                var stepNumber = index + 1;
+                var key = step.As ?? string.Empty;
+
+                if (!sessions.TryGetValue(key, out var session))
+                {
+                    if (failedPersons.TryGetValue(key, out var stored))
+                    {
+                        findings.Add(SignInFinding(probe, step.As, stored));
+                        return findings;
+                    }
+
+                    try
+                    {
+                        session = ProbeSession.SignIn(step.As, baseUrl, config.Verify.SignIn, merged, config.Verify.Headers);
+                    }
+                    catch (ProbeUnreachableException exception)
+                    {
+                        failedPersons.TryAdd(key, exception.Message);
+                        findings.Add(SignInFinding(probe, step.As, exception.Message));
+                        return findings;
+                    }
+
+                    sessions[key] = session;
+                }
+
+                var request = ResolvedProbeRequest.From(step, merged, ShortNameOf(step.As));
+
+                int status;
+                string body;
+
+                try
+                {
+                    (status, body) = session.Send(request);
+                }
+                catch (ProbeUnreachableException exception)
+                {
+                    findings.Add(new Finding(
+                        "probe-unreachable",
+                        $"Probe '{probe.ScenarioId}' step {stepNumber} could not reach the host: {ShortReason(exception.Message)}",
+                        probe.File,
+                        probe.Line,
+                        probe.ScenarioId));
+                    return findings;
+                }
+
+                var failures = ProbeEvaluation.EvaluateStep(probe.ScenarioId, step, status, body);
+
+                if (failures.Count > 0)
+                {
+                    foreach (var failure in failures)
+                    {
+                        findings.Add(new Finding("probe-failed", $"Step {stepNumber}: {failure}", probe.File, probe.Line, probe.ScenarioId));
+                    }
+
+                    return findings;
+                }
+
+                ProbeEvaluation.ExtractSavedValues(step, body, out var extracted, out var error);
+
+                if (error is not null)
+                {
+                    findings.Add(new Finding(
+                        "probe-failed",
+                        $"Probe '{probe.ScenarioId}' step {stepNumber} could not save a value: {error}",
+                        probe.File,
+                        probe.Line,
+                        probe.ScenarioId));
+                    return findings;
+                }
+
+                foreach (var (name, value) in extracted)
+                {
+                    merged[name] = value;
+                }
+            }
+        }
+        finally
+        {
+            foreach (var session in sessions.Values)
+            {
+                session.Dispose();
+            }
+        }
+
+        return findings;
+    }
+
+    /// <summary>The short person name without the person/ prefix, or null for anonymous.</summary>
+    /// <param name="person">The cast person id, or null for anonymous.</param>
+    /// <returns>The name without the prefix, the id when it carries none, or null for anonymous.</returns>
+    private static string? ShortNameOf(string? person) =>
+        person is null
+            ? null
+            : person.StartsWith("person/", StringComparison.Ordinal) ? person["person/".Length..] : person;
+
     /// <summary>The finding one probe carries when its cast person could not sign in.</summary>
     /// <param name="probe">The probe whose sign-in failed.</param>
     /// <param name="message">The sign-in failure message.</param>
     /// <returns>The probe-unreachable finding.</returns>
-    private static Finding SignInFinding(ProbeCase probe, string message) => new(
+    private static Finding SignInFinding(ProbeCase probe, string message) => SignInFinding(probe, probe.As, message);
+
+    /// <summary>The finding one probe step carries when its cast person could not sign in.</summary>
+    /// <param name="probe">The probe whose step sign-in failed.</param>
+    /// <param name="person">The cast person id, or null for anonymous.</param>
+    /// <param name="message">The sign-in failure message.</param>
+    /// <returns>The probe-unreachable finding.</returns>
+    private static Finding SignInFinding(ProbeCase probe, string? person, string message) => new(
         "probe-unreachable",
-        $"Probe '{probe.ScenarioId}' could not sign '{probe.As ?? "anonymous"}' in: {ShortReason(message)}",
+        $"Probe '{probe.ScenarioId}' could not sign '{person ?? "anonymous"}' in: {ShortReason(message)}",
         probe.File,
         probe.Line,
         probe.ScenarioId);

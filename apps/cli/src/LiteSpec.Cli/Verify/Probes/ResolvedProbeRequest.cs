@@ -16,17 +16,40 @@ internal sealed record ResolvedProbeRequest(string Method, string Path, string? 
     /// <param name="values">The fixed values a path or body names as {name}.</param>
     /// <param name="personShort">The short person name for {person}, or null.</param>
     /// <returns>The resolved method, path and body.</returns>
-    public static ResolvedProbeRequest From(ProbeCase probe, IReadOnlyDictionary<string, string> values, string? personShort)
+    public static ResolvedProbeRequest From(ProbeCase probe, IReadOnlyDictionary<string, string> values, string? personShort) =>
+        FromParts(probe.Method, probe.Path, probe.Body, values, personShort);
+
+    /// <summary>Resolves one probe step request from its template and the verify values.</summary>
+    /// <param name="step">The step holding the request template.</param>
+    /// <param name="values">The fixed and saved values a path or body names as {name}.</param>
+    /// <param name="personShort">The short person name for {person}, or null.</param>
+    /// <returns>The resolved method, path and body.</returns>
+    public static ResolvedProbeRequest From(ProbeStep step, IReadOnlyDictionary<string, string> values, string? personShort) =>
+        FromParts(step.Method, step.Path, step.Body, values, personShort);
+
+    /// <summary>Resolves one request from its method, path and body templates.</summary>
+    /// <param name="method">The HTTP method.</param>
+    /// <param name="path">The request path template, with {name} placeholders.</param>
+    /// <param name="body">The request body template, or null for none.</param>
+    /// <param name="values">The fixed and saved values a path or body names as {name}.</param>
+    /// <param name="personShort">The short person name for {person}, or null.</param>
+    /// <returns>The resolved method, path and body.</returns>
+    private static ResolvedProbeRequest FromParts(
+        string method,
+        string path,
+        JsonNode? body,
+        IReadOnlyDictionary<string, string> values,
+        string? personShort)
     {
-        var path = Replace(probe.Path, values, personShort);
+        var resolvedPath = Replace(path, values, personShort);
         string? bodyJson = null;
 
-        if (probe.Body is not null)
+        if (body is not null)
         {
-            bodyJson = ResolveNode(probe.Body.DeepClone(), values, personShort).ToJsonString();
+            bodyJson = ResolveNode(body.DeepClone(), values, personShort).ToJsonString();
         }
 
-        return new ResolvedProbeRequest(probe.Method, path, bodyJson);
+        return new ResolvedProbeRequest(method, resolvedPath, bodyJson);
     }
 
     /// <summary>Resolves the verify sign-in path with the person and the values.</summary>

@@ -27,9 +27,25 @@ describe('formatMoney', () => {
 
 	it('writes the code and the currency own decimals', () => {
 		expect(formatMoney('12.5', 'USD', own)).toBe('USD 12.50');
-		expect(formatMoney('1200', 'JPY', own)).toBe('JPY 1200');
+		expect(formatMoney('1200', 'JPY', own)).toBe('JPY 1,200');
 		expect(formatMoney('1.234', 'KWD', own)).toBe('KWD 1.234');
 		expect(formatMoney('1.2', 'KWD', own)).toBe('KWD 1.200');
+	});
+
+	it('groups thousands by default and leaves amounts under a thousand unchanged', () => {
+		expect(formatMoney('1250.00', 'EUR', own)).toBe('EUR 1,250.00');
+		expect(formatMoney('4625.00', 'EUR', own)).toBe('EUR 4,625.00');
+		expect(formatMoney('42.5', 'EUR', own)).toBe('EUR 42.50');
+		expect(formatMoney('999', 'USD', own)).toBe('USD 999.00');
+		expect(formatMoney('1000', 'USD', own)).toBe('USD 1,000.00');
+		expect(formatMoney('-4625', 'USD', 'money-out-in-red-with-a-true-minus')).toBe('USD \u22124,625.00');
+	});
+
+	it('groups thousands in the separators of the given locale', () => {
+		expect(formatMoney('4625.00', 'EUR', own, 'nl-NL')).toBe('EUR 4.625,00');
+		expect(formatMoney('1250.00', 'EUR', own, 'nl-NL')).toBe('EUR 1.250,00');
+		expect(formatMoney('1200', 'JPY', own, 'nl-NL')).toBe('JPY 1.200');
+		expect(formatMoney('42.5', 'EUR', own, 'en-IE')).toBe('EUR 42.50');
 	});
 
 	it('writes a negative amount with a hyphen, or a true minus in the red pattern', () => {
@@ -44,7 +60,7 @@ describe('formatMoney', () => {
 	it('handles the boundaries: zero, a minus with no whole part, and a long amount', () => {
 		expect(formatMoney('0', 'USD', own)).toBe('USD 0.00');
 		expect(formatMoney('-0.5', 'USD', own)).toBe('USD -0.50');
-		expect(formatMoney('12345678901234567890.12', 'USD', own)).toBe('USD 12345678901234567890.12');
+		expect(formatMoney('12345678901234567890.12', 'USD', own)).toBe('USD 12,345,678,901,234,567,890.12');
 	});
 
 	it('refuses text that is not decimal text', () => {
@@ -128,6 +144,7 @@ describe('cellTextOf', () => {
 
 	it('writes money, a moment, a calendar date and other values as the cell text', () => {
 		expect(cellTextOf('money', { amount: '12.5', currency: 'USD' }, formats)).toBe('USD 12.50');
+		expect(cellTextOf('money', { amount: '4625.00', currency: 'EUR' }, formats)).toBe('EUR 4,625.00');
 		expect(cellTextOf('date-time', '2026-12-12T09:00:00+01:00', formats)).toBe('12 Dec 2026, 09:00');
 		expect(cellTextOf('date', '2026-12-12', formats)).toBe('12 Dec 2026');
 		expect(cellTextOf('quantity', '-3.5', formats)).toBe('-3.5');

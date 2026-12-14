@@ -136,6 +136,7 @@
 		lineItems = {},
 		dateTimes = {},
 		entryFormats,
+		locale = undefined,
 		moneyParts = { amount: 'Amount', currency: 'Currency' },
 		revealLabels = { show: 'Show', hide: 'Hide' },
 		disabled = false,
@@ -158,6 +159,8 @@
 		// The configuration of each date-time field, by field name. A date-time field with none draws as a text input.
 		dateTimes?: Record<string, DateTimeFieldConfig>;
 		entryFormats: FormEntryFormats;
+		// Locale of the date fields, passed to each date input. Without one, the date input uses the runtime locale.
+		locale?: string | undefined;
 		// The text of the two parts of a money field.
 		moneyParts?: FormFieldsMoneyParts;
 		// The accessible names of the reveal toggle. Required when a field is secret; defaults to Show and Hide.
@@ -276,6 +279,14 @@
 		}));
 	}
 
+	// Whether a field label already names a money part as a whole word, such as "VAT Amount" naming the amount part.
+	// The part label then draws screen-reader only, so the input keeps its label without repeating the word under the legend.
+	function namesPartAsWord(labelText: string, part: string): boolean {
+		if (part.trim() === '') return false;
+		const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu').test(labelText);
+	}
+
 	// The header of each column is the form's own label for the column's path, such as expenses.amount.
 	function columnLabelsOf(key: string, columns: readonly LineItemColumn[]): Record<string, string> {
 		return Object.fromEntries(
@@ -317,6 +328,7 @@
 	{@const dateTime = dateTimes[key]}
 	{#if kind === 'money'}
 		{@const preview = moneyPreviewOf(values[key], entryFormats.money)}
+		{@const amountLabelRedundant = namesPartAsWord(label, moneyParts.amount)}
 		<FieldSet data-invalid={invalid}>
 			<FieldLegend variant="label">{label}</FieldLegend>
 			{#if hasHint}
@@ -324,7 +336,7 @@
 			{/if}
 			<div class="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-3">
 				<Field>
-					<FieldLabel for={id}>{moneyParts.amount}</FieldLabel>
+					<FieldLabel for={id} class={amountLabelRedundant ? 'sr-only' : ''}>{moneyParts.amount}</FieldLabel>
 					<Input
 						{id}
 						inputmode="decimal"
@@ -443,6 +455,7 @@
 		<DateInput
 			{id}
 			{label}
+			{locale}
 			value={textValueOf(values[key])}
 			onValueChange={(iso) => setText(key, iso)}
 			ariaInvalid={invalid}

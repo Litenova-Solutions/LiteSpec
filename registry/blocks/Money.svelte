@@ -42,7 +42,7 @@
 {:else}
 	<span
 		class={cn(
-			'whitespace-nowrap tabular-nums',
+			'tabular-nums sm:whitespace-nowrap',
 			align === 'start' ? 'text-start' : 'text-end',
 			emphasis === 'total' && 'font-semibold',
 			tone === 'negative' && 'text-destructive',

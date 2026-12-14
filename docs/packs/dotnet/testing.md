@@ -58,6 +58,10 @@ A .NET consumer proves its stored documents still read by keeping one snapshot p
 
 In Claimwick, the harness holds one submitted expense and one payout outbox envelope. After the team changes how the expense stores its amount, the check run prints a failed line for the earlier release, and `litespec verify persistence-compat` reports the snapshot as incompatible until the team adds the converter that reads the earlier shape. The harness prints only the JSON lines, one object per line, such as `{"file": ".litespec/proof/persistence-snapshots/v1/expense.json", "status": "ok", "message": ""}`. It serializes through the product serializer, not a test copy, and it holds one canonical instance of each stored document, so a passing check proves the current code reads what the earlier release stored.
 
+### Synced Calculation Examples and Aggregate Transitions
+
+A calculation scenario table and an aggregate transition table reach their xUnit tests directly from the records through `litespec sync`. Declaring a `calculation-examples` sync target aimed at a test project emits `<Module>CalculationExamples.generated.cs` with one strongly typed row record and `TheoryData` factory per scenario carrying `examples`, rendering numeric money outputs as exact `decimal` literals so tests bind `[MemberData]` straight to the specification rather than copying expected values by hand. Declaring an `aggregate-transitions` sync target emits `<Module>AggregateTransitions.generated.cs` with `States`, `AllowedTransitions()`, `DisallowedTransitions()`, and `IsAllowed(...)` per stateful aggregate so model-based lifecycle tests stay locked to the aggregate record.
+
 ## Standards
 
 None.

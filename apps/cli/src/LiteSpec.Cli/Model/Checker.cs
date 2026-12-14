@@ -96,6 +96,7 @@ static partial class Checker
         Implementation(ProofChecks.RunStepUnimplemented),
         Proof(ProofChecks.RunUnverified),
         Proof(ProofChecks.RunProofInvalid),
+        Proof(WithheldProofChecks.Run),
         Implementation(RefusalOwnershipChecks.Run),
         Any(RefusalPlacementChecks.Run),
         Any(ResultScenarioChecks.Run),

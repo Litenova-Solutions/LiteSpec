@@ -98,6 +98,11 @@ internal static class AdversarialRunner
         ProbeSignInCache cache,
         ConcurrentDictionary<string, string> failedPersons)
     {
+        if (probe.Steps.Count > 1)
+        {
+            return RunMultiStepProbe(config, baseUrl, probe, raceOwners, cache, failedPersons);
+        }
+
         var findings = new List<Finding>();
 
         if (!RunAccess(config, baseUrl, cache, failedPersons, findings, probe))
@@ -115,11 +120,452 @@ internal static class AdversarialRunner
         return findings;
     }
 
-    /// <summary>Whether a probe can run beside sibling read probes: a read method outside the auth paths.</summary>
+    /// <summary>Runs the three matrices of one multi-step probe: each replay runs the setup steps cleanly, then applies its matrix to the final step with the saved values.</summary>
+    /// <param name="config">The consumer configuration holding the verify block.</param>
+    /// <param name="baseUrl">The API host address.</param>
+    /// <param name="probe">The multi-step probe to replay.</param>
+    /// <param name="raceOwners">The use-case ids whose command carries key or state idempotency.</param>
+    /// <param name="cache">The sign-in snapshots shared by the replays of this run.</param>
+    /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
+    /// <returns>The findings of this probe.</returns>
+    private static List<Finding> RunMultiStepProbe(
+        ConsumerConfig config,
+        string baseUrl,
+        ProbeCase probe,
+        IReadOnlySet<string> raceOwners,
+        ProbeSignInCache cache,
+        ConcurrentDictionary<string, string> failedPersons)
+    {
+        var findings = new List<Finding>();
+
+        if (!RunMultiAccess(config, baseUrl, cache, failedPersons, findings, probe))
+        {
+            return findings;
+        }
+
+        if (!RunMultiRace(config, baseUrl, failedPersons, findings, probe, raceOwners, cache))
+        {
+            return findings;
+        }
+
+        RunMultiInput(config, baseUrl, cache, failedPersons, findings, probe);
+
+        return findings;
+    }
+
+    /// <summary>Replays the setup steps of one multi-step probe on one session per step caller, capturing the saved values.</summary>
+    /// <param name="config">The consumer configuration holding the verify block.</param>
+    /// <param name="baseUrl">The API host address.</param>
+    /// <param name="cache">The sign-in snapshots shared by this run.</param>
+    /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
+    /// <param name="findings">The findings of this probe so far.</param>
+    /// <param name="probe">The multi-step probe whose setup steps replay.</param>
+    /// <param name="sessions">The setup sessions by caller key; the caller disposes them when the replayed final step is done.</param>
+    /// <returns>The values for the final step, or null when a setup step failed and the replay stops.</returns>
+    private static Dictionary<string, string>? ReplaySetup(
+        ConsumerConfig config,
+        string baseUrl,
+        ProbeSignInCache cache,
+        ConcurrentDictionary<string, string> failedPersons,
+        List<Finding> findings,
+        ProbeCase probe,
+        out Dictionary<string, ProbeSession> sessions)
+    {
+        sessions = new Dictionary<string, ProbeSession>(StringComparer.Ordinal);
+        Dictionary<string, string> values;
+
+        try
+        {
+            values = new Dictionary<string, string>(VerifyValues.Of(config, baseUrl), StringComparer.Ordinal);
+        }
+        catch (ProbeUnreachableException exception)
+        {
+            findings.Add(Unreachable(probe, exception));
+            return null;
+        }
+
+        for (var index = 0; index < probe.Steps.Count - 1; index++)
+        {
+            var step = probe.Steps[index];
+            var stepNumber = index + 1;
+            var key = step.As ?? string.Empty;
+
+            if (!sessions.TryGetValue(key, out var session))
+            {
+                if (SessionFor(config, baseUrl, cache, failedPersons, findings, probe, step.As) is not { } signedIn)
+                {
+                    return null;
+                }
+
+                session = signedIn;
+                sessions[key] = session;
+            }
+
+            var request = ResolvedProbeRequest.From(step, values, ShortNameOf(step.As));
+
+            int status;
+            string body;
+
+            try
+            {
+                (status, body) = session.Send(request);
+            }
+            catch (ProbeUnreachableException exception)
+            {
+                findings.Add(Unreachable(probe, exception));
+                return null;
+            }
+
+            var failures = ProbeEvaluation.EvaluateStep(probe.ScenarioId, step, status, body);
+
+            if (failures.Count > 0)
+            {
+                foreach (var failure in failures)
+                {
+                    findings.Add(new Finding("probe-failed", $"Step {stepNumber}: {failure}", probe.File, probe.Line, probe.ScenarioId));
+                }
+
+                return null;
+            }
+
+            ProbeEvaluation.ExtractSavedValues(step, body, out var extracted, out var error);
+
+            if (error is not null)
+            {
+                findings.Add(new Finding(
+                    "probe-failed",
+                    $"Probe '{probe.ScenarioId}' step {stepNumber} could not save a value: {error}",
+                    probe.File,
+                    probe.Line,
+                    probe.ScenarioId));
+                return null;
+            }
+
+            foreach (var (name, value) in extracted)
+            {
+                values[name] = value;
+            }
+        }
+
+        return values;
+    }
+
+    /// <summary>Disposes every setup session of one replay.</summary>
+    /// <param name="sessions">The setup sessions by caller key.</param>
+    private static void DisposeSessions(Dictionary<string, ProbeSession> sessions)
+    {
+        foreach (var session in sessions.Values)
+        {
+            session.Dispose();
+        }
+    }
+
+    /// <summary>Replays the final step of one multi-step probe with no session when it names a caller and expects success.</summary>
+    /// <param name="config">The consumer configuration holding the verify block.</param>
+    /// <param name="baseUrl">The API host address.</param>
+    /// <param name="cache">The sign-in snapshots shared by this run.</param>
+    /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
+    /// <param name="findings">The findings of this probe so far.</param>
+    /// <param name="probe">The multi-step probe to replay.</param>
+    /// <returns>False when the replay cannot continue, so the caller skips the later matrices of this probe.</returns>
+    private static bool RunMultiAccess(
+        ConsumerConfig config,
+        string baseUrl,
+        ProbeSignInCache cache,
+        ConcurrentDictionary<string, string> failedPersons,
+        List<Finding> findings,
+        ProbeCase probe)
+    {
+        var final = probe.Steps[^1];
+
+        if (final.As is not { Length: > 0 } person || final.Status is < 200 or > 299)
+        {
+            return true;
+        }
+
+        var values = ReplaySetup(config, baseUrl, cache, failedPersons, findings, probe, out var sessions);
+
+        try
+        {
+            if (values is null)
+            {
+                return false;
+            }
+
+            if (SessionFor(config, baseUrl, cache, failedPersons, findings, probe, null) is not { } anonymous)
+            {
+                return true;
+            }
+
+            using (anonymous)
+            {
+                var request = ResolvedProbeRequest.From(final, values, ShortNameOf(person));
+
+                int status;
+
+                try
+                {
+                    (status, _) = anonymous.Send(request);
+                }
+                catch (ProbeUnreachableException exception)
+                {
+                    findings.Add(Unreachable(probe, exception));
+                    return false;
+                }
+
+                if (status is >= 200 and <= 299)
+                {
+                    findings.Add(new Finding(
+                        "access-limit-failed",
+                        $"Probe '{probe.ScenarioId}' expects {final.Status} as {person} and answers {status} with no session; an anonymous caller reaches the use case.",
+                        probe.File,
+                        probe.Line,
+                        probe.ScenarioId));
+                }
+            }
+
+            return true;
+        }
+        finally
+        {
+            DisposeSessions(sessions);
+        }
+    }
+
+    /// <summary>Sends the final step of one multi-step probe five times at once when its command carries idempotency.</summary>
+    /// <param name="config">The consumer configuration holding the verify block.</param>
+    /// <param name="baseUrl">The API host address.</param>
+    /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
+    /// <param name="findings">The findings of this probe so far.</param>
+    /// <param name="probe">The multi-step probe to replay.</param>
+    /// <param name="raceOwners">The use-case ids whose command carries key or state idempotency.</param>
+    /// <param name="cache">The sign-in snapshots shared by this run.</param>
+    /// <returns>False when the host could not be reached, so the caller skips the input matrix of this probe.</returns>
+    private static bool RunMultiRace(
+        ConsumerConfig config,
+        string baseUrl,
+        ConcurrentDictionary<string, string> failedPersons,
+        List<Finding> findings,
+        ProbeCase probe,
+        IReadOnlySet<string> raceOwners,
+        ProbeSignInCache cache)
+    {
+        var final = probe.Steps[^1];
+
+        if (!raceOwners.Contains(probe.OwnerId) || ProbeSession.IsReadMethod(final.Method))
+        {
+            return true;
+        }
+
+        var values = ReplaySetup(config, baseUrl, cache, failedPersons, findings, probe, out var sessions);
+
+        try
+        {
+            if (values is null)
+            {
+                return false;
+            }
+
+            var reuseSetup = sessions.TryGetValue(final.As ?? string.Empty, out var setupSession);
+            var session = reuseSetup
+                ? setupSession!
+                : FreshSession(config, baseUrl, failedPersons, findings, probe, final.As);
+
+            if (session is null)
+            {
+                return true;
+            }
+
+            try
+            {
+                var request = ResolvedProbeRequest.From(final, values, ShortNameOf(final.As));
+                var outcomes = new (bool Reached, int Status, string Body)[RaceRepeatCount];
+
+                Parallel.For(0, RaceRepeatCount, index =>
+                {
+                    try
+                    {
+                        var answered = session.Send(request);
+                        outcomes[index] = (true, answered.Status, answered.Body);
+                    }
+                    catch (ProbeUnreachableException)
+                    {
+                        outcomes[index] = (false, 0, string.Empty);
+                    }
+                });
+
+                if (outcomes.Any(outcome => !outcome.Reached))
+                {
+                    findings.Add(new Finding(
+                        "probe-unreachable",
+                        $"Probe '{probe.ScenarioId}' could not reach the host for the parallel repeat.",
+                        probe.File,
+                        probe.Line,
+                        probe.ScenarioId));
+                    return false;
+                }
+
+                var failedRepeat = outcomes.FirstOrDefault(outcome => outcome.Status is >= 500 and <= 599);
+
+                if (failedRepeat != default)
+                {
+                    findings.Add(new Finding(
+                        "idempotency-failed",
+                        $"Probe '{probe.ScenarioId}' answered {failedRepeat.Status} to one of five parallel requests; an idempotent command returns the first result instead.",
+                        probe.File,
+                        probe.Line,
+                        probe.ScenarioId));
+                    return true;
+                }
+
+                var bodies = outcomes
+                    .Where(outcome => outcome.Status is >= 200 and <= 299)
+                    .Select(outcome => outcome.Body)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+
+                if (bodies.Count > 1)
+                {
+                    findings.Add(new Finding(
+                        "idempotency-failed",
+                        $"Probe '{probe.ScenarioId}' answered five parallel requests with {bodies.Count} different success bodies; an idempotent command returns one result.",
+                        probe.File,
+                        probe.Line,
+                        probe.ScenarioId));
+                }
+
+                return true;
+            }
+            finally
+            {
+                if (!reuseSetup)
+                {
+                    session.Dispose();
+                }
+            }
+        }
+        finally
+        {
+            DisposeSessions(sessions);
+        }
+    }
+
+    /// <summary>Replays the final step of one multi-step probe with each input variant when its body is a JSON object.</summary>
+    /// <param name="config">The consumer configuration holding the verify block.</param>
+    /// <param name="baseUrl">The API host address.</param>
+    /// <param name="cache">The sign-in snapshots shared by this run.</param>
+    /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
+    /// <param name="findings">The findings of this probe so far.</param>
+    /// <param name="probe">The multi-step probe to replay.</param>
+    private static void RunMultiInput(
+        ConsumerConfig config,
+        string baseUrl,
+        ProbeSignInCache cache,
+        ConcurrentDictionary<string, string> failedPersons,
+        List<Finding> findings,
+        ProbeCase probe)
+    {
+        var final = probe.Steps[^1];
+
+        if (final.Body is null)
+        {
+            return;
+        }
+
+        // The variants depend on the values this replay saves, so each variant replays the setup
+        // steps fresh and builds its variants from the body resolved with those values.
+        var variantIndex = 0;
+
+        while (true)
+        {
+            var values = ReplaySetup(config, baseUrl, cache, failedPersons, findings, probe, out var sessions);
+
+            try
+            {
+                if (values is null)
+                {
+                    return;
+                }
+
+                if (ResolvedProbeRequest.ResolveBody(final.Body, values, ShortNameOf(final.As)) is not { } resolved
+                    || JsonNode.Parse(resolved) is not { } body)
+                {
+                    return;
+                }
+
+                var variants = AdversarialVariants.Build(body);
+
+                if (variantIndex >= variants.Count)
+                {
+                    return;
+                }
+
+                var (label, bodyJson) = variants[variantIndex];
+                variantIndex++;
+                var template = ResolvedProbeRequest.From(final, values, ShortNameOf(final.As));
+                var reuseSetup = sessions.TryGetValue(final.As ?? string.Empty, out var setupSession);
+                var session = reuseSetup
+                    ? setupSession!
+                    : SessionFor(config, baseUrl, cache, failedPersons, findings, probe, final.As);
+
+                if (session is null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    int status;
+
+                    try
+                    {
+                        (status, _) = session.Send(new ResolvedProbeRequest(template.Method, template.Path, bodyJson));
+                    }
+                    catch (ProbeUnreachableException exception)
+                    {
+                        findings.Add(Unreachable(probe, exception));
+                        return;
+                    }
+
+                    if (status is >= 500 and <= 599)
+                    {
+                        findings.Add(new Finding(
+                            "input-handling-failed",
+                            $"Probe '{probe.ScenarioId}' variant '{label}' answered {status}; the product must validate the input.",
+                            probe.File,
+                            probe.Line,
+                            probe.ScenarioId));
+                    }
+                    else if (status is >= 200 and <= 299)
+                    {
+                        findings.Add(new Finding(
+                            "input-validation-failed",
+                            $"Probe '{probe.ScenarioId}' variant '{label}' succeeds with the wrong type; the product must refuse it.",
+                            probe.File,
+                            probe.Line,
+                            probe.ScenarioId));
+                    }
+                }
+                finally
+                {
+                    if (!reuseSetup)
+                    {
+                        session.Dispose();
+                    }
+                }
+            }
+            finally
+            {
+                DisposeSessions(sessions);
+            }
+        }
+    }
+
+    /// <summary>Whether a probe can run beside sibling read probes: a single-step read method outside the auth paths.</summary>
     /// <param name="probe">The probe to classify.</param>
-    /// <returns>True for a GET, HEAD or OPTIONS probe whose path targets no auth endpoint.</returns>
+    /// <returns>True for a single-step GET, HEAD or OPTIONS probe whose path targets no auth endpoint.</returns>
     private static bool IsReadProbe(ProbeCase probe) =>
-        !ProbeSession.IsAuthPath(probe.Path) && ProbeSession.IsReadMethod(probe.Method);
+        probe.Steps.Count == 1 && !ProbeSession.IsAuthPath(probe.Path) && ProbeSession.IsReadMethod(probe.Method);
 
     /// <summary>Replays one probe with no session when it names a caller and expects success.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>

@@ -14,26 +14,97 @@ internal static class ProbeEvaluation
     /// <param name="actualStatus">The HTTP status the host answered.</param>
     /// <param name="bodyText">The response body text.</param>
     /// <returns>One message per failed expectation, empty when the probe passes.</returns>
-    public static IReadOnlyList<string> Evaluate(ProbeCase probe, int actualStatus, string bodyText)
-    {
-        var failures = new List<string>();
+    public static IReadOnlyList<string> Evaluate(ProbeCase probe, int actualStatus, string bodyText) =>
+        EvaluateExpectation(probe.ScenarioId, probe.Status, probe.Refusal, probe.Fields, actualStatus, bodyText);
 
-        if (actualStatus != probe.Status)
+    /// <summary>Evaluates one probe step response against the step expectation.</summary>
+    /// <param name="scenarioId">The scenario identifier the step belongs to.</param>
+    /// <param name="step">The step holding the expectation.</param>
+    /// <param name="actualStatus">The HTTP status the host answered.</param>
+    /// <param name="bodyText">The response body text.</param>
+    /// <returns>One message per failed expectation, empty when the step passes.</returns>
+    public static IReadOnlyList<string> EvaluateStep(string scenarioId, ProbeStep step, int actualStatus, string bodyText) =>
+        EvaluateExpectation(scenarioId, step.Status, step.Refusal, step.Fields, actualStatus, bodyText);
+
+    /// <summary>Captures the values one step saves from its response body.</summary>
+    /// <param name="step">The step holding the save pointers.</param>
+    /// <param name="bodyText">The response body text.</param>
+    /// <param name="extracted">The captured values by placeholder name, empty when the step saves none.</param>
+    /// <param name="error">The failure naming the missing pointer, or null when every saved value was captured.</param>
+    public static void ExtractSavedValues(ProbeStep step, string bodyText, out Dictionary<string, string> extracted, out string? error)
+    {
+        extracted = new Dictionary<string, string>(StringComparer.Ordinal);
+        error = null;
+
+        if (step.Save.Count == 0)
         {
-            failures.Add($"Probe '{probe.ScenarioId}' expected status {probe.Status} but the host answered {actualStatus}.");
+            return;
         }
 
         var body = ParseBody(bodyText);
 
-        if (probe.Refusal is { Length: > 0 } refusal)
+        foreach (var (name, pointer) in step.Save)
+        {
+            var value = ResolvePointer(body, pointer);
+
+            if (value is null)
+            {
+                extracted = [];
+                error = $"save '{name}' names JSON Pointer '{pointer}' but the response body holds no such path.";
+                return;
+            }
+
+            if (value is JsonValue scalar && scalar.TryGetValue<string>(out var text) && text is not null)
+            {
+                extracted[name] = text;
+            }
+            else if (value is JsonValue)
+            {
+                extracted[name] = value.ToJsonString();
+            }
+            else
+            {
+                extracted = [];
+                error = $"save '{name}' names JSON Pointer '{pointer}' but the response value is not a string, number or boolean.";
+                return;
+            }
+        }
+    }
+
+    /// <summary>Evaluates one expectation: the status, the refusal and the field checks of one step.</summary>
+    /// <param name="scenarioId">The scenario identifier the expectation belongs to.</param>
+    /// <param name="expectedStatus">The expected HTTP status code.</param>
+    /// <param name="expectedRefusal">The expected problem code, or null for none.</param>
+    /// <param name="fields">The field checks in declaration order.</param>
+    /// <param name="actualStatus">The HTTP status the host answered.</param>
+    /// <param name="bodyText">The response body text.</param>
+    /// <returns>One message per failed expectation, empty when the expectation passes.</returns>
+    private static List<string> EvaluateExpectation(
+        string scenarioId,
+        int expectedStatus,
+        string? expectedRefusal,
+        IReadOnlyList<ProbeFieldCheck> fields,
+        int actualStatus,
+        string bodyText)
+    {
+        var failures = new List<string>();
+
+        if (actualStatus != expectedStatus)
+        {
+            failures.Add($"Probe '{scenarioId}' expected status {expectedStatus} but the host answered {actualStatus}.");
+        }
+
+        var body = ParseBody(bodyText);
+
+        if (expectedRefusal is { Length: > 0 } refusal)
         {
             if (!MatchesRefusal(body, refusal))
             {
-                failures.Add(RefusalMessage(probe, bodyText, body, refusal));
+                failures.Add(RefusalMessage(scenarioId, bodyText, body, refusal));
             }
         }
 
-        foreach (var field in probe.Fields)
+        foreach (var field in fields)
         {
             var actual = ResolvePointer(body, field.Path);
 
@@ -43,11 +114,11 @@ internal static class ProbeEvaluation
 
                 if (present && !exists)
                 {
-                    failures.Add($"Probe '{probe.ScenarioId}' expected '{field.Path}' to exist but the response holds no such path.");
+                    failures.Add($"Probe '{scenarioId}' expected '{field.Path}' to exist but the response holds no such path.");
                 }
                 else if (!present && exists)
                 {
-                    failures.Add($"Probe '{probe.ScenarioId}' expected '{field.Path}' to be absent but the response holds a value.");
+                    failures.Add($"Probe '{scenarioId}' expected '{field.Path}' to be absent but the response holds a value.");
                 }
 
                 continue;
@@ -59,15 +130,15 @@ internal static class ProbeEvaluation
 
                 if (actual is null && field.Expected is not null)
                 {
-                    failures.Add($"Probe '{probe.ScenarioId}' expected '{field.Path}' to equal {wanted} but the response holds no such path.");
+                    failures.Add($"Probe '{scenarioId}' expected '{field.Path}' to equal {wanted} but the response holds no such path.");
                 }
                 else if (actual is null && field.Expected is null)
                 {
-                    failures.Add($"Probe '{probe.ScenarioId}' expected '{field.Path}' to equal null but the response holds no such path.");
+                    failures.Add($"Probe '{scenarioId}' expected '{field.Path}' to equal null but the response holds no such path.");
                 }
                 else if (actual is not null && !MatchesValue(field.Expected, actual))
                 {
-                    failures.Add($"Probe '{probe.ScenarioId}' expected '{field.Path}' to equal {wanted} but the host answered {actual.ToJsonString()}.");
+                    failures.Add($"Probe '{scenarioId}' expected '{field.Path}' to equal {wanted} but the host answered {actual.ToJsonString()}.");
                 }
             }
         }
@@ -166,23 +237,23 @@ internal static class ProbeEvaluation
     }
 
     /// <summary>The refusal failure message with the actual code or type when the body names one.</summary>
-    /// <param name="probe">The probe holding the expectation.</param>
+    /// <param name="scenarioId">The scenario identifier the expectation belongs to.</param>
     /// <param name="bodyText">The raw response body text.</param>
     /// <param name="body">The parsed response body, or null.</param>
     /// <param name="refusal">The expected code.</param>
     /// <returns>The failure message.</returns>
-    private static string RefusalMessage(ProbeCase probe, string bodyText, JsonNode? body, string refusal)
+    private static string RefusalMessage(string scenarioId, string bodyText, JsonNode? body, string refusal)
     {
         if (body is JsonObject obj)
         {
             if (obj["code"] is JsonValue code && code.TryGetValue<string>(out var codeText) && codeText is not null)
             {
-                return $"Probe '{probe.ScenarioId}' expected refusal '{refusal}' but the host answered code '{codeText}'.";
+                return $"Probe '{scenarioId}' expected refusal '{refusal}' but the host answered code '{codeText}'.";
             }
 
             if (obj["type"] is JsonValue type && type.TryGetValue<string>(out var typeText) && typeText is not null)
             {
-                return $"Probe '{probe.ScenarioId}' expected refusal '{refusal}' but the host answered type '{typeText}'.";
+                return $"Probe '{scenarioId}' expected refusal '{refusal}' but the host answered type '{typeText}'.";
             }
         }
 
@@ -194,8 +265,8 @@ internal static class ProbeEvaluation
         }
 
         return shown.Length == 0
-            ? $"Probe '{probe.ScenarioId}' expected refusal '{refusal}' but the response holds no body."
-            : $"Probe '{probe.ScenarioId}' expected refusal '{refusal}' but the response holds {shown}.";
+            ? $"Probe '{scenarioId}' expected refusal '{refusal}' but the response holds no body."
+            : $"Probe '{scenarioId}' expected refusal '{refusal}' but the response holds {shown}.";
     }
 
     /// <summary>Whether the actual value matches the expected value, by number and by text.</summary>

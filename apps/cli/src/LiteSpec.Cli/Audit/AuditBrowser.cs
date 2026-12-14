@@ -31,14 +31,14 @@ static class AuditBrowser
     /// <summary>Maximum number of dialog triggers exercised per page during the interactive overlay check.</summary>
     const int MaxOverlayTriggersPerPage = 5;
 
-    /// <summary>How long one protocol command may take to answer: fifteen seconds.</summary>
-    static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(15);
+    /// <summary>How long one protocol command may take to answer: thirty seconds.</summary>
+    static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>How long a page may take to load and settle: fifteen seconds.</summary>
     static readonly TimeSpan SettleTimeout = TimeSpan.FromSeconds(15);
 
-    /// <summary>The quiet network window after the load event: half a second without a request.</summary>
-    static readonly TimeSpan QuietWait = TimeSpan.FromMilliseconds(500);
+    /// <summary>The quiet network window after the load event: 150 ms without a request before document settle.</summary>
+    static readonly TimeSpan QuietWait = TimeSpan.FromMilliseconds(150);
 
     /// <summary>Runs the audit script over every route, state, width and scheme in a bounded parallel pool, screenshotting each page.</summary>
     /// <param name="options">The parsed audit options.</param>
@@ -1327,6 +1327,7 @@ static class AuditBrowser
               const quietFor = 250;
               const cap = 10000;
               const fontsCap = 1000;
+              const busyCap = 2500;
               const started = Date.now();
               let last = Date.now();
               let frames = 0;
@@ -1342,10 +1343,12 @@ static class AuditBrowser
               const frame = () => { frames++; rafId = requestAnimationFrame(frame); };
               rafId = requestAnimationFrame(frame);
               const tick = () => {
+                const elapsed = Date.now() - started;
                 const busy = document.querySelectorAll('[aria-busy="true"]').length;
-                const fontsSettled = fontsReady || Date.now() - started >= fontsCap;
-                const quiet = document.readyState === 'complete' && fontsSettled && busy === 0 && frames >= 2 && Date.now() - last >= quietFor;
-                if (quiet || Date.now() - started >= cap) {
+                const busySettled = busy === 0 || elapsed >= busyCap;
+                const fontsSettled = fontsReady || elapsed >= fontsCap;
+                const quiet = document.readyState === 'complete' && fontsSettled && busySettled && frames >= 2 && Date.now() - last >= quietFor;
+                if (quiet || elapsed >= cap) {
                   observer.disconnect();
                   cancelAnimationFrame(rafId);
                   resolve(true);

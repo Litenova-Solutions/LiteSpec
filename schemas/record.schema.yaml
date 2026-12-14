@@ -2933,15 +2933,27 @@ $defs:
       probe:
         $ref: '#/$defs/scenarioProbe'
   scenarioProbe:
-    description: "The black-box probe of the scenario: who calls, what request is sent and what response is expected."
+    description: "The black-box probe of the scenario: who calls, then either one request with its expected response or a steps list of requests that run in order on one session per caller."
     type: object
     additionalProperties: false
-    required:
-    - request
-    - expect
+    oneOf:
+    - required:
+      - request
+      - expect
+      not:
+        required:
+        - steps
+    - required:
+      - steps
+      not:
+        anyOf:
+        - required:
+          - request
+        - required:
+          - expect
     properties:
       as:
-        description: The cast person id that calls, such as person/ava. Omitted means anonymous.
+        description: The cast person id that calls, such as person/ava. Omitted means anonymous. A step may override it with its own as.
         $ref: '#/$defs/personId'
         x-reads-as: is probed as
         x-read-back-as: calls the probe of
@@ -2949,6 +2961,35 @@ $defs:
         $ref: '#/$defs/scenarioProbeRequest'
       expect:
         $ref: '#/$defs/scenarioProbeExpect'
+      steps:
+        description: The probe requests in run order. Each step runs on the session of its caller and may save response values for later steps.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/scenarioProbeStep'
+  scenarioProbeStep:
+    description: "One request of a multi-step probe: the caller, the request sent, the expected response, and the values saved from the response body for later steps."
+    type: object
+    additionalProperties: false
+    required:
+    - request
+    - expect
+    properties:
+      as:
+        description: The cast person id that calls this step, such as person/ava. Omitted inherits the probe as, and omitted at both levels means anonymous.
+        $ref: '#/$defs/personId'
+        x-reads-as: is probed as
+        x-read-back-as: calls the probe of
+      request:
+        $ref: '#/$defs/scenarioProbeRequest'
+      expect:
+        $ref: '#/$defs/scenarioProbeExpect'
+      save:
+        description: Values to capture from this step response body for later steps, each placeholder name mapped to a JSON Pointer such as /loanId.
+        type: object
+        additionalProperties:
+          type: string
+          pattern: '^/'
   scenarioProbeRequest:
     description: The HTTP request the probe sends to the running product.
     type: object

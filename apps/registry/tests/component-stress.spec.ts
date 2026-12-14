@@ -3982,7 +3982,7 @@ test.describe("configurable option interaction contracts", () => {
     await expect(ready.getByText("Unmatched items in more than one currency.", { exact: true }), "reconciliation-mixed-difference-not-drawn").toBeVisible();
     const sixty = page.locator("section").filter({ has: page.getByRole("heading", { name: "Sixty lines", exact: true }) });
     await expect(sixty.getByText("60 lines unmatched", { exact: true }), "reconciliation-sixty-count-wrong").toBeVisible();
-    await expect(sixty.getByText("EUR 3230.00", { exact: true }), "reconciliation-difference-not-exact").toBeVisible();
+    await expect(sixty.getByText("EUR 3,230.00", { exact: true }), "reconciliation-difference-not-exact").toBeVisible();
     await expectNoHorizontalOverflow(page, "litespec-reconciliation-matcher at 390 px");
     await expectNoBlockingViolations(page, "litespec-reconciliation-matcher at 390 px");
     expectNoCollectedErrors(collected, "litespec-reconciliation-matcher difference");
@@ -4712,7 +4712,7 @@ test.describe("configurable option interaction contracts", () => {
       viewport: VIEWPORTS[2],
     });
     await expect(page.getByText("EUR 48.90", { exact: true }).first(), "money-amount-not-formatted").toBeVisible();
-    await expect(page.getByText("JPY 1200", { exact: true }).first(), "money-zero-decimals-not-formatted").toBeVisible();
+    await expect(page.getByText("JPY 1,200", { exact: true }).first(), "money-zero-decimals-not-formatted").toBeVisible();
     const redNegative = page.getByText("USD \u221212.50", { exact: true }).first();
     const plainNegative = page.getByText("USD -12.50", { exact: true }).first();
     await expect(redNegative, "money-true-minus-missing").toBeVisible();

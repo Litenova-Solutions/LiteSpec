@@ -447,6 +447,7 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `exercises` | scenario | rule | exercises | is exercised by |
 | `competesWith` | scenario | use case | competes with | is competed with by |
 | `probe.as` | scenario | person | is probed as | calls the probe of |
+| `probe.steps.as` | scenario | person | is probed as | calls the probe of |
 | `dependsOn` | module | module | depends on | is depended on by |
 | `transitions.movedBy` | aggregate | use case, job | is moved by | moves |
 | `dataClasses.basedOn` | aggregate | constraint, requirement, decision | rests on | is the basis for |

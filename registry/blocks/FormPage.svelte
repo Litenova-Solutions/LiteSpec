@@ -64,6 +64,7 @@
 	let {
 		contract,
 		entryFormats,
+		locale = undefined,
 		labels,
 		values = $bindable({}),
 		commandId = $bindable(undefined),
@@ -87,6 +88,8 @@
 	}: {
 		contract: FormContract;
 		entryFormats: FormEntryFormats;
+		// Locale of the date fields, passed to the form fields. Without one, each date input uses the runtime locale.
+		locale?: string | undefined;
 		labels: FormPageLabels;
 		values?: FormValues;
 		// The submitted command whose fields the page draws and carries as data-command.
@@ -264,6 +267,7 @@
 							{lineItems}
 							{dateTimes}
 							{entryFormats}
+							{locale}
 							moneyParts={labels.moneyParts}
 							disabled={locked}
 						/>

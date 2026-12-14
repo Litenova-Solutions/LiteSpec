@@ -1,0 +1,424 @@
+using System.Text.Json;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Model;
+
+namespace LiteSpec.Cli.Sync;
+
+/// <summary>
+///     Renders the aggregate transition matrices the records declare: for every stateful
+///     aggregate, the strongly typed xUnit <c>TheoryData</c> rows of its allowed and
+///     disallowed transitions, the declared state codes, and an <c>IsAllowed</c> check, so
+///     model based transition tests stay locked to the aggregate record.
+/// </summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+static class AggregateTransitionsRenderer
+{
+    /// <summary>One transition row of a matrix: its source state code, its target state code, and the trigger that moves it.</summary>
+    /// <param name="From">The source state code, or the creation marker <c>-</c>.</param>
+    /// <param name="To">The target state code, or empty on a disallowed row that forbids a trigger from a state.</param>
+    /// <param name="MovedBy">The trigger identifier, or empty when the transition names none.</param>
+    public sealed record Row(string From, string To, string MovedBy);
+
+    /// <summary>The transition matrix of one aggregate: its declared states and its allowed and disallowed rows.</summary>
+    /// <param name="Name">The aggregate name in kebab-case, the name segment of its record identifier, such as loan.</param>
+    /// <param name="States">Every declared state code in kebab-case, deduplicated in declaration order.</param>
+    /// <param name="Allowed">Every declared transition, in declaration order.</param>
+    /// <param name="Disallowed">Every state and trigger combination no declared transition allows.</param>
+    public sealed record Matrix(
+        string Name,
+        IReadOnlyList<string> States,
+        IReadOnlyList<Row> Allowed,
+        IReadOnlyList<Row> Disallowed);
+
+    /// <summary>
+    ///     The declared state codes of an aggregate: every state name in kebab-case,
+    ///     deduplicated in declaration order. A name with no usable code drops out.
+    /// </summary>
+    /// <param name="stateNames">The declared state names, such as Active or in-progress.</param>
+    /// <returns>The state codes in declaration order, one per code.</returns>
+    public static IReadOnlyList<string> StatesOf(IReadOnlyList<string> stateNames)
+    {
+        var states = new List<string>();
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var name in stateNames)
+        {
+            var code = Naming.Kebab(name.Trim());
+
+            if (code.Length > 0 && taken.Add(code))
+            {
+                states.Add(code);
+            }
+        }
+
+        return states;
+    }
+
+    /// <summary>
+    ///     The allowed rows of an aggregate: every declared transition with its state codes
+    ///     in kebab-case, the creation marker <c>-</c> preserved, and its trigger as
+    ///     declared, empty when the transition names none.
+    /// </summary>
+    /// <param name="transitions">The transitions the aggregate declares.</param>
+    /// <returns>The allowed rows in declaration order.</returns>
+    public static IReadOnlyList<Row> AllowedOf(IReadOnlyList<TransitionFact> transitions) =>
+        transitions
+            .Select(transition => new Row(
+                CodeOf(transition.From, creation: true),
+                CodeOf(transition.To, creation: false),
+                transition.MovedBy.Trim()))
+            .ToList();
+
+    /// <summary>
+    ///     The state code of one declared state text: the creation marker stays <c>-</c>,
+    ///     and every other text becomes its kebab-case code, empty when no code survives.
+    /// </summary>
+    /// <param name="text">The declared state text.</param>
+    /// <param name="creation">True for a transition source, where <c>-</c> marks creation.</param>
+    /// <returns>The state code.</returns>
+    private static string CodeOf(string text, bool creation)
+    {
+        var trimmed = text.Trim();
+
+        return creation && trimmed == "-" ? "-" : Naming.Kebab(trimmed);
+    }
+
+    /// <summary>
+    ///     The disallowed rows of an aggregate: the complement of its allowed transitions.
+    ///     For every trigger a transition names from a real state, one row per declared
+    ///     state the trigger does not leave: the row names the state and the trigger and
+    ///     leaves the target empty, because the trigger is refused from that state to
+    ///     every target. For every target a transition reaches without naming a trigger,
+    ///     one row per declared state that does not reach it without a trigger. Creation
+    ///     transitions (<c>from: "-"</c>) never contribute a trigger or a target, so an
+    ///     aggregate whose transitions are creation and self transitions disallows nothing.
+    /// </summary>
+    /// <param name="states">The declared state codes, as <see cref="StatesOf"/> returns them.</param>
+    /// <param name="transitions">The transitions the aggregate declares.</param>
+    /// <returns>The disallowed rows: named trigger rows first, then unnamed target rows.</returns>
+    public static IReadOnlyList<Row> DisallowedOf(IReadOnlyList<string> states, IReadOnlyList<TransitionFact> transitions)
+    {
+        var allowed = AllowedOf(transitions);
+        var rows = new List<Row>();
+
+        foreach (var trigger in DistinctInOrder(
+            allowed.Where(row => row.From != "-" && row.MovedBy.Length > 0).Select(row => row.MovedBy)))
+        {
+            foreach (var state in states)
+            {
+                if (!allowed.Any(row => row.From == state && row.MovedBy == trigger))
+                {
+                    rows.Add(new Row(state, "", trigger));
+                }
+            }
+        }
+
+        foreach (var target in DistinctInOrder(
+            allowed.Where(row => row.From != "-" && row.MovedBy.Length == 0 && row.To.Length > 0).Select(row => row.To)))
+        {
+            foreach (var state in states)
+            {
+                if (!allowed.Any(row => row.From == state && row.To == target && row.MovedBy.Length == 0))
+                {
+                    rows.Add(new Row(state, target, ""));
+                }
+            }
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    ///     The transition matrix of one aggregate: its state codes, its allowed rows, and
+    ///     the disallowed complement of those rows.
+    /// </summary>
+    /// <param name="name">The aggregate name in kebab-case, the name segment of its record identifier, such as loan.</param>
+    /// <param name="stateNames">The declared state names.</param>
+    /// <param name="transitions">The transitions the aggregate declares.</param>
+    /// <returns>The matrix of the aggregate.</returns>
+    public static Matrix MatrixOf(string name, IReadOnlyList<string> stateNames, IReadOnlyList<TransitionFact> transitions)
+    {
+        var states = StatesOf(stateNames);
+
+        return new Matrix(name, states, AllowedOf(transitions), DisallowedOf(states, transitions));
+    }
+
+    /// <summary>The distinct values in first appearance order.</summary>
+    /// <param name="values">The values to deduplicate.</param>
+    /// <returns>The distinct values in the order they first appear.</returns>
+    private static List<string> DistinctInOrder(IEnumerable<string> values)
+    {
+        var distinct = new List<string>();
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var value in values)
+        {
+            if (taken.Add(value))
+            {
+                distinct.Add(value);
+            }
+        }
+
+        return distinct;
+    }
+
+    /// <summary>
+    ///     The declared state names of one aggregate record: the name of every state entry,
+    ///     skipping an entry that names none.
+    /// </summary>
+    /// <param name="entries">The state entries of the record.</param>
+    /// <returns>The declared state names in declaration order.</returns>
+    public static IReadOnlyList<string> StateNamesOf(IReadOnlyList<JsonElement> entries) =>
+        entries
+            .Select(entry => NameOf(entry))
+            .Where(name => name is not null)
+            .Select(name => name!)
+            .ToList();
+
+    /// <summary>Reads the name member of one state entry, or null when it is missing or not a string.</summary>
+    /// <param name="entry">The state entry object.</param>
+    /// <returns>The name text, or null.</returns>
+    private static string? NameOf(JsonElement entry) =>
+        entry.ValueKind == JsonValueKind.Object
+        && entry.TryGetProperty(RecordFields.Name, out var value)
+        && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    /// <summary>
+    ///     Renders one module's transition matrices as C#: a public static class holding
+    ///     one nested public static class per aggregate, each with its declared state
+    ///     codes, its allowed and disallowed <c>TheoryData</c> rows, and an
+    ///     <c>IsAllowed</c> check over the same rows. Every generated member carries a
+    ///     documentation comment, so a consumer with documentation generation and
+    ///     warnings as errors compiles the file without warnings.
+    /// </summary>
+    /// <param name="module">The module name in kebab-case, such as lending.</param>
+    /// <param name="matrices">The stateful aggregates of the module, in file order.</param>
+    /// <param name="namespace">The C# namespace of the synced file.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderDotnet(string module, IReadOnlyList<Matrix> matrices, string @namespace)
+    {
+        var moduleKebab = Naming.Kebab(module);
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+            "using System;",
+            "using System.Collections.Generic;",
+            "using Xunit;",
+            "",
+            $"namespace {@namespace};",
+            "",
+            $"/// <summary>The transition matrices of the {SyncNaming.EscapeXml(moduleKebab)} module.</summary>",
+            $"public static class {SyncNaming.ModulePascal(module)}AggregateTransitions",
+            "{",
+        };
+
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var matrix in matrices)
+        {
+            var nested = SyncNaming.UniqueName(SyncNaming.ModulePascal(matrix.Name), taken);
+            lines.AddRange(NestedLines(matrix, nested));
+        }
+
+        lines.Add("}");
+        lines.Add("");
+
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>Builds the lines of one aggregate's nested matrix class.</summary>
+    /// <param name="matrix">The transition matrix of the aggregate.</param>
+    /// <param name="nested">The unique nested class name of the aggregate.</param>
+    /// <returns>The lines of the nested class, indented one level.</returns>
+    private static List<string> NestedLines(Matrix matrix, string nested)
+    {
+        var kebab = Naming.Kebab(matrix.Name);
+        var lines = new List<string>
+        {
+            "",
+            $"    /// <summary>The transition matrix of one {SyncNaming.EscapeXml(kebab)}.</summary>",
+            $"    public static class {nested}",
+            "    {",
+            $"        /// <summary>Every declared state code of the {SyncNaming.EscapeXml(kebab)} aggregate, in declaration order.</summary>",
+            $"        public static readonly IReadOnlyList<string> States = [{CodesOf(matrix.States)}];",
+        };
+
+        lines.AddRange(TableLines(
+            "TransitionsTable",
+            $"        /// <summary>Every declared transition of the {SyncNaming.EscapeXml(kebab)} aggregate.</summary>",
+            matrix.Allowed));
+        lines.AddRange(TableLines(
+            "DisallowedTable",
+            $"        /// <summary>Every state and trigger combination no declared {SyncNaming.EscapeXml(kebab)} transition allows.</summary>",
+            matrix.Disallowed));
+        lines.AddRange(MethodLines("AllowedTransitions", $"the declared {SyncNaming.EscapeXml(kebab)} transitions"));
+        lines.AddRange(MethodLines("DisallowedTransitions", $"the disallowed {SyncNaming.EscapeXml(kebab)} state and trigger combinations"));
+        lines.AddRange(IsAllowedLines(kebab));
+        lines.Add("    }");
+
+        return lines;
+    }
+
+    /// <summary>The comma joined quoted state codes of one States initializer.</summary>
+    /// <param name="states">The declared state codes.</param>
+    /// <returns>The quoted codes joined with commas, empty when there are none.</returns>
+    private static string CodesOf(IReadOnlyList<string> states) =>
+        string.Join(", ", states.Select(state => $"\"{SyncNaming.EscapeLiteral(state)}\""));
+
+    /// <summary>Builds the lines of one private transition table of a nested matrix class.</summary>
+    /// <param name="field">The table field name.</param>
+    /// <param name="docLine">The documentation line of the field.</param>
+    /// <param name="rows">The rows the table holds.</param>
+    /// <returns>The lines of the table field.</returns>
+    private static List<string> TableLines(string field, string docLine, IReadOnlyList<Row> rows)
+    {
+        var lines = new List<string> { "", docLine };
+
+        if (rows.Count == 0)
+        {
+            lines.Add($"        private static readonly (string From, string To, string MovedBy)[] {field} = [];");
+            return lines;
+        }
+
+        lines.Add($"        private static readonly (string From, string To, string MovedBy)[] {field} =");
+        lines.Add("        [");
+
+        foreach (var row in rows)
+        {
+            lines.Add($"            (\"{SyncNaming.EscapeLiteral(row.From)}\", \"{SyncNaming.EscapeLiteral(row.To)}\", \"{SyncNaming.EscapeLiteral(row.MovedBy)}\"),");
+        }
+
+        lines.Add("        ];");
+
+        return lines;
+    }
+
+    /// <summary>Builds the lines of one TheoryData method of a nested matrix class.</summary>
+    /// <param name="method">The method name.</param>
+    /// <param name="what">What the rows are, in kebab-case words for the documentation.</param>
+    /// <returns>The lines of the method.</returns>
+    private static List<string> MethodLines(string method, string what)
+    {
+        var table = method.StartsWith("Disallowed", StringComparison.Ordinal) ? "DisallowedTable" : "TransitionsTable";
+
+        return
+        [
+            "",
+            $"        /// <summary>Gets {what} as test rows: one row per transition, each with its source state, target state, and trigger.</summary>",
+            "        /// <returns>The transition rows as theory data.</returns>",
+            $"        public static TheoryData<string, string, string> {method}()",
+            "        {",
+            "            var data = new TheoryData<string, string, string>();",
+            "",
+            $"            foreach (var transition in {table})",
+            "            {",
+            "                data.Add(transition.From, transition.To, transition.MovedBy);",
+            "            }",
+            "",
+            "            return data;",
+            "        }",
+        ];
+    }
+
+    /// <summary>Builds the lines of the IsAllowed check of a nested matrix class.</summary>
+    /// <param name="kebab">The aggregate name in kebab-case.</param>
+    /// <returns>The lines of the IsAllowed method.</returns>
+    private static List<string> IsAllowedLines(string kebab) =>
+    [
+        "",
+        $"        /// <summary>Whether a {SyncNaming.EscapeXml(kebab)} transition allows one movement.</summary>",
+        "        /// <param name=\"fromState\">The source state code, or the creation marker <c>-</c>.</param>",
+        "        /// <param name=\"toState\">The target state code, or empty for any target.</param>",
+        "        /// <param name=\"movedBy\">The trigger, empty for a transition that names none, or null for any trigger.</param>",
+        "        /// <returns>True when a declared transition matches every given part.</returns>",
+        "        public static bool IsAllowed(string fromState, string toState, string? movedBy = null)",
+        "        {",
+        "            foreach (var transition in TransitionsTable)",
+        "            {",
+        "                var fromMatches = string.Equals(transition.From, fromState, StringComparison.Ordinal);",
+        "                var toMatches = string.IsNullOrEmpty(toState) || string.Equals(transition.To, toState, StringComparison.Ordinal);",
+        "                var movedByMatches = movedBy is null || string.Equals(transition.MovedBy, movedBy, StringComparison.Ordinal);",
+        "",
+        "                if (fromMatches && toMatches && movedByMatches)",
+        "                {",
+        "                    return true;",
+        "                }",
+        "            }",
+        "",
+        "            return false;",
+        "        }",
+    ];
+}
+
+/// <summary>The aggregate transitions part of the sync plan: collects one generated transition matrix file per module.</summary>
+#pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
+static partial class SyncPlan
+{
+    /// <summary>Collects generated aggregate transition matrix files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectAggregateTransitions(ProjectModel model, SyncTarget target, List<SyncedFile> files)
+    {
+        var aggregates = model.Records
+            .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is { Length: > 0 })
+            .OrderBy(record => record.Module, StringComparer.Ordinal)
+            .ThenBy(record => record.Id, StringComparer.Ordinal)
+            .ToList();
+
+        foreach (var group in aggregates.GroupBy(record => record.Module!, StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal))
+        {
+            var matrices = new List<AggregateTransitionsRenderer.Matrix>();
+
+            foreach (var record in group)
+            {
+                if (!Identifiers.TrySplit(record.Id, out _, out _, out var name) || name.Length == 0)
+                {
+                    continue;
+                }
+
+                var transitions = record.Transitions();
+
+                if (transitions.Count == 0)
+                {
+                    continue;
+                }
+
+                var matrix = AggregateTransitionsRenderer.MatrixOf(
+                    name,
+                    AggregateTransitionsRenderer.StateNamesOf(record.Objects(RecordFields.States)),
+                    transitions);
+
+                if (matrix.States.Count == 0)
+                {
+                    continue;
+                }
+
+                matrices.Add(matrix);
+            }
+
+            if (matrices.Count == 0)
+            {
+                continue;
+            }
+
+            var folder = ResolveDotnetFolder(model.Config.Root, target, group.Key);
+            var fileNamespace = SyncNaming.ResolveModule(target.Namespace, group.Key);
+
+            files.Add(new SyncedFile(
+                Path.Combine(folder, $"{SyncNaming.ModulePascal(group.Key)}AggregateTransitions.generated.cs"),
+                AggregateTransitionsRenderer.RenderDotnet(group.Key, matrices, fileNamespace)));
+        }
+    }
+}
+#pragma warning restore SA1402
+
+
