@@ -20,7 +20,7 @@ internal static class VerifyValues
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(5);
 
     /// <summary>The resolved values, or the reason they could not be read, per configuration.</summary>
-    private static readonly ConditionalWeakTable<ConsumerConfig, Resolved> Cache = new();
+    private static readonly ConditionalWeakTable<ConsumerConfig, Lazy<Resolved>> Cache = new();
 
     /// <summary>Returns the values of the configuration, running the values command on first use.</summary>
     /// <param name="config">The consumer configuration.</param>
@@ -29,7 +29,10 @@ internal static class VerifyValues
     /// <exception cref="ProbeUnreachableException">The values command failed or printed no JSON object.</exception>
     internal static IReadOnlyDictionary<string, string> Of(ConsumerConfig config, string baseUrl)
     {
-        var resolved = Cache.GetValue(config, key => Resolve(key, baseUrl));
+        var lazy = Cache.GetValue(
+            config,
+            key => new Lazy<Resolved>(() => Resolve(key, baseUrl), LazyThreadSafetyMode.ExecutionAndPublication));
+        var resolved = lazy.Value;
 
         return resolved.Error is { } error ? throw new ProbeUnreachableException(error) : resolved.Values;
     }
