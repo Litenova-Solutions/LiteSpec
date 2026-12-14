@@ -102,7 +102,8 @@
   // Marking the overlays that are already visible before a trigger click lets the
   // open check tell an overlay the click opened from one the page already showed.
   const overlayBeforeClickAttribute = 'data-litespec-audit-overlay-before-click';
-  const visibleOverlays = () => Array.from(document.querySelectorAll(overlaySelector)).filter(visible);
+  const visibleOverlays = () => Array.from(document.querySelectorAll(overlaySelector))
+    .filter((element) => visible(element) && element.getAttribute('data-state') !== 'closed');
   const clearOverlayBeforeClickMarkers = () => {
     for (const marked of document.querySelectorAll('[' + overlayBeforeClickAttribute + ']')) {
       marked.removeAttribute(overlayBeforeClickAttribute);
@@ -173,7 +174,7 @@
   }
 
   if (mode === 'overlay-close-check') {
-    const remaining = Array.from(document.querySelectorAll(overlaySelector)).filter(visible);
+    const remaining = visibleOverlays();
 
     for (const overlay of remaining) {
       report('overlay-escape-failed', selectorOf(overlay), 'Pressing Escape did not close the open overlay.');

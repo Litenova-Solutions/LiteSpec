@@ -544,8 +544,16 @@ static class AuditBrowser
               let last = Date.now();
               const observer = new MutationObserver(() => { last = Date.now(); });
               observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+              const finishAnimations = () => {
+                for (const animation of document.getAnimations()) {
+                  if (animation.playState === 'running' || animation.playState === 'pending') {
+                    try { animation.finish(); } catch {}
+                  }
+                }
+              };
               const animationsSettled = () => document.getAnimations().every((animation) => animation.playState === 'finished' || animation.playState === 'idle');
               const tick = () => {
+                finishAnimations();
                 if ((animationsSettled() && Date.now() - last >= quietFor) || Date.now() - started >= cap) {
                   observer.disconnect();
                   resolve(true);
