@@ -79,9 +79,9 @@ static partial class SyncPlan
             "refusal-codes" or "permissions" or "event-decisions" or "closed-sets" or "module-wiring" or "cast"
             or "typed-ids" or "aggregate-states" or "domain-events" or "domain-exceptions" or "marten-repositories"
             or "efcore-repositories" or "pipeline-definitions" or "use-case-messages" or "webapi-transport"
-            or "svelte-use-case-hooks" or "calculation-examples" or "aggregate-transitions"))
+            or "svelte-use-case-hooks" or "calculation-examples" or "aggregate-transitions" or "scenario-harness"))
         {
-            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport, svelte-use-case-hooks, calculation-examples or aggregate-transitions.";
+            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport, svelte-use-case-hooks, calculation-examples, aggregate-transitions or scenario-harness.";
             return false;
         }
 
@@ -96,7 +96,7 @@ static partial class SyncPlan
             return true;
         }
 
-        if (target.Kind is "efcore-repositories" or "use-case-messages" or "webapi-transport")
+        if (target.Kind is "efcore-repositories" or "use-case-messages" or "webapi-transport" or "scenario-harness")
         {
             if (target.Stack != "dotnet")
             {
@@ -235,6 +235,12 @@ static partial class SyncPlan
                 CollectAggregateTransitions(model, target, files);
                 return files;
             }
+            case "scenario-harness":
+            {
+                var files = new List<SyncedFile>();
+                CollectScenarioHarness(model, target, files);
+                return files;
+            }
             default:
                 return RenderClosedSets(model, target);
         }
@@ -312,6 +318,12 @@ static partial class SyncPlan
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectCalculationExamples(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated scenario harness support files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectScenarioHarness(ProjectModel model, SyncTarget target, List<SyncedFile> files);
 
     /// <summary>Collects generated aggregate-transitions test matrix files when linked.</summary>
     /// <param name="model">The built project model.</param>

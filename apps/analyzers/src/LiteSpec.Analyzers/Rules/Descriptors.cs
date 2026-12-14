@@ -730,6 +730,42 @@ internal static class Descriptors
         "Test '{0}' contains no assertion",
         "A test calls the behavior it proves and asserts the result, so a passing test proves something.");
 
+    /// <summary>The LS4002 descriptor: Scenario phase violates its role.</summary>
+    public static readonly DiagnosticDescriptor LS4002 = Create("LS4002", TestsCategory, ScenarioProof,
+        "Scenario phase violates its role",
+        "Test '{0}' performs '{1}' inside the '{2}' phase",
+        "Given sets up state without assertions, When executes one proved act without assertions, and Then observes state and events without sending commands.");
+
+    /// <summary>The LS4003 descriptor: Scenario When phase executes more than one proved act.</summary>
+    public static readonly DiagnosticDescriptor LS4003 = Create("LS4003", TestsCategory, ScenarioProof,
+        "Scenario When phase executes more than one proved act",
+        "Test '{0}' executes {1} proved acts inside one When block",
+        "A single-use-case scenario drives one act in When; move prerequisites to Given or split a second scenario.");
+
+    /// <summary>The LS4004 descriptor: Test constructs or resolves a handler or repository directly.</summary>
+    public static readonly DiagnosticDescriptor LS4004 = Create("LS4004", TestsCategory, ScenarioProof,
+        "Test constructs or resolves a handler or repository directly",
+        "Test '{0}' directly accesses '{1}' outside the test harness",
+        "Drive behavior through the mediator, endpoint, or Domain entry point and observe state through public queries or the test harness.");
+
+    /// <summary>The LS4005 descriptor: Scenario test accesses persistence context directly.</summary>
+    public static readonly DiagnosticDescriptor LS4005 = Create("LS4005", TestsCategory, ScenarioProof,
+        "Scenario test accesses persistence context directly",
+        "Test '{0}' directly accesses persistence type or call '{1}' outside Support or plumbing tests",
+        "Keep DbContext, document sessions, and raw SQL inside test harness Support types or dedicated persistence plumbing tests.");
+
+    /// <summary>The LS4006 descriptor: Test uses polling or sleep wait instead of deterministic drain.</summary>
+    public static readonly DiagnosticDescriptor LS4006 = Create("LS4006", TestsCategory, ScenarioProof,
+        "Test uses polling or sleep wait instead of deterministic drain",
+        "Test '{0}' calls '{1}'; use a deterministic outbox drain or manual clock instead",
+        "Disable background processors in tests and advance time or drain the outbox synchronously instead of sleeping or polling.");
+
+    /// <summary>The LS4007 descriptor: Test contains a tautological or negated refusal assertion.</summary>
+    public static readonly DiagnosticDescriptor LS4007 = Create("LS4007", TestsCategory, ScenarioProof,
+        "Test contains a tautological or negated refusal assertion",
+        "Test '{0}' uses a tautological or negated refusal assertion '{1}'",
+        "Assert real observable outputs and assert refusal codes positively rather than with constant tautologies or negated refusal comparisons.");
+
     /// <summary>The LS5003 descriptor: Code element carries the wrong number of marks.</summary>
     public static readonly DiagnosticDescriptor LS5003 = Create("LS5003", TraceabilityCategory, PointToRecords,
         "Code element carries the wrong number of marks",

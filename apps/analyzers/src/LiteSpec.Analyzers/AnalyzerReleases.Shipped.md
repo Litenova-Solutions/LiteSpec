@@ -119,6 +119,12 @@ LS3005 | LiteSpec.Style | Info | Descriptors
 LS3006 | LiteSpec.Style | Warning | Descriptors
 LS3007 | LiteSpec.Style | Warning | Descriptors
 LS3008 | LiteSpec.Style | Warning | Descriptors
+LS4002 | LiteSpec.Tests | Error | Descriptors
+LS4003 | LiteSpec.Tests | Error | Descriptors
+LS4004 | LiteSpec.Tests | Error | Descriptors
+LS4005 | LiteSpec.Tests | Error | Descriptors
+LS4006 | LiteSpec.Tests | Error | Descriptors
+LS4007 | LiteSpec.Tests | Error | Descriptors
 LS5013 | LiteSpec.Traceability | Error | GeneratorDiagnostics
 LS5014 | LiteSpec.Traceability | Error | Descriptors
 

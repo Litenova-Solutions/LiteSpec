@@ -185,6 +185,7 @@ properties:
           - svelte-use-case-hooks
           - calculation-examples
           - aggregate-transitions
+          - scenario-harness
         stack:
           description: 'The stack the target writes for: dotnet writes C#, svelte writes TypeScript. Cast targets support dotnet and svelte; svelte-use-case-hooks supports svelte; event decisions, closed sets, and .NET code generators need a .NET stack.'
           type: string
