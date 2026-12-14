@@ -1960,25 +1960,30 @@ sealed class DotnetScenarioReader : IScenarioReader
                         }
                     }
 
-                    if (argument.Expression is IdentifierNameSyntax identifier
+                    var argExpr = Unwrapped(argument.Expression);
+                    if (argExpr is IdentifierNameSyntax identifier
                         && variables.TryGetValue(identifier.Identifier.ValueText, out var held))
                     {
                         dispatched.Add(held);
                     }
-                    else if (argument.Expression is InvocationExpressionSyntax argCall
+                    else if (argExpr is InvocationExpressionSyntax argCall
                         && InvocationNameOf(argCall) is { Length: > 0 } factoryName)
                     {
                         CollectReturnTypes(factoryName);
                     }
-                    else if (argument.Expression is WithExpressionSyntax { Expression: IdentifierNameSyntax withId }
-                        && variables.TryGetValue(withId.Identifier.ValueText, out var withHeld))
+                    else if (argExpr is WithExpressionSyntax withExpr)
                     {
-                        dispatched.Add(withHeld);
-                    }
-                    else if (argument.Expression is WithExpressionSyntax { Expression: InvocationExpressionSyntax withCall }
-                        && InvocationNameOf(withCall) is { Length: > 0 } withFactory)
-                    {
-                        CollectReturnTypes(withFactory);
+                        var withTarget = Unwrapped(withExpr.Expression);
+                        if (withTarget is IdentifierNameSyntax withId
+                            && variables.TryGetValue(withId.Identifier.ValueText, out var withHeld))
+                        {
+                            dispatched.Add(withHeld);
+                        }
+                        else if (withTarget is InvocationExpressionSyntax withCall
+                            && InvocationNameOf(withCall) is { Length: > 0 } withFactory)
+                        {
+                            CollectReturnTypes(withFactory);
+                        }
                     }
                 }
             }
@@ -2022,6 +2027,7 @@ sealed class DotnetScenarioReader : IScenarioReader
                 InvocationExpressionSyntax call when InvocationNameOf(call) is { Length: > 0 } factory => HelperReturnType(factory),
                 WithExpressionSyntax { Expression: IdentifierNameSyntax id } when variables.TryGetValue(id.Identifier.ValueText, out var existing) => existing,
                 WithExpressionSyntax { Expression: InvocationExpressionSyntax call } when InvocationNameOf(call) is { Length: > 0 } factory => HelperReturnType(factory),
+                _ when declaredType is not null && !declaredType.IsVar => QualifiedName(declaredType),
                 _ => "",
             };
 
