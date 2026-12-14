@@ -16,13 +16,13 @@ namespace LiteSpec.Cli.Tests.Model.Checks;
 public sealed class RecordSchemaParityTests
 {
     /// <summary>The record schema file, relative to the release root.</summary>
-    const string SchemaFile = "schemas/record.schema.yaml";
+    internal const string SchemaFile = "schemas/record.schema.yaml";
 
     /// <summary>The finding codes the model check uses for a record shape failure.</summary>
-    static readonly string[] ShapeCodes = ["record-invalid", "record-invalid"];
+    internal static readonly string[] ShapeCodes = ["record-invalid", "record-invalid"];
 
     /// <summary>The valid baseline of each page record type: its identifier and its fields, as JSON.</summary>
-    static readonly IReadOnlyDictionary<string, (string Id, string Json)> Baselines = new Dictionary<string, (string Id, string Json)>(StringComparer.Ordinal)
+    internal static readonly IReadOnlyDictionary<string, (string Id, string Json)> Baselines = new Dictionary<string, (string Id, string Json)>(StringComparer.Ordinal)
     {
         ["product"] = ("product/library", """{"summary": "The lending desk.", "boundary": "The lending desk only.", "users": ["actor/reader"]}"""),
         ["goal"] = ("goal/faster-pickup", """{"summary": "Readers wait less.", "statement": "Readers wait less.", "measure": "Median pickup wait.", "target": "Under two days."}"""),
@@ -88,7 +88,7 @@ public sealed class RecordSchemaParityTests
     }
 
     /// <summary>The required fields the model check reads, one removal case each.</summary>
-    static readonly (string Type, string Field)[] RemovedFields =
+    internal static readonly (string Type, string Field)[] RemovedFields =
     [
         ("product", "boundary"), ("product", "users"),
         ("goal", "statement"), ("goal", "measure"), ("goal", "target"),
@@ -118,7 +118,7 @@ public sealed class RecordSchemaParityTests
     ];
 
     /// <summary>The value rules: a labelled case, its record type and the edit that breaks the value.</summary>
-    static readonly (string Label, string Type, Func<string, string> Edit)[] ChangedValues =
+    internal static readonly (string Label, string Type, Func<string, string> Edit)[] ChangedValues =
     [
         ("product with no users", "product", json => Replace(json, "users", "[]")),
         ("research with no sources", "research", json => Replace(json, "sources", "[]")),
@@ -167,19 +167,6 @@ public sealed class RecordSchemaParityTests
         Assert.Empty(ModelShapeMessages(type, id, json));
     }
 
-    /// <summary>A record one rule away from valid must fail the schema and the model check together.</summary>
-    /// <param name="label">The case label.</param>
-    /// <param name="type">The record type.</param>
-    /// <param name="id">The record identifier.</param>
-    /// <param name="json">The record fields as JSON.</param>
-    [Theory]
-    [MemberData(nameof(InvalidRecords))]
-    public void SchemaAndModelCheckRejectInvalidRecord(string label, string type, string id, string json)
-    {
-        Assert.True(SchemaProblems(type, id, json).Count > 0, $"The schema accepts {label}.");
-        Assert.True(ModelShapeMessages(type, id, json).Count > 0, $"The model check accepts {label}.");
-    }
-
     /// <summary>A screen that declares no states, and a screen with an empty states list, pass the schema and the model check; a screen with an unknown display state name fails the schema.</summary>
     [Fact]
     public void ScreenStatesAreOptionalButStateNamesStayBounded()
@@ -201,7 +188,7 @@ public sealed class RecordSchemaParityTests
     /// <param name="id">The record identifier.</param>
     /// <param name="json">The record fields as JSON.</param>
     /// <returns>The problem messages, empty when the schema accepts the record.</returns>
-    static List<string> SchemaProblems(string type, string id, string json)
+    internal static List<string> SchemaProblems(string type, string id, string json)
     {
         var record = Node(type, id, json);
         var schema = RecordText.Read(LiteSpecHome.PathTo(SchemaFile));
@@ -214,7 +201,7 @@ public sealed class RecordSchemaParityTests
     /// <param name="id">The record identifier.</param>
     /// <param name="json">The record fields as JSON.</param>
     /// <returns>The messages of the record-invalid and record-invalid findings, empty when the check accepts the record.</returns>
-    static List<string> ModelShapeMessages(string type, string id, string json)
+    internal static List<string> ModelShapeMessages(string type, string id, string json)
     {
         using var temp = TestCli.Temp("parity");
         var model = TestModel.Model(
@@ -232,7 +219,7 @@ public sealed class RecordSchemaParityTests
     /// <param name="id">The record identifier.</param>
     /// <param name="json">The record fields as JSON.</param>
     /// <returns>The record node.</returns>
-    static JsonNode Node(string type, string id, string json)
+    internal static JsonNode Node(string type, string id, string json)
     {
         var record = new JsonObject
         {
@@ -253,7 +240,7 @@ public sealed class RecordSchemaParityTests
     /// <param name="json">The baseline fields as JSON.</param>
     /// <param name="field">The field to remove.</param>
     /// <returns>The fields as JSON.</returns>
-    static string Without(string json, string field)
+    internal static string Without(string json, string field)
     {
         var fields = (JsonNode.Parse(json) as JsonObject)!;
         fields.Remove(field);
@@ -265,7 +252,7 @@ public sealed class RecordSchemaParityTests
     /// <param name="field">The field to set, which the baseline already holds.</param>
     /// <param name="value">The JSON value.</param>
     /// <returns>The fields as JSON.</returns>
-    static string Replace(string json, string field, string value)
+    internal static string Replace(string json, string field, string value)
     {
         var fields = (JsonNode.Parse(json) as JsonObject)!;
         fields[field] = JsonNode.Parse(value);

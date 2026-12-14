@@ -58,9 +58,8 @@ internal static class IntentChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckProblems(ProjectModel model, List<Finding> findings)
     {
-        var problems = model.Records
-            .Where(record => record.Type == RecordTypes.Problem && !record.Derived)
-            .ToList();
+        var problems = model.RecordsOfType(RecordTypes.Problem)
+            .Where(record => !record.Derived);
 
         foreach (var problem in problems)
         {
@@ -124,7 +123,7 @@ internal static class IntentChecks
     {
         var named = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var flow in model.Records.Where(record => record.Type == RecordTypes.Flow))
+        foreach (var flow in model.RecordsOfType(RecordTypes.Flow))
         {
             foreach (var id in flow.Ids(RecordFields.Actor))
             {
@@ -148,7 +147,7 @@ internal static class IntentChecks
             }
         }
 
-        foreach (var problem in model.Records.Where(record => record.Type == RecordTypes.Problem))
+        foreach (var problem in model.RecordsOfType(RecordTypes.Problem))
         {
             foreach (var id in problem.Ids(RecordFields.Affects))
             {
@@ -156,7 +155,7 @@ internal static class IntentChecks
             }
         }
 
-        foreach (var actor in model.Records.Where(record => record.Type == RecordTypes.Actor))
+        foreach (var actor in model.RecordsOfType(RecordTypes.Actor))
         {
             if (actor.Raw.ValueKind == JsonValueKind.Object
                 && actor.Raw.TryGetProperty(RecordFields.Holds, out var holds)
@@ -169,7 +168,7 @@ internal static class IntentChecks
 
         // A system actor stands for the external system that represents it, so the
         // representing system names it the way a flow names a person.
-        foreach (var system in model.Records.Where(record => record.Type == RecordTypes.ExternalSystem))
+        foreach (var system in model.RecordsOfType(RecordTypes.ExternalSystem))
         {
             foreach (var id in system.Ids(RecordFields.Represents))
             {
@@ -177,8 +176,8 @@ internal static class IntentChecks
             }
         }
 
-        foreach (var actor in model.Records.Where(record => record.Type == RecordTypes.Actor
-                     && !record.Derived))
+        foreach (var actor in model.RecordsOfType(RecordTypes.Actor)
+                     .Where(record => !record.Derived))
         {
             if (!named.Contains(actor.Id))
             {
@@ -197,7 +196,7 @@ internal static class IntentChecks
     {
         var moved = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var flow in model.Records.Where(record => record.Type == RecordTypes.Flow))
+        foreach (var flow in model.RecordsOfType(RecordTypes.Flow))
         {
             foreach (var id in flow.Ids(RecordFields.Serves))
             {
@@ -205,7 +204,7 @@ internal static class IntentChecks
             }
         }
 
-        foreach (var process in model.Records.Where(record => record.Type == RecordTypes.Process))
+        foreach (var process in model.RecordsOfType(RecordTypes.Process))
         {
             foreach (var id in process.Ids(RecordFields.Serves))
             {
@@ -213,8 +212,8 @@ internal static class IntentChecks
             }
         }
 
-        foreach (var requirement in model.Records.Where(record => record.Type == RecordTypes.Requirement
-                     && record.Field(RecordFields.Kind) == "quality"))
+        foreach (var requirement in model.RecordsOfType(RecordTypes.Requirement)
+                     .Where(record => record.Field(RecordFields.Kind) == "quality"))
         {
             foreach (var id in requirement.Ids(RecordFields.BasedOn))
             {
@@ -222,8 +221,8 @@ internal static class IntentChecks
             }
         }
 
-        foreach (var goal in model.Records.Where(record => record.Type == RecordTypes.Goal
-                     && !record.Derived))
+        foreach (var goal in model.RecordsOfType(RecordTypes.Goal)
+                     .Where(record => !record.Derived))
         {
             if (!moved.Contains(goal.Id))
             {
@@ -258,18 +257,21 @@ internal static class IntentChecks
         }
 
         // The cast names people, businesses and products that examples reuse; they are cast, not terms.
-        foreach (var cast in model.Records.Where(record => RecordTypes.CastTypes.Contains(record.Type)))
+        foreach (var castType in RecordTypes.CastTypes)
         {
-            foreach (var text in TextsOf(cast))
+            foreach (var cast in model.RecordsOfType(castType))
             {
-                foreach (var phrase in PhrasesOf(text))
+                foreach (var text in TextsOf(cast))
                 {
-                    defined.Add(phrase);
+                    foreach (var phrase in PhrasesOf(text))
+                    {
+                        defined.Add(phrase);
+                    }
                 }
             }
         }
 
-        var castNames = CastNamesOf(model);
+        var castNames = CastNameWordsOf(model);
 
         var recordsOfPhrase = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var recordOfPhrase = new Dictionary<string, Record>(StringComparer.OrdinalIgnoreCase);
@@ -325,7 +327,7 @@ internal static class IntentChecks
     {
         var phrases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var reaction in model.Records.Where(record => record.Type == RecordTypes.Reaction))
+        foreach (var reaction in model.RecordsOfType(RecordTypes.Reaction))
         {
             var words = WordToken.Matches(reaction.Title).Select(match => match.Value).ToList();
 
@@ -363,7 +365,7 @@ internal static class IntentChecks
             case JsonValueKind.String:
                 if (value.GetString() is { } text)
                 {
-                    texts.Add(BacktickSpan.Replace(text, " "));
+                    texts.Add(text.Contains('`') ? BacktickSpan.Replace(text, " ") : text);
                 }
 
                 break;
@@ -454,10 +456,11 @@ internal static class IntentChecks
         var phrases = new List<string>();
         var run = new List<string>();
         var end = 0;
+        var span = text.AsSpan();
 
         foreach (Match match in WordToken.Matches(text))
         {
-            if (BreaksRun(text[end..match.Index]))
+            if (BreaksRun(span[end..match.Index]))
             {
                 AddPhrase(phrases, run);
                 run = [];
@@ -465,14 +468,14 @@ internal static class IntentChecks
 
             end = match.Index + match.Length;
 
-            if (JoinsNothing(text, match.Index, match.Length))
+            if (JoinsNothing(span, match.Index, match.Length))
             {
                 AddPhrase(phrases, run);
                 run = [];
                 continue;
             }
 
-            if (char.IsUpper(match.Value[0]))
+            if (char.IsUpper(match.ValueSpan[0]))
             {
                 run.Add(match.Value);
 
@@ -497,15 +500,15 @@ internal static class IntentChecks
     /// <summary>Whether the gap between two words ends the run: it holds a sentence stop, a colon, a semicolon, a pipe or a line break.</summary>
     /// <param name="gap">The text between the end of one word and the start of the next.</param>
     /// <returns>True when the gap ends the run.</returns>
-    private static bool BreaksRun(string gap) =>
-        gap.IndexOfAny(['.', '?', '!', ':', ';', '|', '\n', '\r']) >= 0;
+    private static bool BreaksRun(ReadOnlySpan<char> gap) =>
+        gap.IndexOfAny(".?!:;|\n\r".AsSpan()) >= 0;
 
     /// <summary>Whether the word joins no phrase: it touches a digit or a slash, so it is a code or a path, not prose.</summary>
     /// <param name="text">The prose text holding the word.</param>
     /// <param name="start">The word's start offset in the text.</param>
     /// <param name="length">The word's length.</param>
     /// <returns>True when the word touches a digit or a slash.</returns>
-    private static bool JoinsNothing(string text, int start, int length)
+    private static bool JoinsNothing(ReadOnlySpan<char> text, int start, int length)
     {
         if (start > 0 && (char.IsDigit(text[start - 1]) || text[start - 1] == '/'))
         {
@@ -522,29 +525,37 @@ internal static class IntentChecks
     /// <param name="run">The capitalized words of one run.</param>
     private static void AddPhrase(List<string> phrases, List<string> run)
     {
-        var words = run.SkipWhile(word => word is "The" or "A" or "An").ToList();
+        var start = 0;
 
-        if (words.Count < 2)
+        while (start < run.Count && run[start] is "The" or "A" or "An")
+        {
+            start++;
+        }
+
+        if (run.Count - start < 2)
         {
             return;
         }
 
-        if (SentenceOpeners.Contains(words[0]))
+        if (SentenceOpeners.Contains(run[start]))
         {
             return;
         }
 
-        if (words.Any(word => MonthNames.Contains(word) || CurrencyCodes.Contains(word)))
+        for (var at = start; at < run.Count; at++)
+        {
+            if (MonthNames.Contains(run[at]) || CurrencyCodes.Contains(run[at]))
+            {
+                return;
+            }
+        }
+
+        if (HasAcronym(run, start))
         {
             return;
         }
 
-        if (HasAcronym(words))
-        {
-            return;
-        }
-
-        var phrase = string.Join(" ", words);
+        var phrase = start == 0 ? string.Join(" ", run) : string.Join(" ", run.Skip(start));
 
         if (!SectionNames.Contains(phrase))
         {
@@ -553,12 +564,15 @@ internal static class IntentChecks
     }
 
     /// <summary>Whether the phrase holds an all-caps acronym, which names an outside standard, law or code rather than a product term.</summary>
-    /// <param name="words">The capitalized words of one phrase.</param>
+    /// <param name="words">The capitalized words of one run.</param>
+    /// <param name="start">The index of the phrase's first word in the run.</param>
     /// <returns>True when a word is an all-caps acronym.</returns>
-    private static bool HasAcronym(List<string> words)
+    private static bool HasAcronym(List<string> words, int start)
     {
-        foreach (var word in words)
+        for (var at = start; at < words.Count; at++)
         {
+            var word = words[at];
+
             if (word.Length >= 2 && word.All(char.IsUpper))
             {
                 return true;
@@ -568,52 +582,71 @@ internal static class IntentChecks
         return false;
     }
 
-    /// <summary>Every name the project's cast lists: each entry's name or title.</summary>
+    /// <summary>Every name the project's cast lists, split into words once and indexed by first word: each entry's name or title.</summary>
     /// <param name="model">The loaded project model that holds every record.</param>
-    /// <returns>The cast names, without placeholders.</returns>
-    private static HashSet<string> CastNamesOf(ProjectModel model)
+    /// <returns>Each cast name's words by its first word, without placeholders.</returns>
+    private static Dictionary<string, List<string[]>> CastNameWordsOf(ProjectModel model)
     {
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var byFirstWord = new Dictionary<string, List<string[]>>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var entry in model.Records.Where(record => RecordTypes.CastTypes.Contains(record.Type)))
+        foreach (var castType in RecordTypes.CastTypes)
         {
-            var name = entry.Field(RecordFields.Name) ?? entry.Title;
-
-            if (name.Length > 0)
+            foreach (var entry in model.RecordsOfType(castType))
             {
-                names.Add(name);
+                var name = entry.Field(RecordFields.Name) ?? entry.Title;
+
+                if (name.Length == 0 || name.Contains('<') || name.Contains('>'))
+                {
+                    continue;
+                }
+
+                var words = name.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+                if (words.Length == 0)
+                {
+                    continue;
+                }
+
+                if (!byFirstWord.TryGetValue(words[0], out var names))
+                {
+                    names = [];
+                    byFirstWord[words[0]] = names;
+                }
+
+                names.Add(words);
             }
         }
 
-        names.RemoveWhere(name => name.Length == 0 || name.Contains('<') || name.Contains('>'));
-
-        return names;
+        return byFirstWord;
     }
 
     /// <summary>Whether the phrase contains a cast name as one word or as contiguous words.</summary>
     /// <param name="phrase">The candidate phrase.</param>
-    /// <param name="castNames">The cast names.</param>
+    /// <param name="castNamesByFirstWord">The cast names' words indexed by first word.</param>
     /// <returns>True when a cast name sits inside the phrase.</returns>
-    private static bool ContainsCastName(string phrase, HashSet<string> castNames)
+    private static bool ContainsCastName(string phrase, Dictionary<string, List<string[]>> castNamesByFirstWord)
     {
-        if (castNames.Count == 0)
+        if (castNamesByFirstWord.Count == 0)
         {
             return false;
         }
 
         var words = phrase.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
-        foreach (var name in castNames)
+        for (var start = 0; start < words.Length; start++)
         {
-            var nameWords = name.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-            if (nameWords.Length == 0 || nameWords.Length > words.Length)
+            if (!castNamesByFirstWord.TryGetValue(words[start], out var candidates))
             {
                 continue;
             }
 
-            for (var start = 0; start <= words.Length - nameWords.Length; start++)
+            foreach (var nameWords in candidates)
             {
+                if (nameWords.Length > words.Length - start)
+                {
+                    continue;
+                }
+
                 var matches = true;
 
                 for (var offset = 0; offset < nameWords.Length; offset++)

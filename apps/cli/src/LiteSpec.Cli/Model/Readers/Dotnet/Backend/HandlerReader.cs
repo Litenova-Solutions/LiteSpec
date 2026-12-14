@@ -2,6 +2,7 @@ using LiteSpec.Cli.Model.Code;
 using LiteSpec.Model;
 using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
@@ -41,8 +42,8 @@ static class HandlerReader
 
         var message = ClassDetailsReader.MessageTypeOf(declared, tree, semantics);
         var qualifiedName = DotnetNames.QualifiedNameOf(declared);
-        var handlesQuery = ImplementsFace(declared, "IQueryHandler", tree, semantics) || qualified.QueryHandlers.Contains(qualifiedName);
-        var handlesCommand = ImplementsFace(declared, "ICommandHandler", tree, semantics) || qualified.CommandHandlers.Contains(qualifiedName);
+        var handlesQuery = qualified.QueryHandlers.Contains(qualifiedName) || ImplementsFace(declared, "IQueryHandler", tree, semantics);
+        var handlesCommand = qualified.CommandHandlers.Contains(qualifiedName) || ImplementsFace(declared, "ICommandHandler", tree, semantics);
         var kind = handlesQuery && !handlesCommand
             ? "query"
             : "command";
@@ -118,7 +119,11 @@ static class HandlerReader
     /// <returns>The simple name of the subscribed event type, or empty when the handler names none.</returns>
     private static string EventTypeOf(TypeDeclarationSyntax declared, SyntaxTree tree, BackendSemantics? semantics)
     {
-        if (semantics?.ModelFor(tree) is { } model
+        // The semantic read needs a base list or a partial part to carry the
+        // event-handler interface; without either it finds nothing.
+        if ((declared.BaseList is not null
+                || declared.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+            && semantics?.ModelFor(tree) is { } model
             && model.GetDeclaredSymbol(declared) is INamedTypeSymbol symbol
             && HandlerInterfaces.EventOf(symbol) is { Length: > 0 } subscribed)
         {
@@ -173,8 +178,9 @@ static class HandlerReader
         // sends itself, such as the query that selects what to register.
         if (!dispatches.Any(dispatch => dispatch.Verb == "runs"))
         {
+            var sent = dispatches.Select(dispatch => dispatch.Target).ToHashSet(StringComparer.Ordinal);
             dispatches.AddRange(ConstructedMessages(declared, tree, file)
-                .Where(constructed => !dispatches.Any(dispatch => dispatch.Target == constructed.Target)));
+                .Where(constructed => !sent.Contains(constructed.Target)));
         }
 
         model.Jobs.Add(new CodeJob(
@@ -200,6 +206,7 @@ static class HandlerReader
     static List<CodeDispatch> ConstructedMessages(TypeDeclarationSyntax declared, SyntaxTree tree, string file)
     {
         var found = new List<CodeDispatch>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var creation in declared.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
         {
@@ -210,7 +217,7 @@ static class HandlerReader
                     ? message[..^"Query".Length]
                     : null;
 
-            if (stem is { Length: > 0 } && !found.Any(dispatch => dispatch.Target == message))
+            if (stem is { Length: > 0 } && seen.Add(message))
             {
                 found.Add(new CodeDispatch(
                     "runs",
@@ -250,16 +257,18 @@ static class HandlerReader
     /// <returns>True when the type lists or implements the interface.</returns>
     public static bool ImplementsFace(TypeDeclarationSyntax declared, string face, SyntaxTree tree, BackendSemantics? semantics)
     {
-        if (semantics?.ModelFor(tree) is { } model
-            && model.GetDeclaredSymbol(declared) is INamedTypeSymbol symbol
-            && HandlerInterfaces.Implements(symbol, face))
+        // A face listed directly already decides the answer, so the semantic
+        // read runs only when the base list does not name it.
+        if (declared.BaseList is not null
+            && declared.BaseList.Types
+                .Select(type => DotnetNames.BaseName(type.Type))
+                .Any(baseName => baseName == face || baseName.StartsWith(face + "<", StringComparison.Ordinal)))
         {
             return true;
         }
 
-        return declared.BaseList is not null
-            && declared.BaseList.Types
-                .Select(type => DotnetNames.BaseName(type.Type))
-                .Any(baseName => baseName == face || baseName.StartsWith(face + "<", StringComparison.Ordinal));
+        return semantics?.ModelFor(tree) is { } model
+            && model.GetDeclaredSymbol(declared) is INamedTypeSymbol symbol
+            && HandlerInterfaces.Implements(symbol, face);
     }
 }

@@ -564,6 +564,112 @@ public sealed class DotnetBackendReaderTests
         Assert.Equal("Loan", element.Class);
     }
 
+    /// <summary>Read With Problems Returns The Trees By Source Path.</summary>
+    /// <proves>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</proves>
+    [Fact]
+    public void ReadWithProblemsReturnsTheTreesBySourcePath()
+    {
+        using var temp = TestCli.Temp("reader");
+        WriteProject(temp.Path);
+        WriteSource(temp.Path, Path.Combine("App", "Domain", "Loans", "Exceptions"), "CopyNotAvailableException.cs", """
+            namespace Library.App.Domain.Loans.Exceptions;
+
+            public sealed class CopyNotAvailableException()
+                : DomainException("The copy is not available.")
+            {
+                public override string Code => "lending.copy-not-available";
+            }
+            """);
+
+        var read = new DotnetBackendReader().ReadWithProblems(ConsumerConfig.Load(temp.Path));
+
+        Assert.NotNull(read.Trees);
+        Assert.Contains(read.Trees!, pair =>
+            pair.Key.EndsWith("CopyNotAvailableException.cs", StringComparison.Ordinal)
+            && pair.Value.FilePath == pair.Key);
+    }
+
+    /// <summary>Read With Problems Returns Empty Trees When No File Is Read.</summary>
+    /// <proves>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</proves>
+    [Fact]
+    public void ReadWithProblemsReturnsEmptyTreesWhenNoFileIsRead()
+    {
+        using var temp = TestCli.Temp("reader");
+        WriteProject(temp.Path);
+
+        var read = new DotnetBackendReader().ReadWithProblems(ConsumerConfig.Load(temp.Path));
+
+        Assert.NotNull(read.Trees);
+        Assert.Empty(read.Trees!);
+    }
+
+    /// <summary>Generated Constant From Another File Is Collected.</summary>
+    /// <proves>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</proves>
+    [Fact]
+    public void GeneratedConstantFromAnotherFileIsCollected()
+    {
+        using var temp = TestCli.Temp("reader");
+        WriteProject(temp.Path);
+        WriteSource(temp.Path, Path.Combine("App", "Domain", "Loans"), "LendingCodes.cs", """
+            namespace Library.App.Domain.Loans;
+
+            public static class LendingCodes
+            {
+                public const string CopyNotAvailable = "lending.copy-not-available";
+            }
+            """);
+        WriteSource(temp.Path, Path.Combine("App", "Domain", "Loans", "Exceptions"), "CopyNotAvailableException.cs", """
+            namespace Library.App.Domain.Loans.Exceptions;
+
+            public sealed class CopyNotAvailableException()
+                : DomainException("The copy is not available.")
+            {
+                public override string Code => LendingCodes.CopyNotAvailable;
+            }
+            """);
+
+        Assert.Contains("lending.copy-not-available", Literals(temp.Path));
+    }
+
+    /// <summary>Duplicate Constant Takes The Sorted First File Value.</summary>
+    /// <proves>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</proves>
+    [Fact]
+    public void DuplicateConstantTakesTheSortedFirstFileValue()
+    {
+        using var temp = TestCli.Temp("reader");
+        WriteProject(temp.Path);
+        WriteSource(temp.Path, Path.Combine("App", "Domain", "Loans"), "AaaCodes.cs", """
+            namespace Library.App.Domain.Loans;
+
+            public static partial class DupCodes
+            {
+                public const string Code = "lending.first-value";
+            }
+            """);
+        WriteSource(temp.Path, Path.Combine("App", "Domain", "Loans"), "ZzzCodes.cs", """
+            namespace Library.App.Domain.Loans;
+
+            public static partial class DupCodes
+            {
+                public const string Code = "lending.second-value";
+            }
+            """);
+        WriteSource(temp.Path, Path.Combine("App", "Domain", "Loans", "Exceptions"), "DupException.cs", """
+            namespace Library.App.Domain.Loans.Exceptions;
+
+            public sealed class DupException()
+                : DomainException("The copy is not available.")
+            {
+                public override string Code => DupCodes.Code;
+            }
+            """);
+
+        var literals = Literals(temp.Path);
+
+        Assert.Contains("lending.first-value", literals);
+        Assert.DoesNotContain("lending.second-value", literals);
+    }
+
     static void WriteTracedProject(string root) =>
         File.WriteAllText(
             Path.Combine(root, ".litespec/project.yaml"),

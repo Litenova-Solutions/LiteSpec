@@ -23,14 +23,14 @@ internal static class IdentifierPlacementChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
-        var files = BackendFiles(model.Config);
+        var files = BackendFiles(model);
 
         if (files.Count == 0)
         {
             return;
         }
 
-        var identifiers = DeclaredIdentifiers(files);
+        var identifiers = DeclaredIdentifiers(model, files);
 
         if (identifiers.Count == 0)
         {
@@ -38,7 +38,7 @@ internal static class IdentifierPlacementChecks
         }
 
         var aggregates = DeclaredAggregates(model);
-        var namings = new NamingIndex(files);
+        var namings = new NamingIndex(model, files);
 
         foreach (var identifier in identifiers.OrderBy(found => found.File, StringComparer.Ordinal).ThenBy(found => found.Line))
         {
@@ -53,13 +53,13 @@ internal static class IdentifierPlacementChecks
     sealed record IdentifierType(string Name, string File, int Line);
 
     /// <summary>Every C# file under the backend roots with its text, in ordinal path order.</summary>
-    /// <param name="config">The project configuration naming the source roots.</param>
+    /// <param name="model">The loaded project model that holds the parsed backend trees.</param>
     /// <returns>Each readable file with its text; a file that cannot be read reads as empty and is left out.</returns>
-    private static List<(string File, string Text)> BackendFiles(ConsumerConfig config)
+    private static List<(string File, string Text)> BackendFiles(ProjectModel model)
     {
         var files = new List<(string File, string Text)>();
 
-        foreach (var root in SourceRoots.BackendRoots(config))
+        foreach (var root in SourceRoots.BackendRoots(model.Config))
         {
             foreach (var file in SourceTree.Files(root, ".cs"))
             {
@@ -70,7 +70,7 @@ internal static class IdentifierPlacementChecks
                         continue;
                     }
 
-                    files.Add((file, File.ReadAllText(file)));
+                    files.Add((file, ClosedFolderChecks.TextOf(model, file)));
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
@@ -85,9 +85,10 @@ internal static class IdentifierPlacementChecks
     }
 
     /// <summary>Every identifier type the backend files declare: a type named *Id implementing the typed-id marker, or a readonly record struct wrapping one Guid.</summary>
+    /// <param name="model">The loaded project model that holds the parsed backend trees.</param>
     /// <param name="files">Every backend file with its text.</param>
     /// <returns>Each identifier declaration in file order.</returns>
-    private static List<IdentifierType> DeclaredIdentifiers(List<(string File, string Text)> files)
+    private static List<IdentifierType> DeclaredIdentifiers(ProjectModel model, List<(string File, string Text)> files)
     {
         var identifiers = new List<IdentifierType>();
 
@@ -99,7 +100,7 @@ internal static class IdentifierPlacementChecks
                 continue;
             }
 
-            var tree = CSharpSyntaxTree.ParseText(text);
+            var tree = ClosedFolderChecks.TreeOf(model, file, text);
 
             foreach (var declared in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
@@ -230,13 +231,8 @@ internal static class IdentifierPlacementChecks
     {
         var aggregates = new List<(string Module, string Aggregate, string Expected, string Name)>();
 
-        foreach (var record in model.Records)
+        foreach (var record in model.RecordsOfType(RecordTypes.Aggregate))
         {
-            if (record.Type != RecordTypes.Aggregate)
-            {
-                continue;
-            }
-
             var path = PathOf(record);
 
             if (path.Module is null || path.Aggregate is null
@@ -593,9 +589,9 @@ internal static class IdentifierPlacementChecks
     {
         var pattern = new Regex(@"\b" + Regex.Escape(name) + @"\b", RegexOptions.CultureInvariant);
 
-        foreach (var record in model.Records)
+        foreach (var record in model.RecordsOfType(RecordTypes.Decision))
         {
-            if (record.Type != RecordTypes.Decision || record.Raw.ValueKind != JsonValueKind.Object)
+            if (record.Raw.ValueKind != JsonValueKind.Object)
             {
                 continue;
             }
@@ -646,6 +642,9 @@ internal static class IdentifierPlacementChecks
     /// <summary>The per-file type names of the backend, answering whether another module names an identifier.</summary>
     sealed class NamingIndex
     {
+        /// <summary>The loaded project model holding the parsed backend trees.</summary>
+        readonly ProjectModel model;
+
         /// <summary>Every backend file with its text.</summary>
         readonly List<(string File, string Text)> files;
 
@@ -653,9 +652,11 @@ internal static class IdentifierPlacementChecks
         readonly Dictionary<string, SyntaxTree> trees = new(StringComparer.Ordinal);
 
         /// <summary>Initializes a new instance of the <see cref="NamingIndex" /> class over the backend files.</summary>
+        /// <param name="model">The loaded project model that holds the parsed backend trees.</param>
         /// <param name="files">Every backend file with its text.</param>
-        public NamingIndex(List<(string File, string Text)> files)
+        public NamingIndex(ProjectModel model, List<(string File, string Text)> files)
         {
+            this.model = model;
             this.files = files;
         }
 
@@ -682,7 +683,7 @@ internal static class IdentifierPlacementChecks
 
                 if (!trees.TryGetValue(file, out var tree))
                 {
-                    tree = CSharpSyntaxTree.ParseText(text);
+                    tree = ClosedFolderChecks.TreeOf(model, file, text);
                     trees[file] = tree;
                 }
 

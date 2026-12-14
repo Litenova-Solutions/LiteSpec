@@ -12,6 +12,12 @@
           "Microsoft.CodeAnalysis.Common": "[5.9.0]"
         }
       },
+      "Microsoft.DotNet.ILCompiler": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "yPAgtKkkch5uPhdALxWc8Js2VOn4DjAqJfk+qr9YO8CA24yW3b0l3ONF4V2DU0o4qQ8Qc4ifj6aEm4YXyEFZyg=="
+      },
       "Microsoft.Extensions.FileSystemGlobbing": {
         "type": "Direct",
         "requested": "[11.0.0, )",
@@ -85,6 +91,7 @@
         "resolved": "18.1.0",
         "contentHash": "5K+9KFg2TdTl7VXv88Qzi/0lqK6JFoNP3lRuImPYGRV7K/QYklDyTrj4+A+KAki1JsQi6qKY+hDyY7d6WRqjrw=="
       }
-    }
+    },
+    "net11.0/linux-x64": {}
   }
 }

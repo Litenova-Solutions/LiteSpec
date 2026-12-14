@@ -15,8 +15,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="domain">The absolute Domain folder of one module.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
-    private static void CheckSharedTypePlacement(ConsumerConfig config, string domain, List<Finding> findings)
+    private static void CheckSharedTypePlacement(ConsumerConfig config, string domain, List<Finding> findings, ProjectModel? model = null)
     {
         var services = Path.Combine(domain, "Services");
 
@@ -25,7 +26,7 @@ internal static partial class ClosedFolderChecks
             return;
         }
 
-        var declared = ServiceTypesOf(services);
+        var declared = ServiceTypesOf(services, model);
 
         if (declared.Count == 0)
         {
@@ -39,9 +40,9 @@ internal static partial class ClosedFolderChecks
             return;
         }
 
-        var consumers = ConsumerIdentifiersOf(module, services);
-        var serviceFiles = declared.Select(service => service.File).Distinct(StringComparer.Ordinal).ToDictionary(file => file, FileIdentifiersOf, StringComparer.Ordinal);
-        var aggregateTypes = AggregateTypesOf(domain);
+        var consumers = ConsumerIdentifiersOf(module, services, model);
+        var serviceFiles = declared.Select(service => service.File).Distinct(StringComparer.Ordinal).ToDictionary(file => file, file => FileIdentifiersOf(file, model), StringComparer.Ordinal);
+        var aggregateTypes = AggregateTypesOf(domain, model);
         var reach = new ServiceReach(module, declared, consumers, serviceFiles);
 
         foreach (var service in declared.OrderBy(candidate => candidate.File, StringComparer.Ordinal).ThenBy(candidate => candidate.Line).ThenBy(candidate => candidate.Name, StringComparer.Ordinal))
@@ -80,8 +81,9 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>The aggregate folder of each type the module Domain's aggregate folders declare; a name two aggregates declare keeps neither, since it names no single aggregate.</summary>
     /// <param name="domain">The absolute Domain folder of one module.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>The aggregate folder name by declared type name.</returns>
-    private static Dictionary<string, string> AggregateTypesOf(string domain)
+    private static Dictionary<string, string> AggregateTypesOf(string domain, ProjectModel? model = null)
     {
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
         var shared = new HashSet<string>(StringComparer.Ordinal);
@@ -97,9 +99,9 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            foreach (var file in SourceFilesUnder(aggregate))
+            foreach (var file in SourceFilesUnder(aggregate, model))
             {
-                foreach (var type in DeclaredTypeNamesOf(file))
+                foreach (var type in DeclaredTypeNamesOf(file, model))
                 {
                     if (owners.TryGetValue(type, out var owner) && !string.Equals(owner, name, StringComparison.Ordinal))
                     {
@@ -121,12 +123,13 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>The C# files under a folder and its subfolders, skipping build output.</summary>
     /// <param name="folder">The absolute folder to read.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>The files in ordinal order; a folder that cannot be read reads as empty.</returns>
-    private static List<string> SourceFilesUnder(string folder)
+    private static List<string> SourceFilesUnder(string folder, ProjectModel? model = null)
     {
         try
         {
-            return Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories)
+            return CsFilesUnder(model, folder)
                 .Where(file => !PathText.Relative(folder, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
                 .Order(StringComparer.Ordinal)
                 .ToList();
@@ -139,14 +142,15 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>The names of the types and enums one C# file declares.</summary>
     /// <param name="file">The absolute C# file to read.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>The declared names; a file that cannot be read reads as empty.</returns>
-    private static List<string> DeclaredTypeNamesOf(string file)
+    private static List<string> DeclaredTypeNamesOf(string file, ProjectModel? model = null)
     {
         SyntaxTree tree;
 
         try
         {
-            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+            tree = TreeOf(model, file);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -349,15 +353,16 @@ internal static partial class ClosedFolderChecks
     /// <summary>The type names each module file outside Services states anywhere in its text, by file.</summary>
     /// <param name="module">The absolute module folder to read.</param>
     /// <param name="services">The absolute Services folder whose own files never count as consumers.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>The identifier names of each file; a file that cannot be read reads as empty.</returns>
-    private static List<(string File, HashSet<string> Names)> ConsumerIdentifiersOf(string module, string services)
+    private static List<(string File, HashSet<string> Names)> ConsumerIdentifiersOf(string module, string services, ProjectModel? model = null)
     {
         var consumers = new List<(string File, HashSet<string> Names)>();
         List<string> files;
 
         try
         {
-            files = Directory.EnumerateFiles(module, "*.cs", SearchOption.AllDirectories)
+            files = CsFilesUnder(model, module)
                 .Where(file => !IsUnder(file, services))
                 .Where(file => !PathText.Relative(module, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
                 .Order(StringComparer.Ordinal)
@@ -370,7 +375,7 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in files)
         {
-            consumers.Add((file, FileIdentifiersOf(file)));
+            consumers.Add((file, FileIdentifiersOf(file, model)));
         }
 
         return consumers;
@@ -389,8 +394,9 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>The identifier names one C# file states anywhere in its text.</summary>
     /// <param name="file">The absolute C# file to read.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>The identifier names; a file that cannot be read reads as empty.</returns>
-    private static HashSet<string> FileIdentifiersOf(string file)
+    private static HashSet<string> FileIdentifiersOf(string file, ProjectModel? model = null)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
 
@@ -403,7 +409,7 @@ internal static partial class ClosedFolderChecks
 
         try
         {
-            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+            tree = TreeOf(model, file);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -429,12 +435,13 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>The types the C# files in one Services folder and its concept folders declare, in no fixed order.</summary>
     /// <param name="services">The absolute Services folder under Domain.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>Each declared type with its file and line; a file that cannot be read reads as empty.</returns>
-    private static List<ServiceType> ServiceTypesOf(string services)
+    private static List<ServiceType> ServiceTypesOf(string services, ProjectModel? model = null)
     {
         var types = new List<ServiceType>();
 
-        foreach (var file in SourceFilesUnder(services))
+        foreach (var file in SourceFilesUnder(services, model))
         {
             if (!File.Exists(file))
             {
@@ -445,7 +452,7 @@ internal static partial class ClosedFolderChecks
 
             try
             {
-                tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+                tree = TreeOf(model, file);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {

@@ -34,20 +34,56 @@ internal static class MarkChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
+        // Warm the lazy indexes before the parallel sub-checks read them;
+        // their builds are not safe to race.
+        _ = model.ById;
+        _ = model.RecordsByType;
+
         var unrecorded = UnrecordedCode.Find(model);
 
-        CheckMarkPresence(model, unrecorded, findings);
-        CheckMarkLinks(model, unrecorded, findings);
-        CheckMarkFolderDrift(model, findings);
-        CheckStrayMarks(model, unrecorded, findings);
-        CheckDecisionsFollowed(model, findings);
-        CheckUseCaseActCalled(model, findings);
-        CheckActEvents(model, findings);
-        CheckRecordsImplemented(model, findings);
-        CheckUseCaseExposed(model, findings);
-        CheckEffectsImplemented(model, findings);
-        CheckUseCaseReached(model, findings);
-        CheckUnrecorded(unrecorded, findings);
+        Action<List<Finding>>[] checks =
+        [
+            local => CheckMarkPresence(model, unrecorded, local),
+            local => CheckMarkLinks(model, unrecorded, local),
+            local => CheckMarkFolderDrift(model, local),
+            local => CheckStrayMarks(model, unrecorded, local),
+            local => CheckDecisionsFollowed(model, local),
+            local => CheckUseCaseActCalled(model, local),
+            local => CheckActEvents(model, local),
+            local => CheckRecordsImplemented(model, local),
+            local => CheckUseCaseExposed(model, local),
+            local => CheckEffectsImplemented(model, local),
+            local => CheckUseCaseReached(model, local),
+            local => CheckUnrecorded(unrecorded, local),
+        ];
+        var slots = new List<Finding>[checks.Length];
+
+        if (model.Code.Elements.Count + model.Records.Count > 64)
+        {
+            Parallel.For(
+                0,
+                checks.Length,
+                index =>
+                {
+                    var local = new List<Finding>();
+                    checks[index](local);
+                    slots[index] = local;
+                });
+        }
+        else
+        {
+            for (var index = 0; index < checks.Length; index++)
+            {
+                var local = new List<Finding>();
+                checks[index](local);
+                slots[index] = local;
+            }
+        }
+
+        foreach (var slot in slots)
+        {
+            findings.AddRange(slot);
+        }
     }
 
     /// <summary>Reports each code element that carries no mark its kind takes, except the ones an unrecorded folder or trigger covers.</summary>
@@ -56,6 +92,16 @@ internal static class MarkChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckMarkPresence(ProjectModel model, UnrecordedCode unrecorded, List<Finding> findings)
     {
+        var genericRefusals = new HashSet<(string File, string? Class)>();
+
+        foreach (var literal in model.Code.Literals)
+        {
+            if (literal.Declares && SchemaRefusalRules.IsGenericRefusal(literal.Value))
+            {
+                genericRefusals.Add((literal.File, literal.Class));
+            }
+        }
+
         foreach (var element in model.Code.Elements)
         {
             if (unrecorded.Covers(element))
@@ -63,7 +109,7 @@ internal static class MarkChecks
                 continue;
             }
 
-            if (!element.Marks.Any(mark => MarkRules.TakesVerb(element.Kind, mark.Verb)) && !IsGenericRefusalFollowing(model, element))
+            if (!element.Marks.Any(mark => MarkRules.TakesVerb(element.Kind, mark.Verb)) && !IsGenericRefusalFollowing(element, genericRefusals))
             {
                 findings.Add(new Finding("mark-missing", $"{KindName(element.Kind)} '{DisplayName(element)}' carries no mark.", element.File, element.Line, null));
             }
@@ -75,18 +121,14 @@ internal static class MarkChecks
     ///     names the provision it follows: a generic refusal has no rule record to implement, so its follows mark stands
     ///     in for the rule mark. Any other rule exception still implements its rule.
     /// </summary>
-    /// <param name="model">The loaded project model that holds the declared refusal codes.</param>
     /// <param name="element">The marked code element.</param>
+    /// <param name="genericRefusals">The files and classes declaring a generic refusal.</param>
     /// <returns>True when the element is a generic refusal exception with a follows mark.</returns>
-    private static bool IsGenericRefusalFollowing(ProjectModel model, MarkedElement element)
+    private static bool IsGenericRefusalFollowing(MarkedElement element, HashSet<(string File, string? Class)> genericRefusals)
     {
         return element.Kind == CodeKind.RuleException
             && element.Marks.Any(mark => mark.Verb == MarkVerb.Follows)
-            && model.Code.Literals.Any(literal =>
-                literal.Declares
-                && string.Equals(literal.File, element.File, StringComparison.Ordinal)
-                && string.Equals(literal.Class, element.Class, StringComparison.Ordinal)
-                && SchemaRefusalRules.IsGenericRefusal(literal.Value));
+            && genericRefusals.Contains((element.File, element.Class));
     }
 
     /// <summary>Reports each mark that names no record of the kind it takes or uses the wrong verb, and each frontend element that breaks its kind count, except on the elements an unrecorded folder or trigger covers.</summary>
@@ -150,6 +192,8 @@ internal static class MarkChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckMarkFolderDrift(ProjectModel model, List<Finding> findings)
     {
+        var segmentsByFile = new Dictionary<string, string[]?>(StringComparer.Ordinal);
+
         foreach (var element in model.Code.Elements)
         {
             // An aggregate method and a technical class take the mark of the use case
@@ -187,7 +231,13 @@ internal static class MarkChecks
                     continue;
                 }
 
-                if (ModuleSegments(model.Config, element.File) is not { } segments)
+                if (!segmentsByFile.TryGetValue(element.File, out var cached))
+                {
+                    cached = ModuleSegments(model.Config, element.File);
+                    segmentsByFile[element.File] = cached;
+                }
+
+                if (cached is not { } segments)
                 {
                     continue;
                 }
@@ -507,9 +557,9 @@ internal static class MarkChecks
             }
         }
 
-        foreach (var record in model.Records)
+        foreach (var record in model.RecordsOfType(RecordTypes.Decision))
         {
-            if (record.Type != RecordTypes.Decision || !UnderImplementationDecisions(model.Config, record.File))
+            if (!UnderImplementationDecisions(model.Config, record.File))
             {
                 continue;
             }
@@ -567,6 +617,21 @@ internal static class MarkChecks
             .Select(element => element.Class)
             .ToHashSet(StringComparer.Ordinal);
         var tenantErasureSteps = Behavior.ProcessStepChecks.TenantErasureSteps(model);
+        var actsByCall = new Dictionary<(string Method, string UseCase), List<AggregateMethod>>();
+
+        foreach (var method in model.Code.AggregateMethods)
+        {
+            foreach (var marked in method.UseCases)
+            {
+                if (!actsByCall.TryGetValue((method.Method, marked), out var acts))
+                {
+                    acts = [];
+                    actsByCall[(method.Method, marked)] = acts;
+                }
+
+                acts.Add(method);
+            }
+        }
 
         foreach (var handler in model.Code.Handlers)
         {
@@ -592,7 +657,7 @@ internal static class MarkChecks
 
             var called = (handler.AggregateCalls ?? [])
                 .Concat(handler.FactoryCalls ?? [])
-                .Any(call => ActCarries(model, roots, call, handler.UseCaseId));
+                .Any(call => ActCarries(actsByCall, roots, call, handler.UseCaseId));
 
             if (!called)
             {
@@ -614,21 +679,24 @@ internal static class MarkChecks
     ///     type is a static call on that root; any other receiver is a held root whose
     ///     type the call does not name, so the method match stands on its own.
     /// </summary>
-    /// <param name="model">The loaded project model that holds each aggregate method.</param>
+    /// <param name="actsByCall">The aggregate methods by method name and marked use case.</param>
     /// <param name="roots">The aggregate root class names known to the code scan.</param>
     /// <param name="call">The aggregate call made by the handler.</param>
     /// <param name="useCase">The use case identifier the called method must carry.</param>
     /// <returns>True when a method matching the call is marked with the use case; otherwise false.</returns>
-    private static bool ActCarries(ProjectModel model, HashSet<string> roots, CodeCall call, string useCase)
+    private static bool ActCarries(
+        Dictionary<(string Method, string UseCase), List<AggregateMethod>> actsByCall,
+        HashSet<string> roots,
+        CodeCall call,
+        string useCase)
     {
-        foreach (var method in model.Code.AggregateMethods)
+        if (!actsByCall.TryGetValue((call.Method, useCase), out var methods))
         {
-            if (method.Method != call.Method
-                || !method.UseCases.Contains(useCase, StringComparer.Ordinal))
-            {
-                continue;
-            }
+            return false;
+        }
 
+        foreach (var method in methods)
+        {
             if (!roots.Contains(call.Receiver) || method.Aggregate == call.Receiver)
             {
                 return true;
@@ -653,16 +721,25 @@ internal static class MarkChecks
             }
         }
 
-        foreach (var useCase in model.Records)
-        {
-            if (useCase.Type != RecordTypes.UseCase)
-            {
-                continue;
-            }
+        var methodsByUseCase = new Dictionary<string, List<AggregateMethod>>(StringComparer.Ordinal);
 
-            var marked = model.Code.AggregateMethods
-                .Where(method => method.UseCases.Contains(useCase.Id, StringComparer.Ordinal))
-                .ToList();
+        foreach (var method in model.Code.AggregateMethods)
+        {
+            foreach (var markedId in method.UseCases.Distinct(StringComparer.Ordinal))
+            {
+                if (!methodsByUseCase.TryGetValue(markedId, out var held))
+                {
+                    held = [];
+                    methodsByUseCase[markedId] = held;
+                }
+
+                held.Add(method);
+            }
+        }
+
+        foreach (var useCase in model.RecordsOfType(RecordTypes.UseCase))
+        {
+            var marked = methodsByUseCase.GetValueOrDefault(useCase.Id) ?? [];
             var methods = marked
                 .Select(method => new ActMethodRaises(RaisedIds(eventsByClass, method)))
                 .ToList();
@@ -690,10 +767,11 @@ internal static class MarkChecks
     private static List<string> RaisedIds(Dictionary<string, string> eventsByClass, AggregateMethod method)
     {
         var ids = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var raisedClass in method.Events)
         {
-            if (eventsByClass.TryGetValue(raisedClass, out var id) && !ids.Contains(id, StringComparer.Ordinal))
+            if (eventsByClass.TryGetValue(raisedClass, out var id) && seen.Add(id))
             {
                 ids.Add(id);
             }
@@ -702,12 +780,51 @@ internal static class MarkChecks
         return ids;
     }
 
+    /// <summary>The records in model order: the by-type lists hold each type in model order, so merging several types sorts by position.</summary>
+    /// <param name="model">The loaded project model that holds every record.</param>
+    /// <param name="records">The records of the types being merged.</param>
+    /// <returns>The records in the order the model holds them.</returns>
+    private static List<Record> InModelOrder(ProjectModel model, IEnumerable<Record> records)
+    {
+        var positions = new Dictionary<Record, int>(ReferenceEqualityComparer.Instance);
+
+        for (var index = 0; index < model.Records.Count; index++)
+        {
+            positions.TryAdd(model.Records[index], index);
+        }
+
+        var merged = records.ToList();
+        merged.Sort((left, right) => positions[left].CompareTo(positions[right]));
+
+        return merged;
+    }
+
     /// <summary>Reports each aggregate, reaction, job or external system record that no code element marks.</summary>
     /// <param name="model">The loaded project model that holds every record and each marked code element.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckRecordsImplemented(ProjectModel model, List<Finding> findings)
     {
-        foreach (var record in model.Records)
+        var marked = new HashSet<(CodeKind Kind, string RecordId)>();
+
+        foreach (var element in model.Code.Elements)
+        {
+            foreach (var mark in element.Marks)
+            {
+                if (mark.Verb != MarkVerb.Follows)
+                {
+                    marked.Add((element.Kind, mark.RecordId));
+                }
+            }
+        }
+
+        var subjects = InModelOrder(
+            model,
+            model.RecordsOfType(RecordTypes.Aggregate)
+                .Concat(model.RecordsOfType(RecordTypes.Reaction))
+                .Concat(model.RecordsOfType(RecordTypes.Job))
+                .Concat(model.RecordsOfType(RecordTypes.ExternalSystem)));
+
+        foreach (var record in subjects)
         {
             var code = record.Type switch
             {
@@ -745,7 +862,7 @@ internal static class MarkChecks
                 _ => "port",
             };
 
-            if (!model.Code.Elements.Any(candidate => candidate.Kind == kind && candidate.Marks.Any(mark => mark.Verb != MarkVerb.Follows && mark.RecordId == record.Id)))
+            if (!marked.Contains((kind, record.Id)))
             {
                 findings.Add(new Finding(code, $"{label} '{record.Id}' has no {element} carrying its mark.", record.File, record.Line, SubjectOf(record)));
             }
@@ -757,19 +874,35 @@ internal static class MarkChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckUseCaseExposed(ProjectModel model, List<Finding> findings)
     {
-        foreach (var useCase in model.Records)
+        // A use case is exposed when an endpoint element carries its mark, or
+        // a type under an Infrastructure/Pipeline/ folder does: a pipeline
+        // handler with the use case's implements mark serves as its endpoint.
+        var exposed = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var element in model.Code.Elements)
         {
-            if (useCase.Type != RecordTypes.UseCase)
+            if (element.Kind != CodeKind.Endpoint && !IsPipelineHandler(element.File))
             {
                 continue;
             }
 
+            foreach (var mark in element.Marks)
+            {
+                if (mark.Verb != MarkVerb.Follows)
+                {
+                    exposed.Add(mark.RecordId);
+                }
+            }
+        }
+
+        foreach (var useCase in model.RecordsOfType(RecordTypes.UseCase))
+        {
             var entry = useCase.Ids(RecordFields.Via).FirstOrDefault(id =>
                 model.ById.TryGetValue(id, out var point)
                 && point.Type == RecordTypes.EntryPoint
                 && point.Field(RecordFields.Kind) is "browser" or "api");
 
-            if (entry is null || HasEndpoint(model, useCase.Id))
+            if (entry is null || exposed.Contains(useCase.Id))
             {
                 continue;
             }
@@ -777,23 +910,6 @@ internal static class MarkChecks
             findings.Add(new Finding("use-case-endpoint-missing", $"Use case '{useCase.Id}' is reached through '{entry}', but no endpoint carries its mark.", useCase.File, useCase.Line, SubjectOf(useCase)));
         }
     }
-
-    /// <summary>Whether a use case is exposed: an endpoint element or a pipeline handler carries a mark naming it.</summary>
-    /// <param name="model">The loaded project model that holds each marked code element.</param>
-    /// <param name="useCaseId">The use case identifier the mark must name.</param>
-    /// <returns>True when an endpoint element or a type under an <c>Infrastructure/Pipeline/</c> folder carries a non-follows mark naming the use case.</returns>
-    private static bool HasEndpoint(ProjectModel model, string useCaseId) =>
-        model.Code.Elements.Any(element => element.Kind == CodeKind.Endpoint
-                && element.Marks.Any(mark => mark.Verb != MarkVerb.Follows && mark.RecordId == useCaseId))
-            || HasPipelineEndpoint(model, useCaseId);
-
-    /// <summary>Whether a pipeline handler carries a mark naming the use case: a type under an <c>Infrastructure/Pipeline/</c> folder with the use case's implements mark serves as its endpoint.</summary>
-    /// <param name="model">The loaded project model that holds each marked code element.</param>
-    /// <param name="useCaseId">The use case identifier the mark must name.</param>
-    /// <returns>True when a pipeline handler carries a non-follows mark naming the use case.</returns>
-    private static bool HasPipelineEndpoint(ProjectModel model, string useCaseId) =>
-        model.Code.Elements.Any(element => IsPipelineHandler(element.File)
-            && element.Marks.Any(mark => mark.Verb != MarkVerb.Follows && mark.RecordId == useCaseId));
 
     /// <summary>Whether the file sits under a module <c>Infrastructure/Pipeline/</c> folder: an <c>Infrastructure</c> folder holding a <c>Pipeline</c> folder above the file, at any depth.</summary>
     /// <param name="file">The full path of the file under test.</param>
@@ -819,13 +935,52 @@ internal static class MarkChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckEffectsImplemented(ProjectModel model, List<Finding> findings)
     {
-        foreach (var record in model.Records)
+        var handlerDispatches = new Dictionary<string, List<CodeDispatch>>(StringComparer.Ordinal);
+        var hostDispatchesByUseCase = new Dictionary<string, List<CodeDispatch>>(StringComparer.Ordinal);
+        var hostDispatchesByRecord = new Dictionary<string, List<CodeDispatch>>(StringComparer.Ordinal);
+
+        void Hold(Dictionary<string, List<CodeDispatch>> into, string id, IEnumerable<CodeDispatch> dispatches)
         {
-            if (record.Type is not (RecordTypes.UseCase or RecordTypes.Reaction or RecordTypes.Job))
+            if (!into.TryGetValue(id, out var held))
+            {
+                held = [];
+                into[id] = held;
+            }
+
+            held.AddRange(dispatches);
+        }
+
+        foreach (var handler in model.Code.Handlers)
+        {
+            Hold(handlerDispatches, handler.UseCaseId, handler.Dispatches ?? []);
+        }
+
+        foreach (var host in HostRow.All(model))
+        {
+            if (host.Dispatches is null)
             {
                 continue;
             }
 
+            if (host.UseCaseId is not null)
+            {
+                Hold(hostDispatchesByUseCase, host.UseCaseId, host.Dispatches);
+            }
+
+            if (host.RecordId is not null)
+            {
+                Hold(hostDispatchesByRecord, host.RecordId, host.Dispatches);
+            }
+        }
+
+        var holders = InModelOrder(
+            model,
+            model.RecordsOfType(RecordTypes.UseCase)
+                .Concat(model.RecordsOfType(RecordTypes.Reaction))
+                .Concat(model.RecordsOfType(RecordTypes.Job)));
+
+        foreach (var record in holders)
+        {
             var edges = (record.Type == RecordTypes.UseCase ? EffectEdges.UseCaseEdges(record) : EffectEdges.HolderEdges(record))
                 .Distinct()
                 .ToList();
@@ -839,18 +994,19 @@ internal static class MarkChecks
 
             if (record.Type == RecordTypes.UseCase)
             {
-                dispatches.AddRange(model.Code.Handlers
-                    .Where(handler => handler.UseCaseId == record.Id)
-                    .SelectMany(handler => handler.Dispatches ?? []));
-                dispatches.AddRange(HostRow.All(model)
-                    .Where(host => host.UseCaseId == record.Id)
-                    .SelectMany(host => host.Dispatches ?? []));
+                if (handlerDispatches.TryGetValue(record.Id, out var handled))
+                {
+                    dispatches.AddRange(handled);
+                }
+
+                if (hostDispatchesByUseCase.TryGetValue(record.Id, out var hosted))
+                {
+                    dispatches.AddRange(hosted);
+                }
             }
-            else
+            else if (hostDispatchesByRecord.TryGetValue(record.Id, out var held))
             {
-                dispatches.AddRange(HostRow.All(model)
-                    .Where(host => host.RecordId == record.Id)
-                    .SelectMany(host => host.Dispatches ?? []));
+                dispatches.AddRange(held);
             }
 
             var label = record.Type switch
@@ -860,9 +1016,41 @@ internal static class MarkChecks
                 _ => "Job",
             };
 
+            // A dispatch declares only an edge of its own verb, except a calls
+            // dispatch, which may declare a sends edge, and a dispatch of any
+            // other verb, which EdgeDeclared accepts for every edge. A
+            // publishes dispatch declares none.
+            var byVerb = new Dictionary<string, List<CodeDispatch>>(StringComparer.Ordinal);
+            var otherVerb = new List<CodeDispatch>();
+
+            foreach (var dispatch in dispatches)
+            {
+                if (dispatch.Verb is "runs" or "queries" or "sends" or "calls")
+                {
+                    if (!byVerb.TryGetValue(dispatch.Verb, out var sameVerb))
+                    {
+                        sameVerb = [];
+                        byVerb[dispatch.Verb] = sameVerb;
+                    }
+
+                    sameVerb.Add(dispatch);
+                }
+                else if (dispatch.Verb != "publishes")
+                {
+                    otherVerb.Add(dispatch);
+                }
+            }
+
+            bool Declared((string Verb, string Target) edge) =>
+                otherVerb.Any(dispatch => EffectEdges.EdgeDeclared(model, [edge], dispatch))
+                || (byVerb.TryGetValue(edge.Verb, out var sameVerb) && sameVerb.Any(dispatch => EffectEdges.EdgeDeclared(model, [edge], dispatch)))
+                || (edge.Verb == RecordFields.Sends
+                    && byVerb.TryGetValue(RecordFields.Calls, out var calls)
+                    && calls.Any(dispatch => EffectEdges.EdgeDeclared(model, [edge], dispatch)));
+
             foreach (var edge in edges)
             {
-                if (!dispatches.Any(dispatch => EffectEdges.EdgeDeclared(model, [edge], dispatch)))
+                if (!Declared(edge))
                 {
                     findings.Add(new Finding("effect-unimplemented", $"{label} '{record.Id}' declares '{edge.Verb} {edge.Target}', which no code takes.", record.File, record.Line, SubjectOf(record)));
                 }
@@ -875,16 +1063,83 @@ internal static class MarkChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckUseCaseReached(ProjectModel model, List<Finding> findings)
     {
-        foreach (var useCase in model.Records)
+        // A use case a provider callback runs needs no screen call: its
+        // pipeline handler is its endpoint.
+        var pipelineMarked = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var element in model.Code.Elements)
         {
-            if (useCase.Type != RecordTypes.UseCase)
+            if (!IsPipelineHandler(element.File))
             {
                 continue;
             }
 
-            // A use case a provider callback runs needs no screen call: its
-            // pipeline handler is its endpoint.
-            if (HasPipelineEndpoint(model, useCase.Id))
+            foreach (var mark in element.Marks)
+            {
+                if (mark.Verb != MarkVerb.Follows)
+                {
+                    pipelineMarked.Add(mark.RecordId);
+                }
+            }
+        }
+
+        var calledByFrontend = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var calledAnywhere = new HashSet<string>(StringComparer.Ordinal);
+        var servingByEntry = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var offersByFrontend = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var offersByEntry = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+        void Hold<TKey>(Dictionary<TKey, HashSet<string>> into, TKey key, string id)
+            where TKey : notnull
+        {
+            if (!into.TryGetValue(key, out var held))
+            {
+                held = new HashSet<string>(StringComparer.Ordinal);
+                into[key] = held;
+            }
+
+            held.Add(id);
+        }
+
+        foreach (var screen in model.Screens)
+        {
+            foreach (var called in screen.UseCases)
+            {
+                calledAnywhere.Add(called);
+                Hold(calledByFrontend, screen.Frontend, called);
+            }
+
+            if (screen.ScreenId is { } screenId
+                && model.ById.TryGetValue(screenId, out var screenRecord))
+            {
+                if (FrontendRecords.EntryPointOf(screenRecord) is { } entryOf)
+                {
+                    Hold(servingByEntry, entryOf, screen.Frontend);
+                }
+
+                foreach (var offered in screenRecord.Ids(RecordFields.Offers))
+                {
+                    Hold(offersByFrontend, screen.Frontend, offered);
+                }
+            }
+        }
+
+        foreach (var screenRecord in ScreenRecords(model))
+        {
+            if (FrontendRecords.EntryPointOf(screenRecord) is not { } entryOf)
+            {
+                continue;
+            }
+
+            foreach (var offered in screenRecord.Ids(RecordFields.Offers))
+            {
+                Hold(offersByEntry, entryOf, offered);
+            }
+        }
+
+        foreach (var useCase in model.RecordsOfType(RecordTypes.UseCase))
+        {
+            if (pipelineMarked.Contains(useCase.Id))
             {
                 continue;
             }
@@ -908,19 +1163,15 @@ internal static class MarkChecks
                 // holding a route for a screen of it. When none is known, the
                 // project-wide screen set decides, as before.
                 var serving = model.Config.Frontends
-                    .Where(frontend => model.Screens.Any(screen =>
-                        screen.Frontend == frontend.Name
-                        && screen.ScreenId is { } screenId
-                        && model.ById.TryGetValue(screenId, out var screenRecord)
-                        && string.Equals(FrontendRecords.EntryPointOf(screenRecord), entry, StringComparison.Ordinal)))
+                    .Where(frontend => servingByEntry.TryGetValue(entry, out var servingSet) && servingSet.Contains(frontend.Name))
                     .ToList();
 
                 if (serving.Count == 0)
                 {
-                    if (!model.Screens.Any(screen => screen.UseCases.Contains(useCase.Id, StringComparer.Ordinal))
-                        && !ScreenRecords(model).Any(screen =>
-                            string.Equals(FrontendRecords.EntryPointOf(screen), entry, StringComparison.Ordinal)
-                            && screen.Ids(RecordFields.Offers).Contains(useCase.Id, StringComparer.Ordinal)))
+                    var reachedAnywhere = calledAnywhere.Contains(useCase.Id)
+                        || (offersByEntry.TryGetValue(entry, out var offeredAnywhere) && offeredAnywhere.Contains(useCase.Id));
+
+                    if (!reachedAnywhere)
                     {
                         findings.Add(new Finding("use-case-unreached", $"Use case '{useCase.Id}' is reached through '{entry}', but no screen calls it.", useCase.File, useCase.Line, SubjectOf(useCase)));
                     }
@@ -930,12 +1181,8 @@ internal static class MarkChecks
 
                 foreach (var frontend in serving)
                 {
-                    var reached = model.Screens
-                        .Where(screen => screen.Frontend == frontend.Name)
-                        .Any(screen => screen.UseCases.Contains(useCase.Id, StringComparer.Ordinal)
-                            || (screen.ScreenId is { } screenId
-                                && model.ById.TryGetValue(screenId, out var screenRecord)
-                                && screenRecord.Ids(RecordFields.Offers).Contains(useCase.Id, StringComparer.Ordinal)));
+                    var reached = (calledByFrontend.TryGetValue(frontend.Name, out var called) && called.Contains(useCase.Id))
+                        || (offersByFrontend.TryGetValue(frontend.Name, out var offered) && offered.Contains(useCase.Id));
 
                     if (!reached)
                     {

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Records;
@@ -49,10 +50,33 @@ internal static class UiDetailLevelChecks
     /// <summary>The most navigation items shown at the default level on a primary sidebar.</summary>
     private const int MaxDefaultNavigationItems = 10;
 
+    /// <summary>The compiled whole-word match of each glossary phrase, built once per phrase.</summary>
+    private static readonly ConcurrentDictionary<string, Regex> WordMatchCache = new(StringComparer.Ordinal);
+
     /// <summary>One declared detail level: its identifier and the actors it serves.</summary>
     /// <param name="Id">The level identifier the navigation groups, items and screen states name.</param>
     /// <param name="Audiences">The actor identifiers the level serves, empty when it serves every audience.</param>
     private sealed record Level(string Id, IReadOnlyList<string> Audiences);
+
+    /// <summary>One navigation item opening a screen at one detail level.</summary>
+    /// <param name="ScreenId">The identifier of the screen the item opens.</param>
+    /// <param name="LevelIndex">The effective detail level index the item opens it at.</param>
+    private sealed record NavigationEntry(string ScreenId, int LevelIndex);
+
+    /// <summary>One entry point's navigation facts, built once and reused by every reachability question on it.</summary>
+    /// <param name="Levels">The declared detail levels in order.</param>
+    /// <param name="ScreensById">The entry point's screens by identifier.</param>
+    /// <param name="NavLevelByScreen">The lowest navigation level opening each screen, by screen identifier.</param>
+    /// <param name="NavigationEntries">Each navigation item and child opening a screen, with its effective level.</param>
+    private sealed record NavigationContext(
+        IReadOnlyList<Level> Levels,
+        Dictionary<string, Record> ScreensById,
+        Dictionary<string, int> NavLevelByScreen,
+        IReadOnlyList<NavigationEntry> NavigationEntries)
+    {
+        /// <summary>Gets the reachable screen identifiers by detail level index, computed on first use.</summary>
+        internal Dictionary<int, HashSet<string>> ReachableByLevel { get; } = new();
+    }
 
     /// <summary>Reports record-invalid, detail-level-unknown, step-default-screen-missing, term-specialist-shown and term-plain-label-missing.</summary>
     /// <param name="model">The loaded project model that holds every entry point, screen, flow and glossary term.</param>
@@ -70,9 +94,8 @@ internal static class UiDetailLevelChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckNavigationLevels(ProjectModel model, List<Finding> findings)
     {
-        foreach (var point in model.Records
-            .Where(record => record.Type == RecordTypes.EntryPoint
-                && string.Equals(record.Field(RecordFields.Kind), "browser", StringComparison.Ordinal))
+        foreach (var point in model.RecordsOfType(RecordTypes.EntryPoint)
+            .Where(record => string.Equals(record.Field(RecordFields.Kind), "browser", StringComparison.Ordinal))
             .OrderBy(record => record.Id, StringComparer.Ordinal))
         {
             var levels = LevelsOf(point);
@@ -126,9 +149,8 @@ internal static class UiDetailLevelChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckDetailLevelUnknown(ProjectModel model, List<Finding> findings)
     {
-        foreach (var point in model.Records
-            .Where(record => record.Type == RecordTypes.EntryPoint
-                && string.Equals(record.Field(RecordFields.Kind), "browser", StringComparison.Ordinal))
+        foreach (var point in model.RecordsOfType(RecordTypes.EntryPoint)
+            .Where(record => string.Equals(record.Field(RecordFields.Kind), "browser", StringComparison.Ordinal))
             .OrderBy(record => record.Id, StringComparer.Ordinal))
         {
             var known = new HashSet<string>(LevelsOf(point).Select(level => level.Id), StringComparer.Ordinal);
@@ -166,7 +188,7 @@ internal static class UiDetailLevelChecks
                 }
             }
 
-            foreach (var screen in ScreenRecords(model)
+            foreach (var screen in model.RecordsOfType(RecordTypes.Screen)
                 .Where(screen => string.Equals(FrontendRecords.EntryPointOf(screen), point.Id, StringComparison.Ordinal))
                 .OrderBy(screen => screen.Id, StringComparer.Ordinal))
             {
@@ -189,8 +211,10 @@ internal static class UiDetailLevelChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckStepDefaultScreen(ProjectModel model, List<Finding> findings)
     {
-        foreach (var flow in model.Records
-            .Where(record => record.Type == RecordTypes.Flow)
+        var servingByStep = ServingScreensByStep(model);
+        var contexts = new Dictionary<string, NavigationContext>(StringComparer.Ordinal);
+
+        foreach (var flow in model.RecordsOfType(RecordTypes.Flow)
             .OrderBy(record => record.Id, StringComparer.Ordinal))
         {
             foreach (var step in StepEntries(flow).OrderBy(entry => entry.Id, StringComparer.Ordinal))
@@ -200,11 +224,7 @@ internal static class UiDetailLevelChecks
                     continue;
                 }
 
-                var serving = ScreenRecords(model)
-                    .Where(screen => screen.Ids(RecordFields.Serves).Contains(step.Id, StringComparer.Ordinal))
-                    .ToList();
-
-                if (serving.Count == 0)
+                if (!servingByStep.TryGetValue(step.Id, out var serving) || serving.Count == 0)
                 {
                     continue;
                 }
@@ -221,15 +241,15 @@ internal static class UiDetailLevelChecks
                         continue;
                     }
 
-                    var levels = LevelsOf(point);
+                    var context = ContextOf(model, point, contexts);
 
-                    if (levels.Count == 0)
+                    if (context.Levels.Count == 0)
                     {
                         continue;
                     }
 
-                    var byId = ScreensById(model, point);
-                    var atDefault = screens.Where(screen => ReachableAt(screen, point, levels, byId, DefaultIndex(levels, step.Actor))).ToList();
+                    var defaultIndex = DefaultIndex(context.Levels, step.Actor);
+                    var atDefault = screens.Where(screen => ReachableAt(context, screen, defaultIndex)).ToList();
 
                     if (atDefault.Count > 0)
                     {
@@ -245,37 +265,77 @@ internal static class UiDetailLevelChecks
         }
     }
 
+    /// <summary>The screens serving each flow step, indexed once for every step.</summary>
+    /// <param name="model">The loaded project model that holds every screen.</param>
+    /// <returns>Each step identifier with the screens serving it, in record order.</returns>
+    private static Dictionary<string, List<Record>> ServingScreensByStep(ProjectModel model)
+    {
+        var byStep = new Dictionary<string, List<Record>>(StringComparer.Ordinal);
+
+        foreach (var screen in model.RecordsOfType(RecordTypes.Screen))
+        {
+            foreach (var stepId in screen.Ids(RecordFields.Serves))
+            {
+                if (!byStep.TryGetValue(stepId, out var serving))
+                {
+                    serving = [];
+                    byStep[stepId] = serving;
+                }
+
+                serving.Add(screen);
+            }
+        }
+
+        return byStep;
+    }
+
+    /// <summary>The navigation facts of one entry point, built once per entry point.</summary>
+    /// <param name="model">The loaded project model that holds every record.</param>
+    /// <param name="point">The entry point record owning the navigation.</param>
+    /// <param name="contexts">The navigation facts built so far, by entry point identifier.</param>
+    /// <returns>The entry point's navigation facts.</returns>
+    private static NavigationContext ContextOf(ProjectModel model, Record point, Dictionary<string, NavigationContext> contexts)
+    {
+        if (!contexts.TryGetValue(point.Id, out var context))
+        {
+            context = BuildContext(model, point);
+            contexts[point.Id] = context;
+        }
+
+        return context;
+    }
+
     /// <summary>Reports each default-level screen showing a specialist wording and each used term missing its plain labels.</summary>
     /// <param name="model">The loaded project model that holds every entry point, screen and glossary term.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckDefaultLevelWording(ProjectModel model, List<Finding> findings)
     {
         var reported = new HashSet<string>(StringComparer.Ordinal);
+        var contexts = new Dictionary<string, NavigationContext>(StringComparer.Ordinal);
+        var plainByTerm = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var labelsByTerm = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-        foreach (var point in model.Records
-            .Where(record => record.Type == RecordTypes.EntryPoint
-                && string.Equals(record.Field(RecordFields.Kind), "browser", StringComparison.Ordinal))
+        foreach (var point in model.RecordsOfType(RecordTypes.EntryPoint)
+            .Where(record => string.Equals(record.Field(RecordFields.Kind), "browser", StringComparison.Ordinal))
             .OrderBy(record => record.Id, StringComparer.Ordinal))
         {
-            var levels = LevelsOf(point);
+            var context = ContextOf(model, point, contexts);
 
-            if (levels.Count == 0)
+            if (context.Levels.Count == 0)
             {
                 continue;
             }
 
-            var byId = ScreensById(model, point);
-
-            foreach (var screen in ScreenRecords(model)
+            foreach (var screen in model.RecordsOfType(RecordTypes.Screen)
                 .Where(screen => string.Equals(FrontendRecords.EntryPointOf(screen), point.Id, StringComparison.Ordinal))
                 .OrderBy(screen => screen.Id, StringComparer.Ordinal))
             {
-                if (!ReachableAt(screen, point, levels, byId, 0))
+                if (!ReachableAt(context, screen, 0))
                 {
                     continue;
                 }
 
-                var texts = DisplayTexts(screen, levels, 0);
+                var texts = DisplayTexts(screen, context.Levels, 0);
 
                 foreach (var termId in screen.Ids(RecordFields.Terms).Order(StringComparer.Ordinal))
                 {
@@ -284,7 +344,7 @@ internal static class UiDetailLevelChecks
                         continue;
                     }
 
-                    var plainLabels = PlainLabelTexts(term);
+                    var plainLabels = PlainLabelsOf(term, plainByTerm);
 
                     if (plainLabels.Count == 0)
                     {
@@ -300,7 +360,7 @@ internal static class UiDetailLevelChecks
                     }
 
                     if (term.Title.Length > 0
-                        && texts.Any(text => NamesOutside(text, term.Title, plainLabels, LabelTexts(term))))
+                        && texts.Any(text => NamesOutside(text, term.Title, plainLabels, LabelsOf(term, labelsByTerm))))
                     {
                         findings.Add(new Finding(
                             "term-specialist-shown",
@@ -421,15 +481,13 @@ internal static class UiDetailLevelChecks
     }
 
     /// <summary>Whether a screen shows at one detail level on an entry point: through navigation, a led-to screen, or the start route.</summary>
+    /// <param name="context">The entry point's navigation facts.</param>
     /// <param name="screen">The screen record whose reachability is read.</param>
-    /// <param name="point">The entry point record holding the navigation.</param>
-    /// <param name="levels">The declared levels in order.</param>
-    /// <param name="screens">The entry point's screens by identifier.</param>
     /// <param name="index">The detail level index the person stands on.</param>
     /// <returns>True when the person reaches the screen at the level.</returns>
-    private static bool ReachableAt(Record screen, Record point, IReadOnlyList<Level> levels, Dictionary<string, Record> screens, int index)
+    private static bool ReachableAt(NavigationContext context, Record screen, int index)
     {
-        if (NavLevelOf(point, levels, screens, screen.Id) is { } at && at <= index)
+        if (context.NavLevelByScreen.TryGetValue(screen.Id, out var open) && open <= index)
         {
             return true;
         }
@@ -439,14 +497,28 @@ internal static class UiDetailLevelChecks
             return true;
         }
 
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return ReachableSetAt(context, index).Contains(screen.Id);
+    }
+
+    /// <summary>The screens reachable at one detail level: navigation opens them, and led-to screens follow. Computed once per level.</summary>
+    /// <param name="context">The entry point's navigation facts.</param>
+    /// <param name="index">The detail level index the person stands on.</param>
+    /// <returns>Each reachable screen identifier.</returns>
+    private static HashSet<string> ReachableSetAt(NavigationContext context, int index)
+    {
+        if (context.ReachableByLevel.TryGetValue(index, out var reached))
+        {
+            return reached;
+        }
+
+        reached = new HashSet<string>(StringComparer.Ordinal);
         var next = new Queue<string>();
 
-        foreach (var reached in ScreensAtOrBelow(point, levels, screens, index))
+        foreach (var entry in context.NavigationEntries)
         {
-            if (seen.Add(reached))
+            if (entry.LevelIndex <= index && reached.Add(entry.ScreenId))
             {
-                next.Enqueue(reached);
+                next.Enqueue(entry.ScreenId);
             }
         }
 
@@ -454,26 +526,23 @@ internal static class UiDetailLevelChecks
         {
             var current = next.Dequeue();
 
-            if (string.Equals(current, screen.Id, StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            if (!screens.TryGetValue(current, out var from))
+            if (!context.ScreensById.TryGetValue(current, out var from))
             {
                 continue;
             }
 
             foreach (var target in from.Ids(RecordFields.LeadsTo))
             {
-                if (screens.ContainsKey(target) && seen.Add(target))
+                if (context.ScreensById.ContainsKey(target) && reached.Add(target))
                 {
                     next.Enqueue(target);
                 }
             }
         }
 
-        return false;
+        context.ReachableByLevel[index] = reached;
+
+        return reached;
     }
 
     /// <summary>The entry point's screens by identifier.</summary>
@@ -484,7 +553,7 @@ internal static class UiDetailLevelChecks
     {
         var screens = new Dictionary<string, Record>(StringComparer.Ordinal);
 
-        foreach (var screen in ScreenRecords(model))
+        foreach (var screen in model.RecordsOfType(RecordTypes.Screen))
         {
             if (string.Equals(FrontendRecords.EntryPointOf(screen), point.Id, StringComparison.Ordinal))
             {
@@ -495,15 +564,27 @@ internal static class UiDetailLevelChecks
         return screens;
     }
 
-    /// <summary>The lowest navigation level opening a screen, or null when no navigation item opens it.</summary>
+    /// <summary>Builds one entry point's navigation facts from its levels, screens and navigation.</summary>
+    /// <param name="model">The loaded project model that holds every screen.</param>
     /// <param name="point">The entry point record holding the navigation.</param>
-    /// <param name="levels">The declared levels in order.</param>
-    /// <param name="screens">The entry point's screens by identifier, for items naming a route.</param>
-    /// <param name="screenId">The screen identifier.</param>
-    /// <returns>The lowest opening level index, or null.</returns>
-    private static int? NavLevelOf(Record point, IReadOnlyList<Level> levels, Dictionary<string, Record> screens, string screenId)
+    /// <returns>The entry point's navigation facts.</returns>
+    private static NavigationContext BuildContext(ProjectModel model, Record point)
     {
-        int? open = null;
+        var levels = LevelsOf(point);
+        var screensById = ScreensById(model, point);
+        var screenByRoute = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var screen in screensById.Values)
+        {
+            if (screen.Field(RecordFields.Route) is { Length: > 0 } route
+                && (!screenByRoute.TryGetValue(route, out var held) || string.CompareOrdinal(screen.Id, held) < 0))
+            {
+                screenByRoute[route] = screen.Id;
+            }
+        }
+
+        var entries = new List<NavigationEntry>();
+        var navLevelByScreen = new Dictionary<string, int>(StringComparer.Ordinal);
 
         foreach (var group in point.Objects(RecordFields.Navigation))
         {
@@ -512,69 +593,40 @@ internal static class UiDetailLevelChecks
             foreach (var item in ItemsOf(group))
             {
                 var itemIndex = EffectiveIndex(levels, item, groupIndex);
-
-                if (string.Equals(ScreenOfItem(item, screens), screenId, StringComparison.Ordinal)
-                    && (open is null || itemIndex < open))
-                {
-                    open = itemIndex;
-                }
+                AddNavigationEntry(item, screenByRoute, itemIndex, entries, navLevelByScreen);
 
                 foreach (var child in ChildrenOf(item))
                 {
-                    if (!string.Equals(ScreenOfItem(child, screens), screenId, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    var childIndex = EffectiveIndex(levels, child, itemIndex);
-
-                    if (open is null || childIndex < open)
-                    {
-                        open = childIndex;
-                    }
+                    AddNavigationEntry(child, screenByRoute, EffectiveIndex(levels, child, itemIndex), entries, navLevelByScreen);
                 }
             }
         }
 
-        return open;
+        return new NavigationContext(levels, screensById, navLevelByScreen, entries);
     }
 
-    /// <summary>The screens navigation opens at or below one detail level.</summary>
-    /// <param name="point">The entry point record holding the navigation.</param>
-    /// <param name="levels">The declared levels in order.</param>
-    /// <param name="screens">The entry point's screens by identifier, for items naming a route.</param>
-    /// <param name="index">The detail level index the person stands on.</param>
-    /// <returns>Each screen identifier navigation opens at or below the level.</returns>
-    private static List<string> ScreensAtOrBelow(Record point, IReadOnlyList<Level> levels, Dictionary<string, Record> screens, int index)
+    /// <summary>Adds one navigation item's opened screen and its lowest opening level.</summary>
+    /// <param name="item">The navigation item or child.</param>
+    /// <param name="screenByRoute">The entry point's screens by route.</param>
+    /// <param name="levelIndex">The item's effective detail level index.</param>
+    /// <param name="entries">The navigation entries receiving the opened screen.</param>
+    /// <param name="navLevelByScreen">The lowest opening level by screen identifier, receiving the item's level.</param>
+    private static void AddNavigationEntry(
+        JsonElement item,
+        IReadOnlyDictionary<string, string> screenByRoute,
+        int levelIndex,
+        List<NavigationEntry> entries,
+        Dictionary<string, int> navLevelByScreen)
     {
-        var open = new List<string>();
-
-        foreach (var group in point.Objects(RecordFields.Navigation))
+        if (ScreenOfItem(item, screenByRoute) is { Length: > 0 } screenId)
         {
-            var groupIndex = EffectiveIndex(levels, group, 0);
+            entries.Add(new NavigationEntry(screenId, levelIndex));
 
-            foreach (var item in ItemsOf(group))
+            if (!navLevelByScreen.TryGetValue(screenId, out var held) || levelIndex < held)
             {
-                var itemIndex = EffectiveIndex(levels, item, groupIndex);
-
-                if (itemIndex <= index
-                    && ScreenOfItem(item, screens) is { Length: > 0 } screenId)
-                {
-                    open.Add(screenId);
-                }
-
-                foreach (var child in ChildrenOf(item))
-                {
-                    if (EffectiveIndex(levels, child, itemIndex) <= index
-                        && ScreenOfItem(child, screens) is { Length: > 0 } childScreenId)
-                    {
-                        open.Add(childScreenId);
-                    }
-                }
+                navLevelByScreen[screenId] = levelIndex;
             }
         }
-
-        return open;
     }
 
     /// <summary>
@@ -582,9 +634,9 @@ internal static class UiDetailLevelChecks
     ///     whose route equals the route it names. An item may name either, as the schema allows.
     /// </summary>
     /// <param name="item">The navigation item.</param>
-    /// <param name="screens">The entry point's screens by identifier.</param>
+    /// <param name="screenByRoute">The entry point's screens by route.</param>
     /// <returns>The opened screen identifier, or null when the item opens no known screen.</returns>
-    private static string? ScreenOfItem(JsonElement item, Dictionary<string, Record> screens)
+    private static string? ScreenOfItem(JsonElement item, IReadOnlyDictionary<string, string> screenByRoute)
     {
         if (StringOf(item, ScreenField) is { Length: > 0 } named)
         {
@@ -596,11 +648,7 @@ internal static class UiDetailLevelChecks
             return null;
         }
 
-        return screens.Values
-            .Where(screen => string.Equals(screen.Field(RecordFields.Route), route, StringComparison.Ordinal))
-            .Select(screen => screen.Id)
-            .Order(StringComparer.Ordinal)
-            .FirstOrDefault();
+        return screenByRoute.TryGetValue(route, out var screenId) ? screenId : null;
     }
 
     /// <summary>Whether the screen starts its entry point: its address is the root or the sign-in route.</summary>
@@ -649,6 +697,36 @@ internal static class UiDetailLevelChecks
             {
                 texts.Add(shows);
             }
+        }
+
+        return texts;
+    }
+
+    /// <summary>The plain labels of a term, read once per term.</summary>
+    /// <param name="term">The glossary term record whose plain labels are read.</param>
+    /// <param name="cache">The plain labels already read, by term identifier.</param>
+    /// <returns>Each declared plain label text.</returns>
+    private static List<string> PlainLabelsOf(Record term, Dictionary<string, List<string>> cache)
+    {
+        if (!cache.TryGetValue(term.Id, out var texts))
+        {
+            texts = PlainLabelTexts(term);
+            cache[term.Id] = texts;
+        }
+
+        return texts;
+    }
+
+    /// <summary>The labels of a term, read once per term.</summary>
+    /// <param name="term">The glossary term record whose labels are read.</param>
+    /// <param name="cache">The labels already read, by term identifier.</param>
+    /// <returns>Each declared label text.</returns>
+    private static List<string> LabelsOf(Record term, Dictionary<string, List<string>> cache)
+    {
+        if (!cache.TryGetValue(term.Id, out var texts))
+        {
+            texts = LabelTexts(term);
+            cache[term.Id] = texts;
         }
 
         return texts;
@@ -717,17 +795,29 @@ internal static class UiDetailLevelChecks
     private static bool NamesOutside(string copy, string phrase, IReadOnlyList<string> plainLabels, IReadOnlyList<string> labels)
     {
         var match = WordMatch(phrase);
-        var shields = plainLabels.Concat(labels).Select(WordMatch).ToList();
+        var shieldMatches = new List<List<(int Index, int Length)>>();
+
+        foreach (var shieldText in plainLabels.Concat(labels))
+        {
+            var spans = new List<(int Index, int Length)>();
+
+            foreach (Match cover in WordMatch(shieldText).Matches(copy))
+            {
+                spans.Add((cover.Index, cover.Length));
+            }
+
+            shieldMatches.Add(spans);
+        }
 
         foreach (Match hit in match.Matches(copy))
         {
             var covered = false;
 
-            foreach (var shield in shields)
+            foreach (var spans in shieldMatches)
             {
-                foreach (Match cover in shield.Matches(copy))
+                foreach (var (coverIndex, coverLength) in spans)
                 {
-                    if (cover.Index <= hit.Index && hit.Index + hit.Length <= cover.Index + cover.Length)
+                    if (coverIndex <= hit.Index && hit.Index + hit.Length <= coverIndex + coverLength)
                     {
                         covered = true;
                         break;
@@ -753,7 +843,11 @@ internal static class UiDetailLevelChecks
     /// <param name="phrase">The term, label or plain label to match.</param>
     /// <returns>The whole-word match for the phrase.</returns>
     private static Regex WordMatch(string phrase) =>
-        new(@"\b" + Regex.Escape(phrase) + @"\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        WordMatchCache.GetOrAdd(
+            phrase,
+            static value => new Regex(
+                @"\b" + Regex.Escape(value) + @"\b",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled));
 
     /// <summary>The object entries of one navigation group: its items, skipping entries of another shape.</summary>
     /// <param name="group">The navigation group holding the items.</param>

@@ -141,7 +141,7 @@ internal static class RecordEntries
     /// <param name="model">The loaded project model that holds every record.</param>
     /// <returns>Each screen record in model order.</returns>
     internal static IReadOnlyList<Record> ScreenRecords(ProjectModel model) =>
-        [.. model.Records.Where(record => record.Type == RecordTypes.Screen)];
+        model.RecordsOfType(RecordTypes.Screen);
 
     /// <summary>The reaction event triggers: the events its triggeredBy names, one id or a list.</summary>
     /// <param name="record">The reaction record whose triggeredBy field is read.</param>

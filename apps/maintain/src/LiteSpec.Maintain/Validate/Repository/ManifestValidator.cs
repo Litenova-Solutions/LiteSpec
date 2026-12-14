@@ -81,8 +81,16 @@ internal sealed partial class ManifestValidator
     /// <summary>Checks the manifest references, stacks, shapes, and extensions.</summary>
     /// <param name="activeIds">The active provision identifiers.</param>
     /// <param name="provisionsByPage">The provisions of each page, by relative path.</param>
+    internal void CheckManifest(HashSet<string> activeIds, Dictionary<string, List<ProvisionSection>> provisionsByPage) =>
+        CheckManifest(activeIds, provisionsByPage, null, null);
+
+    /// <summary>Checks the manifest references, stacks, shapes, and extensions against pages and files a caller already collected.</summary>
+    /// <param name="activeIds">The active provision identifiers.</param>
+    /// <param name="provisionsByPage">The provisions of each page, by relative path.</param>
+    /// <param name="sharedPages">The read pages by repository-relative path, or null to read a page here.</param>
+    /// <param name="docsFiles">The Markdown files under <c>docs/</c> as absolute paths, or null to list them here.</param>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "CheckManifest reports a manifest that cannot be read or parsed as a MANIFEST_YAML diagnostic instead of crashing the validation run on malformed repository input.")]
-    internal void CheckManifest(HashSet<string> activeIds, Dictionary<string, List<ProvisionSection>> provisionsByPage)
+    internal void CheckManifest(HashSet<string> activeIds, Dictionary<string, List<ProvisionSection>> provisionsByPage, IReadOnlyDictionary<string, PageReader>? sharedPages, List<string>? docsFiles)
     {
         var root = Context.Root;
         var add = Context.Add;
@@ -151,7 +159,7 @@ internal sealed partial class ManifestValidator
                 continue;
             }
 
-            if (anchor.Length > 0 && File.Exists(target) && !PageReader.Parse(FileText.ReadText(target)).Anchors.Contains(anchor))
+            if (anchor.Length > 0 && File.Exists(target) && !(sharedPages is not null && sharedPages.TryGetValue(FileText.Slash(relative), out var sharedTarget) ? sharedTarget : PageReader.Parse(FileText.ReadText(target))).Anchors.Contains(anchor))
             {
                 add("litespec.manifest.yaml", 1, MaintainerDiagnostics.Codes.ManifestAnchor, $"anchor '#{anchor}' does not exist in '{relative}'");
             }
@@ -163,12 +171,12 @@ internal sealed partial class ManifestValidator
             CheckStackReferences(obj);
             CheckShapePages(shapes);
             CheckExtensionLocations(obj);
-            CheckUnlistedExtensions(extensions);
-            CheckLayerCoverage(stacks);
-            CheckStrayPages();
+            CheckUnlistedExtensions(extensions, docsFiles);
+            CheckLayerCoverage(stacks, docsFiles);
+            CheckStrayPages(docsFiles);
         }
 
-        CheckManifestExtensions(extensions, activeIds, provisionsByPage);
+        CheckManifestExtensions(extensions, activeIds, provisionsByPage, sharedPages);
     }
 
     // A stack ships one pack folder of pages and names its kind, so the folder sits
@@ -331,7 +339,8 @@ internal sealed partial class ManifestValidator
     // extension lists applies to no project.
     /// <summary>Checks that every extension page is listed in the manifest.</summary>
     /// <param name="extensions">The manifest extensions object.</param>
-    private void CheckUnlistedExtensions(JsonObject? extensions)
+    /// <param name="docsFiles">The Markdown files under <c>docs/</c> a caller already collected, or null to list them here.</param>
+    private void CheckUnlistedExtensions(JsonObject? extensions, List<string>? docsFiles)
     {
         var root = Context.Root;
         var add = Context.Add;
@@ -349,13 +358,12 @@ internal sealed partial class ManifestValidator
             }
         }
 
-        var docs = Path.Combine(root, "docs");
-        if (!Directory.Exists(docs))
+        if (docsFiles is null && !Directory.Exists(Path.Combine(root, "docs")))
         {
             return;
         }
 
-        foreach (var file in Directory.GetFiles(docs, "*.md", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal))
+        foreach (var file in docsFiles ?? Directory.GetFiles(Path.Combine(root, "docs"), "*.md", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal).ToList())
         {
             var relative = PathText.Relative(root, file);
             if (Path.GetFileName(relative) != "README.md"
@@ -372,7 +380,8 @@ internal sealed partial class ManifestValidator
     // own. Anything else no selection reaches.
     /// <summary>Checks that every pack page is reached by a stack selection.</summary>
     /// <param name="stacks">The manifest stacks object.</param>
-    private void CheckLayerCoverage(JsonObject? stacks)
+    /// <param name="docsFiles">The Markdown files under <c>docs/</c> a caller already collected, or null to list them here.</param>
+    private void CheckLayerCoverage(JsonObject? stacks, List<string>? docsFiles)
     {
         var root = Context.Root;
         var add = Context.Add;
@@ -403,12 +412,14 @@ internal sealed partial class ManifestValidator
 
         const string area = "docs/packs";
         var directory = JoinRoot(root, area);
-        if (!Directory.Exists(directory))
+        if (docsFiles is null && !Directory.Exists(directory))
         {
             return;
         }
 
-        foreach (var file in Directory.GetFiles(directory, "*.md", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal))
+        var packFiles = docsFiles?.Where(file => PathText.Relative(root, file).StartsWith(area + "/", StringComparison.Ordinal))
+            ?? Directory.GetFiles(directory, "*.md", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal);
+        foreach (var file in packFiles)
         {
             var relative = PathText.Relative(root, file);
             if (Path.GetFileName(relative) == "README.md" || relative.Contains("/ext/", StringComparison.Ordinal))
@@ -436,17 +447,17 @@ internal sealed partial class ManifestValidator
     ];
 
     /// <summary>Checks that every page lives in a known documentation area.</summary>
-    private void CheckStrayPages()
+    /// <param name="docsFiles">The Markdown files under <c>docs/</c> a caller already collected, or null to list them here.</param>
+    private void CheckStrayPages(List<string>? docsFiles)
     {
         var root = Context.Root;
         var add = Context.Add;
-        var docs = Path.Combine(root, "docs");
-        if (!Directory.Exists(docs))
+        if (docsFiles is null && !Directory.Exists(Path.Combine(root, "docs")))
         {
             return;
         }
 
-        foreach (var file in Directory.GetFiles(docs, "*.md", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal))
+        foreach (var file in docsFiles ?? Directory.GetFiles(Path.Combine(root, "docs"), "*.md", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal).ToList())
         {
             var relative = PathText.Relative(root, file);
             if (Path.GetFileName(relative) == "README.md" || KnownAreas.Any(area => relative.StartsWith(area, StringComparison.Ordinal)))
@@ -462,7 +473,8 @@ internal sealed partial class ManifestValidator
     /// <param name="extensions">The manifest extensions object.</param>
     /// <param name="activeIds">The active provision identifiers.</param>
     /// <param name="provisionsByPage">The provisions of each page, by relative path.</param>
-    private void CheckManifestExtensions(JsonObject? extensions, HashSet<string> activeIds, Dictionary<string, List<ProvisionSection>> provisionsByPage)
+    /// <param name="sharedPages">The read pages by repository-relative path, or null to read a page here.</param>
+    private void CheckManifestExtensions(JsonObject? extensions, HashSet<string> activeIds, Dictionary<string, List<ProvisionSection>> provisionsByPage, IReadOnlyDictionary<string, PageReader>? sharedPages)
     {
         var root = Context.Root;
         var add = Context.Add;
@@ -486,7 +498,7 @@ internal sealed partial class ManifestValidator
                 continue;
             }
 
-            var reader = PageReader.Parse(FileText.ReadText(file));
+            var reader = sharedPages is not null && sharedPages.TryGetValue(FileText.Slash(extensionPath), out var sharedPage) ? sharedPage : PageReader.Parse(FileText.ReadText(file));
             var activation = PageValidator.SectionBody(reader, "Activation");
             var baseline = PageValidator.SectionBody(reader, "Baseline Relationship");
             var dependencies = PageValidator.SectionBody(reader, "Dependencies");

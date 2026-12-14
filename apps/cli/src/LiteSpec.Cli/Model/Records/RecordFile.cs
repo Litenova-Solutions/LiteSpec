@@ -220,4 +220,14 @@ static class RecordFile
         canonical = Canonical(text);
         return canonical is not null && canonical == text.Replace("\r\n", "\n", StringComparison.Ordinal);
     }
+
+    /// <summary>
+    ///     Whether a parsed tree's canonical text matches the file text it was parsed from. Line ends
+    ///     do not count, exactly as <see cref="IsCanonical(string, out string?)"/> judges them.
+    /// </summary>
+    /// <param name="tree">The parsed file tree.</param>
+    /// <param name="text">The file text the tree was parsed from.</param>
+    /// <returns>True when the canonical text differs from the file text in line ends at most.</returns>
+    public static bool IsCanonical(JsonText tree, string text) =>
+        YamlWriter.Write(tree, RecordKeyOrder.For) == text.Replace("\r\n", "\n", StringComparison.Ordinal);
 }

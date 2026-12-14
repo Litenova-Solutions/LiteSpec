@@ -16,17 +16,17 @@ internal static class ProseChecks
     /// <summary>The words that say something happens without saying what, as the Behavior page lists them.</summary>
     private static readonly Regex VagueWord = new(
         @"\b(handles?|handled|processes|process|manages?|various|appropriately|appropriate|properly)\b|\bas needed\b|\band so on\b|\betc\.",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>The record identifiers a refusal sentence names as its way out: a use case, a screen, or a setting. The match ends in a word character, so a sentence-ending period stays outside it.</summary>
     private static readonly Regex NamedRecord = new(
         @"\b(use-case|screen|setting)/[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?",
-        RegexOptions.CultureInvariant);
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>The phrases promising another way out: instead, alternatively, you can also, or or you can. An instead of names a form, not a way out.</summary>
     private static readonly Regex AlternativeCue = new(
         @"\binstead\b(?!\s+of\b)|\balternatively\b|\byou can also\b|\bor you can\b",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>The Behavior record fields a vague word is judged in.</summary>
     private static readonly string[] BehaviorFields = [RecordFields.Statement, RecordFields.Meaning, RecordFields.Given, RecordFields.When, RecordFields.Then];
@@ -34,12 +34,12 @@ internal static class ProseChecks
     /// <summary>The banned marketing and LiteSpec-ese phrases no machine-read field carries.</summary>
     private static readonly Regex BannedPhrase = new(
         @"\bseamlessly\b|\binstantly\b|\beffortlessly\b|\bunlock the power\b|\bgains a home\b|\brefuses other folders\b|\bthe homes of records\b",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>The multi-part raw tokens a refusal code leaks as: kebab-case or dotted words, and SCREAMING_SNAKE_CASE words.</summary>
     private static readonly Regex CodeToken = new(
         @"[A-Za-z0-9]+(?:[-.][A-Za-z0-9]+)+|[A-Z0-9]+(?:_[A-Z0-9]+)+",
-        RegexOptions.CultureInvariant);
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>The machine-read fields a banned phrase is judged in.</summary>
     private static readonly string[] MachineReadFields = [RecordFields.Statement, RecordFields.Summary, RecordFields.Meaning, RecordFields.Title, RecordFields.Given, RecordFields.When, RecordFields.Then, RecordFields.Message];
@@ -144,7 +144,11 @@ internal static class ProseChecks
     /// <summary>Precomputed refusal codes for fast leak detection across all refusal messages.</summary>
     /// <param name="OrderedCodes">Every declared refusal code in ordinal order.</param>
     /// <param name="NormalizedTokens">Normalized word-sequence keys mapped to their first ordinal refusal code.</param>
-    private sealed record RefusalIndex(IReadOnlyList<string> OrderedCodes, Dictionary<string, string> NormalizedTokens);
+    /// <param name="FallbackCodes">Every declared refusal code the token match cannot hold whole, in ordinal order.</param>
+    private sealed record RefusalIndex(
+        IReadOnlyList<string> OrderedCodes,
+        Dictionary<string, string> NormalizedTokens,
+        IReadOnlyList<string> FallbackCodes);
 
     /// <summary>Builds the refusal code lookup once per model.</summary>
     /// <param name="model">The loaded project model.</param>
@@ -190,7 +194,19 @@ internal static class ProseChecks
             }
         }
 
-        return new RefusalIndex(ordered, tokens);
+        var fallback = new List<string>();
+
+        foreach (var code in ordered)
+        {
+            var token = CodeToken.Match(code);
+
+            if (!token.Success || token.Index != 0 || token.Length != code.Length)
+            {
+                fallback.Add(code);
+            }
+        }
+
+        return new RefusalIndex(ordered, tokens, fallback);
     }
 
     /// <summary>Reports a refusal message or one of its translations naming a refusal code.</summary>
@@ -256,17 +272,6 @@ internal static class ProseChecks
             return own;
         }
 
-        if (text.Contains('.', StringComparison.Ordinal))
-        {
-            foreach (var code in refusals.OrderedCodes)
-            {
-                if (!string.Equals(code, own, StringComparison.Ordinal) && text.Contains(code, StringComparison.Ordinal))
-                {
-                    return code;
-                }
-            }
-        }
-
         foreach (Match match in CodeToken.Matches(text))
         {
             var words = match.Value.ToLowerInvariant().Split(['.', '-', '_'], StringSplitOptions.RemoveEmptyEntries);
@@ -275,6 +280,17 @@ internal static class ProseChecks
                 && refusals.NormalizedTokens.TryGetValue(string.Join('\0', words), out var matched))
             {
                 return matched;
+            }
+        }
+
+        if (text.Contains('.', StringComparison.Ordinal))
+        {
+            foreach (var code in refusals.FallbackCodes)
+            {
+                if (!string.Equals(code, own, StringComparison.Ordinal) && text.Contains(code, StringComparison.Ordinal))
+                {
+                    return code;
+                }
             }
         }
 

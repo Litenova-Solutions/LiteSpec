@@ -26,17 +26,47 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckSingleModulesRoot(ConsumerConfig config, string modulesRoot, List<string> modules, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string Container, string Folder)> homes, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, IReadOnlyList<(string File, string RecordId)> portMarks, IReadOnlyDictionary<string, string> externalNames, IReadOnlyDictionary<string, string> aggregateMarked, ProjectModel model, List<Finding> findings)
     {
-        foreach (var module in ChildFolders(modulesRoot))
+        void CheckModule(string module, List<Finding> moduleFindings)
         {
             var name = Path.GetFileName(module);
 
             if (modules.Count > 0 && !modules.Any(declared => SameName(name, declared)))
             {
-                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, module)}' names no declared module.", module, 1, null));
-                continue;
+                moduleFindings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, module)}' names no declared module.", module, 1, null));
+                return;
             }
 
-            CheckModuleLevel(config, module, name, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, nestedContracts: true, findings);
+            CheckModuleLevel(config, module, name, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, nestedContracts: true, moduleFindings);
+        }
+
+        var moduleFolders = ChildFolders(modulesRoot);
+
+        if (moduleFolders.Count < ParallelThreshold)
+        {
+            foreach (var module in moduleFolders)
+            {
+                CheckModule(module, findings);
+            }
+
+            return;
+        }
+
+        // Each module is checked into its own list in parallel, and the lists join in
+        // folder order, so the findings match the sequential walk exactly.
+        var slots = new List<Finding>[moduleFolders.Count];
+
+        Parallel.ForEach(
+            Enumerable.Range(0, moduleFolders.Count),
+            index =>
+            {
+                var local = new List<Finding>();
+                CheckModule(moduleFolders[index], local);
+                slots[index] = local;
+            });
+
+        foreach (var slot in slots)
+        {
+            findings.AddRange(slot);
         }
     }
 
@@ -58,7 +88,7 @@ internal static partial class ClosedFolderChecks
     {
         if (SourceRoots.IsContractsProject(modulesRoot))
         {
-            CheckContractsProject(config, modulesRoot, modules, aggregates, useCases, publicUseCases, facts, findings);
+            CheckContractsProject(config, modulesRoot, modules, aggregates, useCases, publicUseCases, facts, findings, model);
             return;
         }
 
@@ -82,7 +112,8 @@ internal static partial class ClosedFolderChecks
     /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
     /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckContractsProject(ConsumerConfig config, string contracts, List<string> modules, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings)
+    /// <param name="model">The loaded project model that holds every marked code element.</param>
+    private static void CheckContractsProject(ConsumerConfig config, string contracts, List<string> modules, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings, ProjectModel model)
     {
         var owner = SourceRoots.ModuleNameOf(contracts) ?? Path.GetFileName(contracts);
 
@@ -92,7 +123,7 @@ internal static partial class ClosedFolderChecks
             return;
         }
 
-        CheckContractsLevel(config, contracts, owner, aggregates, useCases, publicUseCases, facts, findings);
+        CheckContractsLevel(config, contracts, owner, aggregates, useCases, publicUseCases, facts, findings, model);
         CheckContractsPlatformReferences(config, contracts, findings);
     }
 
@@ -119,7 +150,9 @@ internal static partial class ClosedFolderChecks
         string? ports = null;
         string? infrastructure = null;
 
-        foreach (var child in ChildFolders(module))
+        var moduleChildren = ChildFolders(module);
+
+        foreach (var child in moduleChildren)
         {
             if (string.Equals(Path.GetFileName(child), "Ports", StringComparison.OrdinalIgnoreCase))
             {
@@ -138,7 +171,7 @@ internal static partial class ClosedFolderChecks
             ? []
             : ChildFolders(infrastructure).Select(child => Path.GetFileName(child)).Where(name => !InfrastructureFolders.Contains(name)).ToList();
 
-        foreach (var child in ChildFolders(module))
+        foreach (var child in moduleChildren)
         {
             var name = Path.GetFileName(child);
 
@@ -150,27 +183,27 @@ internal static partial class ClosedFolderChecks
                 }
                 else if (string.Equals(name, "Application", StringComparison.OrdinalIgnoreCase))
                 {
-                    CheckApplicationLevel(config, child, moduleName, aggregates, useCases, homes, findings);
+                    CheckApplicationLevel(config, child, moduleName, aggregates, useCases, homes, findings, model);
                 }
                 else if (string.Equals(name, "Ports", StringComparison.OrdinalIgnoreCase))
                 {
-                    CheckPortsLevel(config, child, adapterNames, modules, portMarks, externalNames, findings);
+                    CheckPortsLevel(config, child, adapterNames, modules, portMarks, externalNames, findings, model);
                 }
                 else if (string.Equals(name, "Infrastructure", StringComparison.OrdinalIgnoreCase))
                 {
-                    CheckInfrastructureLevel(config, child, moduleName, aggregates, portNames, modules, homes, findings);
+                    CheckInfrastructureLevel(config, child, moduleName, aggregates, portNames, modules, homes, findings, model);
                 }
                 else if (string.Equals(name, "WebApi", StringComparison.OrdinalIgnoreCase))
                 {
-                    CheckWebApiLevel(config, child, moduleName, aggregates, useCases, findings);
+                    CheckWebApiLevel(config, child, moduleName, aggregates, useCases, findings, model);
                 }
                 else if (string.Equals(name, "Mcp", StringComparison.OrdinalIgnoreCase))
                 {
-                    CheckMcpLevel(config, child, moduleName, aggregates, useCases, findings);
+                    CheckMcpLevel(config, child, moduleName, aggregates, useCases, findings, model);
                 }
                 else if (string.Equals(name, "ReadModels", StringComparison.OrdinalIgnoreCase))
                 {
-                    CheckModuleReadModelsLevel(config, child, moduleName, homes, findings);
+                    CheckModuleReadModelsLevel(config, child, moduleName, homes, findings, model);
                 }
 
                 continue;
@@ -178,7 +211,7 @@ internal static partial class ClosedFolderChecks
 
             if (nestedContracts && string.Equals(name, "Contracts", StringComparison.OrdinalIgnoreCase))
             {
-                CheckContractsLevel(config, child, moduleName, aggregates, useCases, publicUseCases, facts, findings);
+                CheckContractsLevel(config, child, moduleName, aggregates, useCases, publicUseCases, facts, findings, model);
                 continue;
             }
 

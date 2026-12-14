@@ -119,13 +119,20 @@ static partial class ModelCommand
                 // A module check reads only that module's backend projects, so a sibling
                 // edit that left another module unparsable does not fail the run.
                 var verbose = parsed.Has("--verbose");
+
+                // The consumer pass reads only files from disk and never the model, so it
+                // starts beside the model build and finishes while the checks run.
+                var consumerRun = new ConsumerRun(root);
+                consumerRun.Verbose = verbose;
+                var consumerPass = Task.Run(consumerRun.Execute);
+
                 var model = ModelBuilder.Build(config, parsed.Value("--module") is { Length: > 0 } readModule ? readModule : null, collectTimings);
                 List<Finding> findings;
                 IReadOnlyList<Finding> covered;
 
                 try
                 {
-                    (findings, covered) = Collect(model, root, verbose, collectTimings);
+                    (findings, covered) = Collect(model, consumerRun, consumerPass, collectTimings);
                 }
                 catch (FailFast fail)
                 {
@@ -674,6 +681,22 @@ static partial class ModelCommand
         consumerRun.Verbose = verbose;
         var consumerPass = Task.Run(consumerRun.Execute);
 
+        return Collect(model, consumerRun, consumerPass, collectTimings);
+    }
+
+    /// <summary>
+    ///     Collects a project's findings when the consumer pass is already running: the model checks run
+    ///     first, then the pass is awaited and its findings join in pass order. Awaiting with
+    ///     <see cref="Task.GetAwaiter"/> rethrows a <see cref="FailFast"/> from the pass unchanged.
+    /// </summary>
+    /// <param name="model">The built project model to check.</param>
+    /// <param name="consumerRun">The consumer pass state, already executing.</param>
+    /// <param name="consumerPass">The running consumer pass.</param>
+    /// <param name="collectTimings">Whether check timings are recorded on the model's timings.</param>
+    /// <returns>The standing findings, consumer findings included, and the covered findings.</returns>
+    /// <exception cref="FailFast">The consumer pass stopped the run with its own exit code.</exception>
+    internal static (List<Finding> Findings, IReadOnlyList<Finding> Covered) Collect(ProjectModel model, ConsumerRun consumerRun, Task consumerPass, bool collectTimings = false)
+    {
         var (modelFindings, covered) = Checker.Check(model, collectTimings);
         var findings = modelFindings.ToList();
 
@@ -858,7 +881,7 @@ static partial class ModelCommand
         return trimmed.EndsWith('.') || trimmed.EndsWith('!') || trimmed.EndsWith('?') ? trimmed : trimmed + ".";
     }
 
-    /// <summary>The Timings block lines for a verbose check: each load phase, the compute phase, the checks total, the total, and the eight slowest checks.</summary>
+    /// <summary>The Timings block lines for a verbose check: each load phase, the compute phase, the checks makespan, the total, and the eight slowest checks by wall time under parallel load.</summary>
     /// <param name="timings">The model timings recorded for the run.</param>
     /// <returns>The lines to print after the findings summary.</returns>
     static IReadOnlyList<string> TimingLines(ModelBuilder.ModelTimings timings) =>
@@ -874,6 +897,7 @@ static partial class ModelCommand
         $"  total: {timings.Total} ms",
         "  slowest checks:",
         .. timings.SlowestChecks.Select(check => $"    {check.Name}: {check.Milliseconds} ms"),
+        "  slowest checks are wall time under parallel load; checks is the parallel makespan.",
     ];
 
     /// <summary>One finding's printed line: its path, line, level, code and message.</summary>

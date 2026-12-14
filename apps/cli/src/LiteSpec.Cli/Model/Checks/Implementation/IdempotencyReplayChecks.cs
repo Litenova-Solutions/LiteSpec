@@ -47,16 +47,17 @@ internal static class IdempotencyReplayChecks
                 continue;
             }
 
-            CheckReplay(handler, record, folder, findings);
+            CheckReplay(model, handler, record, folder, findings);
         }
     }
 
     /// <summary>Reports the keyed command whose declaration replays differently than its record states.</summary>
+    /// <param name="model">The loaded project model holding the parsed backend syntax trees.</param>
     /// <param name="handler">The handler whose message names the definition.</param>
     /// <param name="record">The use case record holding idempotency.</param>
     /// <param name="folder">The Application folder holding the handler and its definitions.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckReplay(CodeHandler handler, Record record, string folder, List<Finding> findings)
+    private static void CheckReplay(ProjectModel model, CodeHandler handler, Record record, string folder, List<Finding> findings)
     {
         if (IdempotencyOf(record) is not { } idempotency
             || ReplayOf(idempotency) is not { } replay)
@@ -73,18 +74,27 @@ internal static class IdempotencyReplayChecks
             return;
         }
 
-        string text;
+        SyntaxTree tree;
 
-        try
+        if (model.SourceTrees.TryGetValue(file, out var cached))
         {
-            text = File.ReadAllText(file);
+            tree = cached;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        else
         {
-            return;
-        }
+            string text;
 
-        var tree = CSharpSyntaxTree.ParseText(text);
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return;
+            }
+
+            tree = CSharpSyntaxTree.ParseText(text);
+        }
 
         if (HasParseError(tree))
         {

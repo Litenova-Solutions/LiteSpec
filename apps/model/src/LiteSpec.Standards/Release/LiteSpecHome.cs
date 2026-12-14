@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Text.Json.Nodes;
 
 namespace LiteSpec.Standards;
@@ -17,8 +18,53 @@ public static class LiteSpecHome
     /// <summary>The located release root, computed once.</summary>
     static readonly Lazy<string?> root = new(Locate);
 
+    /// <summary>The in-process release root override of the current execution context, or null for the located root.</summary>
+    static readonly AsyncLocal<string?> Override = new();
+
     /// <summary>Gets the LiteSpec release root, or null when none is found.</summary>
-    public static string? Root => root.Value;
+    public static string? Root => Override.Value is { } home ? ResolveConfigured(home) : root.Value;
+
+    /// <summary>
+    ///     Sets the release root for the current execution context, ahead of the
+    ///     process <c>LITESPEC_HOME</c> variable, until the returned scope is disposed.
+    ///     A null home clears the override. The scope flows across awaits and tasks
+    ///     started inside it, so parallel checks of one command read one release root.
+    /// </summary>
+    /// <param name="home">The release root folder, or null to clear the override.</param>
+    /// <returns>A scope that restores the previous override when disposed.</returns>
+    public static IDisposable UseOverride(string? home)
+    {
+        var previous = Override.Value;
+        Override.Value = home;
+
+        return new OverrideScope(previous);
+    }
+
+    /// <summary>Restores the release root override that a <see cref="UseOverride"/> scope replaced.</summary>
+    /// <param name="previous">The override in force before the scope.</param>
+    private sealed class OverrideScope(string? previous) : IDisposable
+    {
+        /// <summary>Whether the scope already restored the previous override.</summary>
+        bool disposed;
+
+        /// <summary>Restores the previous override, once.</summary>
+        public void Dispose()
+        {
+            if (!disposed)
+            {
+                disposed = true;
+                Override.Value = previous;
+            }
+        }
+    }
+
+    /// <summary>Resolves a configured release root: the folder itself when it holds the manifest, else null.</summary>
+    /// <param name="configured">The configured release root folder.</param>
+    /// <returns>The full folder path, or null when it holds no manifest.</returns>
+    static string? ResolveConfigured(string configured) =>
+        !string.IsNullOrWhiteSpace(configured) && File.Exists(Path.Combine(configured, ManifestFile))
+            ? Path.GetFullPath(configured)
+            : null;
 
     /// <summary>The LiteSpec release root, or a failure naming how to point at one.</summary>
     /// <returns>The LiteSpec release root.</returns>

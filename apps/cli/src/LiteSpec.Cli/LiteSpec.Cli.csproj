@@ -141,20 +141,29 @@
         Each runnable starter ships as one archive, templates/bootstrap/<preset>.zip, because its own
         paths run past the 128 characters a NuGet package path may hold (NU5123). litespec init reads the
         folder in a repository checkout and the archive in an installed tool.
+        The archive items stand outside the target, so an unchanged starter tree skips the zip work
+        on later evaluations without losing its Content item; the target runs only when a file under
+        templates/bootstrap is newer than its archive.
     -->
-    <Target Name="ZipBootstrapStarters" BeforeTargets="AssignTargetPaths" Condition="Exists('$(MSBuildThisFileDirectory)../../../../templates/bootstrap')">
-        <ItemGroup>
-            <_BootstrapStarter Include="$([System.IO.Directory]::GetDirectories('$(MSBuildThisFileDirectory)../../../../templates/bootstrap'))" />
-        </ItemGroup>
+    <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../../../templates/bootstrap')">
+        <_BootstrapStarter Include="$([System.IO.Directory]::GetDirectories('$(MSBuildThisFileDirectory)../../../../templates/bootstrap'))" />
+        <_BootstrapStarterFile Include="$(MSBuildThisFileDirectory)../../../../templates/bootstrap/**/*" />
+    </ItemGroup>
+    <ItemGroup Condition="'@(_BootstrapStarter)' != ''">
+        <_BootstrapStarterZip Include="@(_BootstrapStarter->'$(IntermediateOutputPath)bootstrap/%(Filename)%(Extension).zip')" />
+    </ItemGroup>
+    <ItemGroup Condition="'@(_BootstrapStarter)' != ''">
+        <Content Include="@(_BootstrapStarter->'$(IntermediateOutputPath)bootstrap/%(Filename)%(Extension).zip')">
+            <Link>templates/bootstrap/%(Filename).zip</Link>
+            <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+            <Pack>false</Pack>
+        </Content>
+    </ItemGroup>
+    <Target Name="ZipBootstrapStarters" BeforeTargets="AssignTargetPaths" Condition="'@(_BootstrapStarter)' != ''"
+            Inputs="@(_BootstrapStarterFile)"
+            Outputs="@(_BootstrapStarterZip)">
         <MakeDir Directories="$(IntermediateOutputPath)bootstrap" />
         <ZipDirectory SourceDirectory="%(_BootstrapStarter.Identity)" DestinationFile="$(IntermediateOutputPath)bootstrap/%(_BootstrapStarter.Filename)%(_BootstrapStarter.Extension).zip" Overwrite="true" />
-        <ItemGroup>
-            <Content Include="@(_BootstrapStarter->'$(IntermediateOutputPath)bootstrap/%(Filename)%(Extension).zip')">
-                <Link>templates/bootstrap/%(Filename).zip</Link>
-                <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-                <Pack>false</Pack>
-            </Content>
-        </ItemGroup>
     </Target>
 
 </Project>

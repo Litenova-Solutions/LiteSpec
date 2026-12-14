@@ -213,6 +213,8 @@ static class ElementReader
             return null;
         }
 
+        var lazyModel = new BackendSemantics.LazySemanticModel(semantics, tree);
+
         foreach (var member in declared.Members)
         {
             switch (member)
@@ -284,7 +286,7 @@ static class ElementReader
             }
 
             return ConstRefusalCodes.Lookup(expression, declared.Identifier.ValueText, constants)
-                ?? (semantics?.ModelFor(tree) is { } model ? ConstRefusalCodes.LookupSemantic(model, expression) : null);
+                ?? (lazyModel.Model is { } model ? ConstRefusalCodes.LookupSemantic(model, expression) : null);
         }
     }
 }

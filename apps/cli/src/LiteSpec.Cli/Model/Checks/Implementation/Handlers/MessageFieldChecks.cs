@@ -1,13 +1,14 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Dotnet;
+using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
 using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using static LiteSpec.Cli.Model.Checks.RecordEntries;
 
@@ -19,7 +20,7 @@ namespace LiteSpec.Cli.Model.Checks.Implementation.Handlers;
 /// <follows>litespec/core/language#resolve-every-identifier-citation</follows>
 internal static class MessageFieldChecks
 {
-    /// <summary>Reads message, result and helper types from the backend source: one parse per file, one file scan per run.</summary>
+    /// <summary>Reads message, result and helper types from the backend source: the trees the model already parsed, one declaration index per file, safe to read from parallel checks.</summary>
     internal sealed class MessageSource
     {
         /// <summary>The loaded project model that names the backend roots.</summary>
@@ -28,17 +29,18 @@ internal static class MessageFieldChecks
         /// <summary>The backend roots the type files are searched under.</summary>
         readonly IReadOnlyList<string> roots;
 
-        /// <summary>The parsed trees by file path.</summary>
-        readonly Dictionary<string, SyntaxTree> trees = new(StringComparer.Ordinal);
+        /// <summary>The parsed trees by file path, shared by parallel checks.</summary>
+        readonly ConcurrentDictionary<string, SyntaxTree> trees = new(StringComparer.Ordinal);
+
+        /// <summary>Every type declaration by file and simple type name, built once per file.</summary>
+        readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<TypeDeclarationSyntax>>> declarationsByFile =
+            new(StringComparer.Ordinal);
 
         /// <summary>The files that failed to read or parse.</summary>
-        readonly HashSet<string> unreadable = new(StringComparer.Ordinal);
+        readonly ConcurrentDictionary<string, byte> unreadable = new(StringComparer.Ordinal);
 
-        /// <summary>The declaring file by type name, or null when missing or ambiguous; filled by the first search.</summary>
-        readonly Dictionary<string, string?> files = new(StringComparer.Ordinal);
-
-        /// <summary>Whether the backend file names were indexed.</summary>
-        bool indexed;
+        /// <summary>The declaring file by type name, or null when missing or ambiguous, built on first use.</summary>
+        readonly Lazy<Dictionary<string, string?>> files;
 
         /// <summary>Initializes a new instance of the <see cref="MessageSource" /> class.</summary>
         /// <param name="model">The loaded project model that names the backend roots.</param>
@@ -46,6 +48,7 @@ internal static class MessageFieldChecks
         {
             this.model = model;
             roots = SourceRoots.BackendRoots(model.Config);
+            files = new Lazy<Dictionary<string, string?>>(BuildFilesIndex, LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
         /// <summary>The file declaring the type: the same folder as the hint first, then the backend roots by file name.</summary>
@@ -69,12 +72,7 @@ internal static class MessageFieldChecks
                 }
             }
 
-            if (!indexed)
-            {
-                Index();
-            }
-
-            return files.TryGetValue(typeName, out var found) ? found : null;
+            return files.Value.TryGetValue(typeName, out var found) ? found : null;
         }
 
         /// <summary>Every declaration of the type in the file, for partial types in every part.</summary>
@@ -83,35 +81,40 @@ internal static class MessageFieldChecks
         /// <returns>Each declaration with its tree, or an empty list when the file does not read or declares none.</returns>
         internal IReadOnlyList<(SyntaxTree Tree, TypeDeclarationSyntax Declared)> TypesIn(string file, string typeName)
         {
-            if (unreadable.Contains(file))
+            if (unreadable.ContainsKey(file))
             {
                 return [];
             }
 
-            if (!trees.TryGetValue(file, out var tree))
+            var byName = declarationsByFile.GetOrAdd(file, BuildDeclarations);
+
+            return byName.TryGetValue(typeName, out var found)
+                ? [.. found.Select(declared => (trees[file], declared))]
+                : [];
+        }
+
+        /// <summary>Every type declaration of one file by simple type name, read from the shared parsed tree of the file.</summary>
+        /// <param name="file">The file to read.</param>
+        /// <returns>Each declaration by simple type name, or an empty map when the file does not read.</returns>
+        Dictionary<string, IReadOnlyList<TypeDeclarationSyntax>> BuildDeclarations(string file)
+        {
+            var parsed = SyntaxTreeCache.GetOrParse(model, file);
+
+            if (parsed is null)
             {
-                string text;
+                unreadable.TryAdd(file, 0);
 
-                try
-                {
-                    text = File.ReadAllText(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    unreadable.Add(file);
-                    return [];
-                }
-
-                tree = CSharpSyntaxTree.ParseText(text, path: file);
-                trees[file] = tree;
+                return new Dictionary<string, IReadOnlyList<TypeDeclarationSyntax>>(StringComparer.Ordinal);
             }
 
-            return
-            [
-                .. tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>()
-                    .Where(declared => declared.Identifier.ValueText == typeName)
-                    .Select(declared => (tree, declared)),
-            ];
+            var tree = trees.GetOrAdd(file, parsed);
+
+            return tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>()
+                .GroupBy(declared => declared.Identifier.ValueText, StringComparer.Ordinal)
+                .ToDictionary(
+                    group => group.Key,
+                    group => (IReadOnlyList<TypeDeclarationSyntax>)[.. group],
+                    StringComparer.Ordinal);
         }
 
         /// <summary>The result type the handler returns: the second type argument of its command or query handler interface, or its Handle return type.</summary>
@@ -161,9 +164,20 @@ internal static class MessageFieldChecks
         }
 
         /// <summary>Indexes the backend file names by type: the file for a unique name, null for an ambiguous one.</summary>
-        void Index()
+        /// <returns>The declaring file by type name, or null for an ambiguous name.</returns>
+        Dictionary<string, string?> BuildFilesIndex()
         {
-            indexed = true;
+            var index = new Dictionary<string, string?>(StringComparer.Ordinal);
+
+            if (model.SourceTrees.Count > 0)
+            {
+                foreach (var file in model.SourceTrees.Keys)
+                {
+                    AddToIndex(index, file);
+                }
+
+                return index;
+            }
 
             foreach (var root in roots)
             {
@@ -180,25 +194,35 @@ internal static class MessageFieldChecks
 
                 foreach (var file in found.Order(StringComparer.Ordinal))
                 {
-                    var name = Path.GetFileNameWithoutExtension(file);
-
-                    if (name.Length == 0)
-                    {
-                        continue;
-                    }
-
-                    if (files.TryGetValue(name, out var held))
-                    {
-                        if (held is not null && !string.Equals(held, file, StringComparison.Ordinal))
-                        {
-                            files[name] = null;
-                        }
-                    }
-                    else
-                    {
-                        files[name] = file;
-                    }
+                    AddToIndex(index, file);
                 }
+            }
+
+            return index;
+        }
+
+        /// <summary>Places one file in the file name index, marking the name ambiguous when a second file claims it.</summary>
+        /// <param name="index">The index being built.</param>
+        /// <param name="file">The file to place.</param>
+        static void AddToIndex(Dictionary<string, string?> index, string file)
+        {
+            var name = Path.GetFileNameWithoutExtension(file);
+
+            if (name.Length == 0)
+            {
+                return;
+            }
+
+            if (index.TryGetValue(name, out var held))
+            {
+                if (held is not null && !string.Equals(held, file, StringComparison.Ordinal))
+                {
+                    index[name] = null;
+                }
+            }
+            else
+            {
+                index[name] = file;
             }
         }
 
@@ -284,18 +308,31 @@ internal static class MessageFieldChecks
     {
         var source = new MessageSource(model);
         var tenant = TenantTerm(model, findings);
+        var handlers = model.Code.Handlers;
 
-        foreach (var handler in model.Code.Handlers)
+        // Each handler is judged into its own list in parallel, and the lists join in
+        // handler order, so the findings match the sequential walk exactly.
+        var slots = new List<Finding>[handlers.Count];
+
+        Parallel.For(0, handlers.Count, index =>
         {
-            if (handler.MessageType.Length == 0
-                || !model.ById.TryGetValue(handler.UseCaseId, out var useCase)
-                || useCase.Type != RecordTypes.UseCase)
+            var own = new List<Finding>();
+            var handler = handlers[index];
+
+            if (handler.MessageType.Length > 0
+                && model.ById.TryGetValue(handler.UseCaseId, out var useCase)
+                && useCase.Type == RecordTypes.UseCase)
             {
-                continue;
+                CheckInput(source, tenant, handler, useCase, own);
+                CheckOutput(source, handler, useCase, own);
             }
 
-            CheckInput(source, tenant, handler, useCase, findings);
-            CheckOutput(source, handler, useCase, findings);
+            slots[index] = own;
+        });
+
+        foreach (var slot in slots)
+        {
+            findings.AddRange(slot);
         }
     }
 

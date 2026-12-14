@@ -1,6 +1,7 @@
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Dotnet;
+using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 using LiteSpec.Model;
 using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
@@ -29,28 +30,48 @@ static class OptionsClassReader
             files.AddRange(SourceTree.Files(root, ".cs"));
         }
 
+        var slots = new List<OptionsClass>[files.Count];
+
+        Parallel.For(0, files.Count, index => slots[index] = ReadFile(config, files[index]));
+
         var found = new List<OptionsClass>();
-        var gate = new object();
 
-        Parallel.ForEach(files, file =>
+        foreach (var slot in slots)
         {
-            var declared = ReadFile(file);
+            found.AddRange(slot);
+        }
 
-            if (declared.Count > 0)
-            {
-                lock (gate)
-                {
-                    found.AddRange(declared);
-                }
-            }
-        });
+        SortFound(found);
 
-        found.Sort((left, right) =>
+        return found;
+    }
+
+    /// <summary>Reads every marked options class the model parsed, scanning its trees in parallel and skipping a tree whose text holds no setting mark spelling.</summary>
+    /// <param name="model">The loaded project model that holds the parsed backend trees.</param>
+    /// <returns>Every marked options class the parsed trees declare.</returns>
+    public static IReadOnlyList<OptionsClass> Read(ProjectModel model)
+    {
+        if (model.SourceTrees.Count == 0)
         {
-            var path = string.Compare(left.File, right.File, StringComparison.Ordinal);
+            return Read(model.Config);
+        }
 
-            return path != 0 ? path : left.Line.CompareTo(right.Line);
-        });
+        var entries = new List<KeyValuePair<string, SyntaxTree>>(model.SourceTrees);
+        var slots = new List<OptionsClass>[entries.Count];
+
+        Parallel.For(
+            0,
+            entries.Count,
+            index => slots[index] = ReadTreeOf(entries[index].Key, entries[index].Value));
+
+        var found = new List<OptionsClass>();
+
+        foreach (var slot in slots)
+        {
+            found.AddRange(slot);
+        }
+
+        SortFound(found);
 
         return found;
     }
@@ -60,11 +81,18 @@ static class OptionsClassReader
     ///     text, so a file that holds no <c>setting</c> and no character escape that could spell it is
     ///     skipped without being parsed.
     /// </summary>
+    /// <param name="config">The consumer configuration the parsed tree is shared with.</param>
     /// <param name="file">The source file path to read.</param>
     /// <returns>The marked options classes the file declares, or an empty list when it declares none.</returns>
-    private static List<OptionsClass> ReadFile(string file)
+    private static List<OptionsClass> ReadFile(ConsumerConfig config, string file)
     {
         var found = new List<OptionsClass>();
+
+        if (SyntaxTreeCache.TryGetCached(config, file, out var cached) && cached is not null)
+        {
+            return ReadTreeOf(file, cached);
+        }
+
         string text;
 
         try
@@ -76,17 +104,31 @@ static class OptionsClassReader
             return found;
         }
 
-        if (!text.Contains("setting", StringComparison.Ordinal)
-            && !text.Contains(@"\u", StringComparison.OrdinalIgnoreCase)
-            && !text.Contains(@"\x", StringComparison.Ordinal))
+        if (!MayHoldSettingMark(text))
         {
             return found;
         }
 
         var tree = CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Preview), file);
+        SyntaxTreeCache.Record(config, file, tree);
+        ReadTree(file, tree, found);
 
-        foreach (var type in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        return found;
+    }
+
+    /// <summary>Reads the marked options classes one parsed tree declares into the found list.</summary>
+    /// <param name="file">The source file path the tree was parsed from.</param>
+    /// <param name="tree">The parsed syntax tree.</param>
+    /// <param name="found">The list that receives each marked options class.</param>
+    private static void ReadTree(string file, SyntaxTree tree, List<OptionsClass> found)
+    {
+        foreach (var node in tree.GetRoot().DescendantNodes())
         {
+            if (node is not TypeDeclarationSyntax type || !MayCarrySettingMark(type))
+            {
+                continue;
+            }
+
             var settings = MarkReader.Read(type)
                 .Where(mark => mark.Verb == MarkVerb.Implements
                     && mark.RecordId.StartsWith("setting/", StringComparison.Ordinal)
@@ -109,8 +151,6 @@ static class OptionsClassReader
                 PropertiesOf(type),
                 settings));
         }
-
-        return found;
     }
 
     /// <summary>The <c>SectionName</c> constant value, or null when the class declares none.</summary>
@@ -148,4 +188,64 @@ static class OptionsClassReader
             .Where(property => !property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword)))
             .Select(property => property.Identifier.ValueText)
             .ToList();
+
+    /// <summary>Reads the marked options classes one parsed tree declares, or none when its text holds no setting mark spelling.</summary>
+    /// <param name="file">The source file path the tree was parsed from.</param>
+    /// <param name="tree">The parsed syntax tree.</param>
+    /// <returns>The marked options classes the tree declares, or an empty list when it declares none.</returns>
+    private static List<OptionsClass> ReadTreeOf(string file, SyntaxTree tree)
+    {
+        var found = new List<OptionsClass>();
+
+        if (MayHoldSettingMark(tree.GetText().ToString()))
+        {
+            ReadTree(file, tree, found);
+        }
+
+        return found;
+    }
+
+    /// <summary>Whether the text holds a setting mark spelling: the word <c>setting</c>, or a character escape that could spell it in a string literal.</summary>
+    /// <param name="text">The file or tree text under test.</param>
+    /// <returns>True when the text could hold a setting mark; otherwise false.</returns>
+    private static bool MayHoldSettingMark(string text) =>
+        text.Contains("setting", StringComparison.Ordinal)
+        || text.Contains(@"\u", StringComparison.OrdinalIgnoreCase)
+        || text.Contains(@"\x", StringComparison.Ordinal);
+
+    /// <summary>Whether one type declaration could carry a setting mark: it lists an attribute, or its leading trivia spells a mark or an escape that decodes to one.</summary>
+    /// <param name="type">The type declaration under test.</param>
+    /// <returns>True when the declaration could carry a setting mark; otherwise false.</returns>
+    private static bool MayCarrySettingMark(TypeDeclarationSyntax type)
+    {
+        if (type.AttributeLists.Count > 0)
+        {
+            return true;
+        }
+
+        foreach (var trivia in type.GetLeadingTrivia())
+        {
+            var text = trivia.ToString();
+
+            if (text.Contains("setting", StringComparison.Ordinal)
+                || text.Contains("implements", StringComparison.Ordinal)
+                || text.Contains(@"\u", StringComparison.OrdinalIgnoreCase)
+                || text.Contains(@"\x", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Orders the found options classes by file and line, as every read returns them.</summary>
+    /// <param name="found">The found options classes to order in place.</param>
+    private static void SortFound(List<OptionsClass> found) =>
+        found.Sort((left, right) =>
+        {
+            var path = string.Compare(left.File, right.File, StringComparison.Ordinal);
+
+            return path != 0 ? path : left.Line.CompareTo(right.Line);
+        });
 }

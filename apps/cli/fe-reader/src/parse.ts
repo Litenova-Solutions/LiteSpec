@@ -71,7 +71,9 @@ export interface FileFacts {
   imports: string[];
   // The names each import specifier brings in, or ["*"] for a namespace or side-effect import.
   namedImports: Record<string, string[]>;
-  // For an entry file that only re-exports: each exported name and the specifier it comes from. Empty otherwise.
+  // Each named re-export by its exported name and the specifier it comes from,
+  // in any file that has one, beside whatever else the file declares. A name
+  // the file also declares locally is left out, so it stays local.
   reexports: Record<string, string>;
   // Every imported symbol by its local name, so a call site can be resolved
   // to the file and exported name it binds to instead of matching by name.
@@ -377,19 +379,42 @@ export function collectNamedImports(sourceFile: ts.SourceFile): Record<string, s
   return result;
 }
 
-// The re-exports of an entry file whose statements are all re-exports
-// (`export { a, b as c } from "./x"`), by exported name; empty for any other
-// file, so an ordinary module is followed whole.
+// Every named re-export of a file (`export { a, b as c } from "./x"`), by
+// exported name, beside whatever else the file declares: an `export *`, a
+// type-only re-export, an import or a local declaration never voids the
+// entries of the other statements. A name the file also declares locally,
+// or carries through a local export list, stays local and is left out.
 export function collectReexports(sourceFile: ts.SourceFile): Record<string, string> {
+  const localNames = new Set<string>();
+  for (const statement of sourceFile.statements) {
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) bindingNamesOf(declaration.name, localNames);
+    } else if (
+      (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)
+        || ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement))
+      && statement.name !== undefined
+    ) {
+      localNames.add(statement.name.text);
+    } else if (ts.isExportDeclaration(statement) && statement.moduleSpecifier === undefined && !statement.isTypeOnly) {
+      const clause = statement.exportClause;
+      if (clause !== undefined && ts.isNamedExports(clause)) {
+        for (const element of clause.elements) {
+          if (!element.isTypeOnly) localNames.add(element.name.text);
+        }
+      }
+    }
+  }
   const result: Record<string, string> = Object.create(null);
   for (const statement of sourceFile.statements) {
     if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier === undefined || statement.exportClause === undefined || !ts.isNamedExports(statement.exportClause)) {
-      return {};
+      continue;
     }
+    if (statement.isTypeOnly) continue;
     const specifier = plainText(statement.moduleSpecifier);
-    if (specifier === null) return {};
+    if (specifier === null) continue;
     for (const element of statement.exportClause.elements) {
-      if (!element.isTypeOnly && !statement.isTypeOnly) result[element.name.text] = specifier;
+      if (element.isTypeOnly || localNames.has(element.name.text)) continue;
+      result[element.name.text] = specifier;
     }
   }
   return result;
@@ -1235,7 +1260,7 @@ export function readFacts(absPath: string, kind: FileKind, context: ReaderContex
   if (text === null) return null;
   // The namespace versions the fact shape, so entries written by a reader
   // whose facts lack the binding fields are never served to this one.
-  const facts = withCache<FileFacts | null>(context.cacheDir, `${kind}-facts-v2`, text, () =>
+  const facts = withCache<FileFacts | null>(context.cacheDir, `${kind}-facts-v3`, text, () =>
     kind === "svelte" ? extractSvelte(text) : extractTypeScript(text, absPath),
   );
   if (facts === null) context.diagnose(absPath, kind === "svelte" ? "svelte" : "typescript");

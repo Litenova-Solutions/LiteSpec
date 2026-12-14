@@ -24,6 +24,9 @@ namespace LiteSpec.Cli.Model.Checks.Implementation
 /// <follows>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</follows>
 internal static class AggregateStateParityCheck
 {
+    /// <summary>The source count past which the tree walk runs in parallel; at or below it the walk stays sequential.</summary>
+    private const int ParallelThreshold = 16;
+
     /// <summary>Reports aggregate-state-drift.</summary>
     /// <param name="model">The loaded project model that holds every aggregate record, each aggregate root element and the project configuration.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -39,7 +42,7 @@ internal static class AggregateStateParityCheck
         }
 
         var roots = RootsOf(model);
-        var discovered = Discover(model.Config);
+        var discovered = Discover(model);
 
         foreach (var aggregate in aggregates)
         {
@@ -265,51 +268,86 @@ internal static class AggregateStateParityCheck
             .Select(Naming.Pascal));
 
     /// <summary>Every backend state record, top-level or nested in a record, in file order, with the layer of its file.</summary>
-    /// <param name="config">The consumer configuration naming the backend source roots.</param>
+    /// <param name="model">The loaded project model that holds the parsed backend trees.</param>
     /// <returns>Each state record with its sealed standing, base names, enclosing record name, layer, file and line.</returns>
-    private static List<StateRecordFact> Discover(ConsumerConfig config)
+    private static List<StateRecordFact> Discover(ProjectModel model)
+    {
+        var config = model.Config;
+        var trees = ReviewSources.Trees(model);
+
+        if (trees.Count <= ParallelThreshold)
+        {
+            var discovered = new List<StateRecordFact>();
+
+            foreach (var source in trees)
+            {
+                discovered.AddRange(DiscoverSource(config, source));
+            }
+
+            return discovered;
+        }
+
+        // Each source is walked into its own list in parallel, and the lists join in
+        // source order, so the records match the sequential walk exactly.
+        var slots = new List<StateRecordFact>[trees.Count];
+
+        Parallel.ForEach(
+            Enumerable.Range(0, trees.Count),
+            index => slots[index] = DiscoverSource(config, trees[index]));
+
+        var merged = new List<StateRecordFact>();
+
+        foreach (var slot in slots)
+        {
+            merged.AddRange(slot);
+        }
+
+        return merged;
+    }
+
+    /// <summary>Every state record one source file declares, in declaration order.</summary>
+    /// <param name="config">The consumer configuration naming the backend source roots.</param>
+    /// <param name="source">The file with its parsed tree.</param>
+    /// <returns>Each state record the file declares, with its sealed standing, base names, enclosing record name, layer, file and line.</returns>
+    private static List<StateRecordFact> DiscoverSource(ConsumerConfig config, ReviewSources.ReviewSource source)
     {
         var discovered = new List<StateRecordFact>();
+        var layer = SourceRoots.LayerOf(config, source.File);
 
-        foreach (var source in ReviewSources.Trees(config))
+        foreach (var declared in source.Tree.GetRoot().DescendantNodes().OfType<RecordDeclarationSyntax>())
         {
-            var layer = SourceRoots.LayerOf(config, source.File);
+            var parentName = (declared.Parent as RecordDeclarationSyntax)?.Identifier.ValueText;
+            var isNestedInRecord = parentName is not null;
 
-            foreach (var declared in source.Tree.GetRoot().DescendantNodes().OfType<RecordDeclarationSyntax>())
+            if ((declared.Parent is TypeDeclarationSyntax && !isNestedInRecord)
+                || declared.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword)
+                || GeneratedCode.HasGeneratedCodeAttribute(declared)
+                || GeneratedCode.IsMigration(declared))
             {
-                var parentName = (declared.Parent as RecordDeclarationSyntax)?.Identifier.ValueText;
-                var isNestedInRecord = parentName is not null;
-
-                if ((declared.Parent is TypeDeclarationSyntax && !isNestedInRecord)
-                    || declared.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword)
-                    || GeneratedCode.HasGeneratedCodeAttribute(declared)
-                    || GeneratedCode.IsMigration(declared))
-                {
-                    continue;
-                }
-
-                var name = declared.Identifier.ValueText;
-
-                if (!isNestedInRecord
-                    && (name.Length <= "State".Length || !name.EndsWith("State", StringComparison.Ordinal)))
-                {
-                    continue;
-                }
-
-                var bases = declared.BaseList is null
-                    ? []
-                    : declared.BaseList.Types.Select(baseType => SimpleName(baseType.Type)).ToList();
-                var line = source.Tree.GetLineSpan(declared.Identifier.Span).StartLinePosition.Line + 1;
-
-                discovered.Add(new StateRecordFact(
-                    name,
-                    parentName,
-                    declared.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.SealedKeyword)),
-                    bases,
-                    layer,
-                    source.File,
-                    line));
+                continue;
             }
+
+            var name = declared.Identifier.ValueText;
+
+            if (!isNestedInRecord
+                && (name.Length <= "State".Length || !name.EndsWith("State", StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            var bases = declared.BaseList is null
+                ? []
+                : declared.BaseList.Types.Select(baseType => SimpleName(baseType.Type)).ToList();
+            var line = source.Tree.GetLineSpan(declared.Identifier.Span).StartLinePosition.Line + 1;
+
+            discovered.Add(new StateRecordFact(
+                name,
+                parentName,
+                declared.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.SealedKeyword)),
+                bases,
+                layer,
+                source.File,
+                line));
         }
 
         return discovered;

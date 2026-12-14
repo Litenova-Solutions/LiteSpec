@@ -1,15 +1,22 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using LiteSpec.Cli.Model.Readers.Frontend;
+using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Tests.Support;
 
 /// <summary>
 ///     Runs the <c>litespec</c> CLI so a case proves the exit code and the printed text
 ///     together: in this process through the CLI's own dispatch by default, or as its own
-///     process for a native executable, for <c>LITESPEC_TEST_PROCESS</c>, and for a command
-///     that sets its own <c>LITESPEC_HOME</c>.
+///     process for a native executable and for <c>LITESPEC_TEST_PROCESS</c>. A command that
+///     sets its own <c>LITESPEC_HOME</c> also runs in-process, under a release-root
+///     override scoped to that run.
 /// </summary>
 static class TestCli
 {
+    /// <summary>Enables the frontend content cache, so repeated builds of one fixture read its facts once.</summary>
+    [ModuleInitializer]
+    internal static void EnableCache() => NodeFrontendReader.EnableContentCache = true;
     /// <summary>Gets the LiteSpec repository root, found above the test sources.</summary>
     public static string Repository { get; } = RepositoryRoot.Root;
 
@@ -37,7 +44,7 @@ static class TestCli
     public static CliResult Run(IEnumerable<string> args, string? workingDirectory = null, IDictionary<string, string>? environment = null)
     {
         var argList = args.ToArray();
-        return RunsInProcess(environment)
+        return InProcess
             ? RunInProcess(argList, workingDirectory, environment)
             : RunProcess(argList, workingDirectory, environment);
     }
@@ -48,18 +55,6 @@ static class TestCli
     /// </summary>
     public static bool InProcess { get; } =
         Executable is null && Environment.GetEnvironmentVariable("LITESPEC_TEST_PROCESS") is not { Length: > 0 };
-
-    /// <summary>
-    ///     Whether this command can run in-process. A command that sets its own
-    ///     <c>LITESPEC_HOME</c> runs as a process: the release root is read once per process.
-    /// </summary>
-    /// <param name="environment">The variables the command sets, or null for none.</param>
-    /// <returns>True when the command runs in this process.</returns>
-    static bool RunsInProcess(IDictionary<string, string>? environment) =>
-        InProcess
-        && (environment is null
-            || !environment.TryGetValue("LITESPEC_HOME", out var home)
-            || Path.GetFullPath(home) == Path.GetFullPath(Repository));
 
     /// <summary>
     ///     Runs the command through the CLI's own dispatch in this process, with its own output,
@@ -87,17 +82,36 @@ static class TestCli
         using var error = new StringWriter();
         var stdout = TextWriter.Synchronized(output);
         var stderr = TextWriter.Synchronized(error);
+        var home = variables.TryGetValue("LITESPEC_HOME", out var configured) && configured.Length > 0
+            ? configured
+            : null;
+
         // A command that serves until interrupted (the live book) must fail the case, not hang the test host.
-        var run = Task.Run(() => CliHost.Run(new CliRun(stdout, stderr, workingDirectory ?? Repository, variables), args));
-        if (!run.Wait(TimeSpan.FromMinutes(3)))
+        // The release-root scope sits inside the task, so parallel cases each resolve their own home.
+        if (args.Length > 0 && args[0] is "book" or "serve")
         {
-            throw new TimeoutException($"litespec {string.Join(' ', args)} did not finish in three minutes.");
+            var run = Task.Run(() =>
+            {
+                using var homeScope = home is null ? null : LiteSpecHome.UseOverride(home);
+
+                return CliHost.Run(new CliRun(stdout, stderr, workingDirectory ?? Repository, variables), args);
+            });
+            if (!run.Wait(TimeSpan.FromMinutes(3)))
+            {
+                throw new TimeoutException($"litespec {string.Join(' ', args)} did not finish in three minutes.");
+            }
+
+            var status = run.Result;
+            stdout.Flush();
+            stderr.Flush();
+            return new CliResult(status, output.ToString(), error.ToString());
         }
 
-        var status = run.Result;
+        using var homeScope = home is null ? null : LiteSpecHome.UseOverride(home);
+        var directStatus = CliHost.Run(new CliRun(stdout, stderr, workingDirectory ?? Repository, variables), args);
         stdout.Flush();
         stderr.Flush();
-        return new CliResult(status, output.ToString(), error.ToString());
+        return new CliResult(directStatus, output.ToString(), error.ToString());
     }
 
     /// <summary>Runs the command as its own process: the native executable, or the built CLI on the .NET runtime.</summary>

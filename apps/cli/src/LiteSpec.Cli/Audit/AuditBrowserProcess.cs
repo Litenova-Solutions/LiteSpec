@@ -9,8 +9,8 @@ namespace LiteSpec.Cli.Audit;
 /// <follows>litespec/core/ui-verification#run-route-health-on-every-route</follows>
 sealed class AuditBrowserProcess : IDisposable
 {
-    /// <summary>How long the browser may take to open its debugging port: fifteen seconds.</summary>
-    static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(15);
+    /// <summary>How long the browser may take to open its debugging port: thirty seconds.</summary>
+    static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>How long the version address may take to answer: five seconds.</summary>
     static readonly TimeSpan VersionTimeout = TimeSpan.FromSeconds(5);

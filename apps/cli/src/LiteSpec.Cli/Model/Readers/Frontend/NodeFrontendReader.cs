@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using LiteSpec.Cli.Model.Configuration;
@@ -25,11 +26,40 @@ static class NodeFrontendReader
     /// <summary>How long a Node reader run may take before it is stopped: two minutes.</summary>
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
 
+    /// <summary>
+    ///     Gets or sets a value indicating whether reads through <see cref="Read(ConsumerConfig)"/>
+    ///     reuse facts by content hash. Off by default; the test suite turns it on, so repeated
+    ///     builds of identical source skip the Node run. A read that names its own bundle and
+    ///     Node never uses the cache.
+    /// </summary>
+    internal static bool EnableContentCache { get; set; }
+
+    /// <summary>The cached facts by content hash, held in path-independent form.</summary>
+    static readonly ConcurrentDictionary<string, Lazy<IReadOnlyList<FrontendFacts>>> ContentCache = new(StringComparer.Ordinal);
+
+    /// <summary>The cached bundle hashes by bundle path, with the length and stamp they were read at.</summary>
+    static readonly ConcurrentDictionary<string, (long Length, long Ticks, string Hash)> BundleHashes = new(StringComparer.Ordinal);
+
+    /// <summary>The folder names a content hash never reads: dependencies, build output and the reader's own cache.</summary>
+    static readonly HashSet<string> CacheExcludedFolders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "node_modules", ".git", ".svelte-kit", ".litespec", "bin", "obj", "dist", "build", "target", "coverage", "TestResults", ".next", ".turbo",
+    };
+
+    /// <summary>The placeholder a stored fact path carries for its frontend root.</summary>
+    const string FrontendToken = "\u0001frontend\u0001";
+
+    /// <summary>The placeholder a stored fact path carries for the generated client's folder.</summary>
+    const string ApiClientToken = "\u0001api-client\u0001";
+
+    /// <summary>The placeholder a stored fact path carries for the consumer root.</summary>
+    const string RootToken = "\u0001root\u0001";
+
     /// <summary>Reads every Svelte frontend of the consumer, in declared order.</summary>
     /// <param name="config">The consumer configuration that locates the roots and files to read.</param>
     /// <returns>The facts of every Svelte frontend, in declared order.</returns>
     public static IReadOnlyList<FrontendFacts> Read(ConsumerConfig config) =>
-        Read(config, LocateBundle(), FindNode());
+        EnableContentCache ? ReadCached(config) : Read(config, LocateBundle(), FindNode());
 
     /// <summary>Reads with an explicit bundle and Node, so a test can name a fake reader.</summary>
     /// <param name="config">The consumer configuration that locates the roots and files to read.</param>
@@ -453,6 +483,334 @@ static class NodeFrontendReader
     /// <returns>The line the entry states, or 1 when it states none or a non-positive line.</returns>
     private static int Line(JsonElement owner) =>
         owner.TryGetProperty("line", out var value) && value.TryGetInt32(out var line) && line > 0 ? line : 1;
+
+    /// <summary>
+    ///     Reads through the content cache: facts are keyed by the bundle and Node, the
+    ///     frontend settings, and the relative path and content hash of every file the
+    ///     reader can reach, so identical source under a different root reuses one read.
+    ///     Stored facts carry placeholders for the frontend, client and consumer roots,
+    ///     and a hit rewrites them to the caller's roots. A failed read is never kept,
+    ///     and a custom reader variable bypasses the cache.
+    /// </summary>
+    /// <param name="config">The consumer configuration that locates the roots and files to read.</param>
+    /// <returns>The facts of every Svelte frontend, in declared order.</returns>
+    static IReadOnlyList<FrontendFacts> ReadCached(ConsumerConfig config)
+    {
+        var bundle = LocateBundle();
+        var node = FindNode();
+        var web = config.Frontends.Where(frontend => frontend.Platform is "svelte").ToList();
+
+        if (web.Count == 0 || node is null || bundle is null || !File.Exists(bundle) || ReaderOverrideSet())
+        {
+            return Read(config, bundle, node);
+        }
+
+        string? key;
+
+        try
+        {
+            key = CacheKey(config, web, bundle, node);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return Read(config, bundle, node);
+        }
+
+        var entry = ContentCache.GetOrAdd(
+            key,
+            _ => new Lazy<IReadOnlyList<FrontendFacts>>(() =>
+            {
+                var raw = Read(config, bundle, node);
+
+                return [.. raw.Select(facts => CloneFacts(facts, path => ToToken(path, FrontendOf(web, facts), config)))];
+            }));
+
+        IReadOnlyList<FrontendFacts> stored;
+
+        try
+        {
+            stored = entry.Value;
+        }
+        catch
+        {
+            ContentCache.TryRemove(KeyValuePair.Create(key, entry));
+            throw;
+        }
+
+        if (stored.Any(facts => facts.Failure is not null))
+        {
+            ContentCache.TryRemove(KeyValuePair.Create(key, entry));
+        }
+
+        return [.. stored.Select(facts => CloneFacts(facts, path => FromToken(path, FrontendOf(web, facts), config)))];
+    }
+
+    /// <summary>Environment variables that name a custom frontend reader, which the content cache must not shadow.</summary>
+    static readonly string[] ReaderOverrideVariables =
+    [
+        "LITESPEC_FE_READER",
+        "LITESPEC_FE_READER_BUNDLE",
+        "LITESPEC_FRONTEND_READER",
+        "LITESPEC_TS_READER",
+    ];
+
+    /// <summary>Whether a variable names a custom frontend reader, which the content cache must not shadow.</summary>
+    /// <returns>True when a custom reader variable is set.</returns>
+    static bool ReaderOverrideSet() =>
+        ReaderOverrideVariables.Any(name => CliHost.Variable(name) is { Length: > 0 });
+
+    /// <summary>The web frontend a fact set belongs to, by name.</summary>
+    /// <param name="web">The web frontends the read asked for.</param>
+    /// <param name="facts">The fact set to place.</param>
+    /// <returns>The frontend the fact set belongs to.</returns>
+    static FrontendConfig FrontendOf(IReadOnlyList<FrontendConfig> web, FrontendFacts facts) =>
+        web.First(frontend => frontend.Name == facts.Name);
+
+    /// <summary>
+    ///     The cache key of one read: the protocol, bundle and Node, every frontend
+    ///     setting the request carries, and the relative path and content hash of every
+    ///     file under the consumer root, plus any frontend or client folder outside it.
+    /// </summary>
+    /// <param name="config">The consumer configuration that locates the roots and files to read.</param>
+    /// <param name="web">The web frontends the read asks for.</param>
+    /// <param name="bundle">The reader bundle path to run.</param>
+    /// <param name="node">The Node executable path to run.</param>
+    /// <returns>The content hash of the read, as hex text.</returns>
+    static string CacheKey(ConsumerConfig config, IReadOnlyList<FrontendConfig> web, string bundle, string node)
+    {
+        var hash = new Sha256();
+
+        void Add(string text) => hash.Append(Encoding.UTF8.GetBytes(text + "\n"));
+
+        void AddFile(string label, string file)
+        {
+            var bytes = File.ReadAllBytes(file);
+            Add($"file={label} bytes={bytes.Length}");
+            hash.Append(Sha256.Hash(bytes));
+        }
+
+        Add($"protocol={Protocol}");
+        Add($"node={node}");
+        var bundleInfo = new FileInfo(bundle);
+        Add($"bundle={Path.GetFullPath(bundle)} bytes={bundleInfo.Length} hash={BundleHash(bundle, bundleInfo)}");
+
+        var roots = new List<(string Prefix, string Path)>();
+        var seenRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddRoot(string prefix, string path)
+        {
+            if (path.Length == 0 || !Directory.Exists(path))
+            {
+                return;
+            }
+
+            var full = Path.GetFullPath(path);
+
+            if (seenRoots.Add(full))
+            {
+                roots.Add((prefix, full));
+            }
+        }
+
+        foreach (var frontend in web)
+        {
+            Add($"frontend={frontend.Name} platform={frontend.Platform} path={RelativeTo(config.Root, frontend.Path)}");
+            Add($"routes={RelativeTo(config.Root, frontend.RoutesRoot)} modules={RelativeTo(config.Root, frontend.ModulesRoot)} frame={RelativeTo(config.Root, frontend.FrameRoot)}");
+            var testRoots = TestRoots(config, frontend);
+            Add($"testRoots={string.Join(",", testRoots.Select(root => RelativeTo(config.Root, root)))}");
+            Add($"apiClient={RelativeTo(config.Root, config.ApiClientSrc)}");
+
+            foreach (var (alias, target) in Aliases(frontend))
+            {
+                Add($"alias={alias}->{RelativeTo(config.Root, target)}");
+            }
+
+            AddRoot($"{FrontendToken}:{frontend.Name}", frontend.Path);
+
+            foreach (var testRoot in testRoots)
+            {
+                AddRoot($"{FrontendToken}:{frontend.Name}:test", testRoot);
+            }
+        }
+
+        AddRoot(ApiClientToken, config.ApiClientSrc);
+
+        foreach (var (prefix, tree) in roots)
+        {
+            var files = FilesUnder(tree)
+                .Select(file => (Label: $"{prefix}/{RelativeTo(tree, file)}", File: file))
+                .OrderBy(entry => entry.Label, StringComparer.Ordinal)
+                .ToList();
+
+            foreach (var (label, file) in files)
+            {
+                AddFile(label, file);
+            }
+        }
+
+        return Convert.ToHexString(hash.Finish());
+    }
+
+    /// <summary>The content hash of the reader bundle, reused while its length and stamp stand.</summary>
+    /// <param name="bundle">The reader bundle path.</param>
+    /// <param name="info">The bundle's length and stamp.</param>
+    /// <returns>The bundle content hash, as hex text.</returns>
+    static string BundleHash(string bundle, FileInfo info)
+    {
+        var key = Path.GetFullPath(bundle);
+
+        if (BundleHashes.TryGetValue(key, out var cached)
+            && cached.Length == info.Length
+            && cached.Ticks == info.LastWriteTimeUtc.Ticks)
+        {
+            return cached.Hash;
+        }
+
+        var hash = Convert.ToHexString(Sha256.Hash(File.ReadAllBytes(bundle)));
+        BundleHashes[key] = (info.Length, info.LastWriteTimeUtc.Ticks, hash);
+
+        return hash;
+    }
+
+    /// <summary>Every file under a folder, without descending into dependency, build or cache folders.</summary>
+    /// <param name="root">The folder to enumerate.</param>
+    /// <returns>The file paths under the folder, in no stated order.</returns>
+    static IEnumerable<string> FilesUnder(string root)
+    {
+        var pending = new Stack<string>();
+        pending.Push(root);
+
+        while (pending.TryPop(out var folder))
+        {
+            foreach (var entry in Directory.EnumerateFileSystemEntries(folder))
+            {
+                if (Directory.Exists(entry) && !File.Exists(entry))
+                {
+                    if (!CacheExcludedFolders.Contains(Path.GetFileName(entry)))
+                    {
+                        pending.Push(entry);
+                    }
+                }
+                else if (File.Exists(entry))
+                {
+                    yield return entry;
+                }
+            }
+        }
+    }
+
+    /// <summary>A path relative to a folder, with forward slashes, or the path itself when it stands outside.</summary>
+    /// <param name="folder">The folder the path is relative to.</param>
+    /// <param name="path">The path to relativize.</param>
+    /// <returns>The relative forward-slash path, or the path itself.</returns>
+    static string RelativeTo(string folder, string path) =>
+        folder.Length == 0 || path.Length == 0
+            ? path.Replace('\\', '/')
+            : Path.GetRelativePath(folder, path).Replace('\\', '/');
+
+    /// <summary>Whether a path is a folder or stands under it.</summary>
+    /// <param name="folder">The folder to test against.</param>
+    /// <param name="path">The path to test.</param>
+    /// <returns>True when the path stands under the folder.</returns>
+    static bool Under(string folder, string path) =>
+        path.Equals(folder, StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Replaces a path's root prefix with its placeholder, for storage.</summary>
+    /// <param name="path">The fact path to placehold.</param>
+    /// <param name="frontend">The frontend the fact set belongs to.</param>
+    /// <param name="config">The consumer configuration the read ran under.</param>
+    /// <returns>The path with its root prefix held by a placeholder.</returns>
+    static string ToToken(string path, FrontendConfig frontend, ConsumerConfig config)
+    {
+        var slash = path.Replace('\\', '/');
+        slash = ReplacePrefix(slash, FileText.Slash(frontend.Path), FrontendToken);
+
+        if (config.ApiClientSrc.Length > 0)
+        {
+            slash = ReplacePrefix(slash, FileText.Slash(config.ApiClientSrc), ApiClientToken);
+        }
+
+        return ReplacePrefix(slash, FileText.Slash(config.Root), RootToken);
+    }
+
+    /// <summary>Restores a stored path's placeholder to the caller's roots.</summary>
+    /// <param name="path">The stored fact path.</param>
+    /// <param name="frontend">The frontend the fact set belongs to.</param>
+    /// <param name="config">The consumer configuration reading now.</param>
+    /// <returns>The path under the caller's roots.</returns>
+    static string FromToken(string path, FrontendConfig frontend, ConsumerConfig config)
+    {
+        var restored = ReplaceToken(path, FrontendToken, FileText.Slash(frontend.Path));
+
+        if (config.ApiClientSrc.Length > 0)
+        {
+            restored = ReplaceToken(restored, ApiClientToken, FileText.Slash(config.ApiClientSrc));
+        }
+
+        return ReplaceToken(restored, RootToken, FileText.Slash(config.Root));
+    }
+
+    /// <summary>Replaces a path's exact prefix, or the prefix through its first separator, with a token.</summary>
+    /// <param name="path">The path to rewrite.</param>
+    /// <param name="prefix">The forward-slash prefix to replace.</param>
+    /// <param name="token">The placeholder to put in its place.</param>
+    /// <returns>The rewritten path.</returns>
+    static string ReplacePrefix(string path, string prefix, string token) =>
+        prefix.Length == 0
+            ? path
+            : path.Equals(prefix, StringComparison.Ordinal)
+                ? token
+                : path.StartsWith(prefix + "/", StringComparison.Ordinal)
+                    ? token + path[prefix.Length..]
+                    : path;
+
+    /// <summary>Replaces a placeholder at a path's head, or the whole path, with a root.</summary>
+    /// <param name="path">The stored path to rewrite.</param>
+    /// <param name="token">The placeholder to replace.</param>
+    /// <param name="root">The forward-slash root to put in its place.</param>
+    /// <returns>The rewritten path.</returns>
+    static string ReplaceToken(string path, string token, string root) =>
+        path.Equals(token, StringComparison.Ordinal)
+            ? root
+            : path.StartsWith(token + "/", StringComparison.Ordinal)
+                ? root + path[token.Length..]
+                : path;
+
+    /// <summary>A fresh copy of one fact set with every file path rewritten.</summary>
+    /// <param name="facts">The fact set to copy.</param>
+    /// <param name="rewrite">The path rewrite to apply to every file path.</param>
+    /// <returns>The copied fact set.</returns>
+    static FrontendFacts CloneFacts(FrontendFacts facts, Func<string, string> rewrite) =>
+        new(
+            facts.Name,
+            facts.Reader,
+            facts.Qualified,
+            facts.Failure,
+            Modules: [.. facts.Modules.Select(module => new ModuleFact(
+                rewrite(module.Folder), rewrite(module.File), module.Line, [.. module.Marks]))],
+            Routes:
+            [
+                .. facts.Routes.Select(route => new RouteFact(
+                    rewrite(route.File), route.Line, route.Address, [.. route.Marks],
+                    [.. route.Calls.Select(call => new CallFact(call.Operation, rewrite(call.File), call.Line, call.FromLayout))],
+                    Styles: route.Styles is null ? null : [.. route.Styles],
+                    Navigations: route.Navigations is null
+                        ? null
+                        : [.. route.Navigations.Select(navigation => new NavigationFact(
+                            navigation.Path, rewrite(navigation.File), navigation.Line, navigation.FromLayout))],
+                    Links: route.Links is null
+                        ? null
+                        : [.. route.Links.Select(link => new LinkFact(link.Pattern, rewrite(link.File), link.Line, link.FromLayout))])),
+            ],
+            Tests:
+            [
+                .. facts.Tests.Select(test => new BrowserTestFact(
+                    rewrite(test.File), test.Line, test.Title, [.. test.Proves], test.Flow,
+                    [.. test.Gotos], [.. test.Codes], [.. test.Texts])),
+            ],
+            Diagnostics: [.. facts.Diagnostics.Select(diagnostic => new FrontendDiagnostic(
+                rewrite(diagnostic.File), diagnostic.Line, diagnostic.Message))]);
 
     /// <summary>Whether a response entry sets the named flag: true only when the field is present and true.</summary>
     /// <param name="owner">The JSON object that holds the field.</param>

@@ -1,8 +1,11 @@
+using System.Runtime.CompilerServices;
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Dotnet;
+using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 using LiteSpec.Model;
 using LiteSpec.Standards;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -76,6 +79,12 @@ internal static partial class ClosedFolderChecks
     /// <summary>The file count past which a use case part folder groups into concept subfolders.</summary>
     const int ConceptSubfolderThreshold = 10;
 
+    /// <summary>The module root count at which the per-root checks run in parallel; below it they run in order on one thread.</summary>
+    const int ParallelThreshold = 2;
+
+    /// <summary>The sorted C# source files of each model, built once per model so a folder lookup slices the sorted files instead of scanning every file.</summary>
+    static readonly ConditionalWeakTable<ProjectModel, SourceFileIndex> SourceFileIndexes = new();
+
     /// <summary>Fixed folders at a module project root, whatever its aggregates, use cases, ports, triggers and read models declare: the layers, with the optional read models beside Domain and Ports, and the agent tool adapters beside the HTTP endpoints.</summary>
     static readonly HashSet<string> ModuleFolders = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -142,24 +151,57 @@ internal static partial class ClosedFolderChecks
         var externalNames = DeclaredExternalNames(model);
         var aggregateMarked = AggregateMarkedFiles(model);
 
-        foreach (var modulesRoot in model.Config.ModulesRoots)
+        void CheckModulesRoot(string modulesRoot, List<Finding> rootFindings)
         {
             if (modulesRoot.Length == 0 || !Directory.Exists(modulesRoot))
             {
-                continue;
+                return;
             }
 
             if (SourceRoots.IsSingleModulesProject(modulesRoot))
             {
-                CheckSingleModulesRoot(model.Config, modulesRoot, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, findings);
+                CheckSingleModulesRoot(model.Config, modulesRoot, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, rootFindings);
             }
             else
             {
-                CheckModuleProject(model.Config, modulesRoot, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, findings);
+                CheckModuleProject(model.Config, modulesRoot, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, rootFindings);
             }
 
-            CheckMessageFiles(model.Config, modulesRoot, aggregates, domainTypes, useCases, findings);
-            CheckPublicUseCaseFiles(model.Config, modulesRoot, model.Config.ModulesRoots, aggregates, publicUseCases, findings);
+            CheckMessageFiles(model.Config, modulesRoot, aggregates, domainTypes, useCases, rootFindings, model);
+            CheckPublicUseCaseFiles(model.Config, modulesRoot, model.Config.ModulesRoots, aggregates, publicUseCases, rootFindings, model);
+        }
+
+        if (model.SourceTrees.Count > 0)
+        {
+            SortedSourceFilesOf(model);
+        }
+
+        if (model.Config.ModulesRoots.Count < ParallelThreshold)
+        {
+            foreach (var modulesRoot in model.Config.ModulesRoots)
+            {
+                CheckModulesRoot(modulesRoot, findings);
+            }
+        }
+        else
+        {
+            // Each module root is checked into its own list in parallel, and the lists join in
+            // root order, so the findings match the sequential walk exactly.
+            var slots = new List<Finding>[model.Config.ModulesRoots.Count];
+
+            Parallel.ForEach(
+                Enumerable.Range(0, model.Config.ModulesRoots.Count),
+                index =>
+                {
+                    var local = new List<Finding>();
+                    CheckModulesRoot(model.Config.ModulesRoots[index], local);
+                    slots[index] = local;
+                });
+
+            foreach (var slot in slots)
+            {
+                findings.AddRange(slot);
+            }
         }
 
         if (model.Config.KernelRoot.Length > 0 && Directory.Exists(model.Config.KernelRoot))
@@ -185,6 +227,123 @@ internal static partial class ClosedFolderChecks
         CheckSharedComponents(model.Config, findings);
     }
 
+    /// <summary>The syntax tree of one C# file: the tree the backend read parsed into the model when the model holds one for the file, else the tree already parsed in this process, else the file text parsed on demand.</summary>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    /// <param name="file">The absolute C# file to read.</param>
+    /// <param name="text">The file text already read, or null when the caller holds none.</param>
+    /// <returns>The syntax tree of the file.</returns>
+    internal static SyntaxTree TreeOf(ProjectModel? model, string file, string? text = null)
+    {
+        if (model is not null && model.SourceTrees.TryGetValue(file, out var tree))
+        {
+            return tree;
+        }
+
+        return SyntaxTreeCache.GetOrParse(file) ?? CSharpSyntaxTree.ParseText(text ?? File.ReadAllText(file));
+    }
+
+    /// <summary>The C# files under one folder: the files the backend read parsed into the model when the model holds trees, else every C# file under the folder skipping build output and tool folders.</summary>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    /// <param name="folder">The absolute folder to read.</param>
+    /// <returns>The C# files under the folder in ordinal path order.</returns>
+    internal static List<string> CsFilesUnder(ProjectModel? model, string folder)
+    {
+        if (folder.Length == 0)
+        {
+            return [];
+        }
+
+        if (model is not null && model.SourceTrees.Count > 0)
+        {
+            var sorted = SortedSourceFilesOf(model);
+            var prefix = folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var start = Array.BinarySearch(sorted, prefix, StringComparer.OrdinalIgnoreCase);
+
+            if (start < 0)
+            {
+                start = ~start;
+            }
+            else
+            {
+                while (start > 0 && sorted[start - 1].StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    start--;
+                }
+            }
+
+            var files = new List<string>();
+
+            for (var index = start; index < sorted.Length && sorted[index].StartsWith(prefix, StringComparison.OrdinalIgnoreCase); index++)
+            {
+                files.Add(sorted[index]);
+            }
+
+            files.Sort(StringComparer.Ordinal);
+
+            return files;
+        }
+
+        return [.. SourceTree.Files(folder, ".cs")];
+    }
+
+    /// <summary>The C# source files of one model in ordinal-ignore-case path order: every key of the model's source trees that names a C# file, built once per model and rebuilt only when the model takes a new source-tree set.</summary>
+    /// <param name="model">The loaded project model holding the parsed backend trees.</param>
+    /// <returns>The model's C# source files in path order, shared by every folder lookup of the model.</returns>
+    private static string[] SortedSourceFilesOf(ProjectModel model)
+    {
+        var index = SourceFileIndexes.GetValue(
+            model,
+            static candidate => new SourceFileIndex(
+                candidate.SourceTrees,
+                candidate.SourceTrees.Count,
+                BuildSortedSourceFiles(candidate)));
+
+        if (ReferenceEquals(index.SourceTrees, model.SourceTrees) && index.SourceCount == model.SourceTrees.Count)
+        {
+            return index.Files;
+        }
+
+        var rebuilt = new SourceFileIndex(model.SourceTrees, model.SourceTrees.Count, BuildSortedSourceFiles(model));
+        SourceFileIndexes.Remove(model);
+        SourceFileIndexes.TryAdd(model, rebuilt);
+
+        return rebuilt.Files;
+    }
+
+    /// <summary>Every C# source file key of one model in ordinal-ignore-case path order.</summary>
+    /// <param name="model">The loaded project model holding the parsed backend trees.</param>
+    /// <returns>The model's C# source files in path order.</returns>
+    private static string[] BuildSortedSourceFiles(ProjectModel model)
+    {
+        var files = new List<string>(model.SourceTrees.Count);
+
+        foreach (var file in model.SourceTrees.Keys)
+        {
+            if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                files.Add(file);
+            }
+        }
+
+        files.Sort(StringComparer.OrdinalIgnoreCase);
+
+        return files.ToArray();
+    }
+
+    /// <summary>The text of one C# file: the text of the tree the backend read parsed into the model when the model holds one for the file, else the file text read from disk.</summary>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    /// <param name="file">The absolute C# file to read.</param>
+    /// <returns>The file text.</returns>
+    internal static string TextOf(ProjectModel? model, string file)
+    {
+        if (model is not null && model.SourceTrees.TryGetValue(file, out var tree))
+        {
+            return tree.GetText().ToString();
+        }
+
+        return File.ReadAllText(file);
+    }
+
     /// <summary>Reports every subfolder under a folder that holds files only.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="folder">The absolute folder that holds files only.</param>
@@ -207,7 +366,20 @@ internal static partial class ClosedFolderChecks
     /// <param name="extensions">The file extensions counted, or null for every file.</param>
     private static void CheckUngrouped(ConsumerConfig config, string folder, List<string> children, string remedy, List<Finding> findings, string[]? extensions = null)
     {
-        var count = ChildFiles(folder)
+        CheckUngrouped(config, folder, children, remedy, findings, extensions, ChildFiles(folder));
+    }
+
+    /// <summary>Reports folder-ungrouped when the folder holds more than 12 files directly, counting loose files beside its grouping folders, from files the caller already read.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="folder">The absolute folder to judge.</param>
+    /// <param name="children">The child folders of the folder.</param>
+    /// <param name="remedy">How the message tells the reader to group the files.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="extensions">The file extensions counted, or null for every file.</param>
+    /// <param name="files">The files directly in the folder.</param>
+    private static void CheckUngrouped(ConsumerConfig config, string folder, List<string> children, string remedy, List<Finding> findings, string[]? extensions, List<string> files)
+    {
+        var count = files
             .Count(file => extensions is null || extensions.Any(extension => file.EndsWith(extension, StringComparison.OrdinalIgnoreCase)));
 
         if (count > UngroupedFileLimit)
@@ -218,8 +390,9 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>The nested type names one C# file declares inside another type: each record or class a message, result or transport model nests instead of placing in its part folder.</summary>
     /// <param name="file">The absolute C# file to read.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>Each nested type name in file order; a file that cannot be read reads as empty.</returns>
-    private static List<string> NestedTypesOf(string file)
+    private static List<string> NestedTypesOf(string file, ProjectModel? model = null)
     {
         var nested = new List<string>();
 
@@ -228,11 +401,11 @@ internal static partial class ClosedFolderChecks
             return nested;
         }
 
-        Microsoft.CodeAnalysis.SyntaxTree tree;
+        SyntaxTree tree;
 
         try
         {
-            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+            tree = TreeOf(model, file);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -285,5 +458,29 @@ internal static partial class ClosedFolderChecks
         {
             return [];
         }
+    }
+
+    /// <summary>One model's sorted C# source files and the source-tree set they were built from.</summary>
+    private sealed class SourceFileIndex
+    {
+        /// <summary>Initializes a new instance of the <see cref="SourceFileIndex"/> class.</summary>
+        /// <param name="sourceTrees">The source-tree set the files were built from.</param>
+        /// <param name="sourceCount">The count of that set when the files were built.</param>
+        /// <param name="files">The C# source files in ordinal-ignore-case path order.</param>
+        internal SourceFileIndex(IReadOnlyDictionary<string, SyntaxTree> sourceTrees, int sourceCount, string[] files)
+        {
+            SourceTrees = sourceTrees;
+            SourceCount = sourceCount;
+            Files = files;
+        }
+
+        /// <summary>Gets the source-tree set the files were built from.</summary>
+        internal IReadOnlyDictionary<string, SyntaxTree> SourceTrees { get; }
+
+        /// <summary>Gets the count of the source-tree set when the files were built.</summary>
+        internal int SourceCount { get; }
+
+        /// <summary>Gets the C# source files in ordinal-ignore-case path order.</summary>
+        internal string[] Files { get; }
     }
 }

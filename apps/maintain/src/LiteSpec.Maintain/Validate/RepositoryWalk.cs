@@ -17,7 +17,20 @@ internal static class RepositoryWalk
     /// <param name="directory">The directory to walk.</param>
     /// <param name="predicate">The file predicate.</param>
     /// <returns>The matching files.</returns>
-    public static List<string> Walk(string directory, Func<string, bool> predicate)
+    public static List<string> Walk(string directory, Func<string, bool> predicate) => Walk(directory, predicate, pruneTopLevel: false);
+
+    /// <summary>Collects every file under a repository root that matches a predicate, in stable order, without descending into the folders <see cref="IsCurrentStandardsMaterial"/> excludes.</summary>
+    /// <param name="root">The repository root to walk.</param>
+    /// <param name="predicate">The file predicate.</param>
+    /// <returns>The matching files.</returns>
+    public static List<string> WalkStandardsMaterial(string root, Func<string, bool> predicate) => Walk(root, predicate, pruneTopLevel: true);
+
+    /// <summary>Collects every file under a directory that matches a predicate, in stable order.</summary>
+    /// <param name="directory">The directory to walk.</param>
+    /// <param name="predicate">The file predicate.</param>
+    /// <param name="pruneTopLevel">Whether the excluded top-level folders are pruned instead of walked and filtered afterward.</param>
+    /// <returns>The matching files.</returns>
+    private static List<string> Walk(string directory, Func<string, bool> predicate, bool pruneTopLevel)
     {
         var result = new List<string>();
         if (!Directory.Exists(directory))
@@ -31,6 +44,17 @@ internal static class RepositoryWalk
         {
             var name = Path.GetFileName(entry);
             if (name is ".git" or ".opencode" or ".agents" or "node_modules" or "dist" or "build" or "bin" or "obj")
+            {
+                continue;
+            }
+
+            // The excluded top-level folders hold consumer-shaped test data and release
+            // history, never standards material, so the walk does not descend into them
+            // only to discard every file they hold. The file the material filter names
+            // gets the same skip.
+            if (pruneTopLevel
+                && (((name is "apps" or "examples" or "packages" or "changelog") && Directory.Exists(entry))
+                    || (name == "CHANGELOG.md" && File.Exists(entry))))
             {
                 continue;
             }

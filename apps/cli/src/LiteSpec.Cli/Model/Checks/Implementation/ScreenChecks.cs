@@ -191,7 +191,7 @@ internal static class ScreenChecks
             }
         }
 
-        foreach (var screen in ScreenRecords(model))
+        foreach (var screen in model.RecordsOfType(RecordTypes.Screen))
         {
             if (implementedScreens.Contains(screen.Id))
             {
@@ -302,7 +302,7 @@ internal static class ScreenChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckScreenCalls(ProjectModel model, List<Finding> findings)
     {
-        var screens = ScreenRecords(model).ToList();
+        var screens = model.RecordsOfType(RecordTypes.Screen).ToList();
         var readScreensByScreenId = model.Screens
             .Where(screen => screen.ScreenId is not null)
             .GroupBy(screen => screen.ScreenId!, StringComparer.Ordinal)
@@ -446,7 +446,7 @@ internal static class ScreenChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckScreenServes(ProjectModel model, List<Finding> findings)
     {
-        foreach (var screen in ScreenRecords(model))
+        foreach (var screen in model.RecordsOfType(RecordTypes.Screen))
         {
             var servedByOffers = new HashSet<string>(StringComparer.Ordinal);
 
@@ -476,9 +476,10 @@ internal static class ScreenChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckStepUnscreened(ProjectModel model, List<Finding> findings)
     {
-        var screened = new HashSet<string>(ScreenRecords(model).SelectMany(screen => screen.Ids(RecordFields.Serves)), StringComparer.Ordinal);
+        var screened = new HashSet<string>(model.RecordsOfType(RecordTypes.Screen).SelectMany(screen => screen.Ids(RecordFields.Serves)), StringComparer.Ordinal);
+        var browserServed = BrowserServedSteps(model);
 
-        foreach (var flow in model.Records.Where(record => record.Type == RecordTypes.Flow))
+        foreach (var flow in model.RecordsOfType(RecordTypes.Flow))
         {
             foreach (var step in flow.StepIds())
             {
@@ -487,14 +488,7 @@ internal static class ScreenChecks
                     continue;
                 }
 
-                var servedByBrowser = model.Records
-                    .Where(record => record.Type == RecordTypes.UseCase && record.Ids(RecordFields.Serves).Contains(step, StringComparer.Ordinal))
-                    .Any(useCase => useCase.Ids(RecordFields.Via).Any(id =>
-                        model.ById.TryGetValue(id, out var point)
-                        && point.Type == RecordTypes.EntryPoint
-                        && point.Field(RecordFields.Kind) is "browser" or "device"));
-
-                if (servedByBrowser)
+                if (browserServed.Contains(step))
                 {
                     findings.Add(new Finding(
                         "step-screen-missing",
@@ -503,6 +497,34 @@ internal static class ScreenChecks
                 }
             }
         }
+    }
+
+    /// <summary>The flow steps a browser or device use case serves, computed once for every step.</summary>
+    /// <param name="model">The loaded project model that holds each use case and entry point record.</param>
+    /// <returns>The step identifiers a browser or device use case serves.</returns>
+    private static HashSet<string> BrowserServedSteps(ProjectModel model)
+    {
+        var served = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var useCase in model.RecordsOfType(RecordTypes.UseCase))
+        {
+            var viaBrowser = useCase.Ids(RecordFields.Via).Any(id =>
+                model.ById.TryGetValue(id, out var point)
+                && point.Type == RecordTypes.EntryPoint
+                && point.Field(RecordFields.Kind) is "browser" or "device");
+
+            if (!viaBrowser)
+            {
+                continue;
+            }
+
+            foreach (var step in useCase.Ids(RecordFields.Serves))
+            {
+                served.Add(step);
+            }
+        }
+
+        return served;
     }
 
     /// <summary>Reports each browser test claim that its screens and assertions leave unreached or that names no provable record.</summary>
@@ -649,8 +671,8 @@ internal static class ScreenChecks
     {
         var declared = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var result in model.Records
-            .Where(record => record.Type == RecordTypes.Result && record.Field(RecordFields.Outcome) == "refusal"))
+        foreach (var result in model.RecordsOfType(RecordTypes.Result)
+            .Where(record => record.Field(RecordFields.Outcome) == "refusal"))
         {
             if (RefusalCode.Of(result) is { } code)
             {
@@ -673,14 +695,35 @@ internal static class ScreenChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckFrontendPermissions(ProjectModel model, List<Finding> findings)
     {
+        if (!model.Config.Layers.Covers(RecordLayer.Implementation, trace: true))
+        {
+            return;
+        }
+
         var declared = DeclaredPermissionIds(model);
+        var jobs = new List<(string Frontend, string File)>();
 
         foreach (var frontend in model.Config.Frontends.OrderBy(candidate => candidate.Name, StringComparer.Ordinal))
         {
             foreach (var file in FrontendSources(model, frontend).Order(StringComparer.Ordinal))
             {
-                CheckFrontendPermissionFile(model, frontend.Name, file, declared, findings);
+                jobs.Add((frontend.Name, file));
             }
+        }
+
+        var perFile = new List<Finding>[jobs.Count];
+
+        System.Threading.Tasks.Parallel.For(0, jobs.Count, index =>
+        {
+            var own = new List<Finding>();
+            var job = jobs[index];
+            CheckFrontendPermissionFile(model, job.Frontend, job.File, declared, own);
+            perFile[index] = own;
+        });
+
+        foreach (var own in perFile)
+        {
+            findings.AddRange(own);
         }
     }
 
@@ -691,9 +734,8 @@ internal static class ScreenChecks
     {
         var declared = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var record in model.Records
-            .Where(candidate => candidate.Type == RecordTypes.PermissionSet
-                && candidate.Raw.ValueKind == JsonValueKind.Object))
+        foreach (var record in model.RecordsOfType(RecordTypes.PermissionSet)
+            .Where(candidate => candidate.Raw.ValueKind == JsonValueKind.Object))
         {
             if (!record.Raw.TryGetProperty(RecordFields.Permissions, out var permissions)
                 || permissions.ValueKind != JsonValueKind.Array)
@@ -715,8 +757,8 @@ internal static class ScreenChecks
 
         // A permissions.yaml file holds its permissions as entries with no set identity of its own, so the
         // builder loads each entry as a permission record rather than as one permission-set record.
-        declared.UnionWith(model.Records
-            .Where(candidate => candidate.Type == RecordTypes.Permission && candidate.Id.Length > 0)
+        declared.UnionWith(model.RecordsOfType(RecordTypes.Permission)
+            .Where(candidate => candidate.Id.Length > 0)
             .Select(candidate => candidate.Id));
 
         return declared;

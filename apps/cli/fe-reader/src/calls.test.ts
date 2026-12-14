@@ -11,7 +11,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import * as fs from "node:fs";
 import { collectOperations, collectRouteCalls } from "./calls";
 import { joinPath, parentDir } from "./files";
-import { collectCalls, collectImportBindings, collectLocalExports, parseTypeScript } from "./parse";
+import { collectCalls, collectImportBindings, collectLocalExports, collectReexports, parseTypeScript } from "./parse";
 import { CallFacts, ReaderContext } from "./protocol";
 
 // mkdtempSync and rmSync are test-only helpers the reader's ambient Node
@@ -175,6 +175,61 @@ try {
       "}",
     ]),
   }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("mixed-barrel-reexport", {
+    "src/lib/app/barrel.ts": source([
+      "export { listExpenses } from \"../../api-client/sdk.gen\";",
+      "export * from \"../../api-client/sdk.gen\";",
+      "export type Extra = string;",
+      "export const helper = 1;",
+      "",
+      "export function unusedHelper(): unknown {",
+      "  return helper;",
+      "}",
+    ]),
+    [ROUTE]: source([
+      "import { listExpenses } from \"../../lib/app/barrel\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return listExpenses();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4)]);
+
+  runCase("mixed-barrel-local-forwarding", {
+    "src/lib/app/barrel.ts": source([
+      "import { submitExpense } from \"../../api-client/sdk.gen\";",
+      "export { listExpenses } from \"../../api-client/sdk.gen\";",
+      "export type Extra = string;",
+      "export const loadAll = submitExpense;",
+      "export const helper = 1;",
+    ]),
+    [ROUTE]: source([
+      "import { listExpenses, loadAll } from \"../../lib/app/barrel\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  await listExpenses();",
+      "  return loadAll();",
+      "}",
+    ]),
+  }, ROUTE, [call("listExpenses", ROUTE, 4), call("submitExpense", ROUTE, 5)]);
+
+  runCase("negative-mixed-barrel-local-name", {
+    "src/lib/app/barrel.ts": source([
+      "export { listExpenses } from \"../../api-client/sdk.gen\";",
+      "",
+      "export function submitExpense(): unknown {",
+      "  return null;",
+      "}",
+    ]),
+    [ROUTE]: source([
+      "import { submitExpense } from \"../../lib/app/barrel\";",
+      "",
+      "export async function load(): Promise<unknown> {",
+      "  return submitExpense();",
+      "}",
+    ]),
+  }, ROUTE, []);
 
   runCase("callback-reference", {
     [ROUTE]: source([
@@ -612,6 +667,37 @@ try {
     loadAll: "loadAll",
     loadOne: "loadOne",
     loadInner: "inner",
+  });
+
+  const mixedBarrel = parseTypeScript("case.ts", source([
+    "import { submitExpense } from \"../../api-client/sdk.gen\";",
+    "export { listExpenses, submitExpense as saveExpense } from \"../../api-client/sdk.gen\";",
+    "export type { Extra } from \"../../api-client/sdk.gen\";",
+    "export { type Other } from \"../../api-client/sdk.gen\";",
+    "export * from \"../../api-client/sdk.gen\";",
+    "export const helper = 1;",
+    "const local = 2;",
+    "",
+    "export function unused(): unknown {",
+    "  return local;",
+    "}",
+  ]));
+  check("mixed barrel reexports", mixedBarrel === null ? null : collectReexports(mixedBarrel), {
+    listExpenses: "../../api-client/sdk.gen",
+    saveExpense: "../../api-client/sdk.gen",
+  });
+
+  const localShadow = parseTypeScript("case.ts", source([
+    "export { listExpenses } from \"../../api-client/sdk.gen\";",
+    "",
+    "export function listExpenses(): unknown {",
+    "  return null;",
+    "}",
+    "",
+    "export { submitExpense } from \"../../api-client/sdk.gen\";",
+  ]));
+  check("mixed barrel local name stays local", localShadow === null ? null : collectReexports(localShadow), {
+    submitExpense: "../../api-client/sdk.gen",
   });
 } finally {
   rmSync(tmpRoot, { recursive: true, force: true });

@@ -23,45 +23,103 @@ internal static class RefusalDeclarationChecks
         var declaring = DeclaringCodes(model);
         var roots = AggregateRoots(model);
 
-        foreach (var handler in model.Code.Handlers)
+        var literalsByFile = new Dictionary<string, List<CodeLiteral>>(StringComparer.Ordinal);
+
+        foreach (var literal in model.Code.Literals)
         {
-            if (!model.ById.TryGetValue(handler.UseCaseId, out var useCase) || useCase.Type != RecordTypes.UseCase)
+            if (!literalsByFile.TryGetValue(literal.File, out var inFile))
             {
-                continue;
+                inFile = [];
+                literalsByFile[literal.File] = inFile;
             }
 
-            var declared = DeclaredCodes(model, useCase);
-            var produced = new Dictionary<(string Code, string File, int Line), string?>();
+            inFile.Add(literal);
+        }
 
-            foreach (var (code, file, line) in ProducedCodes(handler.Refusals, handler.Thrown, declaring))
-            {
-                produced.TryAdd((code, file, line), null);
-            }
+        var aggregateFiles = new Dictionary<(string Aggregate, string Method), string>();
 
-            foreach (var (code, file, line, place) in CalledCodes(model, source, handler, declaring, roots))
-            {
-                produced.TryAdd((code, file, line), place);
-            }
+        foreach (var read in model.Code.AggregateMethods)
+        {
+            aggregateFiles.TryAdd((read.Aggregate, read.Method), read.File);
+        }
 
-            foreach (var ((code, file, line), place) in produced
-                .OrderBy(entry => entry.Key.Line)
-                .ThenBy(entry => entry.Key.Code, StringComparer.Ordinal))
-            {
-                if (!declared.Contains(code))
-                {
-                    findings.Add(new Finding(
-                        "refusal-undeclared",
-                        place is null
-                            ? $"Use case '{handler.UseCaseId}' throws '{code}', which no result of the use case declares."
-                            : $"Use case '{handler.UseCaseId}' throws '{code}' {place}, which no result of the use case declares.",
-                        file,
-                        line,
-                        handler.UseCaseId));
-                }
-            }
+        _ = model.ById;
+        _ = model.RecordsByHome;
+
+        var handlers = model.Code.Handlers;
+
+        // Each handler is judged into its own list in parallel, and the lists join in
+        // handler order, so the findings match the sequential walk exactly.
+        var slots = new List<Finding>[handlers.Count];
+
+        Parallel.For(0, handlers.Count, index =>
+        {
+            var own = new List<Finding>();
+            CheckHandler(model, source, handlers[index], declaring, roots, literalsByFile, aggregateFiles, own);
+            slots[index] = own;
+        });
+
+        foreach (var slot in slots)
+        {
+            findings.AddRange(slot);
         }
 
         CheckCatalogDrift(model, findings);
+    }
+
+    /// <summary>Reports each refusal code one handler throws that no result of its use case declares.</summary>
+    /// <param name="model">The loaded project model that holds every record and the scanned code.</param>
+    /// <param name="source">The backend source each called method is read from.</param>
+    /// <param name="handler">The handler being judged.</param>
+    /// <param name="declaring">The refusal codes each declaring class carries, by class name.</param>
+    /// <param name="roots">The simple names of the known aggregate roots.</param>
+    /// <param name="literalsByFile">Every refusal code literal by the file that holds it.</param>
+    /// <param name="aggregateFiles">The file each aggregate method was read from, by aggregate and method name.</param>
+    /// <param name="findings">The list that receives each finding this check raises for the handler.</param>
+    private static void CheckHandler(
+        ProjectModel model,
+        MessageFieldChecks.MessageSource source,
+        CodeHandler handler,
+        Dictionary<string, HashSet<string>> declaring,
+        HashSet<string> roots,
+        Dictionary<string, List<CodeLiteral>> literalsByFile,
+        Dictionary<(string Aggregate, string Method), string> aggregateFiles,
+        List<Finding> findings)
+    {
+        if (!model.ById.TryGetValue(handler.UseCaseId, out var useCase) || useCase.Type != RecordTypes.UseCase)
+        {
+            return;
+        }
+
+        var declared = DeclaredCodes(model, useCase);
+        var produced = new Dictionary<(string Code, string File, int Line), string?>();
+
+        foreach (var (code, file, line) in ProducedCodes(handler.Refusals, handler.Thrown, declaring))
+        {
+            produced.TryAdd((code, file, line), null);
+        }
+
+        foreach (var (code, file, line, place) in CalledCodes(source, handler, declaring, roots, literalsByFile, aggregateFiles))
+        {
+            produced.TryAdd((code, file, line), place);
+        }
+
+        foreach (var ((code, file, line), place) in produced
+            .OrderBy(entry => entry.Key.Line)
+            .ThenBy(entry => entry.Key.Code, StringComparer.Ordinal))
+        {
+            if (!declared.Contains(code))
+            {
+                findings.Add(new Finding(
+                    "refusal-undeclared",
+                    place is null
+                        ? $"Use case '{handler.UseCaseId}' throws '{code}', which no result of the use case declares."
+                        : $"Use case '{handler.UseCaseId}' throws '{code}' {place}, which no result of the use case declares.",
+                    file,
+                    line,
+                    handler.UseCaseId));
+            }
+        }
     }
 
     /// <summary>
@@ -242,18 +300,20 @@ internal static class RefusalDeclarationChecks
     ///     refusal type mapped through its declaring codes, with the declaring literals the called
     ///     method bodies carry. A root method reads as from its place, a helper as via its place.
     /// </summary>
-    /// <param name="model">The loaded project model that holds every aggregate method and literal.</param>
     /// <param name="source">The backend source each called method is read from.</param>
     /// <param name="handler">The handler whose calls are followed one hop.</param>
     /// <param name="declaring">The refusal codes each declaring class carries, by class name.</param>
     /// <param name="roots">The simple names of the known aggregate roots.</param>
+    /// <param name="literalsByFile">Every refusal code literal by the file that holds it.</param>
+    /// <param name="aggregateFiles">The file each aggregate method was read from, by aggregate and method name.</param>
     /// <returns>Each thrown code with its site and its place.</returns>
     static List<(string Code, string File, int Line, string Place)> CalledCodes(
-        ProjectModel model,
         MessageFieldChecks.MessageSource source,
         CodeHandler handler,
         Dictionary<string, HashSet<string>> declaring,
-        HashSet<string> roots)
+        HashSet<string> roots,
+        Dictionary<string, List<CodeLiteral>> literalsByFile,
+        Dictionary<(string Aggregate, string Method), string> aggregateFiles)
     {
         var produced = new List<(string Code, string File, int Line, string Place)>();
 
@@ -284,7 +344,7 @@ internal static class RefusalDeclarationChecks
                     ? $"from '{call.Type}.{call.Method}'"
                     : $"via '{call.Type}.{call.Method}'";
 
-                produced.AddRange(MethodCodes(model, source, handler.File, call.Type, call.Method, declaring, place));
+                produced.AddRange(MethodCodes(source, handler.File, call.Type, call.Method, declaring, place, literalsByFile, aggregateFiles));
             }
         }
 
@@ -292,25 +352,28 @@ internal static class RefusalDeclarationChecks
     }
 
     /// <summary>Every refusal code the named method throws, across its overloads: its constructed refusal types with its declaring literals.</summary>
-    /// <param name="model">The loaded project model that holds every aggregate method and literal.</param>
     /// <param name="source">The backend source the method is read from.</param>
     /// <param name="hintFile">The handler file the called type is searched beside.</param>
     /// <param name="type">The simple name of the called type.</param>
     /// <param name="method">The called method name.</param>
     /// <param name="declaring">The refusal codes each declaring class carries, by class name.</param>
     /// <param name="place">The place the message names for the call.</param>
+    /// <param name="literalsByFile">Every refusal code literal by the file that holds it.</param>
+    /// <param name="aggregateFiles">The file each aggregate method was read from, by aggregate and method name.</param>
     /// <returns>Each thrown code with its site and its place.</returns>
     static List<(string Code, string File, int Line, string Place)> MethodCodes(
-        ProjectModel model,
         MessageFieldChecks.MessageSource source,
         string hintFile,
         string type,
         string method,
         Dictionary<string, HashSet<string>> declaring,
-        string place)
+        string place,
+        Dictionary<string, List<CodeLiteral>> literalsByFile,
+        Dictionary<(string Aggregate, string Method), string> aggregateFiles)
     {
         var produced = new List<(string Code, string File, int Line, string Place)>();
-        var file = AggregateFile(model, type, method) ?? source.FileOf(type, hintFile);
+        var file = (aggregateFiles.TryGetValue((type, method), out var aggregateFile) ? aggregateFile : null)
+            ?? source.FileOf(type, hintFile);
 
         if (file is null)
         {
@@ -341,38 +404,22 @@ internal static class RefusalDeclarationChecks
                     }
                 }
 
-                foreach (var literal in model.Code.Literals)
+                if (literalsByFile.TryGetValue(file, out var inFile))
                 {
-                    if (literal.Declares
-                        && string.Equals(literal.File, file, StringComparison.Ordinal)
-                        && literal.Line >= span.StartLinePosition.Line + 1
-                        && literal.Line <= span.EndLinePosition.Line + 1)
+                    foreach (var literal in inFile)
                     {
-                        produced.Add((literal.Value, literal.File, literal.Line, place));
+                        if (literal.Declares
+                            && literal.Line >= span.StartLinePosition.Line + 1
+                            && literal.Line <= span.EndLinePosition.Line + 1)
+                        {
+                            produced.Add((literal.Value, literal.File, literal.Line, place));
+                        }
                     }
                 }
             }
         }
 
         return produced;
-    }
-
-    /// <summary>The file the aggregate root method was read from, or null when no read method matches.</summary>
-    /// <param name="model">The loaded project model that holds every aggregate method.</param>
-    /// <param name="type">The simple name of the called type.</param>
-    /// <param name="method">The called method name.</param>
-    /// <returns>The aggregate method file, or null.</returns>
-    static string? AggregateFile(ProjectModel model, string type, string method)
-    {
-        foreach (var read in model.Code.AggregateMethods)
-        {
-            if (read.Aggregate == type && read.Method == method)
-            {
-                return read.File;
-            }
-        }
-
-        return null;
     }
 
     /// <summary>Refusal codes by the class whose declaring literal carries them.</summary>

@@ -17,6 +17,9 @@ internal static class FlatNullableChecks
     /// </summary>
     internal const int MaxNullableProperties = 4;
 
+    /// <summary>The source count past which the tree walk runs in parallel; at or below it the walk stays sequential.</summary>
+    private const int ParallelThreshold = 16;
+
     /// <summary>Reports each class or record declaring more than the flat nullable budget, in file order.</summary>
     /// <param name="model">The loaded project model that holds the consumer configuration.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -27,36 +30,69 @@ internal static class FlatNullableChecks
             return;
         }
 
-        foreach (var source in ReviewSources.Trees(model.Config))
+        var trees = ReviewSources.Trees(model);
+
+        if (trees.Count <= ParallelThreshold)
         {
-            foreach (var declared in source.Tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            foreach (var source in trees)
             {
-                if (declared is InterfaceDeclarationSyntax)
-                {
-                    continue;
-                }
-
-                if (GeneratedCode.HasGeneratedCodeAttribute(declared) || GeneratedCode.IsMigration(declared))
-                {
-                    continue;
-                }
-
-                var count = declared.Members.OfType<PropertyDeclarationSyntax>().Count(IsNullableProperty);
-
-                if (count <= MaxNullableProperties)
-                {
-                    continue;
-                }
-
-                var name = declared.Identifier.ValueText;
-
-                findings.Add(new Finding(
-                    "flat-state-wide",
-                    $"Type '{name}' declares {count} flat nullable properties; group the optional values into one optional record or a closed union so the type keeps {MaxNullableProperties} or fewer.",
-                    source.File,
-                    source.Tree.GetLineSpan(declared.Identifier.Span).StartLinePosition.Line + 1,
-                    null));
+                CheckSource(source, findings);
             }
+
+            return;
+        }
+
+        // Each source is judged into its own list in parallel, and the lists join in
+        // source order, so the findings match the sequential walk exactly.
+        var slots = new List<Finding>[trees.Count];
+
+        Parallel.ForEach(
+            Enumerable.Range(0, trees.Count),
+            index =>
+            {
+                var local = new List<Finding>();
+                CheckSource(trees[index], local);
+                slots[index] = local;
+            });
+
+        foreach (var slot in slots)
+        {
+            findings.AddRange(slot);
+        }
+    }
+
+    /// <summary>Reports each class or record in one source file declaring more than the flat nullable budget.</summary>
+    /// <param name="source">The file with its parsed tree.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckSource(ReviewSources.ReviewSource source, List<Finding> findings)
+    {
+        foreach (var declared in source.Tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declared is InterfaceDeclarationSyntax)
+            {
+                continue;
+            }
+
+            if (GeneratedCode.HasGeneratedCodeAttribute(declared) || GeneratedCode.IsMigration(declared))
+            {
+                continue;
+            }
+
+            var count = declared.Members.OfType<PropertyDeclarationSyntax>().Count(IsNullableProperty);
+
+            if (count <= MaxNullableProperties)
+            {
+                continue;
+            }
+
+            var name = declared.Identifier.ValueText;
+
+            findings.Add(new Finding(
+                "flat-state-wide",
+                $"Type '{name}' declares {count} flat nullable properties; group the optional values into one optional record or a closed union so the type keeps {MaxNullableProperties} or fewer.",
+                source.File,
+                source.Tree.GetLineSpan(declared.Identifier.Span).StartLinePosition.Line + 1,
+                null));
         }
     }
 

@@ -242,7 +242,7 @@ static partial class Checker
 
     /// <summary>Runs every check, partitioning findings from waivers.</summary>
     /// <param name="model">The built project model to check.</param>
-    /// <param name="collectTimings">Whether to record the wall-clock milliseconds each check took on the model's timings.</param>
+    /// <param name="collectTimings">Whether to record each check's wall time under parallel load and the checks makespan on the model's timings.</param>
     /// <returns>The findings that stand and the findings waivers cover, each in sorted order.</returns>
     public static (IReadOnlyList<Finding> Findings, IReadOnlyList<Finding> Covered) Check(ProjectModel model, bool collectTimings = false)
     {
@@ -258,6 +258,19 @@ static partial class Checker
         if (checkMs is not null)
         {
             Array.Fill(checkMs, -1L);
+        }
+
+        // The checks read the shared record indexes and the parsed backend trees
+        // together, so each builds once here: whichever thread first touched a
+        // not-yet-built index or the shared tree cache would otherwise hold the
+        // other WideStack threads at its build, and that wait would land in
+        // every waiting check's wall time under load.
+        _ = model.ById;
+        _ = model.RecordsByType;
+
+        if (model.Config.ReadsCode)
+        {
+            _ = LiteSpec.Cli.Model.Checks.Review.ReviewSources.Trees(model);
         }
 
         WideStack.ForEach(Checks.Length, index =>
@@ -330,10 +343,10 @@ static partial class Checker
         return result;
     }
 
-    /// <summary>Stores the checks wall-clock total and the eight slowest individual checks on the model's timings.</summary>
+    /// <summary>Stores the checks phase makespan and the eight slowest individual checks by wall time under parallel load on the model's timings.</summary>
     /// <param name="model">The built project model.</param>
-    /// <param name="checkMs">Each check's elapsed milliseconds, in reporting order.</param>
-    /// <param name="totalMs">The whole checks wall-clock milliseconds.</param>
+    /// <param name="checkMs">Each check's wall time under parallel load in milliseconds, in reporting order.</param>
+    /// <param name="totalMs">The whole checks phase makespan in milliseconds: the wall time until the last parallel check returns, not the sum of the per-check times.</param>
     private static void RecordTimings(ProjectModel model, long[] checkMs, long totalMs)
     {
         var timings = ModelBuilder.TimingsOf(model);

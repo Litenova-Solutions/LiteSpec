@@ -9,6 +9,7 @@ using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Screens;
 using LiteSpec.Cli.Model.Tests;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
 
 namespace LiteSpec.Cli.Model;
 
@@ -53,6 +54,10 @@ sealed partial class ProjectModel
 
     /// <summary>Gets or sets the compilation the backend read was built from, or null when the syntax-only path ran.</summary>
     public BackendSemantics? BackendSemantics { get; set; }
+
+    /// <summary>Gets or sets the parsed backend syntax trees by absolute file path, shared across checks so backend files are parsed once per model.</summary>
+    public IReadOnlyDictionary<string, SyntaxTree> SourceTrees { get; set; } =
+        new Dictionary<string, SyntaxTree>(StringComparer.Ordinal);
 
     /// <summary>Gets or sets why semantic mode was unavailable, or null when syntax was not a fallback.</summary>
     public string? SemanticUnavailableReason { get; set; }
@@ -159,6 +164,53 @@ sealed partial class ProjectModel
 
     /// <summary>The record count the cached index was built from.</summary>
     private int _byIdCount = -1;
+
+    /// <summary>Gets records grouped by record type, preserving record order.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<Record>> RecordsByType
+    {
+        get
+        {
+            if (_byType is null || _byTypeCount != Records.Count)
+            {
+                var groups = new Dictionary<string, List<Record>>(StringComparer.Ordinal);
+
+                foreach (var record in Records)
+                {
+                    if (!groups.TryGetValue(record.Type, out var list))
+                    {
+                        list = [];
+                        groups[record.Type] = list;
+                    }
+
+                    list.Add(record);
+                }
+
+                var result = new Dictionary<string, IReadOnlyList<Record>>(groups.Count, StringComparer.Ordinal);
+
+                foreach (var (key, value) in groups)
+                {
+                    result[key] = value;
+                }
+
+                _byType = result;
+                _byTypeCount = Records.Count;
+            }
+
+            return _byType;
+        }
+    }
+
+    /// <summary>Gets all records of one record type, or an empty list when none exist.</summary>
+    /// <param name="type">The record type constant from <see cref="RecordTypes"/>.</param>
+    /// <returns>The records of that type in record order.</returns>
+    public IReadOnlyList<Record> RecordsOfType(string type) =>
+        RecordsByType.TryGetValue(type, out var list) ? list : [];
+
+    /// <summary>The cached records-by-type index, built on first use.</summary>
+    private IReadOnlyDictionary<string, IReadOnlyList<Record>>? _byType;
+
+    /// <summary>The record count the cached by-type index was built from.</summary>
+    private int _byTypeCount = -1;
 
 
     /// <summary>Gets use-case records by the name their identifier ends in, the first one when names repeat.</summary>

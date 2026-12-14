@@ -4,7 +4,6 @@ using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 
@@ -26,8 +25,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="portMarks">The external-system marks each port interface carries, by file.</param>
     /// <param name="externalNames">The record name of each declared external system, by identifier.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
-    private static void CheckPortsLevel(ConsumerConfig config, string ports, IReadOnlyList<string> adapterNames, List<string> modules, IReadOnlyList<(string File, string RecordId)> portMarks, IReadOnlyDictionary<string, string> externalNames, List<Finding> findings)
+    private static void CheckPortsLevel(ConsumerConfig config, string ports, IReadOnlyList<string> adapterNames, List<string> modules, IReadOnlyList<(string File, string RecordId)> portMarks, IReadOnlyDictionary<string, string> externalNames, List<Finding> findings, ProjectModel? model = null)
     {
         foreach (var child in ChildFolders(ports))
         {
@@ -39,7 +39,7 @@ internal static partial class ClosedFolderChecks
             }
 
             CheckPortRecordName(config, child, name, portMarks, externalNames, findings);
-            CheckPortFolder(config, child, findings);
+            CheckPortFolder(config, child, findings, model);
 
             if (!adapterNames.Any(adapter => SameName(name, adapter)))
             {
@@ -109,8 +109,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="port">The absolute port folder under Ports.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
-    private static void CheckPortFolder(ConsumerConfig config, string port, List<Finding> findings)
+    private static void CheckPortFolder(ConsumerConfig config, string port, List<Finding> findings, ProjectModel? model = null)
     {
         foreach (var child in ChildFolders(port))
         {
@@ -123,11 +124,11 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in port '{Path.GetFileName(port)}', which holds only its Models/ grouping.", child, 1, null));
         }
 
-        CheckPortFrameworkReferences(config, port, findings);
+        CheckPortFrameworkReferences(config, port, findings, model);
 
         var name = Path.GetFileName(port);
         var relative = PathText.Relative(config.Root, port);
-        var types = PortTypesOf(port);
+        var types = PortTypesOf(port, model);
         var faces = types.Where(type => type.IsInterface && IsDirectChild(port, type.File)).OrderBy(type => type.Name, StringComparer.Ordinal).ToList();
 
         if (faces.Count == 0)
@@ -214,7 +215,7 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in PortModelFiles(port).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
-            foreach (var nested in PortNestedTypesOf(file))
+            foreach (var nested in PortNestedTypesOf(file, model))
             {
                 findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Models/' under its port name.", file, 1, null));
             }
@@ -247,7 +248,8 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="port">The absolute port folder under Ports.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckPortFrameworkReferences(ConsumerConfig config, string port, List<Finding> findings)
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    private static void CheckPortFrameworkReferences(ConsumerConfig config, string port, List<Finding> findings, ProjectModel? model = null)
     {
         List<string> files;
 
@@ -258,7 +260,7 @@ internal static partial class ClosedFolderChecks
                 return;
             }
 
-            files = Directory.EnumerateFiles(port, "*.cs", SearchOption.AllDirectories)
+            files = CsFilesUnder(model, port)
                 .Where(file => !PathText.Relative(port, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
                 .Order(StringComparer.Ordinal)
                 .ToList();
@@ -279,7 +281,7 @@ internal static partial class ClosedFolderChecks
                     continue;
                 }
 
-                text = File.ReadAllText(file);
+                text = TextOf(model, file);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -295,8 +297,9 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>The nested type names one C# file declares inside another type: each record a port Models file nests instead of placing beside its owner.</summary>
     /// <param name="file">The absolute C# file to read.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>Each nested type name in file order; a file that cannot be read reads as empty.</returns>
-    private static List<string> PortNestedTypesOf(string file)
+    private static List<string> PortNestedTypesOf(string file, ProjectModel? model = null)
     {
         var nested = new List<string>();
 
@@ -309,7 +312,7 @@ internal static partial class ClosedFolderChecks
 
         try
         {
-            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+            tree = TreeOf(model, file);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -369,19 +372,21 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>The top-level types each C# file in a port folder declares, in file order, with the simple type names each member signature names: the interface beside its Models/ grouping.</summary>
     /// <param name="port">The absolute port folder under Ports.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>The declared types in file order, each with its signature names; a file that cannot be read reads as empty.</returns>
-    private static List<PortDeclaredType> PortTypesOf(string port)
+    private static List<PortDeclaredType> PortTypesOf(string port, ProjectModel? model = null)
     {
         var files = ChildFiles(port);
         files.AddRange(PortModelFiles(port));
 
-        return DeclaredTypesOf(files);
+        return DeclaredTypesOf(files, model);
     }
 
     /// <summary>The top-level types each C# file in an adapter folder declares, in file order: the adapter, options, exception and collaborator files beside the Models/ grouping with its concept subfolders.</summary>
     /// <param name="adapter">The absolute adapter folder under Infrastructure.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>The declared types in file order, each with its signature names; a file that cannot be read reads as empty.</returns>
-    private static List<PortDeclaredType> AdapterTypesOf(string adapter)
+    private static List<PortDeclaredType> AdapterTypesOf(string adapter, ProjectModel? model = null)
     {
         var files = ChildFiles(adapter);
 
@@ -408,13 +413,14 @@ internal static partial class ClosedFolderChecks
             files.AddRange(ChildFiles(child));
         }
 
-        return DeclaredTypesOf(files);
+        return DeclaredTypesOf(files, model);
     }
 
     /// <summary>The top-level types the C# files declare, in file order, with the simple type names each member signature names.</summary>
     /// <param name="files">The absolute files to read.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>The declared types in file order, each with its signature names; a file that cannot be read reads as empty.</returns>
-    private static List<PortDeclaredType> DeclaredTypesOf(List<string> files)
+    private static List<PortDeclaredType> DeclaredTypesOf(List<string> files, ProjectModel? model = null)
     {
         var types = new List<PortDeclaredType>();
 
@@ -434,7 +440,7 @@ internal static partial class ClosedFolderChecks
                     continue;
                 }
 
-                tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+                tree = TreeOf(model, file);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {

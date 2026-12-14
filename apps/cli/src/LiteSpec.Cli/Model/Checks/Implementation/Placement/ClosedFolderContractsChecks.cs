@@ -3,7 +3,6 @@ using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 
@@ -21,8 +20,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
     /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
-    private static void CheckContractsLevel(ConsumerConfig config, string contracts, string owner, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings)
+    private static void CheckContractsLevel(ConsumerConfig config, string contracts, string owner, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings, ProjectModel? model = null)
     {
         foreach (var child in ChildFolders(contracts))
         {
@@ -30,13 +30,13 @@ internal static partial class ClosedFolderChecks
 
             if (aggregates.Any(aggregate => SameName(owner, aggregate.Module) && SameName(name, aggregate.Expected)))
             {
-                CheckContractsAggregate(config, child, owner, name, aggregates, useCases, publicUseCases, facts, findings);
+                CheckContractsAggregate(config, child, owner, name, aggregates, useCases, publicUseCases, facts, findings, model);
                 continue;
             }
 
             if (string.Equals(name, "Module", StringComparison.OrdinalIgnoreCase))
             {
-                CheckContractsModule(config, child, owner, publicUseCases, findings);
+                CheckContractsModule(config, child, owner, publicUseCases, findings, model);
                 continue;
             }
 
@@ -84,7 +84,7 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Contracts/, which holds only one folder per aggregate with a Module/ folder for module-level use cases.", file, 1, null));
         }
 
-        CheckContractsTypes(config, contracts, owner, aggregates, publicUseCases, findings);
+        CheckContractsTypes(config, contracts, owner, aggregates, publicUseCases, findings, model);
     }
 
     /// <summary>Reports every folder under one Contracts aggregate folder that names no public use case of that aggregate and no Events folder, every fact or message directly beside them, and every declared fact with no event file.</summary>
@@ -97,8 +97,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
     /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
-    private static void CheckContractsAggregate(ConsumerConfig config, string aggregate, string owner, string name, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings)
+    private static void CheckContractsAggregate(ConsumerConfig config, string aggregate, string owner, string name, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings, ProjectModel? model = null)
     {
         var owned = publicUseCases
             .Where(useCase => SameName(owner, useCase.Module)
@@ -138,7 +139,7 @@ internal static partial class ClosedFolderChecks
 
             if (owned.Any(useCase => SameName(childName, useCase.Name)))
             {
-                CheckContractsUseCaseFolder(config, child, findings);
+                CheckContractsUseCaseFolder(config, child, findings, model);
                 continue;
             }
 
@@ -236,8 +237,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="owner">The owner module folder name as written on disk.</param>
     /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
-    private static void CheckContractsModule(ConsumerConfig config, string module, string owner, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, List<Finding> findings)
+    private static void CheckContractsModule(ConsumerConfig config, string module, string owner, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, List<Finding> findings, ProjectModel? model = null)
     {
         foreach (var child in ChildFolders(module))
         {
@@ -245,7 +247,7 @@ internal static partial class ClosedFolderChecks
 
             if (publicUseCases.Any(useCase => SameName(owner, useCase.Module) && useCase.Aggregate is null && SameName(name, useCase.Name)))
             {
-                CheckContractsUseCaseFolder(config, child, findings);
+                CheckContractsUseCaseFolder(config, child, findings, model);
                 continue;
             }
 
@@ -357,8 +359,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="folder">The absolute use case folder under Contracts.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
-    private static void CheckContractsUseCaseFolder(ConsumerConfig config, string folder, List<Finding> findings)
+    private static void CheckContractsUseCaseFolder(ConsumerConfig config, string folder, List<Finding> findings, ProjectModel? model = null)
     {
         var name = Path.GetFileName(folder);
 
@@ -393,7 +396,7 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            foreach (var nested in ContractsNestedTypesOf(file))
+            foreach (var nested in ContractsNestedTypesOf(file, model))
             {
                 findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Inputs/' or 'Outputs/' under its use case name.", file, 1, null));
             }
@@ -438,8 +441,9 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>The nested type names one C# file declares inside another type: each record a Contracts message or event file nests instead of placing in its part folder.</summary>
     /// <param name="file">The absolute C# file to read.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>Each nested type name in file order; a file that cannot be read reads as empty.</returns>
-    private static List<string> ContractsNestedTypesOf(string file)
+    private static List<string> ContractsNestedTypesOf(string file, ProjectModel? model = null)
     {
         var nested = new List<string>();
 
@@ -452,7 +456,7 @@ internal static partial class ClosedFolderChecks
 
         try
         {
-            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+            tree = TreeOf(model, file);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -479,8 +483,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
-    private static void CheckContractsTypes(ConsumerConfig config, string contracts, string owner, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, List<Finding> findings)
+    private static void CheckContractsTypes(ConsumerConfig config, string contracts, string owner, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, List<Finding> findings, ProjectModel? model = null)
     {
         List<string> files;
 
@@ -491,7 +496,7 @@ internal static partial class ClosedFolderChecks
                 return;
             }
 
-            files = Directory.EnumerateFiles(contracts, "*.cs", SearchOption.AllDirectories)
+            files = CsFilesUnder(model, contracts)
                 .Where(file => !PathText.Relative(contracts, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
                 .Order(StringComparer.Ordinal)
                 .ToList();
@@ -511,12 +516,12 @@ internal static partial class ClosedFolderChecks
                 findings.Add(new Finding("code-placement-drift", message, file, 1, null));
             }
 
-            if (ContractsAssemblyAttributeOf(file) is { } attribute)
+            if (ContractsAssemblyAttributeOf(file, model) is { } attribute)
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' carries an assembly attribute; it is declared once as '<AssemblyAttribute>' in the Contracts project file.", attribute.File, attribute.Line, null));
             }
 
-            foreach (var face in InterfacesOf(file))
+            foreach (var face in InterfacesOf(file, model))
             {
                 findings.Add(new Finding("code-placement-drift", $"Interface '{face.Name}' sits in Contracts, which publishes data only.", face.File, face.Line, null));
             }
@@ -530,8 +535,9 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>The first assembly attribute one C# file states, or null when it states none: Contracts keep no .cs file at their root and no assembly attribute in an identifier or query file.</summary>
     /// <param name="file">The absolute C# file to read.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>The assembly attribute location, or null.</returns>
-    private static ContractsAssemblyAttribute? ContractsAssemblyAttributeOf(string file)
+    private static ContractsAssemblyAttribute? ContractsAssemblyAttributeOf(string file, ProjectModel? model = null)
     {
         SyntaxTree tree;
 
@@ -542,7 +548,7 @@ internal static partial class ClosedFolderChecks
                 return null;
             }
 
-            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+            tree = TreeOf(model, file);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -684,8 +690,9 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>The interfaces one C# file declares, in file order.</summary>
     /// <param name="file">The absolute C# file to read.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>Each declared interface in file order; a file that cannot be read reads as empty.</returns>
-    private static List<ContractsInterface> InterfacesOf(string file)
+    private static List<ContractsInterface> InterfacesOf(string file, ProjectModel? model = null)
     {
         var faces = new List<ContractsInterface>();
         SyntaxTree tree;
@@ -697,7 +704,7 @@ internal static partial class ClosedFolderChecks
                 return faces;
             }
 
-            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+            tree = TreeOf(model, file);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

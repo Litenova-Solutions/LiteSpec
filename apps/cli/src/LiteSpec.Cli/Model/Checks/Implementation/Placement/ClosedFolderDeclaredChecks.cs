@@ -15,13 +15,8 @@ internal static partial class ClosedFolderChecks
     {
         var modules = new List<string>();
 
-        foreach (var record in model.Records)
+        foreach (var record in model.RecordsOfType(RecordTypes.Module))
         {
-            if (record.Type != RecordTypes.Module)
-            {
-                continue;
-            }
-
             modules.Add(NameOf(record));
         }
 
@@ -94,12 +89,9 @@ internal static partial class ClosedFolderChecks
     {
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        foreach (var record in model.Records)
+        foreach (var record in model.RecordsOfType(RecordTypes.ExternalSystem))
         {
-            if (record.Type == RecordTypes.ExternalSystem)
-            {
-                names.TryAdd(record.Id, NameOf(record));
-            }
+            names.TryAdd(record.Id, NameOf(record));
         }
 
         return names;
@@ -112,13 +104,8 @@ internal static partial class ClosedFolderChecks
     {
         var aggregates = new List<(string Module, string Aggregate, string Expected)>();
 
-        foreach (var record in model.Records)
+        foreach (var record in model.RecordsOfType(RecordTypes.Aggregate))
         {
-            if (record.Type != RecordTypes.Aggregate)
-            {
-                continue;
-            }
-
             var path = PathOf(record);
 
             if (path.Module is not null && path.Aggregate is not null)
@@ -137,9 +124,9 @@ internal static partial class ClosedFolderChecks
     {
         var names = new List<(string Module, string Name)>();
 
-        foreach (var record in model.Records)
+        foreach (var record in model.RecordsOfType(RecordTypes.Aggregate))
         {
-            if (record.Type != RecordTypes.Aggregate || record.Module is not { Length: > 0 })
+            if (record.Module is not { Length: > 0 })
             {
                 continue;
             }
@@ -167,13 +154,8 @@ internal static partial class ClosedFolderChecks
     {
         var useCases = new List<(string Module, string? Aggregate, string Name)>();
 
-        foreach (var record in model.Records)
+        foreach (var record in model.RecordsOfType(RecordTypes.UseCase))
         {
-            if (record.Type != RecordTypes.UseCase)
-            {
-                continue;
-            }
-
             var path = PathOf(record);
 
             if (path.Module is not null && path.Name is not null)

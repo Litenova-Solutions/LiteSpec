@@ -45,7 +45,7 @@ internal static class LocalityChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckLeafDependencies(ProjectModel model, List<Finding> findings)
     {
-        foreach (var record in model.Records.Where(record => !record.Derived && record.Type == RecordTypes.Module).OrderBy(record => record.Id, StringComparer.Ordinal))
+        foreach (var record in model.RecordsOfType(RecordTypes.Module).Where(record => !record.Derived).OrderBy(record => record.Id, StringComparer.Ordinal))
         {
             foreach (var depended in record.Ids(RecordFields.DependsOn).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
             {
@@ -78,7 +78,7 @@ internal static class LocalityChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckProcessParticipants(ProjectModel model, List<Finding> findings)
     {
-        foreach (var process in model.Records.Where(record => !record.Derived && record.Type == RecordTypes.Process).OrderBy(record => record.Id, StringComparer.Ordinal))
+        foreach (var process in model.RecordsOfType(RecordTypes.Process).Where(record => !record.Derived).OrderBy(record => record.Id, StringComparer.Ordinal))
         {
             if (ModuleOf(model, process) is not { Length: > 0 } home
                 || ModuleIdOf(model, home) is not { } moduleId
@@ -284,7 +284,7 @@ internal static class LocalityChecks
     {
         var depends = DependsByModule(model);
 
-        foreach (var useCase in model.Records.Where(record => !record.Derived && record.Type == RecordTypes.UseCase).OrderBy(record => record.Id, StringComparer.Ordinal))
+        foreach (var useCase in model.RecordsOfType(RecordTypes.UseCase).Where(record => !record.Derived).OrderBy(record => record.Id, StringComparer.Ordinal))
         {
             if (ModuleOf(model, useCase) is not { Length: > 0 } from)
             {
@@ -450,8 +450,10 @@ internal static class LocalityChecks
     {
         var callers = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
-        foreach (var holder in model.Records.Where(record =>
-            !record.Derived && record.Type is RecordTypes.UseCase or RecordTypes.Reaction or RecordTypes.Job))
+        foreach (var holder in model.RecordsOfType(RecordTypes.UseCase)
+            .Concat(model.RecordsOfType(RecordTypes.Reaction))
+            .Concat(model.RecordsOfType(RecordTypes.Job))
+            .Where(record => !record.Derived))
         {
             foreach (var entry in RecordEntries.EffectEntries(holder))
             {
@@ -475,7 +477,7 @@ internal static class LocalityChecks
             }
         }
 
-        foreach (var system in model.Records.Where(record => record.Type == RecordTypes.ExternalSystem && record.Module is null).OrderBy(record => record.Id, StringComparer.Ordinal))
+        foreach (var system in model.RecordsOfType(RecordTypes.ExternalSystem).Where(record => record.Module is null).OrderBy(record => record.Id, StringComparer.Ordinal))
         {
             if (callers.TryGetValue(system.Id, out var modules) && modules.Count == 1 && modules.Single() is { Length: > 0 } only)
             {
@@ -637,7 +639,7 @@ internal static class LocalityChecks
         var graph = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var edges = new Dictionary<(string From, string To), HashSet<string>>();
 
-        foreach (var record in model.Records.Where(record => record.Type == RecordTypes.Module))
+        foreach (var record in model.RecordsOfType(RecordTypes.Module))
         {
             graph[record.Id] = [];
         }
@@ -673,7 +675,7 @@ internal static class LocalityChecks
         Dictionary<string, List<string>> graph,
         Dictionary<(string From, string To), HashSet<string>> edges)
     {
-        foreach (var record in model.Records.Where(record => record.Type == RecordTypes.Module))
+        foreach (var record in model.RecordsOfType(RecordTypes.Module))
         {
             foreach (var depended in record.Ids(RecordFields.DependsOn))
             {
@@ -726,12 +728,8 @@ internal static class LocalityChecks
     /// <returns>The module identifier, or null when no declared module spells it.</returns>
     private static string? ModuleIdOf(ProjectModel model, string name)
     {
-        foreach (var record in model.Records)
+        foreach (var record in model.RecordsOfType(RecordTypes.Module))
         {
-            if (record.Type != RecordTypes.Module)
-            {
-                continue;
-            }
 
             if (Identifiers.TrySplit(record.Id, out _, out _, out var idName)
                 && Placement.PlacementPath.SameName(idName, name))
@@ -829,8 +827,10 @@ internal static class LocalityChecks
         Dictionary<string, List<string>> graph,
         Dictionary<(string From, string To), HashSet<string>> edges)
     {
-        foreach (var holder in model.Records.Where(record =>
-            !record.Derived && record.Type is RecordTypes.UseCase or RecordTypes.Reaction or RecordTypes.Job))
+        foreach (var holder in model.RecordsOfType(RecordTypes.UseCase)
+            .Concat(model.RecordsOfType(RecordTypes.Reaction))
+            .Concat(model.RecordsOfType(RecordTypes.Job))
+            .Where(record => !record.Derived))
         {
             if (ModuleOf(model, holder) is not { Length: > 0 } from
                 || ModuleIdOf(model, from) is not { } source)
@@ -863,8 +863,10 @@ internal static class LocalityChecks
         Dictionary<string, List<string>> graph,
         Dictionary<(string From, string To), HashSet<string>> edges)
     {
-        foreach (var holder in model.Records.Where(record =>
-            !record.Derived && record.Type is RecordTypes.UseCase or RecordTypes.Reaction or RecordTypes.Job))
+        foreach (var holder in model.RecordsOfType(RecordTypes.UseCase)
+            .Concat(model.RecordsOfType(RecordTypes.Reaction))
+            .Concat(model.RecordsOfType(RecordTypes.Job))
+            .Where(record => !record.Derived))
         {
             if (ModuleOf(model, holder) is not { Length: > 0 } from
                 || ModuleIdOf(model, from) is not { } source)
@@ -899,7 +901,7 @@ internal static class LocalityChecks
     {
         var publishers = PublishersByEvent(model);
 
-        foreach (var reaction in model.Records.Where(record => !record.Derived && record.Type == RecordTypes.Reaction))
+        foreach (var reaction in model.RecordsOfType(RecordTypes.Reaction).Where(record => !record.Derived))
         {
             if (ModuleOf(model, reaction) is not { Length: > 0 } from
                 || ModuleIdOf(model, from) is not { } source)
@@ -1120,7 +1122,7 @@ internal static class LocalityChecks
         var publishers = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var translators = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-        foreach (var published in model.Records.Where(record => record.Type is RecordTypes.ModuleEvent or RecordTypes.IntegrationEvent))
+        foreach (var published in model.RecordsOfType(RecordTypes.ModuleEvent).Concat(model.RecordsOfType(RecordTypes.IntegrationEvent)))
         {
             foreach (var translated in published.Ids(RecordFields.Translates))
             {
@@ -1136,7 +1138,7 @@ internal static class LocalityChecks
             }
         }
 
-        foreach (var useCase in model.Records.Where(record => record.Type == RecordTypes.UseCase))
+        foreach (var useCase in model.RecordsOfType(RecordTypes.UseCase))
         {
             var module = ModuleOf(model, useCase);
 
@@ -1175,7 +1177,7 @@ internal static class LocalityChecks
     {
         var depends = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
-        foreach (var record in model.Records.Where(record => record.Type == RecordTypes.Module))
+        foreach (var record in model.RecordsOfType(RecordTypes.Module))
         {
             if (!Identifiers.TrySplit(record.Id, out _, out _, out var name) || name.Length == 0)
             {
@@ -1249,9 +1251,8 @@ internal static class LocalityChecks
                 return home;
             }
 
-            var aggregate = model.Records.FirstOrDefault(candidate =>
-                candidate.Type == RecordTypes.Aggregate
-                && Identifiers.TrySplit(candidate.Id, out _, out _, out var aggregateName)
+            var aggregate = model.RecordsOfType(RecordTypes.Aggregate).FirstOrDefault(candidate =>
+                Identifiers.TrySplit(candidate.Id, out _, out _, out var aggregateName)
                 && aggregateName.Equals(home, StringComparison.Ordinal));
 
             return aggregate is null ? null : ModuleOf(model, aggregate);

@@ -17,7 +17,8 @@ internal static partial class ClosedFolderChecks
     /// <param name="declared">The declared use cases by module, aggregate and name.</param>
     /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckApplicationLevel(ConsumerConfig config, string application, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> declared, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    private static void CheckApplicationLevel(ConsumerConfig config, string application, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> declared, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings, ProjectModel? model = null)
     {
         foreach (var child in ChildFolders(application))
         {
@@ -27,7 +28,7 @@ internal static partial class ClosedFolderChecks
             {
                 if (string.Equals(name, "UseCases", StringComparison.OrdinalIgnoreCase))
                 {
-                    CheckUseCasesLevel(config, child, moduleName, aggregates, declared, findings);
+                    CheckUseCasesLevel(config, child, moduleName, aggregates, declared, findings, model);
                 }
                 else if (string.Equals(name, "Reactions", StringComparison.OrdinalIgnoreCase))
                 {
@@ -85,12 +86,14 @@ internal static partial class ClosedFolderChecks
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="declared">The declared use cases by module, aggregate and name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
-    private static void CheckUseCasesLevel(ConsumerConfig config, string useCases, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> declared, List<Finding> findings)
+    private static void CheckUseCasesLevel(ConsumerConfig config, string useCases, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> declared, List<Finding> findings, ProjectModel? model = null)
     {
         var owned = declared
             .Where(useCase => SameName(moduleName, useCase.Module))
             .ToList();
+        var expectedByAggregate = ExpectedByAggregate(aggregates, moduleName, owned);
 
         foreach (var child in ChildFolders(useCases))
         {
@@ -98,7 +101,7 @@ internal static partial class ClosedFolderChecks
 
             if (string.Equals(name, "Module", StringComparison.OrdinalIgnoreCase))
             {
-                CheckModuleUseCaseLevel(config, child, moduleName, owned, "Application", findings);
+                CheckModuleUseCaseLevel(config, child, moduleName, owned, "Application", findings, model);
                 continue;
             }
 
@@ -109,13 +112,13 @@ internal static partial class ClosedFolderChecks
             }
 
             var under = owned
-                .Where(useCase => useCase.Aggregate is not null && SameName(name, ExpectedOf(aggregates, moduleName, useCase.Aggregate)))
+                .Where(useCase => useCase.Aggregate is not null && SameName(name, expectedByAggregate[useCase.Aggregate]))
                 .Select(useCase => useCase.Name)
                 .ToList();
 
             if (under.Count > 0)
             {
-                CheckAggregateUseCaseLevel(config, child, name, under, "Application", findings);
+                CheckAggregateUseCaseLevel(config, child, name, under, "Application", findings, model);
                 continue;
             }
 
@@ -123,7 +126,7 @@ internal static partial class ClosedFolderChecks
 
             if (flat.Name is not null)
             {
-                var expected = ExpectedOf(aggregates, moduleName, flat.Aggregate!);
+                var expected = expectedByAggregate[flat.Aggregate!];
                 findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names the use case '{flat.Name}', which sits in its aggregate folder 'UseCases/{expected}/'.", child, 1, null));
                 continue;
             }
@@ -362,21 +365,23 @@ internal static partial class ClosedFolderChecks
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="declared">The declared use cases by module, aggregate and name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckWebApiLevel(ConsumerConfig config, string webApi, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> declared, List<Finding> findings)
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    private static void CheckWebApiLevel(ConsumerConfig config, string webApi, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> declared, List<Finding> findings, ProjectModel? model = null)
     {
         var owned = declared
             .Where(useCase => SameName(moduleName, useCase.Module))
             .ToList();
+        var expectedByAggregate = ExpectedByAggregate(aggregates, moduleName, owned);
 
         foreach (var child in ChildFolders(webApi))
         {
             if (owned.Count == 0)
             {
-                CheckWebApiUseCaseFolder(config, child, findings);
+                CheckWebApiUseCaseFolder(config, child, findings, model);
                 continue;
             }
 
-            if (CheckLayerChildFolder(config, child, "WebApi", moduleName, aggregates, owned, findings))
+            if (CheckLayerChildFolder(config, child, "WebApi", moduleName, aggregates, owned, expectedByAggregate, findings, model))
             {
                 continue;
             }
@@ -405,21 +410,23 @@ internal static partial class ClosedFolderChecks
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="declared">The declared use cases by module, aggregate and name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckMcpLevel(ConsumerConfig config, string mcp, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> declared, List<Finding> findings)
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    private static void CheckMcpLevel(ConsumerConfig config, string mcp, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> declared, List<Finding> findings, ProjectModel? model = null)
     {
         var owned = declared
             .Where(useCase => SameName(moduleName, useCase.Module))
             .ToList();
+        var expectedByAggregate = ExpectedByAggregate(aggregates, moduleName, owned);
 
         foreach (var child in ChildFolders(mcp))
         {
             if (owned.Count == 0)
             {
-                CheckMcpUseCaseFolder(config, child, findings);
+                CheckMcpUseCaseFolder(config, child, findings, model);
                 continue;
             }
 
-            if (CheckLayerChildFolder(config, child, "Mcp", moduleName, aggregates, owned, findings))
+            if (CheckLayerChildFolder(config, child, "Mcp", moduleName, aggregates, owned, expectedByAggregate, findings, model))
             {
                 continue;
             }
@@ -452,15 +459,17 @@ internal static partial class ClosedFolderChecks
     /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="owned">The declared use cases of the module.</param>
+    /// <param name="expectedByAggregate">The expected plural folder by declared aggregate folder.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>True when the child was checked, so the caller reports nothing more for it.</returns>
-    private static bool CheckLayerChildFolder(ConsumerConfig config, string child, string layer, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> owned, List<Finding> findings)
+    private static bool CheckLayerChildFolder(ConsumerConfig config, string child, string layer, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> owned, Dictionary<string, string> expectedByAggregate, List<Finding> findings, ProjectModel? model = null)
     {
         var name = Path.GetFileName(child);
 
         if (string.Equals(name, "Module", StringComparison.OrdinalIgnoreCase))
         {
-            CheckModuleUseCaseLevel(config, child, moduleName, owned, layer, findings);
+            CheckModuleUseCaseLevel(config, child, moduleName, owned, layer, findings, model);
             return true;
         }
 
@@ -471,13 +480,13 @@ internal static partial class ClosedFolderChecks
         }
 
         var under = owned
-            .Where(useCase => useCase.Aggregate is not null && SameName(name, ExpectedOf(aggregates, moduleName, useCase.Aggregate)))
+            .Where(useCase => useCase.Aggregate is not null && SameName(name, expectedByAggregate[useCase.Aggregate]))
             .Select(useCase => useCase.Name)
             .ToList();
 
         if (under.Count > 0)
         {
-            CheckAggregateUseCaseLevel(config, child, name, under, layer, findings);
+            CheckAggregateUseCaseLevel(config, child, name, under, layer, findings, model);
             return true;
         }
 
@@ -485,7 +494,7 @@ internal static partial class ClosedFolderChecks
 
         if (flat.Name is not null)
         {
-            var expected = ExpectedOf(aggregates, moduleName, flat.Aggregate!);
+            var expected = expectedByAggregate[flat.Aggregate!];
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names the use case '{flat.Name}', which sits in its aggregate folder '{expected}/'.", child, 1, null));
             return true;
         }
@@ -518,7 +527,8 @@ internal static partial class ClosedFolderChecks
     /// <param name="under">The declared use case names under the aggregate.</param>
     /// <param name="layer">The layer folder holding the aggregate folder: Application, WebApi or Mcp.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckAggregateUseCaseLevel(ConsumerConfig config, string aggregate, string name, IReadOnlyList<string> under, string layer, List<Finding> findings)
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    private static void CheckAggregateUseCaseLevel(ConsumerConfig config, string aggregate, string name, IReadOnlyList<string> under, string layer, List<Finding> findings, ProjectModel? model = null)
     {
         foreach (var child in ChildFolders(aggregate))
         {
@@ -526,7 +536,7 @@ internal static partial class ClosedFolderChecks
 
             if (under.Any(useCase => SameName(childName, useCase)))
             {
-                CheckUseCaseFolder(config, child, layer, findings);
+                CheckUseCaseFolder(config, child, layer, findings, model);
                 continue;
             }
 
@@ -546,7 +556,8 @@ internal static partial class ClosedFolderChecks
     /// <param name="owned">The declared use cases of the module.</param>
     /// <param name="layer">The layer folder holding the Module folder: Application, WebApi or Mcp.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckModuleUseCaseLevel(ConsumerConfig config, string module, string moduleName, IReadOnlyList<(string Module, string? Aggregate, string Name)> owned, string layer, List<Finding> findings)
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    private static void CheckModuleUseCaseLevel(ConsumerConfig config, string module, string moduleName, IReadOnlyList<(string Module, string? Aggregate, string Name)> owned, string layer, List<Finding> findings, ProjectModel? model = null)
     {
         var under = owned
             .Where(useCase => useCase.Aggregate is null && SameName(moduleName, useCase.Module))
@@ -559,7 +570,7 @@ internal static partial class ClosedFolderChecks
 
             if (under.Any(useCase => SameName(childName, useCase)))
             {
-                CheckUseCaseFolder(config, child, layer, findings);
+                CheckUseCaseFolder(config, child, layer, findings, model);
                 continue;
             }
 
@@ -570,6 +581,26 @@ internal static partial class ClosedFolderChecks
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Module/, which holds only one folder per module-level use case.", file, 1, null));
         }
+    }
+
+    /// <summary>The expected plural folder of each aggregate the module's use cases sit under, resolved once per aggregate instead of once per folder.</summary>
+    /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
+    /// <param name="module">The module folder name as written on disk.</param>
+    /// <param name="owned">The declared use cases of the module.</param>
+    /// <returns>The expected plural folder by declared aggregate folder, in declared order.</returns>
+    private static Dictionary<string, string> ExpectedByAggregate(IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, string module, IReadOnlyList<(string Module, string? Aggregate, string Name)> owned)
+    {
+        var expectedByAggregate = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var useCase in owned)
+        {
+            if (useCase.Aggregate is not null && !expectedByAggregate.ContainsKey(useCase.Aggregate))
+            {
+                expectedByAggregate.Add(useCase.Aggregate, ExpectedOf(aggregates, module, useCase.Aggregate));
+            }
+        }
+
+        return expectedByAggregate;
     }
 
     /// <summary>The expected plural folder of an aggregate folder: the declared aggregate's plural, or the folder itself when no declared aggregate matches.</summary>
@@ -630,20 +661,21 @@ internal static partial class ClosedFolderChecks
     /// <param name="useCase">The absolute use case folder under Application UseCases, WebApi or Mcp.</param>
     /// <param name="layer">The layer folder holding the use case folder: Application, WebApi or Mcp.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/core/backend-application#use-this-use-case-layout</follows>
-    private static void CheckUseCaseFolder(ConsumerConfig config, string useCase, string layer, List<Finding> findings)
+    private static void CheckUseCaseFolder(ConsumerConfig config, string useCase, string layer, List<Finding> findings, ProjectModel? model = null)
     {
         if (string.Equals(layer, "Application", StringComparison.OrdinalIgnoreCase))
         {
-            CheckApplicationUseCaseFolder(config, useCase, findings);
+            CheckApplicationUseCaseFolder(config, useCase, findings, model);
         }
         else if (string.Equals(layer, "WebApi", StringComparison.OrdinalIgnoreCase))
         {
-            CheckWebApiUseCaseFolder(config, useCase, findings);
+            CheckWebApiUseCaseFolder(config, useCase, findings, model);
         }
         else
         {
-            CheckMcpUseCaseFolder(config, useCase, findings);
+            CheckMcpUseCaseFolder(config, useCase, findings, model);
         }
     }
 
@@ -656,12 +688,14 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="useCase">The absolute use case folder under Application UseCases.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/core/backend-application#use-this-use-case-layout</follows>
-    private static void CheckApplicationUseCaseFolder(ConsumerConfig config, string useCase, List<Finding> findings)
+    private static void CheckApplicationUseCaseFolder(ConsumerConfig config, string useCase, List<Finding> findings, ProjectModel? model = null)
     {
         var name = Path.GetFileName(useCase);
+        var children = ChildFolders(useCase);
 
-        foreach (var child in ChildFolders(useCase))
+        foreach (var child in children)
         {
             var part = Path.GetFileName(child);
 
@@ -689,9 +723,11 @@ internal static partial class ClosedFolderChecks
             }
         }
 
-        CheckUngrouped(config, useCase, ChildFolders(useCase), "keep the use case folder flat and small, so move fan-out into a job", findings, [".cs"]);
+        var files = ChildFiles(useCase);
 
-        foreach (var file in ChildFiles(useCase))
+        CheckUngrouped(config, useCase, children, "keep the use case folder flat and small, so move fan-out into a job", findings, [".cs"], files);
+
+        foreach (var file in files)
         {
             var fileName = Path.GetFileName(file);
 
@@ -736,7 +772,7 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            foreach (var nested in NestedTypesOf(file))
+            foreach (var nested in NestedTypesOf(file, model))
             {
                 findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Inputs/' or 'Outputs/' under its use case name.", file, 1, null));
             }
@@ -750,9 +786,11 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckApplicationInputsLevel(ConsumerConfig config, string inputs, string useCase, List<Finding> findings)
     {
-        CheckLayerPartLevel(config, inputs, "Inputs", findings);
+        var files = ChildFiles(inputs);
 
-        foreach (var file in ChildFiles(inputs))
+        CheckLayerPartLevel(config, inputs, "Inputs", findings, files);
+
+        foreach (var file in files)
         {
             var fileName = Path.GetFileName(file);
             var isCommand = fileName.StartsWith(useCase + "Command", StringComparison.Ordinal)
@@ -774,9 +812,11 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckApplicationOutputsLevel(ConsumerConfig config, string outputs, string useCase, List<Finding> findings)
     {
-        CheckLayerPartLevel(config, outputs, "Outputs", findings);
+        var files = ChildFiles(outputs);
 
-        foreach (var file in ChildFiles(outputs))
+        CheckLayerPartLevel(config, outputs, "Outputs", findings, files);
+
+        foreach (var file in files)
         {
             var fileName = Path.GetFileName(file);
             var isCommand = fileName.StartsWith(useCase + "CommandResult", StringComparison.Ordinal);
@@ -857,12 +897,14 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="useCase">The absolute use case folder under WebApi.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/api#keep-endpoint-models-in-requests-and-responses-folders</follows>
-    private static void CheckWebApiUseCaseFolder(ConsumerConfig config, string useCase, List<Finding> findings)
+    private static void CheckWebApiUseCaseFolder(ConsumerConfig config, string useCase, List<Finding> findings, ProjectModel? model = null)
     {
         var name = Path.GetFileName(useCase);
+        var children = ChildFolders(useCase);
 
-        foreach (var child in ChildFolders(useCase))
+        foreach (var child in children)
         {
             var part = Path.GetFileName(child);
 
@@ -882,13 +924,15 @@ internal static partial class ClosedFolderChecks
             }
         }
 
-        CheckUngrouped(config, useCase, ChildFolders(useCase), "keep the use case folder flat and small, so move fan-out into a job", findings, [".cs"]);
+        var files = ChildFiles(useCase);
+
+        CheckUngrouped(config, useCase, children, "keep the use case folder flat and small, so move fan-out into a job", findings, [".cs"], files);
 
         var endpoint = name + "Endpoint.cs";
         var endpointContract = name + "EndpointContract.generated.cs";
         var handWrittenEndpointContract = name + "EndpointContract.cs";
 
-        foreach (var file in ChildFiles(useCase))
+        foreach (var file in files)
         {
             var fileName = Path.GetFileName(file);
 
@@ -919,12 +963,12 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            foreach (var nested in NestedTypesOf(file))
+            foreach (var nested in NestedTypesOf(file, model))
             {
                 findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Requests/' or 'Responses/' under its use case name.", file, 1, null));
             }
 
-            if (FileTextContains(file, "IMcpTool"))
+            if (FileTextContains(file, "IMcpTool", model))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' carries an Mcp tool, which sits in Mcp/, not WebApi/.", file, 1, null));
             }
@@ -938,9 +982,11 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckWebApiRequestsLevel(ConsumerConfig config, string requests, string useCase, List<Finding> findings)
     {
-        CheckLayerPartLevel(config, requests, "Requests", findings);
+        var files = ChildFiles(requests);
 
-        foreach (var file in ChildFiles(requests))
+        CheckLayerPartLevel(config, requests, "Requests", findings, files);
+
+        foreach (var file in files)
         {
             var fileName = Path.GetFileName(file);
             var isRoute = string.Equals(fileName, useCase + "Route.cs", StringComparison.Ordinal);
@@ -961,9 +1007,11 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckWebApiResponsesLevel(ConsumerConfig config, string responses, string useCase, List<Finding> findings)
     {
-        CheckLayerPartLevel(config, responses, "Responses", findings);
+        var files = ChildFiles(responses);
 
-        foreach (var file in ChildFiles(responses))
+        CheckLayerPartLevel(config, responses, "Responses", findings, files);
+
+        foreach (var file in files)
         {
             var fileName = Path.GetFileName(file);
 
@@ -978,12 +1026,14 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="useCase">The absolute use case folder under Mcp.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder</follows>
-    private static void CheckMcpUseCaseFolder(ConsumerConfig config, string useCase, List<Finding> findings)
+    private static void CheckMcpUseCaseFolder(ConsumerConfig config, string useCase, List<Finding> findings, ProjectModel? model = null)
     {
         var name = Path.GetFileName(useCase);
+        var children = ChildFolders(useCase);
 
-        foreach (var child in ChildFolders(useCase))
+        foreach (var child in children)
         {
             var part = Path.GetFileName(child);
 
@@ -993,15 +1043,18 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            CheckLayerPartLevel(config, child, part, findings);
-            CheckMcpPartLevel(config, child, name, part, findings);
+            var partFiles = ChildFiles(child);
+
+            CheckLayerPartLevel(config, child, part, findings, partFiles);
+            CheckMcpPartLevel(config, child, name, part, findings, partFiles);
         }
 
         var tool = name + "McpTool.cs";
+        var files = ChildFiles(useCase);
 
-        CheckUngrouped(config, useCase, ChildFolders(useCase), "keep the use case folder flat and small, so move fan-out into a job", findings, [".cs"]);
+        CheckUngrouped(config, useCase, children, "keep the use case folder flat and small, so move fan-out into a job", findings, [".cs"], files);
 
-        foreach (var file in ChildFiles(useCase))
+        foreach (var file in files)
         {
             var fileName = Path.GetFileName(file);
 
@@ -1011,7 +1064,7 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            foreach (var nested in NestedTypesOf(file))
+            foreach (var nested in NestedTypesOf(file, model))
             {
                 findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Inputs/' or 'Outputs/' under its use case name.", file, 1, null));
             }
@@ -1024,13 +1077,14 @@ internal static partial class ClosedFolderChecks
     /// <param name="useCase">The use case folder name as written on disk.</param>
     /// <param name="partName">The part folder name as written on disk.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckMcpPartLevel(ConsumerConfig config, string part, string useCase, string partName, List<Finding> findings)
+    /// <param name="files">The files directly in the part folder.</param>
+    private static void CheckMcpPartLevel(ConsumerConfig config, string part, string useCase, string partName, List<Finding> findings, List<string> files)
     {
         var expected = string.Equals(partName, "Inputs", StringComparison.OrdinalIgnoreCase)
             ? useCase + "McpToolInput"
             : useCase + "McpToolOutput";
 
-        foreach (var file in ChildFiles(part))
+        foreach (var file in files)
         {
             if (!Path.GetFileName(file).StartsWith(expected, StringComparison.Ordinal))
             {
@@ -1046,7 +1100,18 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckLayerPartLevel(ConsumerConfig config, string part, string partName, List<Finding> findings)
     {
-        var direct = ChildFiles(part).Count(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
+        CheckLayerPartLevel(config, part, partName, findings, ChildFiles(part));
+    }
+
+    /// <summary>Reports every concept subfolder under one use case part folder while the part holds no more than ten files directly, and every folder under a concept subfolder, which holds files only, from files the caller already read.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="part">The absolute Inputs, Outputs, Requests or Responses folder under a use case folder.</param>
+    /// <param name="partName">The part folder name as written on disk.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="files">The files directly in the part folder.</param>
+    private static void CheckLayerPartLevel(ConsumerConfig config, string part, string partName, List<Finding> findings, List<string> files)
+    {
+        var direct = files.Count(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
 
         foreach (var child in ChildFolders(part))
         {
@@ -1065,12 +1130,13 @@ internal static partial class ClosedFolderChecks
     /// <summary>Whether the file states the text anywhere in its bytes: a light read for a marker interface a layer never holds.</summary>
     /// <param name="file">The absolute file to read.</param>
     /// <param name="text">The marker text as written in code.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>True when the file contains the text; otherwise false.</returns>
-    private static bool FileTextContains(string file, string text)
+    private static bool FileTextContains(string file, string text, ProjectModel? model = null)
     {
         try
         {
-            return File.Exists(file) && File.ReadAllText(file).Contains(text, StringComparison.Ordinal);
+            return File.Exists(file) && TextOf(model, file).Contains(text, StringComparison.Ordinal);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

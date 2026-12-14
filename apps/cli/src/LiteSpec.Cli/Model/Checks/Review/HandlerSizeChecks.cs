@@ -29,6 +29,9 @@ internal static class HandlerSizeChecks
     /// </summary>
     internal const int MaxComplexity = 15;
 
+    /// <summary>The source count past which the tree walk runs in parallel; at or below it the walk stays sequential.</summary>
+    private const int ParallelThreshold = 16;
+
     /// <summary>Reports each handler class and method past its budget, and each other production class past the same line budget, in file order.</summary>
     /// <param name="model">The loaded project model that holds the consumer configuration.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -39,39 +42,72 @@ internal static class HandlerSizeChecks
             return;
         }
 
-        foreach (var source in ReviewSources.Trees(model.Config))
+        var trees = ReviewSources.Trees(model);
+
+        if (trees.Count <= ParallelThreshold)
         {
-            foreach (var declared in source.Tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
+            foreach (var source in trees)
             {
-                var name = declared.Identifier.ValueText;
+                CheckSource(source, findings);
+            }
 
-                if (GeneratedCode.HasGeneratedCodeAttribute(declared) || GeneratedCode.IsMigration(declared) || IsVariantSetTable(source.File))
-                {
-                    continue;
-                }
+            return;
+        }
 
-                if (!name.EndsWith("Handler", StringComparison.Ordinal))
-                {
-                    ReportOversizeClass(source, declared, findings);
-                    continue;
-                }
+        // Each source is judged into its own list in parallel, and the lists join in
+        // source order, so the findings match the sequential walk exactly.
+        var slots = new List<Finding>[trees.Count];
 
-                var lines = LinesOf(source, declared);
+        Parallel.ForEach(
+            Enumerable.Range(0, trees.Count),
+            index =>
+            {
+                var local = new List<Finding>();
+                CheckSource(trees[index], local);
+                slots[index] = local;
+            });
 
-                if (lines > MaxHandlerLines)
-                {
-                    findings.Add(new Finding(
-                        "handler-size-limit",
-                        $"Handler '{name}' spans {lines} lines; split the use case folder so the handler keeps {MaxHandlerLines} or fewer.",
-                        source.File,
-                        LineOf(source, declared.Identifier),
-                        null));
-                }
+        foreach (var slot in slots)
+        {
+            findings.AddRange(slot);
+        }
+    }
 
-                foreach (var method in declared.Members.OfType<MethodDeclarationSyntax>())
-                {
-                    CheckMethod(source, name, method, findings);
-                }
+    /// <summary>Reports each class in one source file past its budget.</summary>
+    /// <param name="source">The file with its parsed tree.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckSource(ReviewSources.ReviewSource source, List<Finding> findings)
+    {
+        foreach (var declared in source.Tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
+        {
+            var name = declared.Identifier.ValueText;
+
+            if (GeneratedCode.HasGeneratedCodeAttribute(declared) || GeneratedCode.IsMigration(declared) || IsVariantSetTable(source.File))
+            {
+                continue;
+            }
+
+            if (!name.EndsWith("Handler", StringComparison.Ordinal))
+            {
+                ReportOversizeClass(source, declared, findings);
+                continue;
+            }
+
+            var lines = LinesOf(source, declared);
+
+            if (lines > MaxHandlerLines)
+            {
+                findings.Add(new Finding(
+                    "handler-size-limit",
+                    $"Handler '{name}' spans {lines} lines; split the use case folder so the handler keeps {MaxHandlerLines} or fewer.",
+                    source.File,
+                    LineOf(source, declared.Identifier),
+                    null));
+            }
+
+            foreach (var method in declared.Members.OfType<MethodDeclarationSyntax>())
+            {
+                CheckMethod(source, name, method, findings);
             }
         }
     }

@@ -65,6 +65,7 @@ sealed class DotnetBackendReader : IBackendReader
         var model = new CodeFacts();
 
         var files = new List<string>();
+        var portRoots = new List<bool>();
 
         foreach (var root in SourceRoots.BackendRoots(config))
         {
@@ -73,22 +74,41 @@ sealed class DotnetBackendReader : IBackendReader
                 continue;
             }
 
-            files.AddRange(SourceTree.Files(root, ".cs"));
+            var portRoot = config.ModulesRoots.Contains(root, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var file in SourceTree.Files(root, ".cs"))
+            {
+                files.Add(file);
+                portRoots.Add(portRoot);
+            }
         }
 
         if (onlyModule is not null)
         {
             // The single modules project holds every module, so its files are kept per file.
-            files.RemoveAll(file => !ModelOptions.BelongsToModule(config, file, onlyModule));
+            var keptFiles = new List<string>(files.Count);
+            var keptPortRoots = new List<bool>(portRoots.Count);
+
+            for (var index = 0; index < files.Count; index++)
+            {
+                if (ModelOptions.BelongsToModule(config, files[index], onlyModule))
+                {
+                    keptFiles.Add(files[index]);
+                    keptPortRoots.Add(portRoots[index]);
+                }
+            }
+
+            files = keptFiles;
+            portRoots = keptPortRoots;
         }
 
-        var (trees, problems) = SyntaxTreeCache.Parse(files, onParsed);
-        var (context, qualified) = KindClosure.Of(config, trees);
+        var (trees, summaries, problems) = SyntaxTreeCache.ParseWithSummaries(files, onParsed);
+        var (context, qualified) = KindClosure.Of(config, summaries, files, portRoots);
 
-        var helpers = CalledMethodIndex.Build(config, trees, qualified);
+        var helpers = CalledMethodIndex.Build(summaries, files, qualified);
         var aggregateRoots = new HashSet<string>(context.AggregateRoots, StringComparer.Ordinal);
-        var holders = RepositoryImplementationReader.RepositoryHoldersOf(config, trees);
-        var constants = ConstRefusalCodes.Collect(trees);
+        var holders = RepositoryImplementationReader.RepositoryHoldersOf(summaries, files);
+        var constants = ConstRefusalCodes.Collect(summaries);
         var (semantics, unavailableReason) = BackendSemantics.TryCreateWithReason(config, trees);
 
         var merged = new CodeFacts();
@@ -99,9 +119,9 @@ sealed class DotnetBackendReader : IBackendReader
             () => new CodeFacts(),
             (file, _, local) =>
             {
-                if (trees.TryGetValue(file, out var tree))
+                if (trees.TryGetValue(file, out var tree) && summaries.TryGetValue(file, out var summary))
                 {
-                    ReadFile(config, file, tree, local, context, qualified, helpers, aggregateRoots, holders, constants, semantics);
+                    ReadFile(config, file, tree, summary, local, context, qualified, helpers, aggregateRoots, holders, constants, semantics);
                 }
 
                 return local;
@@ -199,7 +219,7 @@ sealed class DotnetBackendReader : IBackendReader
             return file != 0 ? file : left.Line.CompareTo(right.Line);
         });
 
-        return new BackendRead(model, problems, semantics, unavailableReason);
+        return new BackendRead(model, problems, semantics, unavailableReason, trees);
     }
 
     /// <summary>
@@ -226,6 +246,7 @@ sealed class DotnetBackendReader : IBackendReader
     /// <param name="config">The consumer configuration naming the source roots.</param>
     /// <param name="file">The file.</param>
     /// <param name="tree">The parsed syntax tree.</param>
+    /// <param name="summary">The summary of the parsed file.</param>
     /// <param name="model">The code model the file adds to.</param>
     /// <param name="context">The cross-file names the host collected.</param>
     /// <param name="qualified">The namespace-qualified names of this read.</param>
@@ -238,6 +259,7 @@ sealed class DotnetBackendReader : IBackendReader
         ConsumerConfig config,
         string file,
         SyntaxTree tree,
+        SyntaxTreeCache.FileSummary summary,
         CodeFacts model,
         KindContext context,
         QualifiedKinds qualified,
@@ -247,17 +269,15 @@ sealed class DotnetBackendReader : IBackendReader
         IReadOnlyDictionary<string, string> constants,
         BackendSemantics? semantics)
     {
-        var root = tree.GetRoot();
-        var classes = root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>().ToList();
+        var root = summary.Root;
+        var classes = summary.BaseTypes;
+        var types = summary.TypesBySpan;
+        var methods = summary.MethodsBySpan;
+        var constantCandidates = summary.ConstantCandidates;
+
         var project = SourceRoots.ProjectOf(config, file);
         var layer = SourceRoots.LayerOf(config, file);
         var readElements = MarkedElementReader.Read(tree, context, project, layer);
-        // A C# 14 extension block is a type declaration with no name, so it has no identifier to key on.
-        var types = root.DescendantNodes().OfType<TypeDeclarationSyntax>()
-            .Where(static type => !type.Identifier.IsMissing && type.Identifier.Span.Length > 0)
-            .ToDictionary(type => type.Identifier.Span, type => type);
-        var methods = root.DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .ToDictionary(method => method.Identifier.Span, method => method);
         var elements = ElementKindCorrection.CorrectElements(readElements, types, methods, qualified, project, layer);
 
         ElementReader.ReadElements(file, tree, elements, types, methods, model, helpers, aggregateRoots, holders, qualified, constants, semantics);
@@ -265,44 +285,48 @@ sealed class DotnetBackendReader : IBackendReader
         AggregateMethodReader.ReadAggregateMethods(file, tree, elements, types, model);
         AuditActionReader.ReadAuditActions(file, tree, classes, model);
         DomainTypeReader.ReadDomainTypes(config, file, tree, model);
-        RepositoryImplementationReader.ReadRepositoryImplementations(config, file, tree, model);
+        RepositoryImplementationReader.ReadRepositoryImplementations(config, file, tree, summary, model);
 
-        foreach (var token in root.DescendantTokens())
+        // A file with no quote and no comment opener holds no string literal
+        // token and no comment trivia, so its tokens need no walk.
+        if (summary.HasStringLiteral || summary.HasComment)
         {
-            if (RefusalLiterals.LiteralText(token) is { } literal)
+            foreach (var token in root.DescendantTokens())
             {
-                // Every dotted literal is evidence that a recorded code is thrown, but only
-                // a literal in a declaring position states a code of its own. Elsewhere a
-                // dotted string is an audit name, a field key, a host or a file name.
-                var declares = RefusalLiterals.Declares(token);
-
-                if (RefusalLiterals.KeyLiteralShape.IsMatch(literal))
+                if (summary.HasStringLiteral && RefusalLiterals.LiteralText(token) is { } literal)
                 {
-                    model.KeyLiterals.Add(literal);
+                    // A refusal code needs its dot and a key literal never holds one, so
+                    // the dot decides which pattern can match before either regex runs.
+                    var hasDot = literal.Contains('.');
+
+                    if (!hasDot && RefusalLiterals.KeyLiteralShape.IsMatch(literal))
+                    {
+                        model.KeyLiterals.Add(literal);
+                    }
+
+                    if (hasDot)
+                    {
+                        // Every dotted literal is evidence that a recorded code is thrown, but only
+                        // a literal in a declaring position states a code of its own. Elsewhere a
+                        // dotted string is an audit name, a field key, a host or a file name.
+                        var declares = RefusalLiterals.Declares(token);
+
+                        foreach (System.Text.RegularExpressions.Match match in Identifiers.RefusalCode().Matches(literal))
+                        {
+                            model.Literals.Add(new CodeLiteral(
+                                match.Value,
+                                file,
+                                tree.GetLineSpan(token.Span).StartLinePosition.Line + 1,
+                                RefusalLiterals.EnclosingClass(token),
+                                declares && match.Value == literal));
+                        }
+                    }
                 }
 
-                foreach (System.Text.RegularExpressions.Match match in Identifiers.RefusalCode().Matches(literal))
+                if (summary.HasComment)
                 {
-                    model.Literals.Add(new CodeLiteral(
-                        match.Value,
-                        file,
-                        tree.GetLineSpan(token.Span).StartLinePosition.Line + 1,
-                        RefusalLiterals.EnclosingClass(token),
-                        declares && match.Value == literal));
-                }
-            }
-
-            foreach (var trivia in token.LeadingTrivia.Concat(token.TrailingTrivia))
-            {
-                if (trivia.Kind() is SyntaxKind.SingleLineCommentTrivia
-                    or SyntaxKind.MultiLineCommentTrivia
-                    or SyntaxKind.SingleLineDocumentationCommentTrivia
-                    or SyntaxKind.MultiLineDocumentationCommentTrivia)
-                {
-                    var span = tree.GetLineSpan(trivia.Span);
-
-                    model.Comments.Add(new CodeComment(
-                        trivia.ToString(), file, span.StartLinePosition.Line + 1));
+                    AddComments(token.LeadingTrivia, tree, file, model);
+                    AddComments(token.TrailingTrivia, tree, file, model);
                 }
             }
         }
@@ -310,9 +334,9 @@ sealed class DotnetBackendReader : IBackendReader
         // A declaring position holding a generated constant declares the value the
         // constant names, the same as a typed literal: without this the exception
         // reads as carrying nothing and the model falls back to its rule's code.
-        var semanticModel = semantics?.ModelFor(tree);
+        var lazyModel = new BackendSemantics.LazySemanticModel(semantics, tree);
 
-        foreach (var expression in RefusalLiterals.ConstantCandidates(root))
+        foreach (var expression in constantCandidates)
         {
             if (!RefusalLiterals.Declares(expression))
             {
@@ -321,7 +345,7 @@ sealed class DotnetBackendReader : IBackendReader
 
             var enclosing = RefusalLiterals.EnclosingClass(expression);
             var code = ConstRefusalCodes.Resolve(expression, enclosing, constants)
-                ?? (semanticModel is not null ? ConstRefusalCodes.ResolveSemantic(semanticModel, expression) : null);
+                ?? (lazyModel.Model is { } semanticModel ? ConstRefusalCodes.ResolveSemantic(semanticModel, expression) : null);
 
             if (code is not null)
             {
@@ -331,6 +355,28 @@ sealed class DotnetBackendReader : IBackendReader
                     tree.GetLineSpan(expression.Span).StartLinePosition.Line + 1,
                     enclosing,
                     true));
+            }
+        }
+    }
+
+    /// <summary>Adds every comment trivia of one token side to the model, in trivia order.</summary>
+    /// <param name="triviaList">The leading or trailing trivia of a token.</param>
+    /// <param name="tree">The parsed syntax tree.</param>
+    /// <param name="file">The file.</param>
+    /// <param name="model">The code model the comments add to.</param>
+    private static void AddComments(Microsoft.CodeAnalysis.SyntaxTriviaList triviaList, SyntaxTree tree, string file, CodeFacts model)
+    {
+        foreach (var trivia in triviaList)
+        {
+            if (trivia.Kind() is SyntaxKind.SingleLineCommentTrivia
+                or SyntaxKind.MultiLineCommentTrivia
+                or SyntaxKind.SingleLineDocumentationCommentTrivia
+                or SyntaxKind.MultiLineDocumentationCommentTrivia)
+            {
+                var span = tree.GetLineSpan(trivia.Span);
+
+                model.Comments.Add(new CodeComment(
+                    trivia.ToString(), file, span.StartLinePosition.Line + 1));
             }
         }
     }

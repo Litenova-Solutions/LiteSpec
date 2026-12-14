@@ -51,8 +51,10 @@ static class PublishLocalCommand
         With --fast, the command still builds the frontend reader, then packs the
         analyzers, the top-level tool package
         pointing at the framework-dependent runtime only, and the framework-dependent
-        tool package, skipping the native package of the machine. A fast run still packs
-        the npm package and pins every consumer exactly as a full run does, and dotnet
+        tool package, skipping the native package of the machine. A fast run builds the
+        analyzers and the CLI once without the build analyzers, packs every package from
+        that one build, and packs the npm package beside the NuGet packages. A fast run
+        still pins every consumer exactly as a full run does, and dotnet
         tool restore installs the framework-dependent package without needing a native
         package in the feed.
 
@@ -259,6 +261,7 @@ static class PublishLocalCommand
         var cliProject = Path.Combine(root, "apps", "cli", "src", "LiteSpec.Cli", "LiteSpec.Cli.csproj");
         var analyzersProject = Path.Combine(root, "apps", "analyzers", "src", "LiteSpec.Analyzers", "LiteSpec.Analyzers.csproj");
         var codeFixesProject = Path.Combine(root, "apps", "analyzers", "src", "LiteSpec.Analyzers.CodeFixes", "LiteSpec.Analyzers.CodeFixes.csproj");
+        var publishSolution = Path.Combine(root, "LiteSpec.Publish.slnf");
 
         if (!File.Exists(cliProject) || !File.Exists(analyzersProject))
         {
@@ -445,29 +448,10 @@ static class PublishLocalCommand
         long nugetPackMs = 0;
         long npmPackMs = 0;
         long consumerRestoreMs = 0;
-        var phaseWatch = new Stopwatch();
         var restoreWatch = new Stopwatch();
-        var currentPhase = "";
 
         void PrintTimings()
         {
-            if (currentPhase == "fe-reader")
-            {
-                feReaderMs = phaseWatch.ElapsedMilliseconds;
-            }
-            else if (currentPhase == "nuget-pack")
-            {
-                nugetPackMs = phaseWatch.ElapsedMilliseconds;
-            }
-            else if (currentPhase == "npm-pack")
-            {
-                npmPackMs = phaseWatch.ElapsedMilliseconds;
-            }
-            else if (currentPhase == "consumer-restore")
-            {
-                consumerRestoreMs = restoreWatch.ElapsedMilliseconds;
-            }
-
             Console.WriteLine(PublishLocal.FormatTimings(feReaderMs, nugetPackMs, npmPackMs, consumerRestoreMs, totalWatch.ElapsedMilliseconds));
         }
         var packedNuget = new List<string>();
@@ -506,20 +490,6 @@ static class PublishLocalCommand
 
         if (!fromCi)
         {
-            phaseWatch.Start();
-            currentPhase = "fe-reader";
-
-            // The tool package embeds the reader bundle, so the reader builds from its
-            // sources before the first pack: a stale bundle never reaches the feed.
-            if (BuildReader(root, pnpmLaunch) is { } readerFailure)
-            {
-                Console.Error.WriteLine(readerFailure);
-                PrintTimings();
-                return 1;
-            }
-
-            feReaderMs = phaseWatch.ElapsedMilliseconds;
-
             try
             {
                 Directory.CreateDirectory(feed);
@@ -538,19 +508,47 @@ static class PublishLocalCommand
             // committed lock files. Their bytes are held aside and written back after the packs, leaving the checkout
             // exactly as it was.
             var locks = SnapshotLockFiles(root);
-            phaseWatch.Restart();
-            currentPhase = "nuget-pack";
 
+            // The tool package embeds the reader bundle, so the reader builds from its sources before the CLI build copies
+            // it and a stale bundle never reaches the feed; PackNuGet awaits the reader lane after the code fixes build and
+            // before the CLI build, so the bundle build overlaps that build instead of running first on its own. The npm
+            // lane stamps and packs different files beside the whole NuGet lane, and each lane keeps its own elapsed time.
+            var readerWatch = Stopwatch.StartNew();
+            long readerMs = 0;
+            var readerTask = Task.Run(() =>
+            {
+                var failure = BuildReader(root, pnpmLaunch);
+                readerMs = readerWatch.ElapsedMilliseconds;
+                return failure;
+            });
+            var npmWatch = Stopwatch.StartNew();
+            long npmMs = 0;
+            var npmTask = Task.Run(() =>
+            {
+                var failure = PackNpmLane(root, feed, version, pnpmLaunch);
+                npmMs = npmWatch.ElapsedMilliseconds;
+                return failure;
+            });
+            var nugetWatch = Stopwatch.StartNew();
             string? packFailure;
 
             try
             {
-                packFailure = PackNuGet(root, packs, version, feed, cliProject, analyzersProject, codeFixesProject);
+                packFailure = PackNuGet(root, packs, version, feed, cliProject, analyzersProject, codeFixesProject, publishSolution, fast, readerTask);
             }
             finally
             {
                 RestoreLockFiles(locks);
             }
+
+            nugetPackMs = nugetWatch.ElapsedMilliseconds;
+
+            // An early PackNuGet failure returns before its reader await, so the reader lane is observed here either way;
+            // the npm lane is always awaited, so its stamped package files are given back before the run ends.
+            _ = readerTask.GetAwaiter().GetResult();
+            feReaderMs = readerMs;
+            var npmFailure = npmTask.GetAwaiter().GetResult();
+            npmPackMs = npmMs;
 
             if (packFailure is not null)
             {
@@ -559,7 +557,12 @@ static class PublishLocalCommand
                 return 1;
             }
 
-            nugetPackMs = phaseWatch.ElapsedMilliseconds;
+            if (npmFailure is not null)
+            {
+                Console.Error.WriteLine(npmFailure);
+                PrintTimings();
+                return 1;
+            }
             // The packed names carry this run's version, so a repack over a feed holding the same version still copies to the other consumers.
             packedNuget = FeedPackages(feed).Where(name => name.Contains(version, StringComparison.Ordinal)).OrderBy(name => name, StringComparer.Ordinal).ToList();
 
@@ -568,82 +571,8 @@ static class PublishLocalCommand
                 Console.WriteLine($"Packed {package}.");
             }
 
-            // A fast run still packs the npm package at the same dev version.
-            phaseWatch.Restart();
-            currentPhase = "npm-pack";
+            // A fast run still packs the npm package at the same dev version; its lane already ran beside the NuGet lane above.
             var npmFeedDir = PublishNpm.NpmFeedFor(feed);
-
-            try
-            {
-                Directory.CreateDirectory(npmFeedDir);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                Console.Error.WriteLine($"Cannot create the npm feed '{npmFeedDir}': {exception.Message}");
-                PrintTimings();
-                return 1;
-            }
-
-            var npmSnapshots = SnapshotNpmPackageFiles(root);
-
-            try
-            {
-                foreach (var package in PublishNpm.PackageNames)
-                {
-                    var packageDir = PublishNpm.PackageDirectory(root, package);
-                    var packageFile = Path.Combine(packageDir, "package.json");
-                    string packageText;
-
-                    try
-                    {
-                        packageText = File.ReadAllText(packageFile);
-                    }
-                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                    {
-                        Console.Error.WriteLine($"Cannot read '{packageFile}': {exception.Message}");
-                        PrintTimings();
-                        return 1;
-                    }
-
-                    string stamped;
-
-                    try
-                    {
-                        (stamped, _) = PublishNpm.SetPackageVersion(packageText, version);
-                    }
-                    catch (InvalidOperationException exception)
-                    {
-                        Console.Error.WriteLine(exception.Message);
-                        PrintTimings();
-                        return 1;
-                    }
-
-                    try
-                    {
-                        File.WriteAllText(packageFile, stamped);
-                    }
-                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                    {
-                        Console.Error.WriteLine($"Cannot write '{packageFile}': {exception.Message}");
-                        PrintTimings();
-                        return 1;
-                    }
-
-                    if (PackNpm(packageDir, npmFeedDir, pnpmLaunch) is { } npmFailure)
-                    {
-                        Console.Error.WriteLine(npmFailure);
-                        PrintTimings();
-                        return 1;
-                    }
-                }
-            }
-            finally
-            {
-                RestoreNpmPackageFiles(npmSnapshots);
-            }
-
-            npmPackMs = phaseWatch.ElapsedMilliseconds;
-            currentPhase = "";
             packedNpm = NpmPackages(npmFeedDir).Where(name => name.Contains(version, StringComparison.Ordinal)).OrderBy(name => name, StringComparer.Ordinal).ToList();
 
             foreach (var package in packedNpm)
@@ -678,7 +607,6 @@ static class PublishLocalCommand
         }
 
         restoreWatch.Start();
-        currentPhase = "consumer-restore";
 
         foreach (var plan in plans)
         {
@@ -783,7 +711,6 @@ static class PublishLocalCommand
         }
 
         consumerRestoreMs = restoreWatch.ElapsedMilliseconds;
-        currentPhase = "";
 
         if (restoreErrors.Count > 0)
         {
@@ -929,6 +856,9 @@ static class PublishLocalCommand
     /// <param name="cliProject">The absolute CLI project path.</param>
     /// <param name="analyzersProject">The absolute analyzers project path.</param>
     /// <param name="codeFixesProject">The absolute code fixes project path.</param>
+    /// <param name="publishSolution">The absolute publish solution filter path holding the analyzers and code fixes projects; the code fixes project stands in when the file is absent.</param>
+    /// <param name="fast">True for a fast run, which builds once without the build analyzers and then packs without building or restoring again.</param>
+    /// <param name="readerTask">The frontend reader build running beside this lane; it is awaited before the CLI build copies its bundle.</param>
     /// <returns>The failure message, or null when every pack succeeded.</returns>
     static string? PackNuGet(
         string root,
@@ -937,31 +867,66 @@ static class PublishLocalCommand
         string feed,
         string cliProject,
         string analyzersProject,
-        string codeFixesProject)
+        string codeFixesProject,
+        string publishSolution,
+        bool fast,
+        Task<string?> readerTask)
     {
+        // A fast run is the local dev-loop flag: its builds skip the build analyzers, which report style findings the
+        // package contents do not carry, while a full run keeps every analyzer at Release quality.
+        string[] fastBuild = fast ? ["-p:RunAnalyzersDuringBuild=false"] : [];
+
         // The code fixes build builds the analyzers graph once, so the analyzers pack below only gathers its outputs while the CLI packs run beside it.
-        if (Build(root, codeFixesProject, version) is { } buildFailure)
+        // A fast run builds that graph through the publish solution, which holds the analyzers and code fixes projects and restores them in one pass.
+        var analyzersTarget = fast && File.Exists(publishSolution) ? publishSolution : codeFixesProject;
+
+        if (Build(root, analyzersTarget, version, fastBuild) is { } buildFailure)
         {
             return buildFailure;
         }
 
-        // The top-level CLI pack packs from the restored assets without building, so the CLI restore runs here, before the packs.
-        if (Restore(root, cliProject, version) is { } restoreFailure)
+        // The CLI build copies the frontend reader bundle, so the reader lane finishes here, after building beside the
+        // code fixes build above and before any CLI restore, build or pack: a stale bundle never reaches the feed.
+        if (readerTask.GetAwaiter().GetResult() is { } readerFailure)
         {
-            return restoreFailure;
+            return readerFailure;
+        }
+
+        if (fast)
+        {
+            // One CLI build for the any runtime compiles the CLI once; the framework-dependent pack below gathers its
+            // publish output from that build without building or restoring again, exactly as the top-level pack gathers
+            // the restored assets.
+            if (Build(root, cliProject, version, ["--runtime", "any", "-p:PublishAot=false", "-p:RunAnalyzersDuringBuild=false"]) is { } cliBuildFailure)
+            {
+                return cliBuildFailure;
+            }
+        }
+        else
+        {
+            // The top-level CLI pack packs from the restored assets without building, so the CLI restore runs here, before the packs.
+            if (Restore(root, cliProject, version) is { } restoreFailure)
+            {
+                return restoreFailure;
+            }
         }
 
         var analyzers = packs.FirstOrDefault(pack => pack.Project == PublishPackProject.Analyzers);
+
+        // The analyzers pack builds the code fixes beside itself through a nested build, and a NoBuild property would
+        // flow into that nested build and fail it, so a fast pack turns NoBuild back off and lets both builds find the
+        // outputs of the one build above already current.
+        IReadOnlyList<string> analyzersExtra = analyzers is null ? [] : fast ? [.. analyzers.Extra, "-p:NoBuild=false"] : analyzers.Extra;
         Task<string?>? analyzersTask = analyzers is null
             ? null
-            : Task.Run(() => Pack(root, analyzersProject, version, feed, analyzers.Extra, noRestore: true));
+            : Task.Run(() => Pack(root, analyzersProject, version, feed, analyzersExtra, noBuild: fast, noRestore: true));
         string? cliFailure = null;
 
-        // The CLI packs share the one CLI project, so they stay in order on this lane; the top-level pack among them packs without building or restoring.
+        // The CLI packs share the one CLI project, so they stay in order on this lane; the top-level pack among them packs without building or restoring, and a fast run packs every CLI package that way from the one build above.
         foreach (var pack in packs.Where(pack => pack.Project == PublishPackProject.Cli))
         {
-            var topLevel = IsTopLevelPack(pack);
-            cliFailure = Pack(root, cliProject, version, feed, pack.Extra, noBuild: topLevel, noRestore: topLevel);
+            var packsWithoutBuild = IsTopLevelPack(pack) || fast;
+            cliFailure = Pack(root, cliProject, version, feed, pack.Extra, noBuild: packsWithoutBuild, noRestore: packsWithoutBuild);
 
             if (cliFailure is not null)
             {
@@ -981,10 +946,18 @@ static class PublishLocalCommand
     /// <param name="root">The LiteSpec repository root the command builds from.</param>
     /// <param name="project">The absolute project path.</param>
     /// <param name="version">The dev version the build carries.</param>
+    /// <param name="extra">The extra build settings, such as skipping the build analyzers on a fast run.</param>
     /// <returns>The failure message, or null when the build succeeded.</returns>
-    static string? Build(string root, string project, string version)
+    static string? Build(string root, string project, string version, IReadOnlyList<string>? extra = null)
     {
-        var built = Run("dotnet", ["build", project, "--configuration", "Release", "-p:Version=" + version], root, TimeSpan.FromMinutes(PackTimeoutMinutes));
+        var args = new List<string> { "build", project, "--configuration", "Release", "-p:Version=" + version };
+
+        if (extra is not null)
+        {
+            args.AddRange(extra);
+        }
+
+        var built = Run("dotnet", args, root, TimeSpan.FromMinutes(PackTimeoutMinutes));
 
         if (built.TimedOut)
         {
@@ -1101,6 +1074,78 @@ static class PublishLocalCommand
         if (packed.Status != 0)
         {
             return $"pnpm pack {Path.GetFileName(packageDir)} failed:{LastLine(packed)}";
+        }
+
+        return null;
+    }
+
+    /// <summary>Packs every npm package of the run into the npm feed at the stamped dev version, giving each package file its held bytes back afterwards.</summary>
+    /// <param name="root">The LiteSpec repository root the command packs from.</param>
+    /// <param name="feed">The absolute feed folder holding the npm feed.</param>
+    /// <param name="version">The dev version each package stamps.</param>
+    /// <param name="pnpmLaunch">The launch that runs pnpm for the packs.</param>
+    /// <returns>The failure message, or null when every pack succeeded.</returns>
+    static string? PackNpmLane(string root, string feed, string version, PnpmLaunch pnpmLaunch)
+    {
+        var npmFeedDir = PublishNpm.NpmFeedFor(feed);
+
+        try
+        {
+            Directory.CreateDirectory(npmFeedDir);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return $"Cannot create the npm feed '{npmFeedDir}': {exception.Message}";
+        }
+
+        var npmSnapshots = SnapshotNpmPackageFiles(root);
+
+        try
+        {
+            foreach (var package in PublishNpm.PackageNames)
+            {
+                var packageDir = PublishNpm.PackageDirectory(root, package);
+                var packageFile = Path.Combine(packageDir, "package.json");
+                string packageText;
+
+                try
+                {
+                    packageText = File.ReadAllText(packageFile);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    return $"Cannot read '{packageFile}': {exception.Message}";
+                }
+
+                string stamped;
+
+                try
+                {
+                    (stamped, _) = PublishNpm.SetPackageVersion(packageText, version);
+                }
+                catch (InvalidOperationException exception)
+                {
+                    return exception.Message;
+                }
+
+                try
+                {
+                    File.WriteAllText(packageFile, stamped);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    return $"Cannot write '{packageFile}': {exception.Message}";
+                }
+
+                if (PackNpm(packageDir, npmFeedDir, pnpmLaunch) is { } npmFailure)
+                {
+                    return npmFailure;
+                }
+            }
+        }
+        finally
+        {
+            RestoreNpmPackageFiles(npmSnapshots);
         }
 
         return null;

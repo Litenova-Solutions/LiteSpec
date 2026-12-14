@@ -33,6 +33,19 @@ sealed class Record : IRecordFields
     /// <summary>Gets the 1-based line of the record's node in its file.</summary>
     public int Line { get; init; }
 
+    /// <summary>
+    ///     Gets whether the record file stands in canonical form, computed by the reader that read
+    ///     the file, line ends aside; null when no reader computed it.
+    /// </summary>
+    public bool? IsFileCanonical { get; init; }
+
+    /// <summary>
+    ///     Gets the template file name the reader read from the file's scaffold marker: the name for a
+    ///     scaffolded file, null for a file the reader read and found no marker in, or empty when no
+    ///     reader recorded it.
+    /// </summary>
+    public string? TemplateFile { get; init; } = "";
+
     /// <summary>Gets the absolute explanation file path, for a page record with one beside it.</summary>
     public string? ExplanationFile { get; init; }
 

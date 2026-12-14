@@ -3,7 +3,6 @@ using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 
@@ -58,8 +57,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="modules">The declared module names.</param>
     /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
-    private static void CheckInfrastructureLevel(ConsumerConfig config, string infrastructure, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<string> portNames, List<string> modules, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
+    private static void CheckInfrastructureLevel(ConsumerConfig config, string infrastructure, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<string> portNames, List<string> modules, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings, ProjectModel? model = null)
     {
         foreach (var child in ChildFolders(infrastructure))
         {
@@ -67,7 +67,7 @@ internal static partial class ClosedFolderChecks
 
             if (string.Equals(name, "Persistence", StringComparison.OrdinalIgnoreCase))
             {
-                CheckPersistenceLevel(config, child, moduleName, aggregates, homes, findings);
+                CheckPersistenceLevel(config, child, moduleName, aggregates, homes, findings, model);
                 continue;
             }
 
@@ -88,7 +88,7 @@ internal static partial class ClosedFolderChecks
                 findings.Add(new Finding("code-placement-drift", $"Adapter folder '{PathText.Relative(config.Root, child)}' names the module '{provider}'; a module reaches another module through its Contracts, not an adapter.", child, 1, null));
             }
 
-            CheckAdapterFolder(config, child, findings);
+            CheckAdapterFolder(config, child, findings, model);
 
             if (portNames.Any(port => SameName(name, port)))
             {
@@ -109,8 +109,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="adapter">The absolute adapter folder under Infrastructure.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
-    private static void CheckAdapterFolder(ConsumerConfig config, string adapter, List<Finding> findings)
+    private static void CheckAdapterFolder(ConsumerConfig config, string adapter, List<Finding> findings, ProjectModel? model = null)
     {
         var directCount = ChildFiles(adapter).Count(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
 
@@ -141,11 +142,11 @@ internal static partial class ClosedFolderChecks
 
         var adapterName = Path.GetFileName(adapter);
         var relative = PathText.Relative(config.Root, adapter);
-        var types = AdapterTypesOf(adapter);
+        var types = AdapterTypesOf(adapter, model);
 
         // A named type keeps its own parts: the check follows the adapter files one level
         // into the types they name, so a wire part the adapter names only through its response stays.
-        var named = AdapterFileIdentifiers(adapter);
+        var named = AdapterFileIdentifiers(adapter, model);
 
         foreach (var type in types)
         {
@@ -187,8 +188,9 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>The simple type names the C# files directly in one adapter folder name anywhere in their text: the names the adapter and options files state.</summary>
     /// <param name="adapter">The absolute adapter folder under Infrastructure.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>The identifier names; a file that cannot be read reads as empty.</returns>
-    private static HashSet<string> AdapterFileIdentifiers(string adapter)
+    private static HashSet<string> AdapterFileIdentifiers(string adapter, ProjectModel? model = null)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
 
@@ -203,7 +205,7 @@ internal static partial class ClosedFolderChecks
 
             try
             {
-                tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+                tree = TreeOf(model, file);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -229,7 +231,8 @@ internal static partial class ClosedFolderChecks
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckPersistenceLevel(ConsumerConfig config, string persistence, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    private static void CheckPersistenceLevel(ConsumerConfig config, string persistence, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings, ProjectModel? model = null)
     {
         foreach (var child in ChildFolders(persistence))
         {
@@ -253,7 +256,7 @@ internal static partial class ClosedFolderChecks
             }
         }
 
-        CheckPersistenceReadModelReferences(config, persistence, moduleName, homes, findings);
+        CheckPersistenceReadModelReferences(config, persistence, moduleName, homes, findings, model);
 
         var storeSetup = moduleName + "StoreConfiguration.cs";
         var modelSetup = moduleName + "ModelConfiguration.cs";
@@ -287,7 +290,7 @@ internal static partial class ClosedFolderChecks
 
         try
         {
-            files = Directory.EnumerateFiles(persistence, "*.cs", SearchOption.AllDirectories)
+            files = CsFilesUnder(model, persistence)
                 .Where(file => !PathText.Relative(persistence, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
                 .Order(StringComparer.Ordinal)
                 .ToList();
@@ -330,7 +333,8 @@ internal static partial class ClosedFolderChecks
     /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckPersistenceReadModelReferences(ConsumerConfig config, string persistence, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    private static void CheckPersistenceReadModelReferences(ConsumerConfig config, string persistence, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings, ProjectModel? model = null)
     {
         var plurals = homes
             .Where(home => SameName(moduleName, home.Module) && string.Equals(home.Container, "ReadModels", StringComparison.OrdinalIgnoreCase))
@@ -346,7 +350,7 @@ internal static partial class ClosedFolderChecks
 
         try
         {
-            files = Directory.EnumerateFiles(persistence, "*.cs", SearchOption.AllDirectories)
+            files = CsFilesUnder(model, persistence)
                 .Where(file => !PathText.Relative(persistence, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
                 .Order(StringComparer.Ordinal)
                 .ToList();
@@ -375,7 +379,7 @@ internal static partial class ClosedFolderChecks
                     continue;
                 }
 
-                text = File.ReadAllText(file);
+                text = TextOf(model, file);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {

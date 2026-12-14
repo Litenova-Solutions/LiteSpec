@@ -1,5 +1,3 @@
-using LiteSpec.Cli.Files;
-using LiteSpec.Cli.Model.Configuration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -18,20 +16,13 @@ static class CalledMethodIndex
     ///     held interface resolves to the method behind it. A method without parameters,
     ///     or one making no dispatch, is indexed as nothing to attribute.
     /// </summary>
-    /// <param name="config">The consumer configuration naming the source roots.</param>
-    /// <param name="trees">The parsed syntax trees by file path.</param>
+    /// <param name="summaries">The parsed file summaries by file path.</param>
+    /// <param name="files">The files of the read, in the order the read enumerated its roots.</param>
     /// <param name="qualified">The namespace-qualified names of this read.</param>
     /// <returns>Every helper method by namespace-qualified <c>Type.Method</c>.</returns>
     public static Dictionary<string, List<CalledMethod>> Build(
-        ConsumerConfig config, IReadOnlyDictionary<string, SyntaxTree> trees, QualifiedKinds qualified)
+        IReadOnlyDictionary<string, SyntaxTreeCache.FileSummary> summaries, IReadOnlyList<string> files, QualifiedKinds qualified)
     {
-        var files = new List<string>();
-
-        foreach (var root in SourceRoots.BackendRoots(config))
-        {
-            files.AddRange(SourceTree.Files(root, ".cs"));
-        }
-
         var merged = new Dictionary<string, List<CalledMethod>>(StringComparer.Ordinal);
         var gate = new object();
 
@@ -40,9 +31,9 @@ static class CalledMethodIndex
             () => new List<(CalledMethod Helper, List<string> Aliases)>(),
             (file, _, local) =>
             {
-                if (trees.TryGetValue(file, out var tree))
+                if (summaries.TryGetValue(file, out var summary))
                 {
-                    CollectHelpers(file, tree, local, qualified);
+                    CollectHelpers(file, summary, local, qualified);
                 }
 
                 return local;
@@ -70,15 +61,17 @@ static class CalledMethodIndex
         return merged;
     }
 
-    /// <summary>Collects the dispatching helper methods one cached tree declares.</summary>
+    /// <summary>Collects the dispatching helper methods one parsed file declares.</summary>
     /// <param name="file">The file.</param>
-    /// <param name="tree">The parsed syntax tree.</param>
+    /// <param name="summary">The summary of the parsed file.</param>
     /// <param name="into">The helpers collected so far, with their aliases.</param>
     /// <param name="qualified">The namespace-qualified names of this read.</param>
     public static void CollectHelpers(
-        string file, SyntaxTree tree, List<(CalledMethod Helper, List<string> Aliases)> into, QualifiedKinds qualified)
+        string file, SyntaxTreeCache.FileSummary summary, List<(CalledMethod Helper, List<string> Aliases)> into, QualifiedKinds qualified)
     {
-        foreach (var declared in tree.GetRoot().DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+        var tree = summary.Tree;
+
+        foreach (var declared in summary.BaseTypes)
         {
             if (declared is not TypeDeclarationSyntax typed)
             {

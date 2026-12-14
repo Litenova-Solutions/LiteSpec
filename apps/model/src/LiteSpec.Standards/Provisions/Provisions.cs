@@ -9,7 +9,7 @@ namespace LiteSpec.Standards;
 /// <summary>
 ///     The shared builder for <c>docs/reference/provisions.md</c> and
 ///     <c>docs/reference/provisions.json</c>. The validator and the generator both call
-///     <see cref="BuildIndex"/> and <see cref="BuildJson"/>, so the checked-in pages and their
+///     <see cref="BuildIndex(string)"/> and <see cref="BuildJson(string)"/>, so the checked-in pages and their
 ///     freshness gate cannot disagree.
 /// </summary>
 /// <follows>litespec/core/authoring#regenerate-the-provision-index</follows>
@@ -264,76 +264,144 @@ public static class Provisions
                 continue;
             }
 
-            var page = PagePath(relative);
-            var reader = PageReader.Parse(File.ReadAllText(file));
-            var marks = CollectInlineMarks(reader, page, relative);
-            var scope = Scopes.ReadPageScope(reader);
-            var pageStacks = JoinScope(scope, "stack");
-            var pageConcerns = ScopeValues(scope, "concern");
-            var section = "";
-            var headings = reader.Headings;
-
-            for (var index = 0; index < headings.Count; index++)
-            {
-                var heading = headings[index];
-                if (heading.Level == 2)
-                {
-                    section = PageReader.StripAnchorSuffix(heading.Text).Trim();
-                }
-
-                if (heading.Level != 3)
-                {
-                    continue;
-                }
-
-                if (section != "Standards" && section != "Conventions")
-                {
-                    continue;
-                }
-
-                var title = heading.Text.Trim();
-                var slug = HeadingSlug(title);
-                var id = IdOf(reader, page, heading);
-                var end = headings
-                    .Skip(index + 1)
-                    .Where(next => next.Level == 2 || next.Level == 3)
-                    .Select(next => next.Line)
-                    .Append(reader.Lines.Length + 1)
-                    .First();
-                var body = ReadBody(reader, heading.Line, end, section == "Standards");
-                var verification = marks.TryGetValue(id, out var found) ? found : (Mark: "", Evidence: "");
-                rows.Add(new ProvisionRow(
-                    id,
-                    title,
-                    relative,
-                    slug,
-                    section == "Standards" ? "rule" : "convention",
-                    verification.Mark,
-                    verification.Evidence,
-                    body.Stacks.Length > 0 ? body.Stacks : pageStacks,
-                    string.Join(", ", pageConcerns),
-                    body.Artifact,
-                    body.Layer.Length > 0 ? body.Layer : PageLayer(relative, pageConcerns),
-                    body.Trace == "yes",
-                    body.When,
-                    body.Strength,
-                    body.Statement,
-                    body.Rationale,
-                    body.Example));
-
-            }
+            CollectPageRows(relative, PageReader.Parse(File.ReadAllText(file)), rows);
         }
 
         rows.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
         return rows;
     }
 
+    /// <summary>
+    ///     Collects every provision row from pages a caller already read, sorted by identifier.
+    ///     The pages are keyed by repository-relative path with forward slashes; a page the
+    ///     standards do not collect from contributes no rows.
+    /// </summary>
+    /// <param name="pagesByRelative">The read pages, by repository-relative path.</param>
+    /// <returns>Every provision row, sorted by identifier.</returns>
+    public static List<ProvisionRow> CollectFromPages(IReadOnlyDictionary<string, PageReader> pagesByRelative)
+    {
+        var keys = pagesByRelative.Keys
+            .Where(IsProvisionPage)
+            .OrderBy(key => key, Comparer<string>.Create(ComparePagePaths))
+            .ToList();
+
+        // Each page's rows stay in its own slot and merge in page order afterward,
+        // so the parallel collection sorts exactly as the sequential one does.
+        var slots = new List<ProvisionRow>?[keys.Count];
+        Parallel.ForEach(Enumerable.Range(0, keys.Count), index =>
+        {
+            var rows = new List<ProvisionRow>();
+            CollectPageRows(keys[index], pagesByRelative[keys[index]], rows);
+            slots[index] = rows;
+        });
+
+        var merged = new List<ProvisionRow>();
+        foreach (var slot in slots)
+        {
+            if (slot is not null)
+            {
+                merged.AddRange(slot);
+            }
+        }
+
+        merged.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
+        return merged;
+    }
+
+    /// <summary>Compares two page paths segment by segment, in the order a folder walk visits them.</summary>
+    /// <param name="left">The first path.</param>
+    /// <param name="right">The second path.</param>
+    /// <returns>A negative value when the first path sorts first, a positive value when it sorts last, or zero when they match.</returns>
+    static int ComparePagePaths(string left, string right)
+    {
+        var leftParts = left.Split('/');
+        var rightParts = right.Split('/');
+        for (var index = 0; index < Math.Min(leftParts.Length, rightParts.Length); index++)
+        {
+            var comparison = string.CompareOrdinal(leftParts[index], rightParts[index]);
+            if (comparison != 0)
+            {
+                return comparison;
+            }
+        }
+
+        return leftParts.Length.CompareTo(rightParts.Length);
+    }
+
+    /// <summary>Reads every provision row one page states.</summary>
+    /// <param name="relative">The repository-relative page path, with forward slashes.</param>
+    /// <param name="reader">The page read.</param>
+    /// <param name="rows">The rows collected so far.</param>
+    static void CollectPageRows(string relative, PageReader reader, List<ProvisionRow> rows)
+    {
+        var page = PagePath(relative);
+        var marks = CollectInlineMarks(reader, page, relative);
+        var scope = Scopes.ReadPageScope(reader);
+        var pageStacks = JoinScope(scope, "stack");
+        var pageConcerns = ScopeValues(scope, "concern");
+        var section = "";
+        var headings = reader.Headings;
+
+        for (var index = 0; index < headings.Count; index++)
+        {
+            var heading = headings[index];
+            if (heading.Level == 2)
+            {
+                section = PageReader.StripAnchorSuffix(heading.Text).Trim();
+            }
+
+            if (heading.Level != 3)
+            {
+                continue;
+            }
+
+            if (section != "Standards" && section != "Conventions")
+            {
+                continue;
+            }
+
+            var title = heading.Text.Trim();
+            var slug = HeadingSlug(title);
+            var id = IdOf(reader, page, heading);
+            var end = headings
+                .Skip(index + 1)
+                .Where(next => next.Level == 2 || next.Level == 3)
+                .Select(next => next.Line)
+                .Append(reader.Lines.Length + 1)
+                .First();
+            var body = ReadBody(reader, heading.Line, end, section == "Standards");
+            var verification = marks.TryGetValue(id, out var found) ? found : (Mark: "", Evidence: "");
+            rows.Add(new ProvisionRow(
+                id,
+                title,
+                relative,
+                slug,
+                section == "Standards" ? "rule" : "convention",
+                verification.Mark,
+                verification.Evidence,
+                body.Stacks.Length > 0 ? body.Stacks : pageStacks,
+                string.Join(", ", pageConcerns),
+                body.Artifact,
+                body.Layer.Length > 0 ? body.Layer : PageLayer(relative, pageConcerns),
+                body.Trace == "yes",
+                body.When,
+                body.Strength,
+                body.Statement,
+                body.Rationale,
+                body.Example));
+        }
+    }
+
     /// <summary>Builds the provision index text with <c>\n</c> line ends, without a trailing newline.</summary>
     /// <param name="root">The repository root.</param>
     /// <returns>The provision index text.</returns>
-    public static string BuildIndex(string root)
+    public static string BuildIndex(string root) => BuildIndex(Collect(root));
+
+    /// <summary>Builds the provision index text from collected rows, with <c>\n</c> line ends and no trailing newline.</summary>
+    /// <param name="rows">The provision rows, sorted by identifier.</param>
+    /// <returns>The provision index text.</returns>
+    public static string BuildIndex(IReadOnlyList<ProvisionRow> rows)
     {
-        var rows = Collect(root);
         var areas = new Dictionary<string, List<ProvisionRow>>(StringComparer.Ordinal);
 
         foreach (var row in rows)
@@ -414,11 +482,16 @@ public static class Provisions
     /// <summary>Builds the provision data text with <c>\n</c> line ends, without a trailing newline.</summary>
     /// <param name="root">The repository root.</param>
     /// <returns>The provision data text.</returns>
-    public static string BuildJson(string root)
+    public static string BuildJson(string root) => BuildJson(Collect(root));
+
+    /// <summary>Builds the provision data text from collected rows, with <c>\n</c> line ends and no trailing newline.</summary>
+    /// <param name="rows">The provision rows, sorted by identifier.</param>
+    /// <returns>The provision data text.</returns>
+    public static string BuildJson(IReadOnlyList<ProvisionRow> rows)
     {
         var provisions = new JsonArray();
 
-        foreach (var row in Collect(root))
+        foreach (var row in rows)
         {
             var entry = new JsonObject
             {

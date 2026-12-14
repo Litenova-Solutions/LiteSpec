@@ -14,6 +14,9 @@
 			"*": ["./node_modules/*", "../../node_modules/*"]
 		}
 	},
+	"exclude": [
+		"tests/**/*.spec.ts"
+	],
 	"include": [
 		"src",
 		"tests",

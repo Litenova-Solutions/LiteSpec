@@ -209,54 +209,92 @@ internal static class ApiOperationChecks
         Dictionary<string, List<(string Method, string Path)>> contractOperations,
         List<Finding> findings)
     {
-        foreach (var useCase in model.Records
-            .Where(record => record.Type == RecordTypes.UseCase
-                && record.Raw.ValueKind == JsonValueKind.Object
+        var candidates = model.RecordsOfType(RecordTypes.UseCase)
+            .Where(record => record.Raw.ValueKind == JsonValueKind.Object
                 && record.Raw.TryGetProperty(RecordFields.Http, out var http)
                 && http.ValueKind == JsonValueKind.Object)
-            .OrderBy(record => record.Id, StringComparer.Ordinal))
+            .OrderBy(record => record.Id, StringComparer.Ordinal)
+            .ToList();
+        var found = new Finding?[candidates.Count];
+
+        if (candidates.Count > 64)
         {
-            var http = useCase.Raw.GetProperty(RecordFields.Http);
-            var declaredMethod = http.TryGetProperty(RecordFields.Method, out var methodNode) && methodNode.ValueKind == JsonValueKind.String
-                ? methodNode.GetString()
-                : null;
-            var declaredRoute = http.TryGetProperty(RecordFields.Route, out var routeNode) && routeNode.ValueKind == JsonValueKind.String
-                ? routeNode.GetString()
-                : null;
-
-            if (string.IsNullOrWhiteSpace(declaredMethod) && string.IsNullOrWhiteSpace(declaredRoute))
+            Parallel.For(
+                0,
+                candidates.Count,
+                index => found[index] = ParityFinding(model, contract, contractOperations, candidates[index]));
+        }
+        else
+        {
+            for (var index = 0; index < candidates.Count; index++)
             {
-                continue;
-            }
-
-            if (!contractOperations.TryGetValue(useCase.Id, out var operations) || operations.Count == 0)
-            {
-                findings.Add(new Finding(
-                    "openapi-contract-drift",
-                    $"Use case '{useCase.Id}' declares HTTP '{declaredMethod} {declaredRoute}', which is missing from '{PathText.Relative(model.Config.Root, contract)}'.",
-                    contract,
-                    1,
-                    useCase.Id));
-                continue;
-            }
-
-            var expectedRoute = NormalizeRoute(declaredRoute);
-
-            var matched = operations.Any(op =>
-                (string.IsNullOrWhiteSpace(declaredMethod) || string.Equals(op.Method, declaredMethod, StringComparison.OrdinalIgnoreCase))
-                && (expectedRoute.Length == 0 || string.Equals(NormalizeRoute(op.Path), expectedRoute, StringComparison.OrdinalIgnoreCase)));
-
-            if (!matched)
-            {
-                var actual = string.Join(", ", operations.Select(op => $"{op.Method.ToUpperInvariant()} {op.Path}"));
-                findings.Add(new Finding(
-                    "openapi-contract-drift",
-                    $"Use case '{useCase.Id}' declares HTTP '{declaredMethod} {declaredRoute}', but '{PathText.Relative(model.Config.Root, contract)}' publishes {actual}.",
-                    contract,
-                    1,
-                    useCase.Id));
+                found[index] = ParityFinding(model, contract, contractOperations, candidates[index]);
             }
         }
+
+        foreach (var finding in found)
+        {
+            if (finding is not null)
+            {
+                findings.Add(finding);
+            }
+        }
+    }
+
+    /// <summary>The drift finding one use case raises against the contract, or null when its declared HTTP operation matches.</summary>
+    /// <param name="model">The loaded project model that holds the project root.</param>
+    /// <param name="contract">The absolute OpenAPI contract path.</param>
+    /// <param name="contractOperations">The OpenAPI operations grouped by x-litespec-use-case.</param>
+    /// <param name="useCase">The use case record whose declared HTTP method and route are judged.</param>
+    /// <returns>The drift finding, or null when the use case declares no HTTP operation or a matching one is published.</returns>
+    private static Finding? ParityFinding(
+        ProjectModel model,
+        string contract,
+        Dictionary<string, List<(string Method, string Path)>> contractOperations,
+        Record useCase)
+    {
+        var http = useCase.Raw.GetProperty(RecordFields.Http);
+        var declaredMethod = http.TryGetProperty(RecordFields.Method, out var methodNode) && methodNode.ValueKind == JsonValueKind.String
+            ? methodNode.GetString()
+            : null;
+        var declaredRoute = http.TryGetProperty(RecordFields.Route, out var routeNode) && routeNode.ValueKind == JsonValueKind.String
+            ? routeNode.GetString()
+            : null;
+
+        if (string.IsNullOrWhiteSpace(declaredMethod) && string.IsNullOrWhiteSpace(declaredRoute))
+        {
+            return null;
+        }
+
+        if (!contractOperations.TryGetValue(useCase.Id, out var operations) || operations.Count == 0)
+        {
+            return new Finding(
+                "openapi-contract-drift",
+                $"Use case '{useCase.Id}' declares HTTP '{declaredMethod} {declaredRoute}', which is missing from '{PathText.Relative(model.Config.Root, contract)}'.",
+                contract,
+                1,
+                useCase.Id);
+        }
+
+        var expectedRoute = NormalizeRoute(declaredRoute);
+
+        var matched = operations.Any(op =>
+            (string.IsNullOrWhiteSpace(declaredMethod) || string.Equals(op.Method, declaredMethod, StringComparison.OrdinalIgnoreCase))
+            && (expectedRoute.Length == 0 || string.Equals(NormalizeRoute(op.Path), expectedRoute, StringComparison.OrdinalIgnoreCase)));
+
+        if (matched)
+        {
+            return null;
+        }
+
+        var actual = string.Join(", ", operations.Select(op => $"{op.Method.ToUpperInvariant()} {op.Path}"));
+
+        return new Finding(
+            "openapi-contract-drift",
+            $"Use case '{useCase.Id}' declares HTTP '{declaredMethod} {declaredRoute}', but '{PathText.Relative(model.Config.Root, contract)}' publishes {actual}.",
+            contract,
+            1,
+            useCase.Id);
     }
 
     /// <summary>Normalizes a route template by stripping ASP.NET Core inline parameter constraints and trailing slashes.</summary>
@@ -289,11 +327,10 @@ internal static class ApiOperationChecks
 
         var declared = new List<(Record UseCase, string Tool)>();
 
-        foreach (var useCase in model.Records
-            .Where(record => record.Type == RecordTypes.UseCase
-                && record.Raw.ValueKind == JsonValueKind.Object
-                && record.Raw.TryGetProperty(RecordFields.Mcp, out var mcp)
-                && mcp.ValueKind == JsonValueKind.Object)
+        foreach (var useCase in model.RecordsOfType(RecordTypes.UseCase)
+            .Where(record => record.Raw.ValueKind == JsonValueKind.Object
+                && record.Raw.TryGetProperty(RecordFields.Mcp, out var mcpNode)
+                && mcpNode.ValueKind == JsonValueKind.Object)
             .OrderBy(record => record.Id, StringComparer.Ordinal))
         {
             var mcp = useCase.Raw.GetProperty(RecordFields.Mcp);
@@ -329,21 +366,33 @@ internal static class ApiOperationChecks
                 string.Equals(Path.GetExtension(file), ".cs", StringComparison.OrdinalIgnoreCase)))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+        var read = new string?[files.Count];
+
+        Parallel.For(
+            0,
+            files.Count,
+            index =>
+            {
+                try
+                {
+                    var text = File.ReadAllText(files[index]);
+                    if (text.Contains("mcp", StringComparison.OrdinalIgnoreCase))
+                    {
+                        read[index] = text;
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                }
+            });
+
         var contents = new List<string>(files.Count);
 
-        foreach (var file in files)
+        foreach (var text in read)
         {
-            try
+            if (text is not null)
             {
-                var text = File.ReadAllText(file);
-                if (text.Contains("Mcp", StringComparison.OrdinalIgnoreCase)
-                    || text.Contains("mcp", StringComparison.OrdinalIgnoreCase))
-                {
-                    contents.Add(text);
-                }
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
+                contents.Add(text);
             }
         }
 

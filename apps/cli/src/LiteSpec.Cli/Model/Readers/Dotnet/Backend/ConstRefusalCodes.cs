@@ -20,32 +20,19 @@ static class ConstRefusalCodes
     ///     holding a generated constant reads the value it names. Generated files are read
     ///     here even though other readers skip them, since they hold the generated values.
     /// </summary>
-    /// <param name="trees">The parsed syntax trees by file path.</param>
+    /// <param name="summaries">The parsed file summaries by file path.</param>
     /// <returns>The constant string value by declaring type and member.</returns>
-    public static IReadOnlyDictionary<string, string> Collect(IReadOnlyDictionary<string, SyntaxTree> trees)
+    public static IReadOnlyDictionary<string, string> Collect(IReadOnlyDictionary<string, SyntaxTreeCache.FileSummary> summaries)
     {
+        // The merge applies the summaries in sorted file order, so the first
+        // value for a key wins exactly as the sequential walk did.
         var pending = new Dictionary<string, (ExpressionSyntax Value, string Type)>(StringComparer.Ordinal);
 
-        foreach (var file in trees.Keys.Order(StringComparer.Ordinal))
+        foreach (var file in summaries.Keys.Order(StringComparer.Ordinal))
         {
-            var root = trees[file].GetRoot();
-
-            foreach (var field in root.DescendantNodes().OfType<FieldDeclarationSyntax>())
+            foreach (var (key, value, type) in summaries[file].ConstFields)
             {
-                if (!field.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.ConstKeyword))
-                    || !IsStringType(field.Declaration.Type)
-                    || field.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText is not { Length: > 0 } type)
-                {
-                    continue;
-                }
-
-                foreach (var variable in field.Declaration.Variables)
-                {
-                    if (variable.Initializer?.Value is { } value && variable.Identifier.ValueText.Length > 0)
-                    {
-                        pending.TryAdd(type + "." + variable.Identifier.ValueText, (value, type));
-                    }
-                }
+                pending.TryAdd(key, (value, type));
             }
         }
 
@@ -166,7 +153,7 @@ static class ConstRefusalCodes
     /// <summary>Whether the field type is a string: the <c>string</c> keyword or the <c>String</c> name.</summary>
     /// <param name="type">The field type as written.</param>
     /// <returns>True when the type reads as a string.</returns>
-    static bool IsStringType(TypeSyntax type) => type switch
+    internal static bool IsStringType(TypeSyntax type) => type switch
     {
         PredefinedTypeSyntax predefined => predefined.Keyword.IsKind(SyntaxKind.StringKeyword),
         IdentifierNameSyntax identifier => identifier.Identifier.ValueText == "String",

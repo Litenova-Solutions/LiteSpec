@@ -17,6 +17,7 @@ using LiteSpec.Cli.Model.Screens;
 using LiteSpec.Cli.Model.Tests;
 using LiteSpec.Model;
 using LiteSpec.Standards;
+using Microsoft.CodeAnalysis;
 
 namespace LiteSpec.Cli.Model;
 
@@ -166,6 +167,12 @@ static partial class ModelBuilder
 
             model.Code = backendRead.Code;
             model.BackendSemantics = backendRead.Semantics;
+            model.SourceTrees = backendRead.Trees ?? new Dictionary<string, SyntaxTree>(StringComparer.Ordinal);
+            if (backendRead.Trees is { Count: > 0 })
+            {
+                SyntaxTreeCache.RecordForConfig(config, backendRead.Trees);
+            }
+
             model.SemanticUnavailableReason = backendRead.SemanticUnavailableReason;
             model.Problems.AddRange(backendRead.Problems);
 

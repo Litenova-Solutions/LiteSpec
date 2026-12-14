@@ -59,11 +59,16 @@ static class PageChecks
     /// <summary>
     ///     Validates each record file and each Markdown file. Files are independent, so the
     ///     scan runs in parallel and merges in file order, keeping every finding exactly
-    ///     where the sequential scan reported it.
+    ///     where the sequential scan reported it. The record schema and its gate messages
+    ///     are read once for the whole scan: the release reader re-reads a schema file
+    ///     whose size or write time changed, so a run never validates against a stale parse.
     /// </summary>
     /// <param name="run">The state of the run.</param>
     public static void CheckPages(ConsumerRun run)
     {
+        var schema = ReleaseText.Read(run.RecordSchemaFile);
+        var gateMessages = GateMessages(schema, run.RecordSchemaFile);
+
         var count = run.Files.Count;
         var errors = new List<Finding>[count];
         var isPage = new bool[count];
@@ -83,11 +88,11 @@ static class PageChecks
 
             if (RecordFiles.IsRecordFile(file))
             {
-                isPage[index] = CheckRecordFile(run, file, relative, raw, add);
+                isPage[index] = CheckRecordFile(run, schema, gateMessages, file, relative, raw, add);
             }
             else
             {
-                isPage[index] = CheckMarkdownFile(run, file, relative, raw, add);
+                isPage[index] = CheckMarkdownFile(run, schema, gateMessages, file, relative, raw, add);
             }
         });
 
@@ -112,12 +117,14 @@ static class PageChecks
     ///     record file is human-only and is never read.
     /// </summary>
     /// <param name="run">The state of the run.</param>
+    /// <param name="schema">The record schema, read once for the scan.</param>
+    /// <param name="gateMessages">The record schema's gate messages, computed once for the scan.</param>
     /// <param name="file">The record file as a full path.</param>
     /// <param name="relative">The file path the schema check names.</param>
     /// <param name="raw">The file text.</param>
     /// <param name="add">Collects one finding.</param>
     /// <returns>True when the file parsed as a record.</returns>
-    static bool CheckRecordFile(ConsumerRun run, string file, string relative, string raw, Action<Finding> add)
+    static bool CheckRecordFile(ConsumerRun run, JsonNode? schema, string[] gateMessages, string file, string relative, string raw, Action<Finding> add)
     {
         if (!RecordFile.TryParse(raw, out _, out var tree, out var error))
         {
@@ -130,10 +137,7 @@ static class PageChecks
 
         // The record is validated through the shared schema module against the
         // record schema, so the schema is the one statement of every record shape.
-        foreach (var problem in JsonSchema.Problems(run.RecordSchemaFile, meta, relative, ReleaseText.Read, run.Verbose))
-        {
-            add(ConsumerRun.SchemaFinding("record-invalid", file, relative, problem, subject));
-        }
+        AddSchemaProblems(run, schema, gateMessages, meta, file, relative, subject, add);
 
         var type = JsonValues.PropString(meta as JsonObject, "type");
 
@@ -152,12 +156,14 @@ static class PageChecks
     ///     without a record file beside it stays a document.
     /// </summary>
     /// <param name="run">The state of the run.</param>
+    /// <param name="schema">The record schema, read once for the scan.</param>
+    /// <param name="gateMessages">The record schema's gate messages, computed once for the scan.</param>
     /// <param name="file">The Markdown file as a full path.</param>
     /// <param name="relative">The file path the schema check names.</param>
     /// <param name="raw">The file text.</param>
     /// <param name="add">Collects one finding.</param>
     /// <returns>True when the file is a document.</returns>
-    static bool CheckMarkdownFile(ConsumerRun run, string file, string relative, string raw, Action<Finding> add)
+    static bool CheckMarkdownFile(ConsumerRun run, JsonNode? schema, string[] gateMessages, string file, string relative, string raw, Action<Finding> add)
     {
         // A project convention is provision-shaped Markdown that rules reads, not a document.
         if (ConventionFiles.InConventionsFolder(relative))
@@ -204,10 +210,7 @@ static class PageChecks
         var meta = JsonNode.Parse(parsed.Root.GetRawText());
         var subject = JsonValues.PropString(meta as JsonObject, "id");
 
-        foreach (var problem in JsonSchema.Problems(run.RecordSchemaFile, meta, relative, ReleaseText.Read, run.Verbose))
-        {
-            add(ConsumerRun.SchemaFinding("record-invalid", file, relative, problem, subject));
-        }
+        AddSchemaProblems(run, schema, gateMessages, meta, file, relative, subject, add);
 
         var type = JsonValues.PropString(meta as JsonObject, "type");
 
@@ -223,6 +226,76 @@ static class PageChecks
 
         CheckDocumentBody(file, parsed.Body, type, subject, add);
         return true;
+    }
+
+    /// <summary>
+    ///     The keyword gate's messages for the record schema, computed once for the scan
+    ///     instead of once per file. A schema that is not an object gates nothing; its
+    ///     files take the shared per-file path in <see cref="AddSchemaProblems"/>.
+    /// </summary>
+    /// <param name="schema">The record schema, read once for the scan.</param>
+    /// <param name="schemaFile">The record schema file the gate names.</param>
+    /// <returns>The gate messages, in gate order.</returns>
+    static string[] GateMessages(JsonNode? schema, string schemaFile)
+    {
+        if (schema is not JsonObject)
+        {
+            return [];
+        }
+
+        var found = new List<string>();
+        JsonSchema.UnsupportedKeywords(schema, schemaFile, "#", (_, _, _, message) => found.Add(message));
+        return found.ToArray();
+    }
+
+    /// <summary>
+    ///     Reports one value's problems against the record schema read once for the scan:
+    ///     the gate messages the scan computed, then the evaluator's own problems, each
+    ///     with the file's location prefix. A schema that is not an object keeps the
+    ///     shared per-file reading, so an unreadable or malformed schema reports exactly
+    ///     as <see cref="JsonSchema.Problems"/> reports it.
+    /// </summary>
+    /// <param name="run">The state of the run.</param>
+    /// <param name="schema">The record schema, read once for the scan.</param>
+    /// <param name="gateMessages">The record schema's gate messages, computed once for the scan.</param>
+    /// <param name="meta">The parsed value to validate.</param>
+    /// <param name="file">The validated file as a full path.</param>
+    /// <param name="relative">The file path the schema check names.</param>
+    /// <param name="subject">The record id the findings are about, when there is one.</param>
+    /// <param name="add">Collects one finding.</param>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "AddSchemaProblems reports a schema validation as problem text rather than crashing the scan, so every failure of the schema check becomes one problem message, as in JsonSchema.Problems.")]
+    static void AddSchemaProblems(ConsumerRun run, JsonNode? schema, string[] gateMessages, JsonNode? meta, string file, string relative, string? subject, Action<Finding> add)
+    {
+        if (schema is not JsonObject)
+        {
+            foreach (var problem in JsonSchema.Problems(run.RecordSchemaFile, meta, relative, ReleaseText.Read, run.Verbose))
+            {
+                add(ConsumerRun.SchemaFinding("record-invalid", file, relative, problem, subject));
+            }
+
+            return;
+        }
+
+        var problems = new List<string>(gateMessages.Length);
+
+        foreach (var message in gateMessages)
+        {
+            problems.Add($"{relative}: {message}");
+        }
+
+        try
+        {
+            JsonSchema.Validate(meta, schema, schema, relative, problems, run.Verbose);
+        }
+        catch (Exception cause)
+        {
+            problems.Add($"{relative}: {cause.Message}");
+        }
+
+        foreach (var problem in problems)
+        {
+            add(ConsumerRun.SchemaFinding("record-invalid", file, relative, problem, subject));
+        }
     }
 
     /// <summary>

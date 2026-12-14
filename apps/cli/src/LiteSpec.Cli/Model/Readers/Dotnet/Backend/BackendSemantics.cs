@@ -182,7 +182,7 @@ sealed class BackendSemantics
                 "LiteSpecBackendRead",
                 trees.Values,
                 references,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, concurrentBuild: true));
 
             return (new BackendSemantics(compilation, evidence, frameworkReferences.Count, packageReferences.Count), null);
         }
@@ -255,7 +255,7 @@ sealed class BackendSemantics
 
             try
             {
-                found.Add(MetadataReference.CreateFromFile(path));
+                found.Add(ProjectAssets.ReferenceFor(path));
             }
             catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or BadImageFormatException)
             {
@@ -264,5 +264,49 @@ sealed class BackendSemantics
         }
 
         return found;
+    }
+
+    /// <summary>
+    ///     A semantic model fetched on first use: the compilation model of one tree, built
+    ///     only when a read first needs binding for that tree. One instance serves one file
+    ///     read on one thread, so a file with no candidate needing binding never builds one.
+    /// </summary>
+    internal sealed class LazySemanticModel
+    {
+        /// <summary>The read semantics, or null when the syntax-only path runs.</summary>
+        readonly BackendSemantics? semantics;
+
+        /// <summary>The parsed syntax tree the model belongs to.</summary>
+        readonly SyntaxTree tree;
+
+        /// <summary>The fetched semantic model, or null when the fetch found none.</summary>
+        SemanticModel? model;
+
+        /// <summary>Whether the model was fetched yet.</summary>
+        bool fetched;
+
+        /// <summary>Initializes a new instance of the <see cref="LazySemanticModel" /> class.</summary>
+        /// <param name="semantics">The read semantics, or null when the syntax-only path runs.</param>
+        /// <param name="tree">The parsed syntax tree.</param>
+        public LazySemanticModel(BackendSemantics? semantics, SyntaxTree tree)
+        {
+            this.semantics = semantics;
+            this.tree = tree;
+        }
+
+        /// <summary>Gets the semantic model of the tree, fetched on first use, or null when the tree is not part of the read.</summary>
+        public SemanticModel? Model
+        {
+            get
+            {
+                if (!fetched)
+                {
+                    fetched = true;
+                    model = semantics?.ModelFor(tree);
+                }
+
+                return model;
+            }
+        }
     }
 }

@@ -23,6 +23,10 @@
     </ItemGroup>
 
     <ItemGroup>
+        <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
+    <ItemGroup>
         <!-- The fixtures are consumer repositories the CLI reads, not test code. -->
         <Compile Remove="Fixtures/**" />
         <None Remove="Fixtures/**" />

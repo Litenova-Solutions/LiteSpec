@@ -29,16 +29,15 @@ internal static class SettingChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckTenantSettingChange(ProjectModel model, List<Finding> findings)
     {
-        var changed = model.Records
+        var changed = model.RecordsOfType(RecordTypes.UseCase)
             .Where(record => !record.Derived
-                && record.Type == RecordTypes.UseCase
                 && Identifiers.TrySplit(record.Id, out _, out _, out var name)
                 && name.StartsWith("change-", StringComparison.Ordinal))
             .SelectMany(record => record.Ids(RecordFields.Reads))
             .Select(Identifiers.BaseId)
             .ToHashSet(StringComparer.Ordinal);
 
-        foreach (var setting in model.Records.Where(record => !record.Derived && record.Type == RecordTypes.Setting && record.Field(RecordFields.SetBy) == "tenant"))
+        foreach (var setting in model.RecordsOfType(RecordTypes.Setting).Where(record => !record.Derived && record.Field(RecordFields.SetBy) == "tenant"))
         {
             if (!changed.Contains(setting.Id))
             {
@@ -57,7 +56,7 @@ internal static class SettingChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckSettingKeyMissing(ProjectModel model, List<Finding> findings)
     {
-        foreach (var setting in model.Records.Where(record => record.Type == RecordTypes.Setting))
+        foreach (var setting in model.RecordsOfType(RecordTypes.Setting))
         {
             if (setting.Field(RecordFields.SetBy) == "operator" && setting.Field(RecordFields.ConfigurationPath) is not { Length: > 0 })
             {
@@ -76,7 +75,27 @@ internal static class SettingChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckSettingBound(ProjectModel model, List<Finding> findings)
     {
-        var options = Readers.Settings.OptionsClassReader.Read(model.Config);
+        if (!model.Config.Layers.Covers(RecordLayer.Implementation, trace: true))
+        {
+            return;
+        }
+
+        var pathed = new List<(Record Setting, string Path)>();
+
+        foreach (var setting in model.RecordsOfType(RecordTypes.Setting))
+        {
+            if (setting.Field(RecordFields.ConfigurationPath) is { Length: > 0 } path)
+            {
+                pathed.Add((setting, path));
+            }
+        }
+
+        if (pathed.Count == 0)
+        {
+            return;
+        }
+
+        var options = Readers.Settings.OptionsClassReader.Read(model);
         var marked = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var bound in options)
@@ -87,13 +106,8 @@ internal static class SettingChecks
             }
         }
 
-        foreach (var setting in model.Records.Where(record => record.Type == RecordTypes.Setting))
+        foreach (var (setting, path) in pathed)
         {
-            if (setting.Field(RecordFields.ConfigurationPath) is not { Length: > 0 } path)
-            {
-                continue;
-            }
-
             if (!marked.Contains(setting.Id))
             {
                 findings.Add(new Finding(
@@ -159,6 +173,11 @@ internal static class SettingChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckTemplates(ProjectModel model, List<Finding> findings)
     {
+        if (!model.Config.Layers.Covers(RecordLayer.Implementation, trace: true))
+        {
+            return;
+        }
+
         if (model.Config.TemplateStore.Length == 0)
         {
             return;
@@ -186,7 +205,7 @@ internal static class SettingChecks
 
         var declared = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var notification in model.Records.Where(record => record.Type == RecordTypes.Notification))
+        foreach (var notification in model.RecordsOfType(RecordTypes.Notification))
         {
             foreach (var key in TemplateKeys(notification))
             {
@@ -217,7 +236,7 @@ internal static class SettingChecks
             }
         }
 
-        foreach (var notification in model.Records.Where(record => record.Type == RecordTypes.Notification))
+        foreach (var notification in model.RecordsOfType(RecordTypes.Notification))
         {
             CheckTemplateParams(notification, held, findings);
         }

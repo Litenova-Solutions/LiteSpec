@@ -15,7 +15,7 @@ namespace LiteSpec.Cli.Model.Checks.Intent;
 internal static class CastChecks
 {
     /// <summary>The domains RFC 2606 reserves for documentation and examples.</summary>
-    private static readonly HashSet<string> ReservedDomains = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> ReservedDomains = new(StringComparer.OrdinalIgnoreCase)
     {
         "example.com", "example.net", "example.org",
     };
@@ -36,26 +36,29 @@ internal static class CastChecks
     /// <summary>Whether an email domain is one the reserved test domains cover.</summary>
     /// <param name="domain">The domain after the at sign.</param>
     /// <returns>True for example.com, example.net, example.org, and any name under .example, .test, .invalid or .localhost.</returns>
-    internal static bool IsReservedDomain(string domain)
-    {
-        var lower = domain.ToLowerInvariant();
-
-        return ReservedDomains.Contains(lower) || ReservedSuffixes.Any(suffix => lower.EndsWith(suffix, StringComparison.Ordinal));
-    }
+    internal static bool IsReservedDomain(string domain) =>
+        ReservedDomains.Contains(domain) || ReservedSuffixes.Any(suffix => domain.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Reports each cast person whose email sits on a domain that no reserved test domain covers.</summary>
     /// <param name="model">The loaded project model that holds every record.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckIdentities(ProjectModel model, List<Finding> findings)
     {
-        foreach (var person in model.Records.Where(record => record.Type == RecordTypes.Person && !record.Derived))
+        foreach (var person in model.RecordsOfType(RecordTypes.Person))
         {
-            if (person.Field(RecordFields.Email) is not { } email || email.LastIndexOf('@') < 0)
+            if (person.Derived || person.Field(RecordFields.Email) is not { } email)
             {
                 continue;
             }
 
-            var domain = email[(email.LastIndexOf('@') + 1)..];
+            var at = email.LastIndexOf('@');
+
+            if (at < 0)
+            {
+                continue;
+            }
+
+            var domain = email[(at + 1)..];
 
             if (!IsReservedDomain(domain))
             {
@@ -72,22 +75,49 @@ internal static class CastChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckEntriesUsed(ProjectModel model, List<Finding> findings)
     {
-        var entries = model.Records
-            .Where(record => RecordTypes.CastTypes.Contains(record.Type) && record.Type != RecordTypes.Cast && !record.Derived)
-            .ToList();
+        var entries = new List<Record>();
+
+        foreach (var type in RecordTypes.CastTypes)
+        {
+            if (type == RecordTypes.Cast)
+            {
+                continue;
+            }
+
+            foreach (var record in model.RecordsOfType(type))
+            {
+                if (!record.Derived)
+                {
+                    entries.Add(record);
+                }
+            }
+        }
 
         if (entries.Count == 0)
         {
             return;
         }
 
+        // The by-type lists group entries by type; the findings follow the
+        // model order the by-type index came from.
+        var positions = new Dictionary<Record, int>(ReferenceEqualityComparer.Instance);
+
+        for (var index = 0; index < model.Records.Count; index++)
+        {
+            positions.TryAdd(model.Records[index], index);
+        }
+
+        entries.Sort((left, right) => positions[left].CompareTo(positions[right]));
+
         var sources = Sources(model);
         var citers = CitersById(sources);
         var seeded = new HashSet<string>(model.Code.Seeds.Select(mark => mark.RecordId), StringComparer.Ordinal);
+        var hitsByName = NameHitsOf(entries, sources);
+        var wordsByName = new Dictionary<string, Regex>(StringComparer.Ordinal);
 
         foreach (var entry in entries)
         {
-            if (seeded.Contains(entry.Id) || CitedBy(entry, citers) || NamedBy(entry, sources))
+            if (seeded.Contains(entry.Id) || CitedBy(entry, citers) || NamedBy(entry, hitsByName, wordsByName))
             {
                 continue;
             }
@@ -115,23 +145,65 @@ internal static class CastChecks
     /// </summary>
     /// <param name="sources">The texts each owner wrote, as owner id and text.</param>
     /// <returns>The owners citing each identifier.</returns>
-    private static Dictionary<string, HashSet<string>> CitersById(IReadOnlyList<(string Owner, string Text)> sources)
+    private static Dictionary<string, HashSet<string>> CitersById(List<(string Owner, string Text)> sources)
     {
         var citers = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
-        foreach (var (owner, text) in sources)
+        void Collect((string Owner, string Text) source, Dictionary<string, HashSet<string>> into)
         {
-            foreach (Match match in Identifiers.Citation.Matches(text))
+            // A citation holds a slash, so text without one cites nothing.
+            if (!source.Text.Contains('/'))
+            {
+                return;
+            }
+
+            foreach (Match match in Identifiers.Citation.Matches(source.Text))
             {
                 var id = Identifiers.TrimCitation(match.Value);
 
-                if (!citers.TryGetValue(id, out var owners))
+                if (!into.TryGetValue(id, out var owners))
                 {
                     owners = new HashSet<string>(StringComparer.Ordinal);
-                    citers[id] = owners;
+                    into[id] = owners;
                 }
 
-                owners.Add(owner);
+                owners.Add(source.Owner);
+            }
+        }
+
+        if (sources.Count > 64)
+        {
+            Parallel.ForEach(
+                sources,
+                () => new Dictionary<string, HashSet<string>>(StringComparer.Ordinal),
+                (source, _, local) =>
+                {
+                    Collect(source, local);
+
+                    return local;
+                },
+                local =>
+                {
+                    lock (citers)
+                    {
+                        foreach (var (id, owners) in local)
+                        {
+                            if (!citers.TryGetValue(id, out var merged))
+                            {
+                                merged = new HashSet<string>(StringComparer.Ordinal);
+                                citers[id] = merged;
+                            }
+
+                            merged.UnionWith(owners);
+                        }
+                    }
+                });
+        }
+        else
+        {
+            foreach (var source in sources)
+            {
+                Collect(source, citers);
             }
         }
 
@@ -143,21 +215,77 @@ internal static class CastChecks
     ///     a word match, so <c>Ava</c> does not match inside <c>Avalon</c>.
     /// </summary>
     /// <param name="entry">The cast entry under test.</param>
-    /// <param name="sources">The texts each owner wrote, as owner id and text.</param>
+    /// <param name="hitsByName">The sources holding each entry name as a substring, from <see cref="NameHitsOf" />.</param>
+    /// <param name="wordsByName">The word patterns built so far, by entry name.</param>
     /// <returns>True when a source other than the entry's own names it; otherwise false.</returns>
-    private static bool NamedBy(Record entry, IReadOnlyList<(string Owner, string Text)> sources)
+    private static bool NamedBy(
+        Record entry,
+        Dictionary<string, List<(string Owner, string Text)>> hitsByName,
+        Dictionary<string, Regex> wordsByName)
     {
         if (entry.Type is not (RecordTypes.Person or RecordTypes.Party) || entry.Field(RecordFields.Name) is not { Length: > 0 } name)
         {
             return false;
         }
 
-        var word = new Regex($@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(name)}(?![\p{{L}}\p{{N}}])", RegexOptions.CultureInvariant);
+        if (!hitsByName.TryGetValue(name, out var hits))
+        {
+            return false;
+        }
 
-        // The substring test is cheap and rules out almost every text before the word match runs.
-        return sources.Any(source => source.Owner != entry.Id
-            && source.Text.Contains(name, StringComparison.Ordinal)
-            && word.IsMatch(source.Text));
+        if (!wordsByName.TryGetValue(name, out var word))
+        {
+            word = new Regex($@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(name)}(?![\p{{L}}\p{{N}}])", RegexOptions.CultureInvariant);
+            wordsByName[name] = word;
+        }
+
+        // The hits already passed the substring test, which rules out almost
+        // every text before the word match runs.
+        return hits.Any(hit => hit.Owner != entry.Id && word.IsMatch(hit.Text));
+    }
+
+    /// <summary>
+    ///     The sources holding each person or party entry name as a substring, in source order,
+    ///     so the word match runs only where the name appears.
+    /// </summary>
+    /// <param name="entries">The cast entries whose names are looked for.</param>
+    /// <param name="sources">The texts each owner wrote, as owner id and text.</param>
+    /// <returns>The hits of each entry name, by name.</returns>
+    private static Dictionary<string, List<(string Owner, string Text)>> NameHitsOf(
+        IReadOnlyList<Record> entries,
+        IReadOnlyList<(string Owner, string Text)> sources)
+    {
+        var hitsByName = new Dictionary<string, List<(string Owner, string Text)>>(StringComparer.Ordinal);
+        var names = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var entry in entries)
+        {
+            if (entry.Type is RecordTypes.Person or RecordTypes.Party && entry.Field(RecordFields.Name) is { Length: > 0 } name)
+            {
+                names.Add(name);
+            }
+        }
+
+        foreach (var source in sources)
+        {
+            foreach (var name in names)
+            {
+                if (!source.Text.Contains(name, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (!hitsByName.TryGetValue(name, out var hits))
+                {
+                    hits = [];
+                    hitsByName[name] = hits;
+                }
+
+                hits.Add(source);
+            }
+        }
+
+        return hitsByName;
     }
 
     /// <summary>
@@ -168,13 +296,16 @@ internal static class CastChecks
     /// <returns>The owner and text of each source.</returns>
     private static List<(string Owner, string Text)> Sources(ProjectModel model)
     {
-        var sources = new List<(string Owner, string Text)>();
+        var records = model.Records;
+        var byRecord = new List<(string Owner, string Text)>?[records.Count];
 
-        foreach (var record in model.Records)
+        void Fill(int index)
         {
+            var record = records[index];
+
             if (record.Raw.ValueKind != JsonValueKind.Object || record.Type == RecordTypes.Cast)
             {
-                continue;
+                return;
             }
 
             var texts = new List<string>();
@@ -189,7 +320,29 @@ internal static class CastChecks
                 CollectStrings(property.Value, texts);
             }
 
-            sources.AddRange(texts.Select(text => (record.Id, text)));
+            byRecord[index] = texts.Select(text => (record.Id, text)).ToList();
+        }
+
+        if (records.Count > 64)
+        {
+            Parallel.For(0, records.Count, Fill);
+        }
+        else
+        {
+            for (var index = 0; index < records.Count; index++)
+            {
+                Fill(index);
+            }
+        }
+
+        var sources = new List<(string Owner, string Text)>();
+
+        foreach (var held in byRecord)
+        {
+            if (held is not null)
+            {
+                sources.AddRange(held);
+            }
         }
 
         return sources;

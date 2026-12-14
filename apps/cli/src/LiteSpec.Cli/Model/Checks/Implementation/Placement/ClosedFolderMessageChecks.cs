@@ -21,8 +21,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
-    private static void CheckPublicUseCaseFiles(ConsumerConfig config, string modulesRoot, IReadOnlyList<string> allRoots, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, List<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, List<Finding> findings)
+    private static void CheckPublicUseCaseFiles(ConsumerConfig config, string modulesRoot, IReadOnlyList<string> allRoots, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, List<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, List<Finding> findings, ProjectModel? model = null)
     {
         if (publicUseCases.Count == 0)
         {
@@ -36,7 +37,7 @@ internal static partial class ClosedFolderChecks
                 var name = Path.GetFileName(module);
                 var contracts = Path.Combine(module, "Contracts");
 
-                CheckPublicUseCaseTree(config, module, contracts, name, $"{name}/Contracts", aggregates, publicUseCases, findings);
+                CheckPublicUseCaseTree(config, module, contracts, name, $"{name}/Contracts", aggregates, publicUseCases, findings, model);
             }
 
             return;
@@ -52,7 +53,7 @@ internal static partial class ClosedFolderChecks
             && string.Equals(SourceRoots.ModuleNameOf(root), owner, StringComparison.OrdinalIgnoreCase));
         var display = sibling is null ? "Contracts" : Path.GetFileName(sibling.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
 
-        CheckPublicUseCaseTree(config, modulesRoot, contracts: null, owner, display, aggregates, publicUseCases, findings);
+        CheckPublicUseCaseTree(config, modulesRoot, contracts: null, owner, display, aggregates, publicUseCases, findings, model);
     }
 
     /// <summary>Reports each query or command message or result of a public use case under one module tree that sits outside its Contracts path.</summary>
@@ -64,13 +65,14 @@ internal static partial class ClosedFolderChecks
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckPublicUseCaseTree(ConsumerConfig config, string tree, string? contracts, string owner, string display, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, List<Finding> findings)
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    private static void CheckPublicUseCaseTree(ConsumerConfig config, string tree, string? contracts, string owner, string display, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, List<Finding> findings, ProjectModel? model = null)
     {
         List<string> files;
 
         try
         {
-            files = Directory.EnumerateFiles(tree, "*.cs", SearchOption.AllDirectories)
+            files = CsFilesUnder(model, tree)
                 .Where(file => !PathText.Relative(tree, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
                 .Where(file => contracts is null || !file.StartsWith(contracts + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 .Order(StringComparer.Ordinal)
@@ -126,10 +128,9 @@ internal static partial class ClosedFolderChecks
     {
         var useCases = new List<(string Module, string? Aggregate, string Name, string Id, string Kind)>();
 
-        foreach (var record in model.Records)
+        foreach (var record in model.RecordsOfType(RecordTypes.UseCase))
         {
-            if (record.Type != RecordTypes.UseCase
-                || record.Field(RecordFields.Kind) is not ("query" or "command")
+            if (record.Field(RecordFields.Kind) is not ("query" or "command")
                 || !record.Ids(RecordFields.Via).Any(IsModuleId))
             {
                 continue;
@@ -212,8 +213,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="domainTypes">The declared domain type names by module: each aggregate with its parts.</param>
     /// <param name="useCases">The declared use cases by module, aggregate and name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/core/backend-architecture#give-each-use-case-its-own-models</follows>
-    private static void CheckMessageFiles(ConsumerConfig config, string modulesRoot, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string Name)> domainTypes, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, List<Finding> findings)
+    private static void CheckMessageFiles(ConsumerConfig config, string modulesRoot, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string Name)> domainTypes, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, List<Finding> findings, ProjectModel? model = null)
     {
         var single = SourceRoots.IsSingleModulesProject(modulesRoot);
 
@@ -225,7 +227,7 @@ internal static partial class ClosedFolderChecks
 
         var own = single ? null : SourceRoots.ModuleNameOf(modulesRoot);
 
-        foreach (var file in Directory.EnumerateFiles(modulesRoot, "*.cs", SearchOption.AllDirectories).OrderBy(child => child, StringComparer.Ordinal))
+        foreach (var file in CsFilesUnder(model, modulesRoot))
         {
             var segments = PathText.Relative(modulesRoot, file).Split('/');
 

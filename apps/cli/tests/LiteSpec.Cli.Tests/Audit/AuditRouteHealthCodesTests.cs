@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Audit;
@@ -14,7 +15,7 @@ namespace LiteSpec.Cli.Tests.Audit;
 ///     spacing roles, and one command zone.
 /// </summary>
 /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
-public sealed class AuditRouteHealthCodesTests
+public sealed class AuditRouteHealthCodesTests : IClassFixture<AuditRouteHealthCodesTests.RouteHealthBrowserFixture>
 {
     /// <summary>The page head: the spacing base the roles resolve from, and a phone viewport.</summary>
     const string Head = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Fixture</title><style>:root{--spacing:4px;--spacing-tight:calc(var(--spacing)*2);--spacing-group:calc(var(--spacing)*3);--spacing-section:calc(var(--spacing)*6);--spacing-page:calc(var(--spacing)*4);--primary:rgb(20,40,200)}</style></head><body><main><h1>Fixture</h1>";
@@ -68,9 +69,14 @@ public sealed class AuditRouteHealthCodesTests
                 []),
         };
 
+    readonly RouteHealthBrowserFixture fixture;
+
+    /// <summary>Initializes a new instance of the <see cref="AuditRouteHealthCodesTests"/> class.</summary>
+    /// <param name="fixture">The shared fixture holding the single browser run over every fixture route.</param>
+    public AuditRouteHealthCodesTests(RouteHealthBrowserFixture fixture) => this.fixture = fixture;
+
     /// <summary>The fixture page reports its code at the failing body and not at the passing body, in a real browser.</summary>
     /// <param name="code">The route-health code the fixture pair proves.</param>
-    /// <returns>A task that completes when the browser run has been checked.</returns>
     [Theory(DisplayName = "route-health fixture pair proves the code in a real browser")]
     [InlineData("text-too-small")]
     [InlineData("target-too-small")]
@@ -82,54 +88,21 @@ public sealed class AuditRouteHealthCodesTests
     [InlineData("primary-action-count")]
     [InlineData("command-zone")]
     [InlineData("card-row-height")]
-    public async Task FixturePairProvesTheCodeInABrowser(string code)
+    public void FixturePairProvesTheCodeInABrowser(string code)
     {
-        var fixture = Fixtures[code];
-        var pages = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["/fail"] = Head + fixture.Fail + Tail,
-            ["/pass"] = Head + fixture.Pass + Tail,
-        };
-        using var server = FixtureServer.Start(pages);
-        using var temp = TestCli.Temp($"route-health-{code}");
-        var outDir = Path.Combine(temp.Path, "out");
-        Directory.CreateDirectory(outDir);
-
-        var routes = new[]
-        {
-            new AuditRoute("/fail", "fixture/fail", fixture.Offers),
-            new AuditRoute("/pass", "fixture/pass", fixture.Offers),
-        };
-
-        // The authenticated pass keeps command-missing from reading the page as anonymous. The axe
-        // sensor is off so the run needs no consumer node_modules.
-        var options = new AuditOptions(
-            server.BaseUrl,
-            null,
-            [390],
-            ["light"],
-            null,
-            outDir,
-            "blocking",
-            null,
-            null,
-            ["authenticated"],
-            null,
-            null,
-            new JsonObject { ["levels"] = new JsonObject { ["axeCore"] = "off" } });
-
-        var run = await AuditBrowser.RunAsync(options, routes, ReadScript(), outDir);
+        var run = fixture.Run;
 
         Assert.True(run is not null, "No browser is available for the route-health fixtures.");
-        Assert.Contains(run!.Raw, finding => finding.Route == "/fail" && finding.Code == code);
-        Assert.DoesNotContain(run.Raw, finding => finding.Route == "/pass" && finding.Code == code);
+        Assert.Contains(run!.Raw, finding => finding.Route == $"/fail-{code}" && finding.Code == code);
+        Assert.DoesNotContain(run.Raw, finding => finding.Route == $"/pass-{code}" && finding.Code == code);
     }
 
-    /// <summary>The options of the state fixtures: one phone width, the authenticated pass and no axe sensor.</summary>
+    /// <summary>The options of the shared fixture run: one phone width, the authenticated pass and no axe sensor.</summary>
     /// <param name="baseUrl">The fixture server address.</param>
     /// <param name="outDir">The report folder.</param>
+    /// <param name="concurrency">How many pages the browser run audits at once.</param>
     /// <returns>The audit options.</returns>
-    static AuditOptions StateOptions(string baseUrl, string outDir) =>
+    static AuditOptions StateOptions(string baseUrl, string outDir, int concurrency) =>
         new(
             baseUrl,
             null,
@@ -143,80 +116,39 @@ public sealed class AuditRouteHealthCodesTests
             ["authenticated"],
             null,
             null,
-            new JsonObject { ["levels"] = new JsonObject { ["axeCore"] = "off" } });
+            new JsonObject { ["levels"] = new JsonObject { ["axeCore"] = "off" } },
+            Concurrency: concurrency);
 
     /// <summary>A declared state the page does not draw is reported, and a page that draws it is not.</summary>
-    /// <returns>A task that completes when the browser run has been checked.</returns>
     [Fact(DisplayName = "state-missing reports a declared state the page does not draw")]
-    public async Task StateMissingReportsAnUndrawnState()
+    public void StateMissingReportsAnUndrawnState()
     {
-        var pages = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["/fail"] = Head + "<div data-state=\"ready\"><p>Body</p></div>" + Tail,
-            ["/pass"] = Head + "<div data-state=\"ready\"><p>Body</p></div>" + Tail,
-            ["/pass?litespec-state=empty"] = Head + "<div data-state=\"empty\"><p>Nothing here</p></div>" + Tail,
-        };
-        using var server = FixtureServer.Start(pages);
-        using var temp = TestCli.Temp("route-health-state-missing");
-        var outDir = Path.Combine(temp.Path, "out");
-        Directory.CreateDirectory(outDir);
-
-        var routes = new[]
-        {
-            new AuditRoute("/fail", "fixture/fail", null, ["empty"]),
-            new AuditRoute("/pass", "fixture/pass", null, ["empty"]),
-        };
-
-        var run = await AuditBrowser.RunAsync(StateOptions(server.BaseUrl, outDir), routes, ReadScript(), outDir);
+        var run = fixture.Run;
 
         Assert.True(run is not null, "No browser is available for the route-health fixtures.");
-        Assert.Contains(run!.Raw, finding => finding.Route == "/fail" && finding.Code == "state-missing");
-        Assert.DoesNotContain(run.Raw, finding => finding.Route == "/pass" && finding.Code == "state-missing");
+        Assert.Contains(run!.Raw, finding => finding.Route == "/state-fail" && finding.Code == "state-missing");
+        Assert.DoesNotContain(run.Raw, finding => finding.Route == "/state-pass" && finding.Code == "state-missing");
     }
 
     /// <summary>A page that marks no state is reported as not evaluated, never as passed and never as failed.</summary>
-    /// <returns>A task that completes when the browser run has been checked.</returns>
     [Fact(DisplayName = "state-missing notes a page that marks no state")]
-    public async Task StateMissingNotesAPageWithoutMarkers()
+    public void StateMissingNotesAPageWithoutMarkers()
     {
-        var pages = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["/plain"] = Head + "<p>Body</p>" + Tail,
-        };
-        using var server = FixtureServer.Start(pages);
-        using var temp = TestCli.Temp("route-health-state-note");
-        var outDir = Path.Combine(temp.Path, "out");
-        Directory.CreateDirectory(outDir);
-
-        var routes = new[] { new AuditRoute("/plain", "fixture/plain", null, ["empty"]) };
-
-        var run = await AuditBrowser.RunAsync(StateOptions(server.BaseUrl, outDir), routes, ReadScript(), outDir);
+        var run = fixture.Run;
 
         Assert.True(run is not null, "No browser is available for the route-health fixtures.");
-        Assert.DoesNotContain(run!.Raw, finding => finding.Code == "state-missing");
-        Assert.Contains(run.Notes ?? [], note => note.Contains("fixture/plain", StringComparison.Ordinal) && note.Contains("data-state", StringComparison.Ordinal));
+        Assert.DoesNotContain(run!.Raw, finding => finding.Route == "/state-plain" && finding.Code == "state-missing");
+        Assert.Contains(run.Notes ?? [], note => note.Contains("fixture/state-plain", StringComparison.Ordinal) && note.Contains("data-state", StringComparison.Ordinal));
     }
 
     /// <summary>A page that offers commands and marks none is reported as not evaluated for them.</summary>
-    /// <returns>A task that completes when the browser run has been checked.</returns>
     [Fact(DisplayName = "command-missing notes a page that marks no command")]
-    public async Task CommandMissingNotesAPageWithoutMarkers()
+    public void CommandMissingNotesAPageWithoutMarkers()
     {
-        var pages = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["/plain"] = Head + "<div data-region=\"content\"><p>Body</p></div>" + Tail,
-        };
-        using var server = FixtureServer.Start(pages);
-        using var temp = TestCli.Temp("route-health-command-note");
-        var outDir = Path.Combine(temp.Path, "out");
-        Directory.CreateDirectory(outDir);
-
-        var routes = new[] { new AuditRoute("/plain", "fixture/plain", ["use-case/spending.submit-expense"]) };
-
-        var run = await AuditBrowser.RunAsync(StateOptions(server.BaseUrl, outDir), routes, ReadScript(), outDir);
+        var run = fixture.Run;
 
         Assert.True(run is not null, "No browser is available for the route-health fixtures.");
-        Assert.DoesNotContain(run!.Raw, finding => finding.Code == "command-missing");
+        Assert.DoesNotContain(run!.Raw, finding => finding.Route == "/command-plain" && finding.Code == "command-missing");
         Assert.Contains(run.Notes ?? [], note => note.Contains("data-command", StringComparison.Ordinal));
     }
 
@@ -228,6 +160,72 @@ public sealed class AuditRouteHealthCodesTests
         Assert.NotNull(stream);
         using var reader = new StreamReader(stream!, Encoding.UTF8);
         return reader.ReadToEnd();
+    }
+
+    /// <summary>One shared browser run over every route-health fixture page, started once for the whole class.</summary>
+    public sealed class RouteHealthBrowserFixture : IAsyncLifetime
+    {
+        FixtureServer? server;
+        TempFolder? temp;
+
+        /// <summary>Gets the one browser run over every fixture route, or null when no browser is available.</summary>
+        internal AuditBrowser.Run? Run { get; private set; }
+
+        /// <summary>Starts the shared server and runs the browser once over every fixture route.</summary>
+        /// <returns>A task that completes when the single browser run has finished.</returns>
+        public async ValueTask InitializeAsync()
+        {
+            var pages = new Dictionary<string, string>(StringComparer.Ordinal);
+            var routes = new List<AuditRoute>();
+
+            foreach (var (code, pair) in Fixtures)
+            {
+                pages[$"/fail-{code}"] = Head + pair.Fail + Tail;
+                pages[$"/pass-{code}"] = Head + pair.Pass + Tail;
+                routes.Add(new AuditRoute($"/fail-{code}", $"fixture/fail-{code}", pair.Offers));
+                routes.Add(new AuditRoute($"/pass-{code}", $"fixture/pass-{code}", pair.Offers));
+            }
+
+            pages["/state-fail"] = Head + "<div data-state=\"ready\"><p>Body</p></div>" + Tail;
+            pages["/state-pass"] = Head + "<div data-state=\"ready\"><p>Body</p></div>" + Tail;
+            pages["/state-pass?litespec-state=empty"] = Head + "<div data-state=\"empty\"><p>Nothing here</p></div>" + Tail;
+            pages["/state-plain"] = Head + "<p>Body</p>" + Tail;
+            pages["/command-plain"] = Head + "<div data-region=\"content\"><p>Body</p></div>" + Tail;
+            routes.Add(new AuditRoute("/state-fail", "fixture/state-fail", null, ["empty"]));
+            routes.Add(new AuditRoute("/state-pass", "fixture/state-pass", null, ["empty"]));
+            routes.Add(new AuditRoute("/state-plain", "fixture/state-plain", null, ["empty"]));
+            routes.Add(new AuditRoute("/command-plain", "fixture/command-plain", ["use-case/spending.submit-expense"]));
+
+            // The authenticated pass keeps command-missing from reading the page as anonymous. The axe
+            // sensor is off so the run needs no consumer node_modules.
+            temp = TestCli.Temp("route-health-shared");
+            var outDir = Path.Combine(temp.Path, "out");
+            Directory.CreateDirectory(outDir);
+            server = FixtureServer.Start(pages);
+
+            try
+            {
+                var options = StateOptions(server.BaseUrl, outDir, Math.Min(4, Environment.ProcessorCount));
+                Run = await AuditBrowser.RunAsync(options, routes, ReadScript(), outDir).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or TimeoutException or TaskCanceledException or OperationCanceledException or HttpRequestException or WebSocketException or IOException or UnauthorizedAccessException)
+            {
+                server?.Dispose();
+                temp?.Dispose();
+                server = null;
+                temp = null;
+                throw;
+            }
+        }
+
+        /// <summary>Stops the shared server and deletes the shared temporary folder.</summary>
+        /// <returns>A task that completes when the fixture has been disposed.</returns>
+        public ValueTask DisposeAsync()
+        {
+            server?.Dispose();
+            temp?.Dispose();
+            return ValueTask.CompletedTask;
+        }
     }
 
     /// <summary>A loopback HTTP server that serves the fixture pages from memory.</summary>

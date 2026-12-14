@@ -5,8 +5,8 @@ using LiteSpec.Cli.Tests.Support;
 namespace LiteSpec.Cli.Tests.Model.Frontend;
 
 /// <summary>
-///     Runs every golden corpus case of the TypeScript reader through its bundle
-///     and compares the response with the expected facts. The bundle is built by
+///     Runs every golden corpus case of the TypeScript reader through its bundle,
+///     concurrently, and compares each response with the expected facts. The bundle is built by
 ///     <c>pnpm --dir apps/cli/fe-reader install</c> and <c>build</c> before the
 ///     test run. In a source checkout a missing bundle fails the test instead of
 ///     passing without running any case. Standard output and standard error are
@@ -45,7 +45,9 @@ public sealed class ReaderCorpusTests
 
         Assert.NotEmpty(cases);
 
-        foreach (var folder in cases)
+        await Task.WhenAll(cases.Select(folder => Task.Run(() => RunCase(folder))));
+
+        async Task RunCase(string folder)
         {
             var request = File.ReadAllText(Path.Combine(folder, "request.json"))
                 .Replace("{case}", folder.Replace(Path.DirectorySeparatorChar, '/'), StringComparison.Ordinal);

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
 using static LiteSpec.Cli.Model.Checks.FindingText;
 using static LiteSpec.Cli.Model.Checks.ProseText;
@@ -15,57 +16,23 @@ internal static class CitationChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
-        foreach (var record in model.Records)
+        // Warm the by-id index before the parallel scans read it; its lazy
+        // build is not safe to race.
+        _ = model.ById;
+
+        var records = model.Records;
+        var recordFindings = new List<Finding>?[records.Count];
+
+        Parallel.For(
+            0,
+            records.Count,
+            index => recordFindings[index] = RecordCitationsOf(model, records[index]));
+
+        foreach (var found in recordFindings)
         {
-            if (record.Raw.ValueKind != JsonValueKind.Object)
+            if (found is not null)
             {
-                continue;
-            }
-
-            var cited = new HashSet<string>(StringComparer.Ordinal);
-            var oldForm = new HashSet<string>(StringComparer.Ordinal);
-
-            foreach (var property in record.Raw.EnumerateObject())
-            {
-                if (property.Name is RecordFields.Id or RecordFields.Type)
-                {
-                    continue;
-                }
-
-                foreach (var text in StringsOf(property.Value))
-                {
-                    // Backticked identifiers belong to the prose check; blanking them
-                    // keeps their offsets while only bare citations are collected here.
-                    var prose = WithoutInlineCode(text);
-
-                    foreach (Match match in Identifiers.Citation.Matches(prose))
-                    {
-                        cited.Add(Identifiers.TrimCitation(match.Value));
-                    }
-
-                    foreach (Match match in Identifiers.SharedCitation().Matches(prose))
-                    {
-                        cited.Add(match.Value);
-                    }
-
-                    foreach (Match match in OldStepCitation.Matches(prose))
-                    {
-                        oldForm.Add(Identifiers.TrimCitation(match.Value));
-                    }
-                }
-            }
-
-            foreach (var id in cited.Order(StringComparer.Ordinal))
-            {
-                if (!Resolves(model, id))
-                {
-                    findings.Add(new Finding("reference-unknown", $"Record '{record.Id}' cites '{id}', which no record holds.", record.File, record.Line, SubjectOf(record)));
-                }
-            }
-
-            foreach (var id in oldForm.Order(StringComparer.Ordinal))
-            {
-                findings.Add(new Finding("reference-unknown", $"Record '{record.Id}' cites '{id}', which names a step in the old flow/name#step form; cite the step id instead.", record.File, record.Line, SubjectOf(record)));
+                findings.AddRange(found);
             }
         }
 
@@ -87,26 +54,99 @@ internal static class CitationChecks
             texts.Add((comment.File, comment.Text, comment.Line));
         }
 
-        var found = new List<Finding>();
+        var textFindings = new List<Finding>?[texts.Count];
 
-        System.Threading.Tasks.Parallel.ForEach(
-            texts,
-            () => new List<Finding>(),
-            (text, _, local) =>
+        Parallel.For(
+            0,
+            texts.Count,
+            index =>
             {
+                var local = new List<Finding>();
+                var text = texts[index];
                 CheckTextCitations(model, text.File, text.Text, text.StartLine, local);
-
-                return local;
-            },
-            local =>
-            {
-                lock (found)
-                {
-                    found.AddRange(local);
-                }
+                textFindings[index] = local;
             });
 
-        findings.AddRange(found);
+        foreach (var found in textFindings)
+        {
+            if (found is not null)
+            {
+                findings.AddRange(found);
+            }
+        }
+    }
+
+    /// <summary>Reports each bare citation in one record that resolves to no record or shared provision, and each old-form step citation.</summary>
+    /// <param name="model">The loaded project model that holds every record.</param>
+    /// <param name="record">The record whose fields are scanned for citations.</param>
+    /// <returns>The findings the record raises, in cited identifier order.</returns>
+    private static List<Finding> RecordCitationsOf(ProjectModel model, Record record)
+    {
+        var findings = new List<Finding>();
+
+        if (record.Raw.ValueKind != JsonValueKind.Object)
+        {
+            return findings;
+        }
+
+        var cited = new HashSet<string>(StringComparer.Ordinal);
+        var oldForm = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var property in record.Raw.EnumerateObject())
+        {
+            if (property.Name is RecordFields.Id or RecordFields.Type)
+            {
+                continue;
+            }
+
+            foreach (var text in StringsOf(property.Value))
+            {
+                // Every citation form holds a slash, so text without one cannot cite.
+                if (!text.Contains('/'))
+                {
+                    continue;
+                }
+
+                // Backticked identifiers belong to the prose check; blanking them
+                // keeps their offsets while only bare citations are collected here.
+                var prose = WithoutInlineCode(text);
+
+                if (!prose.Contains('/'))
+                {
+                    continue;
+                }
+
+                foreach (Match match in Identifiers.Citation.Matches(prose))
+                {
+                    cited.Add(Identifiers.TrimCitation(match.Value));
+                }
+
+                foreach (Match match in Identifiers.SharedCitation().Matches(prose))
+                {
+                    cited.Add(match.Value);
+                }
+
+                foreach (Match match in OldStepCitation.Matches(prose))
+                {
+                    oldForm.Add(Identifiers.TrimCitation(match.Value));
+                }
+            }
+        }
+
+        foreach (var id in cited.Order(StringComparer.Ordinal))
+        {
+            if (!Resolves(model, id))
+            {
+                findings.Add(new Finding("reference-unknown", $"Record '{record.Id}' cites '{id}', which no record holds.", record.File, record.Line, SubjectOf(record)));
+            }
+        }
+
+        foreach (var id in oldForm.Order(StringComparer.Ordinal))
+        {
+            findings.Add(new Finding("reference-unknown", $"Record '{record.Id}' cites '{id}', which names a step in the old flow/name#step form; cite the step id instead.", record.File, record.Line, SubjectOf(record)));
+        }
+
+        return findings;
     }
 
     /// <summary>Reports each citation in one comment that resolves to no record or shared provision.</summary>
@@ -122,6 +162,13 @@ internal static class CitationChecks
         int startLine,
         List<Finding> findings)
     {
+        // Every citation and record link target holds a slash, so a comment
+        // without one cites nothing.
+        if (!text.Contains('/'))
+        {
+            return;
+        }
+
         var cited = new Dictionary<string, int>(StringComparer.Ordinal);
         var starts = LineStarts(text);
 
@@ -145,13 +192,20 @@ internal static class CitationChecks
 
         // A comment is read only here, so every link target and citation in
         // it is collected as written.
-        CollectLinkTargets(text, starts, startLine, cited, oldForm);
+        var commentProse = text;
 
-        var commentProse = LinkTarget.Replace(text, match => "](" + new string(' ', match.Length - 3) + ")");
+        if (text.Contains("]("))
+        {
+            CollectLinkTargets(text, starts, startLine, cited, oldForm);
+            commentProse = LinkTarget.Replace(text, match => "](" + new string(' ', match.Length - 3) + ")");
+        }
 
-        Collect(Identifiers.Citation.Matches(commentProse), Identifiers.TrimCitation);
-        Collect(Identifiers.SharedCitation().Matches(commentProse), value => value);
-        CollectOldForm(OldStepCitation.Matches(commentProse));
+        if (commentProse.Contains('/'))
+        {
+            Collect(Identifiers.Citation.Matches(commentProse), Identifiers.TrimCitation);
+            Collect(Identifiers.SharedCitation().Matches(commentProse), value => value);
+            CollectOldForm(OldStepCitation.Matches(commentProse));
+        }
 
         foreach (var entry in cited.OrderBy(left => left.Value).ThenBy(left => left.Key, StringComparer.Ordinal))
         {
@@ -198,7 +252,7 @@ internal static class CitationChecks
     /// <param name="text">The text whose code spans are blanked.</param>
     /// <returns>The text with inline code replaced by spaces, keeping every offset and line break.</returns>
     private static string WithoutInlineCode(string text) =>
-        InlineCode.Replace(text, match => Regex.Replace(match.Value, @"[^\r\n]", " "));
+        text.Contains('`') ? InlineCode.Replace(text, match => Regex.Replace(match.Value, @"[^\r\n]", " ")) : text;
 
     /// <summary>Decides whether a cited identifier names a record or an admitted shared provision.</summary>
     /// <param name="model">The loaded project model that holds every record and the admitted provision identifiers.</param>

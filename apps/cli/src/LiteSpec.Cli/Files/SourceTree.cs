@@ -39,19 +39,12 @@ static class SourceTree
         "playwright-report", "node_modules", ".git", ".svelte-kit", ".next", ".tanstack",
     };
 
-    /// <summary>The one include that collects every file at any depth.</summary>
-    private static readonly string[] AllFiles = ["**/*"];
-
-    /// <summary>The glob excludes that leave out every skipped directory at any depth.</summary>
-    private static readonly string[] SkippedExcludes = [.. SkippedFolders.Select(name => "**/" + name + "/**/*")];
-
     /// <summary>
     ///     Every file under a directory, recursively, in a stable order.
     /// </summary>
     /// <param name="directory">The directory to walk, recursively.</param>
     /// <returns>Every file under the directory in ordinal path order, or an empty list when the directory does not exist.</returns>
-    public static IReadOnlyList<string> Files(string directory) =>
-        Match(directory, AllFiles, SkippedExcludes);
+    public static IReadOnlyList<string> Files(string directory) => Walk(directory, null);
 
     /// <summary>
     ///     Every file matching one of several extensions under a directory.
@@ -59,12 +52,69 @@ static class SourceTree
     /// <param name="directory">The directory to walk, recursively.</param>
     /// <param name="extensions">The file extensions to keep, matched without regard to case.</param>
     /// <returns>Every file under the directory whose name ends in one of the extensions, in ordinal path order.</returns>
-    public static IReadOnlyList<string> Files(string directory, params string[] extensions) =>
-    [
-        .. Files(directory)
-           .Where(file => extensions.Any(extension =>
-                                             file.EndsWith(extension, StringComparison.OrdinalIgnoreCase))),
-    ];
+    public static IReadOnlyList<string> Files(string directory, params string[] extensions)
+    {
+        if (extensions.Length == 0)
+        {
+            return [];
+        }
+
+        return Walk(directory, extensions);
+    }
+
+    /// <summary>
+    ///     Every file under a directory, skipping every skipped folder, in a stable order.
+    ///     The walk is repeated on every call and never reads the folders it leaves out.
+    /// </summary>
+    /// <param name="directory">The directory to walk, recursively.</param>
+    /// <param name="extensions">The file endings to keep, or null to keep every file.</param>
+    /// <returns>The collected files in ordinal path order, or an empty list when the directory does not exist.</returns>
+    private static List<string> Walk(string directory, string[]? extensions)
+    {
+        if (!Directory.Exists(directory))
+        {
+            return [];
+        }
+
+        var files = new List<string>();
+        var pending = new Stack<string>();
+        pending.Push(directory);
+        // Skip no attributes: on Linux and macOS every dotfile counts as hidden, and
+        // hidden files and folders walk like every other file.
+        var options = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = false, AttributesToSkip = 0 };
+
+        while (pending.Count > 0)
+        {
+            var folder = pending.Pop();
+
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(folder, "*", options))
+                {
+                    if (extensions is null || extensions.Any(extension => file.EndsWith(extension, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        files.Add(file);
+                    }
+                }
+
+                foreach (var child in Directory.EnumerateDirectories(folder, "*", options))
+                {
+                    if (!SkippedFolders.Contains(Path.GetFileName(child)))
+                    {
+                        pending.Push(child);
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // A folder that cannot be read holds no readable file; the rest of the tree still counts.
+            }
+        }
+
+        files.Sort(StringComparer.Ordinal);
+
+        return files.Distinct(StringComparer.Ordinal).ToList();
+    }
 
     /// <summary>
     ///     Every file under a directory that matches one of the include patterns and none of the exclude patterns, in a stable order.

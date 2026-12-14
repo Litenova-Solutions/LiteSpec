@@ -42,6 +42,9 @@ sealed class ConsumerRun
     /// <summary>The lock guarding <see cref="TextCache"/>.</summary>
     readonly object TextLock = new();
 
+    /// <summary>The lock guarding <see cref="Errors"/>.</summary>
+    readonly object ErrorLock = new();
+
     /// <summary>Gets or sets the LiteSpec release root.</summary>
     public string StandardsRoot { get; set; } = "";
 
@@ -157,10 +160,14 @@ sealed class ConsumerRun
         }
 
 
+        // The controlled UI pass reads the frontends on its own, so it starts here and
+        // runs while the pages and the glossary are checked; its findings join last,
+        // in the order they always had.
+        var controlledUi = ControlledUiChecks.Start(this);
+
         PageChecks.CheckPages(this);
         GlossaryChecks.CheckGlossary(this);
-
-        ControlledUiChecks.CheckControlledUi(this);
+        ControlledUiChecks.Finish(this, controlledUi);
     }
 
     /// <summary>
@@ -169,7 +176,13 @@ sealed class ConsumerRun
     ///     is the one the finding code table states for the code.
     /// </summary>
     /// <param name="finding">The finding to record.</param>
-    public void Err(Finding finding) => Errors.Add(finding);
+    public void Err(Finding finding)
+    {
+        lock (ErrorLock)
+        {
+            Errors.Add(finding);
+        }
+    }
 
     /// <summary>
     ///     Records one schema problem list as findings of one code. The schema

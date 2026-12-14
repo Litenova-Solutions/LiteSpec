@@ -33,6 +33,15 @@ internal static class SchemaEvaluator
     /// <summary>Gets each pattern compiled once, with a timeout so a pathological pattern cannot hang a check.</summary>
     private static readonly ConcurrentDictionary<string, Regex> Patterns = new(StringComparer.Ordinal);
 
+    /// <summary>Gets the resolved local references of one evaluation tree, by reference text, so a reference is split and walked once.</summary>
+    private static readonly ConditionalWeakTable<JsonNode, ConcurrentDictionary<string, ReferenceHit>> ReferenceCache = new();
+
+    /// <summary>Gets the keywords of one schema in evaluation order, built once per schema object.</summary>
+    private static readonly ConditionalWeakTable<JsonObject, List<KeyValuePair<string, JsonNode?>>> EvaluationOrderCache = new();
+
+    /// <summary>Gets the properties one schema covers, built once per schema object so <c>additionalProperties</c> reads it per field without rescanning.</summary>
+    private static readonly ConditionalWeakTable<JsonObject, DeclaredEntry> DeclaredCache = new();
+
     /// <summary>Validates a value against a schema whose <c>#/</c> references resolve against the root, adding one message per failure.</summary>
     /// <param name="value">The JSON value to validate.</param>
     /// <param name="schema">The schema to validate against, the root itself or a subschema of it.</param>
@@ -134,24 +143,19 @@ internal static class SchemaEvaluator
         }
 
         var prefix = context.Location + pointer;
-        var own = errors is null ? null : new List<string>();
-        var nested = errors is null ? null : new List<string>();
         var valid = true;
 
-        valid &= Assertions(keywords, value, prefix, context, own, depth);
+        // A failing assertion or subschema is the only path that adds a message, and it also
+        // makes this evaluation fail, so messages go straight to the caller's list: assertions
+        // first, then what applicators report, in the same order the separate lists produced.
+        valid &= Assertions(keywords, value, prefix, context, errors, depth);
 
         if (!valid && errors is null)
         {
             return false;
         }
 
-        valid &= Applicators(keywords, value, pointer, context, nested, depth);
-
-        if (errors is not null && !valid)
-        {
-            errors.AddRange(own!);
-            errors.AddRange(nested!);
-        }
+        valid &= Applicators(keywords, value, pointer, context, errors, depth);
 
         return valid;
     }
@@ -393,24 +397,25 @@ internal static class SchemaEvaluator
     /// </summary>
     /// <param name="keywords">The schema object.</param>
     /// <returns>The keywords in evaluation order.</returns>
-    private static IEnumerable<KeyValuePair<string, JsonNode?>> InEvaluationOrder(JsonObject keywords)
-    {
-        var positions = new Dictionary<string, int>(StringComparer.Ordinal);
-        var index = 0;
-
-        foreach (var (keyword, _) in keywords)
+    private static List<KeyValuePair<string, JsonNode?>> InEvaluationOrder(JsonObject keywords) =>
+        EvaluationOrderCache.GetValue(keywords, static obj =>
         {
-            positions[keyword] = index++;
-        }
+            var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+            var index = 0;
 
-        int Rank(string keyword) => keyword switch
-        {
-            "additionalProperties" or "items" => positions.Count + positions[keyword],
-            _ => positions[keyword],
-        };
+            foreach (var (keyword, _) in obj)
+            {
+                positions[keyword] = index++;
+            }
 
-        return keywords.OrderBy(pair => Rank(pair.Key));
-    }
+            int Rank(string keyword) => keyword switch
+            {
+                "additionalProperties" or "items" => positions.Count + positions[keyword],
+                _ => positions[keyword],
+            };
+
+            return obj.OrderBy(pair => Rank(pair.Key)).ToList();
+        });
 
     /// <summary>Whether <c>properties</c> or <c>patternProperties</c> covers a property, so <c>additionalProperties</c> skips it.</summary>
     /// <param name="keywords">The schema object.</param>
@@ -418,23 +423,30 @@ internal static class SchemaEvaluator
     /// <returns>True when another keyword covers the property.</returns>
     private static bool Declared(JsonObject keywords, string name)
     {
-        if (keywords["properties"] is JsonObject properties && properties.ContainsKey(name))
+        var entry = DeclaredCache.GetValue(keywords, static obj =>
         {
-            return true;
-        }
+            var declared = new DeclaredEntry();
 
-        if (keywords["patternProperties"] is JsonObject patterns)
-        {
-            foreach (var (pattern, _) in patterns)
+            if (obj["properties"] is JsonObject properties)
             {
-                if (PatternFor(pattern).IsMatch(name))
+                foreach (var (property, _) in properties)
                 {
-                    return true;
+                    declared.Names.Add(property);
                 }
             }
-        }
 
-        return false;
+            if (obj["patternProperties"] is JsonObject patterns)
+            {
+                foreach (var (pattern, _) in patterns)
+                {
+                    declared.Patterns.Add(PatternFor(pattern));
+                }
+            }
+
+            return declared;
+        });
+
+        return entry.Names.Contains(name) || entry.Patterns.Any(pattern => pattern.IsMatch(name));
     }
 
     /// <summary>Whether an `additionalProperties` argument forbids every undeclared property.</summary>
@@ -471,7 +483,14 @@ internal static class SchemaEvaluator
             return context.Tree;
         }
 
-        return SchemaReferences.ResolveRef(context.Tree, target)
+        var hits = ReferenceCache.GetValue(
+            context.Tree,
+            static _ => new ConcurrentDictionary<string, ReferenceHit>(StringComparer.Ordinal));
+        var hit = hits.GetOrAdd(
+            target,
+            key => new ReferenceHit(SchemaReferences.ResolveRef(context.Tree, key)));
+
+        return hit.Node
             ?? throw new InvalidOperationException($"schema reference '{target}' resolves to nothing");
     }
 
@@ -1117,5 +1136,26 @@ internal static class SchemaEvaluator
 
         /// <summary>Gets or sets the effective tree.</summary>
         public JsonNode? Tree { get; set; }
+    }
+
+    /// <summary>One resolved local reference, or null when the reference resolves to nothing.</summary>
+    private sealed class ReferenceHit
+    {
+        /// <summary>Initializes a new instance of the <see cref="ReferenceHit" /> class.</summary>
+        /// <param name="node">The referenced schema, or null when it does not resolve.</param>
+        public ReferenceHit(JsonNode? node) => Node = node;
+
+        /// <summary>Gets the referenced schema, or null when the reference resolves to nothing.</summary>
+        public JsonNode? Node { get; }
+    }
+
+    /// <summary>The property names and patterns one schema covers, read once for every <c>additionalProperties</c> check.</summary>
+    private sealed class DeclaredEntry
+    {
+        /// <summary>Gets the property names <c>properties</c> declares.</summary>
+        public HashSet<string> Names { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets the compiled <c>patternProperties</c> patterns.</summary>
+        public List<Regex> Patterns { get; } = [];
     }
 }

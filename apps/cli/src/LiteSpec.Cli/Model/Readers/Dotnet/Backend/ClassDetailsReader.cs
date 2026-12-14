@@ -2,6 +2,7 @@ using LiteSpec.Cli.Model.Code;
 using LiteSpec.Model;
 using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
@@ -123,7 +124,11 @@ static class ClassDetailsReader
 
         foreach (var token in declared.DescendantTokens())
         {
-            if (RefusalLiterals.LiteralText(token) is not { } literal || !RefusalLiterals.Declares(token))
+            // A refusal code needs its dot, so a literal without one declares none
+            // and needs neither the declaring-position walk nor the pattern.
+            if (RefusalLiterals.LiteralText(token) is not { } literal
+                || !literal.Contains('.')
+                || !RefusalLiterals.Declares(token))
             {
                 continue;
             }
@@ -137,7 +142,7 @@ static class ClassDetailsReader
             }
         }
 
-        var model = semantics?.ModelFor(tree);
+        var lazyModel = new BackendSemantics.LazySemanticModel(semantics, tree);
 
         foreach (var expression in RefusalLiterals.ConstantCandidates(declared))
         {
@@ -147,7 +152,7 @@ static class ClassDetailsReader
             }
 
             var code = ConstRefusalCodes.Resolve(expression, declared.Identifier.ValueText, constants)
-                ?? (model is not null ? ConstRefusalCodes.ResolveSemantic(model, expression) : null);
+                ?? (lazyModel.Model is { } model ? ConstRefusalCodes.ResolveSemantic(model, expression) : null);
 
             if (code is not null)
             {
@@ -170,11 +175,11 @@ static class ClassDetailsReader
     public static List<CodeThrown> ThrownOf(BaseTypeDeclarationSyntax declared, SyntaxTree tree, string file, BackendSemantics? semantics)
     {
         var found = new Dictionary<string, int>(StringComparer.Ordinal);
-        var model = semantics?.ModelFor(tree);
+        var lazyModel = new BackendSemantics.LazySemanticModel(semantics, tree);
 
         foreach (var creation in declared.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>())
         {
-            if (ThrownName(creation, model) is not { } simple)
+            if (ThrownName(creation, lazyModel.Model) is not { } simple)
             {
                 continue;
             }
@@ -221,8 +226,13 @@ static class ClassDetailsReader
     /// <returns>The message a handler handles, or empty when it handles none.</returns>
     public static string MessageTypeOf(BaseTypeDeclarationSyntax declared, SyntaxTree tree, BackendSemantics? semantics)
     {
-        if (semantics?.ModelFor(tree) is { } model
-            && declared is TypeDeclarationSyntax shaped
+        // The semantic read needs a shaped declaration with a base list or a
+        // partial part to carry the handler interface; without either, the
+        // Handle scan below reads the same message.
+        if (declared is TypeDeclarationSyntax shaped
+            && (shaped.BaseList is not null
+                || shaped.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+            && semantics?.ModelFor(tree) is { } model
             && model.GetDeclaredSymbol(shaped) is INamedTypeSymbol symbol
             && HandlerInterfaces.Of(symbol) is { Message: { Length: > 0 } handled })
         {

@@ -123,7 +123,8 @@ static class RecordReader
             return;
         }
 
-        var scan = RecordFiles.Scan(file, SourceTree.Read(file));
+        var text = SourceTree.Read(file);
+        var scan = RecordFiles.Scan(file, text);
 
         problems.AddRange(scan.Problems);
 
@@ -132,6 +133,11 @@ static class RecordReader
             return;
         }
 
+        // The text and its parsed tree are both in hand: the canonical form and the scaffold
+        // marker come from them here, so no later check reads or parses the file again.
+        var isFileCanonical = RecordFile.IsCanonical(scan.Root, text);
+        var templateFile = RecordScaffold.TemplateOf(text);
+
         var explanationFile = RecordFile.ExplanationPathOf(file);
         var explanation = File.Exists(explanationFile) ? SourceTree.Read(explanationFile) : null;
         var pageId = scan.Records.FirstOrDefault(entry => !entry.IsEntry)?.Id;
@@ -139,8 +145,8 @@ static class RecordReader
         foreach (var entry in scan.Records)
         {
             records.Add(entry.IsEntry
-                ? BuildRecord(config, entry, null, null)
-                : BuildRecord(config, entry, explanation is null ? null : explanationFile, explanation));
+                ? BuildRecord(config, entry, null, null, isFileCanonical, templateFile)
+                : BuildRecord(config, entry, explanation is null ? null : explanationFile, explanation, isFileCanonical, templateFile));
         }
 
         if (explanation is not null)
@@ -196,12 +202,16 @@ static class RecordReader
     /// <param name="indexed">The record the file reader yielded.</param>
     /// <param name="explanationFile">The explanation file path, for a page record with one beside it.</param>
     /// <param name="explanation">The explanation file's full text, for a page record with one beside it.</param>
+    /// <param name="isFileCanonical">Whether the record file stands in canonical form, computed from the text the read holds.</param>
+    /// <param name="templateFile">The template file name the file's scaffold marker names, or null when it names none.</param>
     /// <returns>The built record, with its folder, its module and its fields as JSON.</returns>
     private static Record BuildRecord(
         ConsumerConfig config,
         IndexRecord indexed,
         string? explanationFile,
-        string? explanation) => new()
+        string? explanation,
+        bool isFileCanonical,
+        string? templateFile) => new()
         {
             Type = indexed.Type,
             Id = indexed.Id,
@@ -210,6 +220,8 @@ static class RecordReader
             Title = indexed.Title,
             File = indexed.File,
             Line = indexed.Line,
+            IsFileCanonical = isFileCanonical,
+            TemplateFile = templateFile,
             ExplanationFile = explanationFile,
             Explanation = explanation,
             IsEntry = indexed.IsEntry,
@@ -390,6 +402,9 @@ static class RecordReader
             return;
         }
 
+        var isFileCanonical = RecordFile.IsCanonical(tree, glossaryText);
+        var templateFile = RecordScaffold.TemplateOf(glossaryText);
+
         foreach (var term in terms.Items)
         {
             if (term.Kind != JsonKind.Object)
@@ -408,6 +423,8 @@ static class RecordReader
                 Title = StringOf(term, RecordFields.Term) ?? "",
                 File = config.GlossaryPath,
                 Line = term.Line,
+                IsFileCanonical = isFileCanonical,
+                TemplateFile = templateFile,
                 IsEntry = true,
                 Raw = RecordFile.ElementOf(term),
             });

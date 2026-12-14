@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using LiteSpec.Cli.Model.Configuration;
 using Microsoft.CodeAnalysis;
@@ -8,6 +9,14 @@ namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 /// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class ProjectAssets
 {
+    /// <summary>The metadata references built in this process, by the file each was built from and that file's stamp.</summary>
+    static readonly ConcurrentDictionary<(string Path, long Length, DateTime LastWriteTimeUtc), MetadataReference> References = new();
+
+    /// <summary>The target frameworks each assets file names, by that file's stamp, so a file is parsed once per version of it.</summary>
+    static readonly ConcurrentDictionary<(string Path, long Length, DateTime LastWriteTimeUtc), string[]> FrameworksCache = new();
+
+    /// <summary>The package binaries each assets file names, by that file's stamp, so a file is parsed once per version of it.</summary>
+    static readonly ConcurrentDictionary<(string Path, long Length, DateTime LastWriteTimeUtc), string[]> BinariesCache = new();
     /// <summary>Every build output proving a backend was built: each project assets file with one binary per root.</summary>
     /// <param name="config">The consumer configuration naming the source roots.</param>
     /// <returns>The project assets files and binaries found.</returns>
@@ -56,16 +65,9 @@ static class ProjectAssets
         var found = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var root in SourceRoots.BackendRoots(config))
+        foreach (var frameworks in ReadPerFile(AssetsFiles(config), TargetFrameworksCached))
         {
-            var assets = Path.Combine(root, "obj", "project.assets.json");
-
-            if (!File.Exists(assets))
-            {
-                continue;
-            }
-
-            foreach (var framework in TargetFrameworksOf(assets))
+            foreach (var framework in frameworks)
             {
                 if (seen.Add(framework))
                 {
@@ -138,16 +140,9 @@ static class ProjectAssets
         var found = new List<MetadataReference>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var root in SourceRoots.BackendRoots(config))
+        foreach (var binaries in ReadPerFile(AssetsFiles(config), PackageBinariesCached))
         {
-            var assets = Path.Combine(root, "obj", "project.assets.json");
-
-            if (!File.Exists(assets))
-            {
-                continue;
-            }
-
-            foreach (var binary in PackageBinaries(assets))
+            foreach (var binary in binaries)
             {
                 if (!seen.Add(binary) || !File.Exists(binary))
                 {
@@ -156,7 +151,7 @@ static class ProjectAssets
 
                 try
                 {
-                    found.Add(MetadataReference.CreateFromFile(binary));
+                    found.Add(ReferenceFor(binary));
                 }
                 catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or BadImageFormatException)
                 {
@@ -166,6 +161,18 @@ static class ProjectAssets
         }
 
         return found;
+    }
+
+    /// <summary>The metadata reference of one binary, built once per version of the file and shared by every read in the process.</summary>
+    /// <param name="path">The binary file.</param>
+    /// <returns>The metadata reference built from the file.</returns>
+    internal static MetadataReference ReferenceFor(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var info = new FileInfo(fullPath);
+        var stamp = (Path: fullPath, Length: info.Length, LastWriteTimeUtc: info.LastWriteTimeUtc);
+
+        return References.GetOrAdd(stamp, static key => MetadataReference.CreateFromFile(key.Path));
     }
 
     /// <summary>Every package binary one assets file names: one compile asset per package, resolved through its package folder.</summary>
@@ -285,5 +292,90 @@ static class ProjectAssets
         }
 
         return null;
+    }
+
+    /// <summary>Every project assets file the backend roots hold, in root order.</summary>
+    /// <param name="config">The consumer configuration naming the source roots.</param>
+    /// <returns>The assets files that exist, in read order.</returns>
+    static List<string> AssetsFiles(ConsumerConfig config)
+    {
+        var files = new List<string>();
+
+        foreach (var root in SourceRoots.BackendRoots(config))
+        {
+            var assets = Path.Combine(root, "obj", "project.assets.json");
+
+            if (File.Exists(assets))
+            {
+                files.Add(assets);
+            }
+        }
+
+        return files;
+    }
+
+    /// <summary>
+    ///     What one assets file names, read for each file in parallel when there are several, with the
+    ///     results kept in file order so merging them reads exactly as a sequential pass would.
+    /// </summary>
+    /// <param name="files">The assets files.</param>
+    /// <param name="read">What to read from one file.</param>
+    /// <returns>One result per file, in file order.</returns>
+    static string[][] ReadPerFile(List<string> files, Func<string, string[]> read)
+    {
+        var results = new string[files.Count][];
+
+        if (files.Count > 1)
+        {
+            Parallel.For(0, files.Count, index => results[index] = read(files[index]));
+        }
+        else if (files.Count == 1)
+        {
+            results[0] = read(files[0]);
+        }
+
+        return results;
+    }
+
+    /// <summary>The target frameworks one assets file names, read once per version of the file.</summary>
+    /// <param name="assetsFile">The project assets file.</param>
+    /// <returns>The target frameworks the file names.</returns>
+    static string[] TargetFrameworksCached(string assetsFile) =>
+        StampOf(assetsFile, out var stamp)
+            ? FrameworksCache.GetOrAdd(stamp, static key => TargetFrameworksOf(key.Path).ToArray())
+            : TargetFrameworksOf(assetsFile).ToArray();
+
+    /// <summary>The package binaries one assets file names, read once per version of the file.</summary>
+    /// <param name="assetsFile">The project assets file.</param>
+    /// <returns>The package binaries the file names.</returns>
+    static string[] PackageBinariesCached(string assetsFile) =>
+        StampOf(assetsFile, out var stamp)
+            ? BinariesCache.GetOrAdd(stamp, static key => PackageBinaries(key.Path).ToArray())
+            : PackageBinaries(assetsFile).ToArray();
+
+    /// <summary>The stamp of one file: its full path, length and last write time, or false when the file cannot be stated.</summary>
+    /// <param name="path">The file.</param>
+    /// <param name="stamp">The file's stamp, when it was stated.</param>
+    /// <returns>True when the file was stated.</returns>
+    static bool StampOf(string path, out (string Path, long Length, DateTime LastWriteTimeUtc) stamp)
+    {
+        stamp = default;
+
+        try
+        {
+            var info = new FileInfo(Path.GetFullPath(path));
+
+            if (!info.Exists)
+            {
+                return false;
+            }
+
+            stamp = (info.FullName, info.Length, info.LastWriteTimeUtc);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
     }
 }
