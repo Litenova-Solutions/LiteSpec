@@ -294,6 +294,12 @@ static class AuditBrowser
                     CommandTimeout,
                     CancellationToken.None).ConfigureAwait(false);
                 await cdp.SendAsync(
+                    "Emulation.setFocusEmulationEnabled",
+                    new JsonObject { ["enabled"] = true },
+                    sessionId,
+                    CommandTimeout,
+                    CancellationToken.None).ConfigureAwait(false);
+                await cdp.SendAsync(
                     "Emulation.setEmulatedMedia",
                     new JsonObject
                     {
@@ -341,16 +347,22 @@ static class AuditBrowser
                 var checkStates = route.DeclaredStates.Count > 0
                     && width == options.Widths[0]
                     && string.Equals(scheme, options.Schemes[0], StringComparison.Ordinal);
-                var defaultMarkers = checkStates
+                var landedPathname = checkStates
+                    ? await ReadPathnameAsync(cdp, sessionId).ConfigureAwait(false)
+                    : null;
+                var redirected = checkStates
+                    && landedPathname is { Length: > 0 }
+                    && !MatchesRequestedRoute(PathOf(url), landedPathname);
+                var defaultMarkers = checkStates && !redirected
                     ? await ReadStateMarkersAsync(cdp, sessionId, script).ConfigureAwait(false)
                     : [];
 
                 var file = AuditReport.FileName(route.Path, scheme, width, stateTag);
                 await CaptureScreenshotAsync(cdp, sessionId, Path.Combine(outDir, file)).ConfigureAwait(false);
 
-                await AuditOverlaysAsync(cdp, sessionId, route.Path, scheme, width, stateTag, script, findings).ConfigureAwait(false);
-
                 await AuditAxeAsync(cdp, sessionId, route.Path, scheme, width, stateTag, axeScript, options, findings).ConfigureAwait(false);
+
+                await AuditOverlaysAsync(cdp, sessionId, route.Path, scheme, width, stateTag, script, findings).ConfigureAwait(false);
 
                 lock (thrown)
                 {
@@ -382,7 +394,14 @@ static class AuditBrowser
                 // The declared states are visited last, so their console and request noise stays out of the lists above.
                 if (checkStates)
                 {
-                    await AuditStatesAsync(cdp, sessionId, route, url, scheme, width, stateTag, script, defaultMarkers, findings, notes).ConfigureAwait(false);
+                    if (redirected)
+                    {
+                        notes.Add($"State-missing not evaluated for {route.Subject}: the route redirected to '{landedPathname}'.");
+                    }
+                    else
+                    {
+                        await AuditStatesAsync(cdp, sessionId, route, url, scheme, width, stateTag, script, defaultMarkers, findings, notes).ConfigureAwait(false);
+                    }
                 }
 
                 await CloseTargetAsync(cdp, targetId).ConfigureAwait(false);
@@ -622,6 +641,55 @@ static class AuditBrowser
             ? [.. markers.Select(marker => marker?.GetValue<string>() ?? string.Empty).Where(marker => marker.Length > 0)]
             : [];
     }
+
+    /// <summary>Reads the current <c>window.location.pathname</c> of the target page, or null when unavailable.</summary>
+    /// <param name="cdp">The connected protocol client.</param>
+    /// <param name="sessionId">The target session.</param>
+    /// <returns>The current pathname, or null.</returns>
+    static async Task<string?> ReadPathnameAsync(AuditCdp cdp, string sessionId)
+    {
+        var evaluated = await cdp.SendAsync(
+            "Runtime.evaluate",
+            new JsonObject { ["expression"] = "window.location.pathname", ["returnByValue"] = true },
+            sessionId,
+            CommandTimeout,
+            CancellationToken.None).ConfigureAwait(false);
+
+        if (evaluated["exceptionDetails"] is JsonObject)
+        {
+            return null;
+        }
+
+        return evaluated["result"] is JsonObject result
+            && result["value"] is JsonValue value
+            && value.TryGetValue<string>(out var pathname)
+            ? pathname
+            : null;
+    }
+
+    /// <summary>Normalizes a route path for redirect comparison: strips any query or fragment, ensures a leading slash, and trims trailing slashes.</summary>
+    /// <param name="path">The route path or landed pathname.</param>
+    /// <returns>The normalized path.</returns>
+    internal static string NormalizeRoutePath(string path)
+    {
+        var basePath = PathOf(path);
+
+        if (!basePath.StartsWith('/'))
+        {
+            basePath = "/" + basePath;
+        }
+
+        var trimmed = basePath.TrimEnd('/');
+        return trimmed.Length == 0 ? "/" : trimmed;
+    }
+
+    /// <summary>Whether the landed pathname matches the requested route path after normalizing trailing slashes.</summary>
+    /// <param name="routePath">The requested route path.</param>
+    /// <param name="landedPathname">The landed <c>window.location.pathname</c>, or null if unavailable.</param>
+    /// <returns>True when the landed pathname matches the requested route path.</returns>
+    internal static bool MatchesRequestedRoute(string routePath, string? landedPathname) =>
+        landedPathname is { Length: > 0 }
+        && string.Equals(NormalizeRoutePath(routePath), NormalizeRoutePath(landedPathname), StringComparison.Ordinal);
 
     /// <summary>The approved accessibility package carrying the axe-core script in a consumer.</summary>
     internal const string AxePackageId = "@axe-core/playwright";

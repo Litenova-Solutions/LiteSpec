@@ -23,17 +23,35 @@ public sealed class AuditRoutesTests
 
         var routes = AuditRoutes.Collect(records);
 
-        // The static screens of the large fixture records, with the use cases each one offers. The
+        // The static screens of the large fixture records, with the command use cases each one offers. The
         // parameterized loan route stays out because it holds a parameter.
         Assert.Equal(
             [
                 "/ screen/library-app.start ",
                 "/holds/new screen/library-app.place-hold use-case/lending.place-hold",
-                "/loans screen/library-app.loans use-case/lending.register-copy,use-case/lending.borrow-copy,use-case/lending.extend-loan,use-case/lending.list-loans,use-case/lending.return-copy,use-case/lending.place-hold,use-case/lending.cancel-hold,use-case/lending.retire-copy",
+                "/loans screen/library-app.loans use-case/lending.register-copy,use-case/lending.borrow-copy,use-case/lending.extend-loan,use-case/lending.return-copy,use-case/lending.place-hold,use-case/lending.cancel-hold,use-case/lending.retire-copy",
                 "/shelf-check screen/library-app.shelf-check use-case/lending.register-copy,use-case/lending.retire-copy",
                 "/sign-in screen/library-app.sign-in ",
             ],
             routes.Select(route => $"{route.Path} {route.Subject} {string.Join(",", route.OfferedIds)}").ToArray());
+    }
+
+    /// <summary>Offered query use cases are excluded from route offers while command use cases remain.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "offered query use cases are excluded from route offers while command use cases remain")]
+    public void ExcludesQueryUseCasesFromOfferedIds()
+    {
+        var records = new[]
+        {
+            Screen("screen/app.expenses", """{"route":"/expenses","offers":["use-case/spending.list-expenses","use-case/spending.submit-expense"]}"""),
+            TestModel.Record("use-case", "use-case/spending.list-expenses", "list-expenses.yaml", """{"kind":"query"}"""),
+            TestModel.Record("use-case", "use-case/spending.submit-expense", "submit-expense.yaml", """{"kind":"command"}"""),
+        };
+
+        var routes = AuditRoutes.Collect(records);
+
+        var route = Assert.Single(routes);
+        Assert.Equal(["use-case/spending.submit-expense"], route.OfferedIds);
     }
 
     /// <summary>A route holding a parameter marker is skipped.</summary>

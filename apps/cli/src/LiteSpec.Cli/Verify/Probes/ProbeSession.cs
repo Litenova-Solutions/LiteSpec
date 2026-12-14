@@ -12,6 +12,9 @@ namespace LiteSpec.Cli.Verify.Probes;
 /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
 internal sealed class ProbeSession : IDisposable
 {
+    /// <summary>Guards reads and writes on the session cookie container across concurrent probe repeats.</summary>
+    private readonly Lock _cookieGate = new();
+
     /// <summary>Initializes a new instance of the <see cref="ProbeSession"/> class.</summary>
     /// <param name="person">The cast person id, or null for anonymous.</param>
     /// <param name="client">The HTTP client sending with the session cookies.</param>
@@ -158,7 +161,12 @@ internal sealed class ProbeSession : IDisposable
     /// <returns>The answer.</returns>
     private HttpResponseMessage Exchange(HttpRequestMessage message)
     {
-        var header = Cookies.GetCookieHeader(CookieUri);
+        string header;
+
+        lock (_cookieGate)
+        {
+            header = Cookies.GetCookieHeader(CookieUri);
+        }
 
         if (header.Length > 0)
         {
@@ -169,15 +177,18 @@ internal sealed class ProbeSession : IDisposable
 
         if (response.Headers.TryGetValues("Set-Cookie", out var setCookies))
         {
-            foreach (var setCookie in setCookies)
+            lock (_cookieGate)
             {
-                try
+                foreach (var setCookie in setCookies)
                 {
-                    Cookies.SetCookies(CookieUri, setCookie);
-                }
-                catch (CookieException)
-                {
-                    // A cookie the container cannot read is not this session's; the probe answer shows its effect.
+                    try
+                    {
+                        Cookies.SetCookies(CookieUri, setCookie);
+                    }
+                    catch (CookieException)
+                    {
+                        // A cookie the container cannot read is not this session's; the probe answer shows its effect.
+                    }
                 }
             }
         }

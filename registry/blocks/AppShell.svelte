@@ -416,21 +416,20 @@
 						size="sm"
 						class="text-muted-foreground min-h-11 min-w-11 gap-2 px-2.5 text-xs font-normal @md:min-h-8 @md:min-w-0"
 						onclick={onOpenPalette}
-						aria-label={openPaletteLabel}
 						title={openPaletteLabel}
 					>
 						<SearchIcon class="size-4" aria-hidden="true" />
-						<span class="hidden @xl:inline">{openPaletteLabel}</span>
+						<span class="sr-only @xl:not-sr-only">{openPaletteLabel}</span>
 						{#if openPaletteHint}
-							<Kbd class="hidden @xl:inline-flex">{openPaletteHint}</Kbd>
+							<Kbd class="hidden @xl:inline-flex" aria-hidden="true">{openPaletteHint}</Kbd>
 						{/if}
 					</Button>
 				{:else}
-					<Button variant="ghost" size="sm" class="min-h-11 @md:min-h-8" onclick={onOpenPalette} aria-label={openPaletteLabel} title={openPaletteLabel}>
+					<Button variant="ghost" size="sm" class="min-h-11 @md:min-h-8" onclick={onOpenPalette} title={openPaletteLabel}>
 						<SearchIcon class="size-4" aria-hidden="true" />
-						<span class="hidden @xl:inline">{openPaletteLabel}</span>
+						<span class="sr-only @xl:not-sr-only">{openPaletteLabel}</span>
 						{#if openPaletteHint}
-							<Kbd class="hidden @xl:inline-flex">{openPaletteHint}</Kbd>
+							<Kbd class="hidden @xl:inline-flex" aria-hidden="true">{openPaletteHint}</Kbd>
 						{/if}
 					</Button>
 				{/if}

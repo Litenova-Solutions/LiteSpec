@@ -155,6 +155,24 @@ public sealed class UiAuditCheckResultTests
         }
     }
 
+    /// <summary>Route path comparison normalizes trailing slashes and detects redirects to another pathname.</summary>
+    /// <param name="routePath">The requested route path.</param>
+    /// <param name="landedPathname">The landed window pathname.</param>
+    /// <param name="expected">Whether the landed pathname matches the requested route.</param>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Theory(DisplayName = "route redirect comparison normalizes trailing slashes and detects redirects")]
+    [InlineData("/assets", "/assets", true)]
+    [InlineData("/assets/", "/assets", true)]
+    [InlineData("/assets", "/assets/", true)]
+    [InlineData("/", "/", true)]
+    [InlineData("/assets", "/sign-in", false)]
+    [InlineData("/assets", "/", false)]
+    [InlineData("/assets", null, false)]
+    public void MatchesRequestedRouteHandlesTrailingSlashesAndRedirects(string routePath, string? landedPathname, bool expected)
+    {
+        Assert.Equal(expected, AuditBrowser.MatchesRequestedRoute(routePath, landedPathname));
+    }
+
     /// <summary>Writes a routes file with one route.</summary>
     /// <param name="root">The consumer root.</param>
     /// <returns>The routes file path.</returns>

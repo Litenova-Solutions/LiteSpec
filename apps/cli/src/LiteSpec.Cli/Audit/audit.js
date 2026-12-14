@@ -373,12 +373,16 @@
       }
 
       try {
-        target.focus({ preventScroll: true });
+        target.focus({ preventScroll: true, focusVisible: true });
       } catch (error) {
         try {
-          target.focus();
-        } catch (ignored) {
-          continue;
+          target.focus({ preventScroll: true });
+        } catch (fallbackError) {
+          try {
+            target.focus();
+          } catch (ignored) {
+            continue;
+          }
         }
       }
 

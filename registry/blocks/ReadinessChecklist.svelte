@@ -26,7 +26,7 @@
 	type StepIcon = typeof CircleIcon;
 
 	const stateConfig: Record<ReadinessStepState, { className: string; icon: StepIcon }> = {
-		done: { className: 'text-primary', icon: CircleCheckIcon },
+		done: { className: 'text-status-positive-fg', icon: CircleCheckIcon },
 		todo: { className: 'text-muted-foreground', icon: CircleIcon },
 		blocked: { className: 'text-status-caution-fg', icon: TriangleAlertIcon }
 	};

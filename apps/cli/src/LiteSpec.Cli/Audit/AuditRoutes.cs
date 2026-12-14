@@ -51,6 +51,13 @@ static class AuditRoutes
             aggregateStems.Add(NormalizedKey(local));
         }
 
+        var useCaseKinds = new Dictionary<string, string?>(StringComparer.Ordinal);
+
+        foreach (var useCase in records.Where(record => !record.Derived && record.Type == RecordTypes.UseCase))
+        {
+            useCaseKinds.TryAdd(useCase.Id, useCase.Field(RecordFields.Kind));
+        }
+
         var routes = new List<AuditRoute>();
         var warnings = new List<(string ScreenId, string Route, string Message)>();
 
@@ -63,7 +70,9 @@ static class AuditRoutes
                 continue;
             }
 
-            var offers = record.Ids(RecordFields.Offers);
+            var offers = record.Ids(RecordFields.Offers)
+                .Where(id => !useCaseKinds.TryGetValue(id, out var kind) || !string.Equals(kind, "query", StringComparison.Ordinal))
+                .ToList();
             var states = StateNames(record);
 
             if (!HasParameters(route))
