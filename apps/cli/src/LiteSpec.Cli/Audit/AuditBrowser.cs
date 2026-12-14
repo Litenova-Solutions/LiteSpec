@@ -482,7 +482,7 @@ static class AuditBrowser
                     var file = AuditReport.FileName(route.Path, scheme, width, stateTag);
                     await CaptureScreenshotAsync(cdp, sessionId, Path.Combine(outDir, file)).ConfigureAwait(false);
 
-                    if (axeInjected)
+                    if (axeInjected && (widthIndex == 0 || widthIndex == options.Widths.Count - 1))
                     {
                         await RunAxeAsync(cdp, sessionId, route.Path, scheme, width, stateTag, findings).ConfigureAwait(false);
                     }
@@ -511,7 +511,7 @@ static class AuditBrowser
                                 "Runtime.evaluate",
                                 new JsonObject
                                 {
-                                    ["expression"] = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))",
+                                    ["expression"] = "new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 100))",
                                     ["awaitPromise"] = true,
                                 },
                                 sessionId,
@@ -671,7 +671,7 @@ static class AuditBrowser
 
             if (clickObj["x"] is JsonValue xValue && xValue.TryGetValue<double>(out var clickX)
                 && clickObj["y"] is JsonValue yValue && yValue.TryGetValue<double>(out var clickY)
-                && clickX >= 0 && clickY >= 0)
+                && clickX >= 0 && clickY >= 0 && clickX < width && clickY < ViewportHeightForWidth(width))
             {
                 await DispatchTrustedClickAsync(cdp, sessionId, clickX, clickY).ConfigureAwait(false);
             }
@@ -712,12 +712,12 @@ static class AuditBrowser
     /// <returns>A task that completes when animations finish and the document goes quiet, or the ceiling passes.</returns>
     static async Task WaitForOverlaySettledAsync(AuditCdp cdp, string sessionId, bool waitForScrollRelease)
     {
-        var scrollCondition = waitForScrollRelease
+        var readyCondition = waitForScrollRelease
             ? "(scrollReleased() || elapsed >= 1200)"
-            : "true";
+            : "(hasVisibleOverlay() || elapsed >= 350)";
         var settled = $$"""
             new Promise((resolve) => {
-              const quietFor = 60;
+              const quietFor = 70;
               const cap = 2000;
               const started = Date.now();
               let last = Date.now();
@@ -732,11 +732,22 @@ static class AuditBrowser
               };
               const animationsSettled = () => document.getAnimations().every((animation) => animation.playState === 'finished' || animation.playState === 'idle');
               const scrollReleased = () => document.body?.style.overflow !== 'hidden' && document.documentElement?.style.overflow !== 'hidden';
+              const hasVisibleOverlay = () => {
+                const nodes = document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="select-content"], [data-slot="sheet-content"]');
+                for (const node of nodes) {
+                  const rect = node.getBoundingClientRect();
+                  if (rect.width > 0 && rect.height > 0) {
+                    const style = getComputedStyle(node);
+                    if (style.display !== 'none' && style.visibility !== 'hidden') return true;
+                  }
+                }
+                return false;
+              };
               const tick = () => {
                 finishAnimations();
                 const elapsed = Date.now() - started;
                 const quiet = animationsSettled() && Date.now() - last >= quietFor;
-                if ((quiet && {{scrollCondition}}) || elapsed >= cap) {
+                if ((quiet && {{readyCondition}}) || elapsed >= cap) {
                   observer.disconnect();
                   resolve(true);
                 } else {

@@ -131,13 +131,16 @@
 				{:else}
 					<ul class="flex max-h-64 flex-col gap-1 overflow-y-auto pe-1">
 						{#each visibleOptions as option (option.value)}
-							<li class="flex min-h-10 items-center gap-2 rounded-md px-1 py-1.5 hover:bg-accent">
+							<li class="flex min-h-11 items-center gap-2 rounded-md px-1 hover:bg-accent md:min-h-9">
 								<Checkbox.Root
 									id={optionId(option.value)}
 									checked={selected.includes(option.value)}
 									onCheckedChange={(checked) => toggleOption(option.value, checked)}
 								/>
-								<Label for={optionId(option.value)} class="min-w-0 flex-1 cursor-pointer font-normal">
+								<Label
+									for={optionId(option.value)}
+									class="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center font-normal md:min-h-9"
+								>
 									<span class="truncate" title={option.label}>{option.label}</span>
 								</Label>
 								{#if option.count !== undefined}

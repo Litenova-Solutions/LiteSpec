@@ -278,7 +278,7 @@
 						role="combobox"
 						aria-expanded={open}
 						aria-haspopup="listbox"
-						aria-controls={open ? listboxId : undefined}
+						aria-controls={listboxId}
 						aria-describedby={describedBy}
 						title={showTriggerText ? triggerText : undefined}
 						id={inputId}
@@ -310,6 +310,10 @@
 			<Popover.Content
 				class="w-(--bits-popover-anchor-width) min-w-56 max-w-[calc(100vw-2rem)] p-0"
 				align="start"
+				onCloseAutoFocus={(event) => {
+					event.preventDefault();
+					triggerRef?.focus();
+				}}
 			>
 				<Command.Root>
 					<Command.Input
@@ -321,7 +325,7 @@
 						onkeydown={handleSearchKeydown}
 						class="text-base md:text-sm"
 					/>
-					<Command.List id={listboxId} aria-multiselectable="true" aria-busy={loading}>
+					<Command.List id={listboxId} tabindex={0} aria-multiselectable="true" aria-busy={loading}>
 						{#if loading}
 							<div
 								class="flex items-center gap-2 px-3 py-6 text-sm text-muted-foreground"

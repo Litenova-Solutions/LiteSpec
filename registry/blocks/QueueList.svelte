@@ -101,7 +101,7 @@
 </script>
 
 {#snippet queueRow(item: QueueListItem, reserveAmountSlot: boolean, reserveActionSlot: boolean)}
-  <li class="flex items-start gap-3 px-2 py-2.5 text-sm @md:items-center">
+  <li class="flex flex-wrap items-start gap-3 px-2 py-2.5 text-sm @md:flex-nowrap @md:items-center">
     <div class="flex min-w-0 flex-1 items-start gap-3">
       {#if item.icon !== undefined}
         <div
@@ -155,7 +155,7 @@
       </div>
     {/if}
     {#if reserveActionSlot}
-      <div class="flex w-auto min-w-14 shrink-0 items-center justify-end self-center">
+      <div class="flex w-auto max-w-full min-w-14 shrink-0 items-center justify-end self-center">
         {#if item.actions !== undefined && item.actions.length > 0}
           {@const split = splitRowActions(item.actions)}
           {@const rowAction = split.rowAction}
