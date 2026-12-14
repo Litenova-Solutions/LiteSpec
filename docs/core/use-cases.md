@@ -185,6 +185,8 @@ Each rule boundary named in `exercises` carries its own scenario at the line: th
 
 A scenario that the running product answers carries `probe` with the caller, the request, and the expected response. The `as` names the cast person that calls, and an omitted `as` means anonymous. The `request` names the HTTP `method`, the `path` with `{name}` placeholders resolved from `verify.values`, and the optional `body`. The `expect` names the `status`, the optional `refusal` code, and the optional `fields` checks. A refusal matches when the problem `code` equals the named code or the problem `type` ends with `/<code>`. Each field check names a JSON Pointer `path` with either `equals` or `present`.
 
+A scenario that needs more than one request carries `steps` instead of `request` and `expect`: a list of one or more steps run in order as one probe. Each step names its own `request` and `expect`, and may name its own `as`, which overrides the probe caller for that step; a step without `as` inherits it. The steps of one probe share one signed-in session per caller. A step may carry `save`, which maps each placeholder name to a JSON Pointer in that step response body, such as `/loanId`; the captured value resolves as `{name}` in the path and body of every later step of the same probe.
+
 | Field | Holds |
 |:---|:---|
 | `probe.as` | The cast person id that calls, such as `person/ava`; omitted means anonymous. |
@@ -196,8 +198,17 @@ A scenario that the running product answers carries `probe` with the caller, the
 | `probe.expect.fields[].path` | The JSON Pointer of the checked value, such as `/state`. |
 | `probe.expect.fields[].equals` | The expected value at the path, as any JSON value. |
 | `probe.expect.fields[].present` | True when the path must exist, false when it must be absent. |
+| `probe.steps` | The steps of a multi-step probe in run order, instead of one `request` and `expect`; one or more steps. |
+| `probe.steps[].as` | The cast person id that calls this step, such as `person/ava`; omitted inherits `probe.as`, and omitted at both levels means anonymous. |
+| `probe.steps[].request.method` | The HTTP method of this step: `GET`, `POST`, `PUT`, `PATCH`, or `DELETE`. |
+| `probe.steps[].request.path` | The request path of this step from the base address, with `{name}` placeholders resolved before the step is sent. |
+| `probe.steps[].request.body` | The request body of this step as any JSON value, with `{name}` resolved inside strings. |
+| `probe.steps[].expect.status` | The expected HTTP status code of this step, such as `201`. |
+| `probe.steps[].expect.refusal` | The expected problem code of this step, such as `spending.receipt-missing`. |
+| `probe.steps[].expect.fields` | The JSON Pointer checks on this step response body, each with `path` and either `equals` or `present`. |
+| `probe.steps[].save` | Each placeholder name mapped to a JSON Pointer in this step response body, such as `/loanId`; the captured value resolves as `{name}` in later steps of the same probe. |
 
-In Claimwick, the submit-expense scenario that files a train fare with its receipt carries a probe as `person/ava` posting to `/api/expenses/{expense}` and expecting `201` with `/state` equal to `submitted`.
+In Claimwick, the submit-expense scenario that files a train fare with its receipt carries a probe as `person/ava` posting to `/api/expenses/{expense}` and expecting `201` with `/state` equal to `submitted`. A Claimwick scenario that files a receipt and then attaches it carries a two-step probe instead: the first step posts the expense as `person/ava`, expects `201`, and saves `expenseId` from `/expenseId`; the second step posts to `/api/expenses/{expenseId}/receipts` and expects `201` with `/state` equal to `attached`.
 
 ### Settings
 

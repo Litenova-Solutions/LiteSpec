@@ -23,6 +23,7 @@ export interface FactListItem {
 export interface FactListEntryFormats {
 	money: MoneyPattern;
 	moment: MomentPattern;
+	locale?: string | undefined;
 }
 
 /**
@@ -34,7 +35,7 @@ export interface FactListEntryFormats {
  */
 export function factTextOf(kind: DataTableColumnKind, value: TemplateValue, formats: FactListEntryFormats): string {
 	if (typeof value === 'object' && value !== null) {
-		return formatMoney(value.amount, value.currency, formats.money);
+		return formatMoney(value.amount, value.currency, formats.money, formats.locale);
 	}
 	if (typeof value !== 'string') return String(value);
 	if (kind === 'date-time') return formatMoment(value, formats.moment);

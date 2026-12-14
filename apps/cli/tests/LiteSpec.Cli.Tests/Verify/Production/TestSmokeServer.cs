@@ -13,15 +13,44 @@ sealed class TestSmokeServer : IDisposable
     readonly Func<HttpListenerRequest, (int Status, string Body)> handler;
 
     /// <summary>Initializes a new instance of the <see cref="TestSmokeServer"/> class.</summary>
-    /// <param name="port">The local port to listen on.</param>
     /// <param name="handler">The handler that answers one request with a status and a body.</param>
-    TestSmokeServer(int port, Func<HttpListenerRequest, (int Status, string Body)> handler)
+    TestSmokeServer(Func<HttpListenerRequest, (int Status, string Body)> handler)
     {
-        BaseUrl = $"http://127.0.0.1:{port}";
         this.handler = handler;
-        listener = new HttpListener();
-        listener.Prefixes.Add(BaseUrl + "/");
-        listener.Start();
+        HttpListener? bound = null;
+        var boundUrl = string.Empty;
+        HttpListenerException? failure = null;
+
+        for (var attempt = 0; attempt < 5 && bound is null; attempt++)
+        {
+            boundUrl = $"http://127.0.0.1:{FreePort()}";
+            var candidate = new HttpListener();
+            candidate.Prefixes.Add(boundUrl + "/");
+
+            try
+            {
+                candidate.Start();
+                bound = candidate;
+            }
+            catch (HttpListenerException exception)
+            {
+                failure = exception;
+
+                try
+                {
+                    candidate.Close();
+                }
+                catch (HttpListenerException)
+                {
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
+        }
+
+        listener = bound ?? throw failure!;
+        BaseUrl = boundUrl;
         worker = Task.Run(Loop);
     }
 
@@ -40,7 +69,7 @@ sealed class TestSmokeServer : IDisposable
     /// <param name="handler">The handler that answers one request with a status and a body.</param>
     /// <returns>The running server.</returns>
     public static TestSmokeServer Start(Func<HttpListenerRequest, (int Status, string Body)> handler) =>
-        new(FreePort(), handler);
+        new(handler);
 
     /// <summary>Stops the server and waits for its loop to end.</summary>
     public void Dispose()

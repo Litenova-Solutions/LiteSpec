@@ -63,6 +63,7 @@
 		rows,
 		expanded = $bindable(new SvelteSet<string>()),
 		entryFormats,
+		locale = undefined,
 		labels,
 		state = 'ready',
 		onDrill = undefined,
@@ -82,7 +83,9 @@
 		// The ids of the parents whose children show. Roots always show. Empty by default, so every parent starts closed.
 		expanded?: ReadonlySet<string> | undefined;
 		// The money and moment patterns of the entry point.
-		entryFormats: { money: MoneyPattern; moment: MomentPattern };
+		entryFormats: { money: MoneyPattern; moment: MomentPattern; locale?: string | undefined };
+		// Locale whose grouping and decimal separators a money amount carries. Without one, the entry formats locale or the English separators draw.
+		locale?: string | undefined;
 		labels: ReportTreeLabels;
 		// The frame is the same in every state; ready with no rows draws the empty text.
 		state?: ReportTreeState | undefined;
@@ -186,6 +189,7 @@
 		<Money
 			value={moneyOf(column, value)}
 			pattern={entryFormats.money}
+			locale={locale ?? entryFormats.locale}
 			emphasis={strong ? 'total' : 'default'}
 			labels={{ none: labels.noAmount }}
 		/>

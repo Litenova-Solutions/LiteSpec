@@ -23,6 +23,8 @@
 		money: MoneyPattern;
 		// The moment pattern of the entry point, which shows the instant of a date-time field. Defaults to a-time-with-the-zone-on-every-value.
 		moment?: MomentPattern | undefined;
+		// Locale whose grouping and decimal separators a money preview carries. Without one, the English separators draw.
+		locale?: string | undefined;
 	}
 
 	export interface FormFieldsMoneyParts {
@@ -119,6 +121,7 @@
 		moneyFromDraft,
 		moneyPartsOf,
 		moneyPreviewOf,
+		namesPartAsWord,
 		textValueOf,
 		toggledChoicesOf,
 		uploadRulesOf,
@@ -279,14 +282,6 @@
 		}));
 	}
 
-	// Whether a field label already names a money part as a whole word, such as "VAT Amount" naming the amount part.
-	// The part label then draws screen-reader only, so the input keeps its label without repeating the word under the legend.
-	function namesPartAsWord(labelText: string, part: string): boolean {
-		if (part.trim() === '') return false;
-		const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-		return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu').test(labelText);
-	}
-
 	// The header of each column is the form's own label for the column's path, such as expenses.amount.
 	function columnLabelsOf(key: string, columns: readonly LineItemColumn[]): Record<string, string> {
 		return Object.fromEntries(
@@ -327,7 +322,7 @@
 	{@const lineConfig = lineItems[key]}
 	{@const dateTime = dateTimes[key]}
 	{#if kind === 'money'}
-		{@const preview = moneyPreviewOf(values[key], entryFormats.money)}
+		{@const preview = moneyPreviewOf(values[key], entryFormats.money, entryFormats.locale)}
 		{@const amountLabelRedundant = namesPartAsWord(label, moneyParts.amount)}
 		<FieldSet data-invalid={invalid}>
 			<FieldLegend variant="label">{label}</FieldLegend>

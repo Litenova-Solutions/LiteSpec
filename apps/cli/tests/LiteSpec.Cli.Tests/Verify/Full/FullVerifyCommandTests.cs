@@ -150,6 +150,7 @@ public sealed class FullVerifyCommandTests
         {
             var result = RunFullInProcess(temp.Path, "--ui-url", "http://127.0.0.1:9");
 
+            Assert.Equal(1, CountOccurrences(result.Stderr, "route '/loans/{nonexistentRef}' was not audited"));
             Assert.Contains("was not audited", result.Stderr, StringComparison.Ordinal);
             var uiAudit = StageOf(ReportOf(temp.Path), "ui-audit");
             Assert.Contains("not audited", uiAudit["detail"]!.GetValue<string>(), StringComparison.Ordinal);
@@ -276,6 +277,25 @@ public sealed class FullVerifyCommandTests
     {
         var path = Path.Combine(root, ".litespec", "shelf-plan-note.md");
         File.WriteAllText(path, "# Shelf Plan Note\n\nThe [shelf plan](shelves/plan.md) places every copy.\n");
+    }
+
+    /// <summary>Counts the occurrences of one value in a text.</summary>
+    /// <param name="text">The text to search.</param>
+    /// <param name="value">The value to count.</param>
+    /// <returns>The occurrence count.</returns>
+    internal static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        var index = 0;
+        int found;
+
+        while ((found = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index = found + value.Length;
+        }
+
+        return count;
     }
 
     /// <summary>A node command line that runs the script, quoted for both the Windows shell and sh.</summary>

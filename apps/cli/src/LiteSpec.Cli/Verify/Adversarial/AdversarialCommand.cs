@@ -128,8 +128,9 @@ internal static class AdversarialCommand
         }
 
         var unknownAs = probes
-            .Where(probe => probe.As is { Length: > 0 } && !IsCastPerson(model, probe.As))
-            .Select(probe => probe.As!)
+            .SelectMany(probe => new[] { probe.As, probe.ProbeAs }.Concat(probe.Steps.Select(step => step.As)))
+            .Where(person => person is { Length: > 0 } && !IsCastPerson(model, person))
+            .Select(person => person!)
             .Distinct(StringComparer.Ordinal)
             .OrderBy(id => id, StringComparer.Ordinal)
             .ToList();

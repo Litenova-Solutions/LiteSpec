@@ -34,6 +34,7 @@
 	export interface ReportEntryFormats {
 		money: MoneyPattern;
 		moment: MomentPattern;
+		locale?: string | undefined;
 	}
 
 	export interface ReportPageLabels {
@@ -268,7 +269,7 @@
 		if (currency === null) return {};
 		return {
 			summaryValue: (row) => amountText(row[column.name]),
-			summaryFormat: (total) => formatMoney(total, currency, entryFormats.money)
+			summaryFormat: (total) => formatMoney(total, currency, entryFormats.money, entryFormats.locale)
 		};
 	}
 
@@ -407,6 +408,7 @@
 											expanded={tree.expanded}
 											totals={tree.totals}
 											{entryFormats}
+											locale={entryFormats.locale}
 											labels={tree.labels}
 										/>
 									{:else}

@@ -93,7 +93,7 @@ None.
 | `--out <dir>` | `ui-audit` in the working directory | The folder receiving the screenshots and `audit.json`. |
 | `--fail-on <mode>` | `blocking` | One of `blocking` or `none`: exit 1 on any finding, or always pass. |
 | `--browser <path>` | the installed browser | The browser executable to audit with. Without it, the audit uses the installed Chrome, then Edge, then Chromium. |
-| `--concurrency <count>` | min(processor count, 8) | Concurrent browser targets to audit in parallel, from 1 to 32. |
+| `--concurrency <count>` | half the processor count, between 4 and 16 | Concurrent browser targets to audit in parallel, from 1 to 32. The run spreads those targets across one browser process per two concurrent pages, between one and eight browser processes. |
 | `--help` | off | Prints the usage text and exits 0. |
 
 ## Exit Codes

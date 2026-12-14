@@ -471,15 +471,29 @@ export function moneyFromDraft(draft: MoneyDraft): Money | null {
  * The line a money field shows under its inputs: the value formatted in the entry point's money pattern.
  * @param value the value of the field.
  * @param pattern the money pattern of the entry point.
+ * @param locale the locale whose grouping and decimal separators the amount carries. Without one, the English separators draw.
  * @returns the formatted value, or undefined when the value holds no money or the amount is not decimal text.
  */
-export function moneyPreviewOf(value: FormValue | undefined, pattern: MoneyPattern): string | undefined {
+export function moneyPreviewOf(value: FormValue | undefined, pattern: MoneyPattern, locale?: string): string | undefined {
 	if (!isMoney(value)) return undefined;
 	try {
-		return formatMoney(value.amount, value.currency, pattern);
+		return formatMoney(value.amount, value.currency, pattern, locale);
 	} catch {
 		return undefined;
 	}
+}
+
+/**
+ * Whether a field label already names a money part as a whole word, such as "VAT Amount" naming the amount part.
+ * The part label then draws screen-reader only, so the input keeps its label without repeating the word under the legend.
+ * @param labelText the label of the field.
+ * @param part the name of the money part, such as Amount.
+ * @returns true when the part stands in the label apart from letters and digits, false when it is absent, sits inside a word, or is blank.
+ */
+export function namesPartAsWord(labelText: string, part: string): boolean {
+	if (part.trim() === '') return false;
+	const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu').test(labelText);
 }
 
 /**

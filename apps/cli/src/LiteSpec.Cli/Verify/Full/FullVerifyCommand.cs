@@ -359,7 +359,6 @@ namespace LiteSpec.Cli.Verify.Full
 
             var exit = RunSubcommand(
                 config.Root,
-                ["verify", "persistence-compat", "--root", config.Root],
                 () => PersistenceCompatCommand.Run(["--root", config.Root]),
                 json);
 
@@ -439,7 +438,6 @@ namespace LiteSpec.Cli.Verify.Full
             DeleteIfPresent(report);
             var exit = RunSubcommand(
                 config.Root,
-                ["verify", "--root", config.Root, "--base-url", baseUrl],
                 () => VerifyCommand.Run(["--root", config.Root, "--base-url", baseUrl]),
                 json);
 
@@ -479,7 +477,6 @@ namespace LiteSpec.Cli.Verify.Full
             DeleteIfPresent(report);
             var exit = RunSubcommand(
                 config.Root,
-                ["verify", "--adversarial", "--root", config.Root, "--base-url", baseUrl],
                 () => AdversarialCommand.Run(["--adversarial", "--root", config.Root, "--base-url", baseUrl]),
                 json);
 
@@ -537,17 +534,18 @@ namespace LiteSpec.Cli.Verify.Full
                 (routes, routeWarnings) = AuditRoutes.CollectWithWarnings(model.Records, model.Records, verifyValues);
             }
 
-            foreach (var warning in routeWarnings)
-            {
-                CliHost.Error.WriteLine($"warning: {warning}");
-            }
-
             var warningDetail = routeWarnings.Count == 0
                 ? string.Empty
                 : $" {routeWarnings.Count} parameterized {(routeWarnings.Count == 1 ? "route was" : "routes were")} not audited; see the warnings above.";
 
             if (routes.Count == 0 && config.Verify.Ui?.Routes is null)
             {
+                // The audit command prints these warnings when it runs, so print them here only on the path that skips it.
+                foreach (var warning in routeWarnings)
+                {
+                    CliHost.Error.WriteLine($"warning: {warning}");
+                }
+
                 return (FullVerifyReport.Skipped, 0, $"No browser routes exist.{warningDetail}");
             }
 
@@ -594,7 +592,6 @@ namespace LiteSpec.Cli.Verify.Full
 
             var exit = RunSubcommand(
                 config.Root,
-                ["ui", "audit", .. auditArgs],
                 () => AuditCommand.Run(auditArgs.ToArray(), verifyValues),
                 json);
 
@@ -649,16 +646,15 @@ namespace LiteSpec.Cli.Verify.Full
         }
         /// <summary>
         ///     Runs one stage subcommand. In JSON output the subcommand lines stay off standard
-        ///     output: the run goes through the dispatch with captured writers, so standard
-        ///     output holds the one JSON report this command prints. In text output the
-        ///     subcommand runs as itself and its lines stand.
+        ///     output: the delegate runs with captured writers, so standard output holds the one
+        ///     JSON report this command prints while preserving any pre-resolved values. In text
+        ///     output the subcommand runs as itself and its lines stand.
         /// </summary>
         /// <param name="root">The consumer root, the working directory of the captured run.</param>
-        /// <param name="entryArgs">The command line as the executable receives it, for the captured run.</param>
-        /// <param name="run">The subcommand body for the text run.</param>
+        /// <param name="run">The subcommand body.</param>
         /// <param name="captureOutput">Whether to capture the subcommand output.</param>
         /// <returns>The subcommand exit code.</returns>
-        private static int RunSubcommand(string root, string[] entryArgs, Func<int> run, bool captureOutput)
+        private static int RunSubcommand(string root, Func<int> run, bool captureOutput)
         {
             if (!captureOutput)
             {
@@ -673,7 +669,7 @@ namespace LiteSpec.Cli.Verify.Full
                 root,
                 new Dictionary<string, string>(StringComparer.Ordinal));
 
-            return CliHost.Run(captured, entryArgs);
+            return CliHost.Run(captured, run);
         }
 
         /// <summary>Resolves a <c>verify.ui</c> path against the consumer root when it is not already absolute.</summary>

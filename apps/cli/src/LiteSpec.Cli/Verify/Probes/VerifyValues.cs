@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -8,7 +9,7 @@ namespace LiteSpec.Cli.Verify.Probes;
 /// <summary>
 ///     The values a probe path or body names as {name}: the fixed <c>verify.values</c>, overlaid by the JSON object the
 ///     <c>verify.valuesFrom</c> command prints, such as the identities a fresh seed created. The command runs once per
-///     configuration, with the base address the probes run against in <c>LITESPEC_BASE_URL</c>.
+///     configuration and base address, with the base address the probes run against in <c>LITESPEC_BASE_URL</c>.
 /// </summary>
 /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
 internal static class VerifyValues
@@ -19,8 +20,8 @@ internal static class VerifyValues
     /// <summary>The longest time the values command may run.</summary>
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(5);
 
-    /// <summary>The resolved values, or the reason they could not be read, per configuration.</summary>
-    private static readonly ConditionalWeakTable<ConsumerConfig, Lazy<Resolved>> Cache = new();
+    /// <summary>The resolved values, or the reason they could not be read, per configuration and base address.</summary>
+    private static readonly ConditionalWeakTable<ConsumerConfig, ConcurrentDictionary<string, Lazy<Resolved>>> Cache = new();
 
     /// <summary>Returns the values of the configuration, running the values command on first use.</summary>
     /// <param name="config">The consumer configuration.</param>
@@ -29,9 +30,12 @@ internal static class VerifyValues
     /// <exception cref="ProbeUnreachableException">The values command failed or printed no JSON object.</exception>
     internal static IReadOnlyDictionary<string, string> Of(ConsumerConfig config, string baseUrl)
     {
-        var lazy = Cache.GetValue(
+        var byBaseUrl = Cache.GetValue(
             config,
-            key => new Lazy<Resolved>(() => Resolve(key, baseUrl), LazyThreadSafetyMode.ExecutionAndPublication));
+            static _ => new ConcurrentDictionary<string, Lazy<Resolved>>(StringComparer.Ordinal));
+        var lazy = byBaseUrl.GetOrAdd(
+            baseUrl,
+            url => new Lazy<Resolved>(() => Resolve(config, url), LazyThreadSafetyMode.ExecutionAndPublication));
         var resolved = lazy.Value;
 
         return resolved.Error is { } error ? throw new ProbeUnreachableException(error) : resolved.Values;

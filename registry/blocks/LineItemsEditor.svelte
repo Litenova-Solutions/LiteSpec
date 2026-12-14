@@ -185,10 +185,10 @@
 		if (balanceOfRows !== null) {
 			const state = balanceOfRows.balanced
 				? labels.balanced
-				: labels.outOfBalance(formatMoney(balanceOfRows.difference, currency, 'code-and-decimals-with-the-column-totals-at-the-foot'));
-			announced = `${labels.debit} ${formatMoney(balanceOfRows.debit, currency, 'code-and-decimals-with-the-column-totals-at-the-foot')}, ${labels.credit} ${formatMoney(balanceOfRows.credit, currency, 'code-and-decimals-with-the-column-totals-at-the-foot')}, ${state}`;
+				: labels.outOfBalance(formatMoney(balanceOfRows.difference, currency, 'code-and-decimals-with-the-column-totals-at-the-foot', locale));
+			announced = `${labels.debit} ${formatMoney(balanceOfRows.debit, currency, 'code-and-decimals-with-the-column-totals-at-the-foot', locale)}, ${labels.credit} ${formatMoney(balanceOfRows.credit, currency, 'code-and-decimals-with-the-column-totals-at-the-foot', locale)}, ${state}`;
 		} else if (total !== null && totalName !== undefined) {
-			announced = `${labels.total} ${formatMoney(total.total, currency, 'code-and-decimals-with-the-column-totals-at-the-foot')}`;
+			announced = `${labels.total} ${formatMoney(total.total, currency, 'code-and-decimals-with-the-column-totals-at-the-foot', locale)}`;
 		}
 	}
 
@@ -381,25 +381,25 @@
 		<dl class="grid gap-tight">
 			<div class="flex justify-between gap-tight">
 				<dt class="text-muted-foreground">{labels.debit}</dt>
-				<dd><Money value={footerMoney(balanceOfRows.debit)} pattern={moneyPattern} labels={{ none: labels.none }} /></dd>
+				<dd><Money value={footerMoney(balanceOfRows.debit)} pattern={moneyPattern} {locale} labels={{ none: labels.none }} /></dd>
 			</div>
 			<div class="flex justify-between gap-tight">
 				<dt class="text-muted-foreground">{labels.credit}</dt>
-				<dd><Money value={footerMoney(balanceOfRows.credit)} pattern={moneyPattern} labels={{ none: labels.none }} /></dd>
+				<dd><Money value={footerMoney(balanceOfRows.credit)} pattern={moneyPattern} {locale} labels={{ none: labels.none }} /></dd>
 			</div>
 			<div class="flex justify-between gap-tight font-medium">
 				<dt>{labels.difference}</dt>
 				<dd class={cn('text-end', balanceOfRows.balanced ? 'text-foreground' : 'text-destructive')}>
 					{balanceOfRows.balanced
 						? labels.balanced
-						: labels.outOfBalance(formatMoney(balanceOfRows.difference, currency, moneyPattern))}
+						: labels.outOfBalance(formatMoney(balanceOfRows.difference, currency, moneyPattern, locale))}
 				</dd>
 			</div>
 		</dl>
 	{:else if total !== null}
 		<div class="flex items-baseline justify-between gap-tight">
 			<span class="font-medium">{labels.total}</span>
-			<Money value={footerMoney(total.total)} pattern={moneyPattern} emphasis="total" labels={{ none: labels.none }} />
+			<Money value={footerMoney(total.total)} pattern={moneyPattern} {locale} emphasis="total" labels={{ none: labels.none }} />
 		</div>
 	{/if}
 	{#if total !== null && total.skipped > 0}

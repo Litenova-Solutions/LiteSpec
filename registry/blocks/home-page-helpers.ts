@@ -8,6 +8,7 @@ import { formatDay, formatMoment, formatMoney, type MomentPattern, type MoneyPat
 export interface HomeFigureFormats {
 	money: MoneyPattern;
 	moment: MomentPattern;
+	locale?: string | undefined;
 }
 
 /**
@@ -24,7 +25,7 @@ export function homeFigureText(
 	formats: HomeFigureFormats,
 ): string | undefined {
 	if (value === null) return undefined;
-	if (typeof value === 'object') return formatMoney(value.amount, value.currency, formats.money);
+	if (typeof value === 'object') return formatMoney(value.amount, value.currency, formats.money, formats.locale);
 	if (typeof value === 'string' && kind === 'date-time') return formatMoment(value, formats.moment);
 	if (typeof value === 'string' && kind === 'date') return formatDay(value);
 	return String(value);

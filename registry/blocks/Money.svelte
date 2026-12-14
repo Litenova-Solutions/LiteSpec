@@ -13,6 +13,7 @@
 	let {
 		value,
 		pattern,
+		locale = undefined,
 		emphasis = 'default',
 		align = 'end',
 		labels,
@@ -22,6 +23,8 @@
 		value: Money | null;
 		// The entry point's money pattern. It decides the code, the decimals and the sign.
 		pattern: MoneyPattern;
+		// Locale whose grouping and decimal separators the amount carries. Without one, the English separators draw.
+		locale?: string | undefined;
 		// Total draws the amount in a semibold weight, for the foot of a column or a summary.
 		emphasis?: 'default' | 'total' | undefined;
 		// Inline alignment of the amount. Defaults to the end edge.
@@ -30,7 +33,7 @@
 		class?: string | undefined;
 	} = $props();
 
-	const text = $derived(value === null ? '' : formatMoney(value.amount, value.currency, pattern));
+	const text = $derived(value === null ? '' : formatMoney(value.amount, value.currency, pattern, locale));
 	const tone = $derived(value === null ? 'neutral' : moneyToneOf(value.amount, pattern));
 </script>
 

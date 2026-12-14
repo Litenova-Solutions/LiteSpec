@@ -33,6 +33,28 @@ internal static class AdversarialRunner
         IReadOnlyList<ProbeCase> probes,
         IReadOnlySet<string> raceOwners)
     {
+        IReadOnlyDictionary<string, string> values;
+
+        try
+        {
+            // The values command runs once for the whole run. Read it before the
+            // first probe so its failure is one finding that names
+            // verify.valuesFrom, not one failure repeated per probe or matrix.
+            values = VerifyValues.Of(config, baseUrl);
+        }
+        catch (ProbeUnreachableException exception)
+        {
+            return
+            [
+                new Finding(
+                    "probe-unreachable",
+                    $"{ShortReason(exception.Message)}: every probe is unreachable and no request is sent.",
+                    ConsumerRoot.ProjectFile(config.Root),
+                    1,
+                    null),
+            ];
+        }
+
         // Consecutive read probes run in parallel; each mutating probe runs alone in declared
         // order, so its race matrix never overlaps another mutating probe. Findings land in
         // per-probe slots and reassemble in exact probe order.
@@ -66,12 +88,12 @@ internal static class AdversarialRunner
             Parallel.ForEach(
                 parallelIndices,
                 options,
-                slot => slots[slot] = RunProbe(config, baseUrl, probes[slot], raceOwners, cache, failedPersons));
+                slot => slots[slot] = RunProbe(config, baseUrl, values, probes[slot], raceOwners, cache, failedPersons));
         }
 
         foreach (var slot in serialIndices)
         {
-            slots[slot] = RunProbe(config, baseUrl, probes[slot], raceOwners, cache, failedPersons);
+            slots[slot] = RunProbe(config, baseUrl, values, probes[slot], raceOwners, cache, failedPersons);
         }
 
         var findings = new List<Finding>();
@@ -87,6 +109,7 @@ internal static class AdversarialRunner
     /// <summary>Runs the three matrices of one probe, in access, race, then input order.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
+    /// <param name="values">The fixed values a path or body names as {name}.</param>
     /// <param name="probe">The probe to replay.</param>
     /// <param name="raceOwners">The use-case ids whose command carries key or state idempotency.</param>
     /// <param name="cache">The sign-in snapshots shared by the access and input matrices of this run.</param>
@@ -95,6 +118,7 @@ internal static class AdversarialRunner
     private static List<Finding> RunProbe(
         ConsumerConfig config,
         string baseUrl,
+        IReadOnlyDictionary<string, string> values,
         ProbeCase probe,
         IReadOnlySet<string> raceOwners,
         ProbeSignInCache cache,
@@ -102,22 +126,22 @@ internal static class AdversarialRunner
     {
         if (probe.Steps.Count > 1)
         {
-            return RunMultiStepProbe(config, baseUrl, probe, raceOwners, cache, failedPersons);
+            return RunMultiStepProbe(config, baseUrl, values, probe, raceOwners, cache, failedPersons);
         }
 
         var findings = new List<Finding>();
 
-        if (!RunAccess(config, baseUrl, cache, failedPersons, findings, probe))
+        if (!RunAccess(config, baseUrl, values, cache, failedPersons, findings, probe))
         {
             return findings;
         }
 
-        if (!RunRace(config, baseUrl, failedPersons, findings, probe, raceOwners))
+        if (!RunRace(config, baseUrl, values, failedPersons, findings, probe, raceOwners))
         {
             return findings;
         }
 
-        RunInput(config, baseUrl, cache, failedPersons, findings, probe);
+        RunInput(config, baseUrl, values, cache, failedPersons, findings, probe);
 
         return findings;
     }
@@ -125,6 +149,7 @@ internal static class AdversarialRunner
     /// <summary>Runs the three matrices of one multi-step probe: each replay runs the setup steps cleanly, then applies its matrix to the final step with the saved values.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
+    /// <param name="values">The fixed values a path or body names as {name}.</param>
     /// <param name="probe">The multi-step probe to replay.</param>
     /// <param name="raceOwners">The use-case ids whose command carries key or state idempotency.</param>
     /// <param name="cache">The sign-in snapshots shared by the replays of this run.</param>
@@ -133,6 +158,7 @@ internal static class AdversarialRunner
     private static List<Finding> RunMultiStepProbe(
         ConsumerConfig config,
         string baseUrl,
+        IReadOnlyDictionary<string, string> values,
         ProbeCase probe,
         IReadOnlySet<string> raceOwners,
         ProbeSignInCache cache,
@@ -140,17 +166,17 @@ internal static class AdversarialRunner
     {
         var findings = new List<Finding>();
 
-        if (!RunMultiAccess(config, baseUrl, cache, failedPersons, findings, probe))
+        if (!RunMultiAccess(config, baseUrl, values, cache, failedPersons, findings, probe))
         {
             return findings;
         }
 
-        if (!RunMultiRace(config, baseUrl, failedPersons, findings, probe, raceOwners, cache))
+        if (!RunMultiRace(config, baseUrl, values, failedPersons, findings, probe, raceOwners, cache))
         {
             return findings;
         }
 
-        RunMultiInput(config, baseUrl, cache, failedPersons, findings, probe);
+        RunMultiInput(config, baseUrl, values, cache, failedPersons, findings, probe);
 
         return findings;
     }
@@ -158,6 +184,7 @@ internal static class AdversarialRunner
     /// <summary>Replays the setup steps of one multi-step probe on one session per step caller, capturing the saved values.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
+    /// <param name="verifyValues">The fixed values a path or body names as {name}.</param>
     /// <param name="cache">The sign-in snapshots shared by this run.</param>
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
     /// <param name="findings">The findings of this probe so far.</param>
@@ -167,6 +194,7 @@ internal static class AdversarialRunner
     private static Dictionary<string, string>? ReplaySetup(
         ConsumerConfig config,
         string baseUrl,
+        IReadOnlyDictionary<string, string> verifyValues,
         ProbeSignInCache cache,
         ConcurrentDictionary<string, string> failedPersons,
         List<Finding> findings,
@@ -174,17 +202,7 @@ internal static class AdversarialRunner
         out Dictionary<string, ProbeSession> sessions)
     {
         sessions = new Dictionary<string, ProbeSession>(StringComparer.Ordinal);
-        Dictionary<string, string> values;
-
-        try
-        {
-            values = new Dictionary<string, string>(VerifyValues.Of(config, baseUrl), StringComparer.Ordinal);
-        }
-        catch (ProbeUnreachableException exception)
-        {
-            findings.Add(Unreachable(probe, exception));
-            return null;
-        }
+        var merged = new Dictionary<string, string>(verifyValues, StringComparer.Ordinal);
 
         for (var index = 0; index < probe.Steps.Count - 1; index++)
         {
@@ -194,7 +212,7 @@ internal static class AdversarialRunner
 
             if (!sessions.TryGetValue(key, out var session))
             {
-                if (SessionFor(config, baseUrl, cache, failedPersons, findings, probe, step.As) is not { } signedIn)
+                if (SessionFor(config, baseUrl, verifyValues, cache, failedPersons, findings, probe, step.As) is not { } signedIn)
                 {
                     return null;
                 }
@@ -203,7 +221,7 @@ internal static class AdversarialRunner
                 sessions[key] = session;
             }
 
-            var request = ResolvedProbeRequest.From(step, values, ShortNameOf(step.As));
+            var request = ResolvedProbeRequest.From(step, merged, ShortNameOf(step.As));
 
             int status;
             string body;
@@ -245,11 +263,11 @@ internal static class AdversarialRunner
 
             foreach (var (name, value) in extracted)
             {
-                values[name] = value;
+                merged[name] = value;
             }
         }
 
-        return values;
+        return merged;
     }
 
     /// <summary>Disposes every setup session of one replay.</summary>
@@ -265,6 +283,7 @@ internal static class AdversarialRunner
     /// <summary>Replays the final step of one multi-step probe with no session when it names a caller and expects success.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
+    /// <param name="verifyValues">The fixed values a path or body names as {name}.</param>
     /// <param name="cache">The sign-in snapshots shared by this run.</param>
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
     /// <param name="findings">The findings of this probe so far.</param>
@@ -273,6 +292,7 @@ internal static class AdversarialRunner
     private static bool RunMultiAccess(
         ConsumerConfig config,
         string baseUrl,
+        IReadOnlyDictionary<string, string> verifyValues,
         ProbeSignInCache cache,
         ConcurrentDictionary<string, string> failedPersons,
         List<Finding> findings,
@@ -285,7 +305,7 @@ internal static class AdversarialRunner
             return true;
         }
 
-        var values = ReplaySetup(config, baseUrl, cache, failedPersons, findings, probe, out var sessions);
+        var values = ReplaySetup(config, baseUrl, verifyValues, cache, failedPersons, findings, probe, out var sessions);
 
         try
         {
@@ -294,7 +314,7 @@ internal static class AdversarialRunner
                 return false;
             }
 
-            if (SessionFor(config, baseUrl, cache, failedPersons, findings, probe, null) is not { } anonymous)
+            if (SessionFor(config, baseUrl, verifyValues, cache, failedPersons, findings, probe, null) is not { } anonymous)
             {
                 return true;
             }
@@ -337,6 +357,7 @@ internal static class AdversarialRunner
     /// <summary>Sends the final step of one multi-step probe five times at once when its command carries idempotency.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
+    /// <param name="verifyValues">The fixed values a path or body names as {name}.</param>
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
     /// <param name="findings">The findings of this probe so far.</param>
     /// <param name="probe">The multi-step probe to replay.</param>
@@ -346,6 +367,7 @@ internal static class AdversarialRunner
     private static bool RunMultiRace(
         ConsumerConfig config,
         string baseUrl,
+        IReadOnlyDictionary<string, string> verifyValues,
         ConcurrentDictionary<string, string> failedPersons,
         List<Finding> findings,
         ProbeCase probe,
@@ -362,7 +384,7 @@ internal static class AdversarialRunner
             return true;
         }
 
-        var values = ReplaySetup(config, baseUrl, cache, failedPersons, findings, probe, out var sessions);
+        var values = ReplaySetup(config, baseUrl, verifyValues, cache, failedPersons, findings, probe, out var sessions);
 
         try
         {
@@ -374,7 +396,7 @@ internal static class AdversarialRunner
             var reuseSetup = sessions.TryGetValue(final.As ?? string.Empty, out var setupSession);
             var session = reuseSetup
                 ? setupSession!
-                : FreshSession(config, baseUrl, failedPersons, findings, probe, final.As);
+                : FreshSession(config, baseUrl, verifyValues, failedPersons, findings, probe, final.As);
 
             if (session is null)
             {
@@ -458,6 +480,7 @@ internal static class AdversarialRunner
     /// <summary>Replays the final step of one multi-step probe with each input variant when its body is a JSON object.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
+    /// <param name="verifyValues">The fixed values a path or body names as {name}.</param>
     /// <param name="cache">The sign-in snapshots shared by this run.</param>
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
     /// <param name="findings">The findings of this probe so far.</param>
@@ -465,6 +488,7 @@ internal static class AdversarialRunner
     private static void RunMultiInput(
         ConsumerConfig config,
         string baseUrl,
+        IReadOnlyDictionary<string, string> verifyValues,
         ProbeSignInCache cache,
         ConcurrentDictionary<string, string> failedPersons,
         List<Finding> findings,
@@ -484,7 +508,7 @@ internal static class AdversarialRunner
         var variantCount = 0;
 
         {
-            var values = ReplaySetup(config, baseUrl, cache, failedPersons, findings, probe, out var sessions);
+            var values = ReplaySetup(config, baseUrl, verifyValues, cache, failedPersons, findings, probe, out var sessions);
 
             try
             {
@@ -508,7 +532,7 @@ internal static class AdversarialRunner
                 }
 
                 firstFindings = [];
-                SendMultiInputVariant(config, baseUrl, cache, failedPersons, firstFindings, probe, final, values, sessions, variants[0]);
+                SendMultiInputVariant(config, baseUrl, verifyValues, cache, failedPersons, firstFindings, probe, final, values, sessions, variants[0]);
             }
             finally
             {
@@ -544,7 +568,7 @@ internal static class AdversarialRunner
             }
 
             var local = slotFindings[variantIndex - 1];
-            var values = ReplaySetup(config, baseUrl, cache, failedPersons, local, probe, out var sessions);
+            var values = ReplaySetup(config, baseUrl, verifyValues, cache, failedPersons, local, probe, out var sessions);
 
             try
             {
@@ -567,7 +591,7 @@ internal static class AdversarialRunner
                     return;
                 }
 
-                if (!SendMultiInputVariant(config, baseUrl, cache, failedPersons, local, probe, final, values, sessions, variants[variantIndex]))
+                if (!SendMultiInputVariant(config, baseUrl, verifyValues, cache, failedPersons, local, probe, final, values, sessions, variants[variantIndex]))
                 {
                     Interlocked.Exchange(ref stopped, 1);
                 }
@@ -587,6 +611,7 @@ internal static class AdversarialRunner
     /// <summary>Sends one resolved adversarial input variant for a multi-step probe's final step.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
+    /// <param name="verifyValues">The fixed values a path or body names as {name}.</param>
     /// <param name="cache">The sign-in snapshots shared by this run.</param>
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
     /// <param name="findings">The list receiving any finding raised by this variant.</param>
@@ -599,6 +624,7 @@ internal static class AdversarialRunner
     private static bool SendMultiInputVariant(
         ConsumerConfig config,
         string baseUrl,
+        IReadOnlyDictionary<string, string> verifyValues,
         ProbeSignInCache cache,
         ConcurrentDictionary<string, string> failedPersons,
         List<Finding> findings,
@@ -612,7 +638,7 @@ internal static class AdversarialRunner
         var reuseSetup = sessions.TryGetValue(final.As ?? string.Empty, out var setupSession);
         var session = reuseSetup
             ? setupSession!
-            : SessionFor(config, baseUrl, cache, failedPersons, findings, probe, final.As);
+            : SessionFor(config, baseUrl, verifyValues, cache, failedPersons, findings, probe, final.As);
 
         if (session is null)
         {
@@ -682,6 +708,7 @@ internal static class AdversarialRunner
     /// <summary>Replays one probe with no session when it names a caller and expects success.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
+    /// <param name="verifyValues">The fixed values a path or body names as {name}.</param>
     /// <param name="cache">The sign-in snapshots shared by this run.</param>
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
     /// <param name="findings">The findings of this probe so far.</param>
@@ -690,6 +717,7 @@ internal static class AdversarialRunner
     private static bool RunAccess(
         ConsumerConfig config,
         string baseUrl,
+        IReadOnlyDictionary<string, string> verifyValues,
         ProbeSignInCache cache,
         ConcurrentDictionary<string, string> failedPersons,
         List<Finding> findings,
@@ -700,14 +728,14 @@ internal static class AdversarialRunner
             return true;
         }
 
-        if (SessionFor(config, baseUrl, cache, failedPersons, findings, probe, null) is not { } anonymous)
+        if (SessionFor(config, baseUrl, verifyValues, cache, failedPersons, findings, probe, null) is not { } anonymous)
         {
             return true;
         }
 
         using (anonymous)
         {
-            var request = ResolvedProbeRequest.From(probe, VerifyValues.Of(config, baseUrl), ShortNameOf(person));
+            var request = ResolvedProbeRequest.From(probe, verifyValues, ShortNameOf(person));
 
             int status;
 
@@ -738,6 +766,7 @@ internal static class AdversarialRunner
     /// <summary>Sends one probe of a keyed or stateful command five times at once.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
+    /// <param name="verifyValues">The fixed values a path or body names as {name}.</param>
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
     /// <param name="findings">The findings of this probe so far.</param>
     /// <param name="probe">The probe to replay.</param>
@@ -746,6 +775,7 @@ internal static class AdversarialRunner
     private static bool RunRace(
         ConsumerConfig config,
         string baseUrl,
+        IReadOnlyDictionary<string, string> verifyValues,
         ConcurrentDictionary<string, string> failedPersons,
         List<Finding> findings,
         ProbeCase probe,
@@ -762,14 +792,14 @@ internal static class AdversarialRunner
 
         // The race matrix signs in fresh and shares that one session across its five repeats. The caller runs
         // mutating probes one at a time, so this matrix never overlaps another mutating probe.
-        if (FreshSession(config, baseUrl, failedPersons, findings, probe, probe.As) is not { } session)
+        if (FreshSession(config, baseUrl, verifyValues, failedPersons, findings, probe, probe.As) is not { } session)
         {
             return true;
         }
 
         using (session)
         {
-            var request = ResolvedProbeRequest.From(probe, VerifyValues.Of(config, baseUrl), ShortNameOf(probe.As));
+            var request = ResolvedProbeRequest.From(probe, verifyValues, ShortNameOf(probe.As));
             var outcomes = new (bool Reached, int Status, string Body)[RaceRepeatCount];
 
             Parallel.For(0, RaceRepeatCount, index =>
@@ -832,6 +862,7 @@ internal static class AdversarialRunner
     /// <summary>Replays one probe with each input variant when its body is a JSON object.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
+    /// <param name="verifyValues">The fixed values a path or body names as {name}.</param>
     /// <param name="cache">The sign-in snapshots shared by this run.</param>
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
     /// <param name="findings">The findings of this probe so far.</param>
@@ -839,6 +870,7 @@ internal static class AdversarialRunner
     private static void RunInput(
         ConsumerConfig config,
         string baseUrl,
+        IReadOnlyDictionary<string, string> verifyValues,
         ProbeSignInCache cache,
         ConcurrentDictionary<string, string> failedPersons,
         List<Finding> findings,
@@ -849,7 +881,7 @@ internal static class AdversarialRunner
             return;
         }
 
-        if (ResolvedProbeRequest.ResolveBody(probe.Body, VerifyValues.Of(config, baseUrl), ShortNameOf(probe.As)) is not { } resolved
+        if (ResolvedProbeRequest.ResolveBody(probe.Body, verifyValues, ShortNameOf(probe.As)) is not { } resolved
             || JsonNode.Parse(resolved) is not { } body)
         {
             return;
@@ -862,7 +894,7 @@ internal static class AdversarialRunner
             return;
         }
 
-        var template = ResolvedProbeRequest.From(probe, VerifyValues.Of(config, baseUrl), ShortNameOf(probe.As));
+        var template = ResolvedProbeRequest.From(probe, verifyValues, ShortNameOf(probe.As));
 
         // Each variant sends on a fresh session seeded from the cached sign-in, so a cookie one
         // variant's answer sets never reaches the next variant, and the person signs in once.
@@ -887,7 +919,7 @@ internal static class AdversarialRunner
             var (label, bodyJson) = variants[variantIndex];
             var local = variantFindings[variantIndex];
 
-            if (SessionFor(config, baseUrl, cache, failedPersons, local, probe, probe.As) is not { } session)
+            if (SessionFor(config, baseUrl, verifyValues, cache, failedPersons, local, probe, probe.As) is not { } session)
             {
                 Interlocked.Exchange(ref stopped, 1);
                 return;
@@ -938,6 +970,7 @@ internal static class AdversarialRunner
     /// <summary>Gets a fresh session seeded from the cached sign-in snapshot of one cast person.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
+    /// <param name="verifyValues">The fixed values a path or body names as {name}.</param>
     /// <param name="cache">The sign-in snapshots shared by this run.</param>
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
     /// <param name="findings">The findings of this probe so far.</param>
@@ -947,6 +980,7 @@ internal static class AdversarialRunner
     private static ProbeSession? SessionFor(
         ConsumerConfig config,
         string baseUrl,
+        IReadOnlyDictionary<string, string> verifyValues,
         ProbeSignInCache cache,
         ConcurrentDictionary<string, string> failedPersons,
         List<Finding> findings,
@@ -963,7 +997,7 @@ internal static class AdversarialRunner
 
         try
         {
-            return cache.SignInCached(person, baseUrl, config.Verify.SignIn, VerifyValues.Of(config, baseUrl), config.Verify.Headers);
+            return cache.SignInCached(person, baseUrl, config.Verify.SignIn, verifyValues, config.Verify.Headers);
         }
         catch (ProbeUnreachableException exception)
         {
@@ -976,6 +1010,7 @@ internal static class AdversarialRunner
     /// <summary>Signs one cast person in fresh, for a race matrix that must not reuse a cached sign-in.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
+    /// <param name="verifyValues">The fixed values a path or body names as {name}.</param>
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
     /// <param name="findings">The findings of this probe so far.</param>
     /// <param name="probe">The probe that needs the session.</param>
@@ -984,6 +1019,7 @@ internal static class AdversarialRunner
     private static ProbeSession? FreshSession(
         ConsumerConfig config,
         string baseUrl,
+        IReadOnlyDictionary<string, string> verifyValues,
         ConcurrentDictionary<string, string> failedPersons,
         List<Finding> findings,
         ProbeCase probe,
@@ -999,7 +1035,7 @@ internal static class AdversarialRunner
 
         try
         {
-            return ProbeSession.SignIn(person, baseUrl, config.Verify.SignIn, VerifyValues.Of(config, baseUrl), config.Verify.Headers);
+            return ProbeSession.SignIn(person, baseUrl, config.Verify.SignIn, verifyValues, config.Verify.Headers);
         }
         catch (ProbeUnreachableException exception)
         {

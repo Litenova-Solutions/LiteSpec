@@ -87,7 +87,7 @@
 		labels: ReconciliationMatcherLabels;
 		// The entry point's money pattern, which every amount draws by.
 		moneyPattern: MoneyPattern;
-		// The locale of the dates. Defaults to en-GB.
+		// The locale of the dates and the money separators. Defaults to en-GB.
 		locale?: string | undefined;
 		// The state of the matcher. The frame keeps its height in every state.
 		state?: 'ready' | 'loading' | 'empty' | 'error' | undefined;
@@ -122,7 +122,7 @@
 		if (selectedEntries.some((entry) => entry.currency !== line.currency)) return labels.matchMixedCurrency;
 		if (!canSplit(line, selectedEntries)) {
 			const difference = differenceOf([line], selectedEntries);
-			return labels.matchBlocked(formatMoney(difference, line.currency, moneyPattern));
+			return labels.matchBlocked(formatMoney(difference, line.currency, moneyPattern, locale));
 		}
 		return null;
 	});
@@ -205,7 +205,7 @@
 </script>
 
 {#snippet amount(value: { amount: string; currency: string })}
-	<Money value={{ amount: value.amount, currency: value.currency }} pattern={moneyPattern} labels={{ none: labels.none }} />
+	<Money value={{ amount: value.amount, currency: value.currency }} pattern={moneyPattern} {locale} labels={{ none: labels.none }} />
 {/snippet}
 
 <div role="group" aria-label={labels.caption} class={cn('@container grid gap-4', className)}>

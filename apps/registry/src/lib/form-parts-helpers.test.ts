@@ -10,6 +10,7 @@ import {
 	moneyFromDraft,
 	moneyPartsOf,
 	moneyPreviewOf,
+	namesPartAsWord,
 	textValueOf,
 	toggledChoicesOf,
 	type FormField
@@ -116,6 +117,24 @@ describe('moneyPreviewOf', () => {
 		expect(moneyPreviewOf('12.50', 'code-and-the-currency-s-own-decimals')).toBeUndefined();
 		expect(moneyPreviewOf(null, 'code-and-the-currency-s-own-decimals')).toBeUndefined();
 		expect(moneyPreviewOf({ amount: '12.345', currency: 'EUR' }, 'code-and-the-currency-s-own-decimals')).toBeUndefined();
+	});
+
+	it('formats in the given locale, and with the English separators when no locale is given', () => {
+		expect(moneyPreviewOf({ amount: '1250.00', currency: 'EUR' }, 'code-and-the-currency-s-own-decimals', 'nl-NL')).toBe('EUR 1.250,00');
+		expect(moneyPreviewOf({ amount: '1250.00', currency: 'EUR' }, 'code-and-the-currency-s-own-decimals')).toBe('EUR 1,250.00');
+	});
+});
+
+describe('namesPartAsWord', () => {
+	it('matches a part that is the whole label, a word in the label, or a word before punctuation', () => {
+		expect(namesPartAsWord('Amount', 'Amount')).toBe(true);
+		expect(namesPartAsWord('Total amount', 'Amount')).toBe(true);
+		expect(namesPartAsWord('Line Amount (EUR)', 'Amount')).toBe(true);
+	});
+
+	it('does not match a label that names no such part, or the part inside a longer word', () => {
+		expect(namesPartAsWord('Net', 'Amount')).toBe(false);
+		expect(namesPartAsWord('Paramount', 'Amount')).toBe(false);
 	});
 });
 

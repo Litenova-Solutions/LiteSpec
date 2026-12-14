@@ -46,6 +46,7 @@ internal sealed record ProbeCase(
     /// <param name="Refusal">The expected problem code of the final step, or null for none.</param>
     /// <param name="Fields">The field checks of the final step, in declaration order.</param>
     /// <param name="Steps">Every step of the probe in run order.</param>
+    /// <param name="ProbeAs">The cast person id the probe itself declares beside the steps, or null when it declares none.</param>
     public ProbeCase(
         string ScenarioId,
         string OwnerId,
@@ -58,13 +59,18 @@ internal sealed record ProbeCase(
         int Status,
         string? Refusal,
         IReadOnlyList<ProbeFieldCheck> Fields,
-        IReadOnlyList<ProbeStep> Steps)
+        IReadOnlyList<ProbeStep> Steps,
+        string? ProbeAs = null)
         : this(ScenarioId, OwnerId, File, Line, As, Method, Path, Body, Status, Refusal, Fields)
     {
         this.Steps = Steps;
+        this.ProbeAs = ProbeAs;
     }
 
     /// <summary>Gets the steps of the probe in run order: the one step built from the flat fields, or the declared steps.</summary>
     public IReadOnlyList<ProbeStep> Steps { get; } =
         [new ProbeStep(As, Method, Path, Body, Status, Refusal, Fields, new Dictionary<string, string>(StringComparer.Ordinal))];
+
+    /// <summary>Gets the cast person id the probe itself declares beside the steps, or null when it declares none. A step without its own as inherits this person; a step with its own as leaves this declaration standing on its own for validation.</summary>
+    public string? ProbeAs { get; }
 }

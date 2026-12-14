@@ -396,11 +396,48 @@ static class AuditBrowser
                     await SetCookiesAsync(cdp, sessionId, storage.Cookies).ConfigureAwait(false);
                 }
 
-                await NavigateAndSettleAsync(cdp, sessionId, url).ConfigureAwait(false);
+                string? localStorageScriptId = null;
 
                 if (storage is not null)
                 {
-                    await SeedLocalStorageAsync(cdp, sessionId, storage, url).ConfigureAwait(false);
+                    var initSource = BuildLocalStorageInitScript(storage, url);
+
+                    if (initSource is not null)
+                    {
+                        var added = await cdp.SendAsync(
+                            "Page.addScriptToEvaluateOnNewDocument",
+                            new JsonObject { ["source"] = initSource },
+                            sessionId,
+                            CommandTimeout,
+                            CancellationToken.None).ConfigureAwait(false);
+                        localStorageScriptId = added["identifier"] is JsonValue identifierValue && identifierValue.TryGetValue<string>(out var identifier) && identifier.Length > 0
+                            ? identifier
+                            : null;
+                    }
+                }
+
+                try
+                {
+                    await NavigateAndSettleAsync(cdp, sessionId, url).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (localStorageScriptId is not null)
+                    {
+                        try
+                        {
+                            await cdp.SendAsync(
+                                "Page.removeScriptToEvaluateOnNewDocument",
+                                new JsonObject { ["identifier"] = localStorageScriptId },
+                                sessionId,
+                                CommandTimeout,
+                                CancellationToken.None).ConfigureAwait(false);
+                        }
+                        catch (Exception exception) when (exception is InvalidOperationException or TimeoutException or TaskCanceledException or OperationCanceledException or WebSocketException or ObjectDisposedException or IOException)
+                        {
+                            // Target may already have closed.
+                        }
+                    }
                 }
 
                 string? expectedLang = null;
@@ -995,7 +1032,7 @@ static class AuditBrowser
             cdp.Received -= onLoad;
         }
 
-        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(3);
+        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(8);
         IReadOnlyList<string> drawn = [];
 
         while (true)
@@ -1466,34 +1503,34 @@ static class AuditBrowser
         }
     }
 
-    /// <summary>Seeds this target's local storage for the navigated origin, then reloads the page.</summary>
-    /// <param name="cdp">The connected protocol client.</param>
-    /// <param name="sessionId">The target session.</param>
+    /// <summary>Builds the document-init script that seeds local storage for the navigated origin before page scripts run, or null when the storage state holds no entries for that origin.</summary>
     /// <param name="storage">The storage state.</param>
     /// <param name="url">The navigated address.</param>
-    /// <returns>A task that completes when the origin is seeded on this target.</returns>
-    static async Task SeedLocalStorageAsync(AuditCdp cdp, string sessionId, AuditStorage.State storage, string url)
+    /// <returns>The init script source, or null when nothing seeds.</returns>
+    static string? BuildLocalStorageInitScript(AuditStorage.State storage, string url)
     {
         if (storage.Origins.Count == 0)
         {
-            return;
+            return null;
         }
 
         var origin = OriginOf(url);
 
         if (origin is null)
         {
-            return;
+            return null;
         }
 
         var match = storage.Origins.FirstOrDefault(candidate => string.Equals(candidate.Url, origin, StringComparison.OrdinalIgnoreCase));
 
         if (match is null || match.Entries.Count == 0)
         {
-            return;
+            return null;
         }
 
-        var setter = new StringBuilder("(() => {");
+        var setter = new StringBuilder("if (window === window.top && window.location.origin === ");
+        setter.Append(JsonValue.Create(origin)!.ToJsonString());
+        setter.Append(") { try {");
 
         foreach (var entry in match.Entries)
         {
@@ -1504,9 +1541,8 @@ static class AuditBrowser
             setter.Append(");");
         }
 
-        setter.Append("})()");
-        await cdp.SendAsync("Runtime.evaluate", new JsonObject { ["expression"] = setter.ToString(), ["returnByValue"] = true }, sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
-        await NavigateAndSettleAsync(cdp, sessionId, url).ConfigureAwait(false);
+        setter.Append("} catch {} }");
+        return setter.ToString();
     }
 
     /// <summary>Dismisses a browser JavaScript dialog (such as beforeunload from an unsaved-changes guard) so subsequent navigations never hang.</summary>

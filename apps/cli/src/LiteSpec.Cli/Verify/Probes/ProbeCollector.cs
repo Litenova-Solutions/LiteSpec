@@ -107,7 +107,8 @@ internal static class ProbeCollector
                     final.Status,
                     final.Refusal,
                     final.Fields,
-                    steps);
+                    steps,
+                    asPerson);
             }
         }
 
