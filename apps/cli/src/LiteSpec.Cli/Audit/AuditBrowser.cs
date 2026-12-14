@@ -37,8 +37,8 @@ static class AuditBrowser
     /// <summary>How long a page may take to load and settle: fifteen seconds.</summary>
     static readonly TimeSpan SettleTimeout = TimeSpan.FromSeconds(15);
 
-    /// <summary>The quiet network window after the load event and last finished request: 120 ms with zero in-flight requests before document settle.</summary>
-    static readonly TimeSpan QuietWait = TimeSpan.FromMilliseconds(120);
+    /// <summary>The quiet network window after the load event and last finished request: 200 ms with zero in-flight requests before document settle.</summary>
+    static readonly TimeSpan QuietWait = TimeSpan.FromMilliseconds(200);
 
     /// <summary>Runs the audit script over every route, state, width and scheme in a bounded parallel pool, screenshotting each page.</summary>
     /// <param name="options">The parsed audit options.</param>
@@ -72,6 +72,7 @@ static class AuditBrowser
         var shots = new List<string>();
         var notes = new ConcurrentBag<string>();
         var pendingWrites = new ConcurrentBag<Task>();
+        var redirectedShots = new ConcurrentDictionary<string, byte[]>(StringComparer.Ordinal);
 
         // The axe-core script comes from the consumer's own node_modules: when the sensor runs
         // and the consumer has no axe-core, the audit fails naming the package to install.
@@ -117,7 +118,7 @@ static class AuditBrowser
                 try
                 {
                     return await AuditRouteAsync(
-                        cdp, options, job.Storage, job.Route, job.StateTag, job.IsAnonymous, script, outDir, axeScript, notes, pendingWrites).ConfigureAwait(false);
+                        cdp, options, job.Storage, job.Route, job.StateTag, job.IsAnonymous, script, outDir, axeScript, notes, pendingWrites, redirectedShots).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -267,6 +268,7 @@ static class AuditBrowser
     /// <param name="axeScript">The axe-core script text, or null when the sensor does not run.</param>
     /// <param name="notes">The run's notes; the page appends the checks it could not run.</param>
     /// <param name="pendingWrites">Background screenshot disk writes awaited before the run returns.</param>
+    /// <param name="redirectedShots">Cached screenshot bytes for anonymous redirected landings keyed by landing path, scheme, and width.</param>
     /// <returns>The raw findings across every configured scheme and width for this route.</returns>
     static async Task<List<AuditRawFinding>> AuditRouteAsync(
         AuditCdp cdp,
@@ -279,7 +281,8 @@ static class AuditBrowser
         string outDir,
         string? axeScript,
         ConcurrentBag<string> notes,
-        ConcurrentBag<Task> pendingWrites)
+        ConcurrentBag<Task> pendingWrites,
+        ConcurrentDictionary<string, byte[]> redirectedShots)
     {
         var url = options.BaseUrl + (route.Path.StartsWith('/') ? route.Path : "/" + route.Path);
         string? targetId = null;
@@ -440,28 +443,6 @@ static class AuditBrowser
                 for (var widthIndex = 0; widthIndex < options.Widths.Count; widthIndex++)
                 {
                     var width = options.Widths[widthIndex];
-
-                    if (width != currentWidth)
-                    {
-                        await cdp.SendAsync(
-                            "Emulation.setDeviceMetricsOverride",
-                            new JsonObject { ["width"] = width, ["height"] = ViewportHeightForWidth(width), ["deviceScaleFactor"] = 1, ["mobile"] = width < 600 },
-                            sessionId,
-                            CommandTimeout,
-                            CancellationToken.None).ConfigureAwait(false);
-                        currentWidth = width;
-                        await cdp.SendAsync(
-                            "Runtime.evaluate",
-                            new JsonObject
-                            {
-                                ["expression"] = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))",
-                                ["awaitPromise"] = true,
-                            },
-                            sessionId,
-                            CommandTimeout,
-                            CancellationToken.None).ConfigureAwait(false);
-                    }
-
                     var schemeOrder = widthIndex % 2 == 0
                         ? Enumerable.Range(0, options.Schemes.Count)
                         : Enumerable.Range(0, options.Schemes.Count).Reverse();
@@ -469,6 +450,43 @@ static class AuditBrowser
                     foreach (var schemeIndex in schemeOrder)
                     {
                         var scheme = options.Schemes[schemeIndex];
+                        var file = AuditReport.FileName(route.Path, scheme, width, stateTag);
+                        var destPath = Path.Combine(outDir, file);
+                        var redirectCacheKey = skipRedirectedDeepChecks && landedPathname is { Length: > 0 }
+                            ? $"{landedPathname}|{scheme}|{width}"
+                            : null;
+
+                        // When an anonymous route redirects to a shared landing page (such as /sign-in),
+                        // reuse already-captured PNG bytes for subsequent widths/schemes of that same
+                        // landing instead of re-screenshotting identical pages dozens of times.
+                        if (redirectCacheKey is not null
+                            && !(schemeIndex == 0 && widthIndex == 0)
+                            && redirectedShots.TryGetValue(redirectCacheKey, out var cachedPng))
+                        {
+                            pendingWrites.Add(WriteScreenshotBytesAsync(destPath, cachedPng));
+                            continue;
+                        }
+
+                        if (width != currentWidth)
+                        {
+                            await cdp.SendAsync(
+                                "Emulation.setDeviceMetricsOverride",
+                                new JsonObject { ["width"] = width, ["height"] = ViewportHeightForWidth(width), ["deviceScaleFactor"] = 1, ["mobile"] = width < 600 },
+                                sessionId,
+                                CommandTimeout,
+                                CancellationToken.None).ConfigureAwait(false);
+                            currentWidth = width;
+                            await cdp.SendAsync(
+                                "Runtime.evaluate",
+                                new JsonObject
+                                {
+                                    ["expression"] = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))",
+                                    ["awaitPromise"] = true,
+                                },
+                                sessionId,
+                                CommandTimeout,
+                                CancellationToken.None).ConfigureAwait(false);
+                        }
 
                         if (!string.Equals(scheme, currentScheme, StringComparison.Ordinal))
                         {
@@ -487,7 +505,7 @@ static class AuditBrowser
                                 "Runtime.evaluate",
                                 new JsonObject
                                 {
-                                    ["expression"] = "new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 25))",
+                                    ["expression"] = "new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 40))",
                                     ["awaitPromise"] = true,
                                 },
                                 sessionId,
@@ -519,12 +537,11 @@ static class AuditBrowser
                                 : [];
                         }
 
-                        var file = AuditReport.FileName(route.Path, scheme, width, stateTag);
-                        await CaptureScreenshotAsync(cdp, sessionId, Path.Combine(outDir, file), pendingWrites).ConfigureAwait(false);
+                        await CaptureScreenshotAsync(cdp, sessionId, destPath, pendingWrites, redirectCacheKey, redirectedShots).ConfigureAwait(false);
 
                         if (axeInjected && (widthIndex == 0 || widthIndex == options.Widths.Count - 1))
                         {
-                            await RunAxeAsync(cdp, sessionId, route.Path, scheme, width, stateTag, findings).ConfigureAwait(false);
+                            await RunAxeAsync(cdp, sessionId, route.Path, scheme, width, stateTag, findings, contrastOnly: schemeIndex > 0).ConfigureAwait(false);
                         }
                     }
                 }
@@ -567,7 +584,7 @@ static class AuditBrowser
                                 "Runtime.evaluate",
                                 new JsonObject
                                 {
-                                    ["expression"] = "new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 40))",
+                                    ["expression"] = "new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 100))",
                                     ["awaitPromise"] = true,
                                 },
                                 sessionId,
@@ -773,7 +790,7 @@ static class AuditBrowser
             : "(hasVisibleOverlay() || elapsed >= 1000)";
         var settled = $$"""
             new Promise((resolve) => {
-              const quietFor = 40;
+              const quietFor = 60;
               const cap = 2000;
               const started = Date.now();
               let last = Date.now();
@@ -1096,6 +1113,7 @@ static class AuditBrowser
     /// <param name="width">The viewport width.</param>
     /// <param name="stateTag">The session state tag, or null.</param>
     /// <param name="findings">The findings list appended in place.</param>
+    /// <param name="contrastOnly">True on secondary color schemes where only contrast changes relative to the primary scheme.</param>
     /// <returns>A task that completes when the axe-core check finishes.</returns>
     static async Task RunAxeAsync(
         AuditCdp cdp,
@@ -1104,13 +1122,17 @@ static class AuditBrowser
         string scheme,
         int width,
         string? stateTag,
-        List<AuditRawFinding> findings)
+        List<AuditRawFinding> findings,
+        bool contrastOnly = false)
     {
+        var expression = contrastOnly
+            ? "(async () => { const outcome = await axe.run({ runOnly: ['color-contrast'], resultTypes: ['violations'] }); return JSON.stringify((outcome && outcome.violations) || []); })()"
+            : "(async () => { const outcome = await axe.run({ resultTypes: ['violations'] }); return JSON.stringify((outcome && outcome.violations) || []); })()";
         var evaluated = await cdp.SendAsync(
             "Runtime.evaluate",
             new JsonObject
             {
-                ["expression"] = "(async () => { const outcome = await axe.run({ resultTypes: ['violations'] }); return JSON.stringify((outcome && outcome.violations) || []); })()",
+                ["expression"] = expression,
                 ["awaitPromise"] = true,
                 ["returnByValue"] = true,
             },
@@ -1540,7 +1562,7 @@ static class AuditBrowser
     {
         const string Quiet = """
             new Promise((resolve) => {
-              const quietFor = 100;
+              const quietFor = 150;
               const cap = 10000;
               const fontsCap = 1000;
               const busyCap = 5000;
@@ -1589,8 +1611,16 @@ static class AuditBrowser
     /// <param name="sessionId">The target session.</param>
     /// <param name="filePath">The screenshot file path.</param>
     /// <param name="pendingWrites">Background screenshot disk writes awaited before the run returns.</param>
+    /// <param name="cacheKey">Optional cache key for redirected anonymous screenshots.</param>
+    /// <param name="redirectedShots">Optional cache receiving captured PNG bytes when <paramref name="cacheKey"/> is set.</param>
     /// <returns>A task that completes when the screenshot capture finishes and its write is queued.</returns>
-    static async Task CaptureScreenshotAsync(AuditCdp cdp, string sessionId, string filePath, ConcurrentBag<Task> pendingWrites)
+    static async Task CaptureScreenshotAsync(
+        AuditCdp cdp,
+        string sessionId,
+        string filePath,
+        ConcurrentBag<Task> pendingWrites,
+        string? cacheKey = null,
+        ConcurrentDictionary<string, byte[]>? redirectedShots = null)
     {
         var contentWidth = 0.0;
         var contentHeight = 0.0;
@@ -1649,15 +1679,29 @@ static class AuditBrowser
                 throw new InvalidOperationException("The browser returned no screenshot.", exception);
             }
 
-            try
+            if (cacheKey is not null && redirectedShots is not null)
             {
-                await File.WriteAllBytesAsync(filePath, bytes, CancellationToken.None).ConfigureAwait(false);
+                redirectedShots.TryAdd(cacheKey, bytes);
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-            {
-                throw new InvalidOperationException($"Cannot write '{filePath}': {exception.Message}", exception);
-            }
+
+            await WriteScreenshotBytesAsync(filePath, bytes).ConfigureAwait(false);
         }));
+    }
+
+    /// <summary>Writes captured PNG bytes to disk with the standard audit error message.</summary>
+    /// <param name="filePath">The destination PNG path.</param>
+    /// <param name="bytes">The PNG bytes to write.</param>
+    /// <returns>A task that completes when the file write finishes.</returns>
+    static async Task WriteScreenshotBytesAsync(string filePath, byte[] bytes)
+    {
+        try
+        {
+            await File.WriteAllBytesAsync(filePath, bytes, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            throw new InvalidOperationException($"Cannot write '{filePath}': {exception.Message}", exception);
+        }
     }
 
     /// <summary>Closes one target, ignoring a target that is already gone.</summary>

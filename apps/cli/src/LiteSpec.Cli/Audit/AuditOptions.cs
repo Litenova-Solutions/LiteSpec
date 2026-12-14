@@ -257,7 +257,7 @@ sealed record AuditOptions(
     /// <summary>The number of pages the audit runs at once when --concurrency is absent: half the processor count, between four and sixteen.</summary>
     /// <returns>The default concurrency bound.</returns>
     internal static int DefaultConcurrency() =>
-        Math.Clamp(Environment.ProcessorCount, 4, 24);
+        Math.Clamp(Environment.ProcessorCount / 2, 4, 16);
 
     /// <summary>The number of browser processes a run spreads its pages across: one per four concurrent pages, between one and six.</summary>
     /// <param name="concurrency">The number of pages the run audits at once.</param>
