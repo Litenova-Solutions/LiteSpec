@@ -70,7 +70,6 @@ static class AuditBrowser
 
         using var browser = await AuditBrowserProcess.StartAsync(browserPath, CancellationToken.None).ConfigureAwait(false);
         using var cdp = await AuditCdp.ConnectAsync(browser.WebSocketUrl, CancellationToken.None).ConfigureAwait(false);
-        using var overlayGate = new SemaphoreSlim(1, 1);
 
         var raw = new List<AuditRawFinding>();
         var shots = new List<string>();
@@ -115,7 +114,7 @@ static class AuditBrowser
                 try
                 {
                     return await AuditPageAsync(
-                        cdp, options, effectiveStorage, job.Route, job.Width, job.Scheme, stateTag, isAnonymous, script, outDir, axeScript, overlayGate, notes).ConfigureAwait(false);
+                        cdp, options, effectiveStorage, job.Route, job.Width, job.Scheme, stateTag, isAnonymous, script, outDir, axeScript, notes).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -191,7 +190,6 @@ static class AuditBrowser
     /// <param name="script">The audit script text.</param>
     /// <param name="outDir">The folder receiving the screenshot.</param>
     /// <param name="axeScript">The axe-core script text, or null when the sensor does not run.</param>
-    /// <param name="overlayGate">The per-browser gate serializing interactive overlay Escape checks across concurrent tabs.</param>
     /// <param name="notes">The run's notes; the page appends the checks it could not run.</param>
     /// <returns>The script findings at this width, the measured main width when present, and the header geometry when present.</returns>
     static async Task<List<AuditRawFinding>> AuditPageAsync(
@@ -206,7 +204,6 @@ static class AuditBrowser
         string script,
         string outDir,
         string? axeScript,
-        SemaphoreSlim overlayGate,
         ConcurrentBag<string> notes)
     {
         var url = options.BaseUrl + (route.Path.StartsWith('/') ? route.Path : "/" + route.Path);
@@ -364,7 +361,7 @@ static class AuditBrowser
 
                 await AuditAxeAsync(cdp, sessionId, route.Path, scheme, width, stateTag, axeScript, options, findings).ConfigureAwait(false);
 
-                await AuditOverlaysAsync(cdp, sessionId, route.Path, scheme, width, stateTag, script, findings, overlayGate).ConfigureAwait(false);
+                await AuditOverlaysAsync(cdp, sessionId, route.Path, scheme, width, stateTag, script, findings).ConfigureAwait(false);
 
                 lock (thrown)
                 {
@@ -469,7 +466,6 @@ static class AuditBrowser
     /// <param name="stateTag">The session state tag, or null.</param>
     /// <param name="script">The audit script text.</param>
     /// <param name="findings">The findings list appended in place.</param>
-    /// <param name="overlayGate">The per-browser gate serializing interactive overlay Escape checks across concurrent tabs.</param>
     /// <returns>A task that completes when overlay checks finish.</returns>
     static async Task AuditOverlaysAsync(
         AuditCdp cdp,
@@ -479,8 +475,7 @@ static class AuditBrowser
         int width,
         string? stateTag,
         string script,
-        List<AuditRawFinding> findings,
-        SemaphoreSlim overlayGate)
+        List<AuditRawFinding> findings)
     {
         var countJson = await EvaluateScriptAsync(cdp, sessionId, script, new JsonObject { ["mode"] = "overlay-count" }).ConfigureAwait(false);
 
@@ -492,58 +487,46 @@ static class AuditBrowser
             return;
         }
 
-        await overlayGate.WaitAsync().ConfigureAwait(false);
+        var limit = Math.Min(triggerCount, MaxOverlayTriggersPerPage);
 
-        try
+        for (var index = 0; index < limit; index++)
         {
-            // Bring this tab to front before dispatching Escape so concurrent tabs cannot steal keyboard focus.
-            await cdp.SendAsync("Page.bringToFront", new JsonObject(), sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
+            var clickJson = await EvaluateScriptAsync(
+                cdp,
+                sessionId,
+                script,
+                new JsonObject { ["mode"] = "overlay-click", ["triggerIndex"] = index }).ConfigureAwait(false);
 
-            var limit = Math.Min(triggerCount, MaxOverlayTriggersPerPage);
-
-            for (var index = 0; index < limit; index++)
+            if (JsonNode.Parse(clickJson) is not JsonObject clickObj
+                || clickObj["clicked"] is not JsonValue clickedValue
+                || !clickedValue.TryGetValue<bool>(out var clicked)
+                || !clicked)
             {
-                var clickJson = await EvaluateScriptAsync(
-                    cdp,
-                    sessionId,
-                    script,
-                    new JsonObject { ["mode"] = "overlay-click", ["triggerIndex"] = index }).ConfigureAwait(false);
-
-                if (JsonNode.Parse(clickJson) is not JsonObject clickObj
-                    || clickObj["clicked"] is not JsonValue clickedValue
-                    || !clickedValue.TryGetValue<bool>(out var clicked)
-                    || !clicked)
-                {
-                    continue;
-                }
-
-                var triggerSelector = clickObj["selector"] is JsonValue selectorValue && selectorValue.TryGetValue<string>(out var sel)
-                    ? sel
-                    : "[data-dialog-trigger]";
-
-                await WaitForOverlaySettledAsync(cdp, sessionId).ConfigureAwait(false);
-
-                var openJson = await EvaluateScriptAsync(
-                    cdp,
-                    sessionId,
-                    script,
-                    new JsonObject { ["mode"] = "overlay-open-check", ["triggerSelector"] = triggerSelector }).ConfigureAwait(false);
-                findings.AddRange(ReadScriptFindings(openJson, route, scheme, width, stateTag));
-
-                await DispatchEscapeKeyAsync(cdp, sessionId).ConfigureAwait(false);
-                await WaitForOverlaySettledAsync(cdp, sessionId).ConfigureAwait(false);
-
-                var closeJson = await EvaluateScriptAsync(
-                    cdp,
-                    sessionId,
-                    script,
-                    new JsonObject { ["mode"] = "overlay-close-check" }).ConfigureAwait(false);
-                findings.AddRange(ReadScriptFindings(closeJson, route, scheme, width, stateTag));
+                continue;
             }
-        }
-        finally
-        {
-            overlayGate.Release();
+
+            var triggerSelector = clickObj["selector"] is JsonValue selectorValue && selectorValue.TryGetValue<string>(out var sel)
+                ? sel
+                : "[data-dialog-trigger]";
+
+            await WaitForOverlaySettledAsync(cdp, sessionId).ConfigureAwait(false);
+
+            var openJson = await EvaluateScriptAsync(
+                cdp,
+                sessionId,
+                script,
+                new JsonObject { ["mode"] = "overlay-open-check", ["triggerSelector"] = triggerSelector }).ConfigureAwait(false);
+            findings.AddRange(ReadScriptFindings(openJson, route, scheme, width, stateTag));
+
+            await DispatchEscapeKeyAsync(cdp, sessionId).ConfigureAwait(false);
+            await WaitForOverlaySettledAsync(cdp, sessionId).ConfigureAwait(false);
+
+            var closeJson = await EvaluateScriptAsync(
+                cdp,
+                sessionId,
+                script,
+                new JsonObject { ["mode"] = "overlay-close-check" }).ConfigureAwait(false);
+            findings.AddRange(ReadScriptFindings(closeJson, route, scheme, width, stateTag));
         }
     }
 
@@ -997,12 +980,27 @@ static class AuditBrowser
         (href.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || href.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         && string.Equals(OriginOf(href), baseOrigin, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Dispatches a trusted Escape key press to the target page via CDP Input.dispatchKeyEvent.</summary>
+    /// <summary>Dispatches an Escape key press to the target page via CDP Input.dispatchKeyEvent, falling back to an in-session KeyboardEvent when concurrent targets drop window keyboard focus.</summary>
     /// <param name="cdp">The connected protocol client.</param>
     /// <param name="sessionId">The target session.</param>
     /// <returns>A task that completes when keyDown and keyUp are dispatched.</returns>
     static async Task DispatchEscapeKeyAsync(AuditCdp cdp, string sessionId)
     {
+        const string InSessionEscapeFallback = """
+            (() => {
+              const overlays = document.querySelectorAll('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]');
+              const stillOpen = Array.from(overlays).some((el) => {
+                const r = el.getBoundingClientRect();
+                return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+              });
+              if (!stillOpen) return;
+              const target = document.activeElement || document.body || document;
+              const init = { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true, composed: true };
+              target.dispatchEvent(new KeyboardEvent('keydown', init));
+              target.dispatchEvent(new KeyboardEvent('keyup', init));
+            })()
+            """;
+
         await cdp.SendAsync(
             "Input.dispatchKeyEvent",
             new JsonObject
@@ -1026,6 +1024,12 @@ static class AuditBrowser
                 ["windowsVirtualKeyCode"] = 27,
                 ["nativeVirtualKeyCode"] = 27,
             },
+            sessionId,
+            CommandTimeout,
+            CancellationToken.None).ConfigureAwait(false);
+        await cdp.SendAsync(
+            "Runtime.evaluate",
+            new JsonObject { ["expression"] = InSessionEscapeFallback, ["returnByValue"] = true },
             sessionId,
             CommandTimeout,
             CancellationToken.None).ConfigureAwait(false);
