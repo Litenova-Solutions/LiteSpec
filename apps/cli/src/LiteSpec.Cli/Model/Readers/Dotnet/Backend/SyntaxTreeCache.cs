@@ -59,23 +59,26 @@ static class SyntaxTreeCache
     private static (IReadOnlyDictionary<string, SyntaxTree> Trees, IReadOnlyDictionary<string, FileSummary> Summaries, List<Finding> Problems) ParseCore(
         IReadOnlyList<string> files, Action<string>? onParsed, bool buildSummaries)
     {
-        var trees = new Dictionary<string, SyntaxTree>(files.Count, StringComparer.Ordinal);
-        var summaries = new Dictionary<string, FileSummary>(files.Count, StringComparer.Ordinal);
+        var parsedTrees = new SyntaxTree?[files.Count];
+        var parsedSummaries = buildSummaries ? new FileSummary?[files.Count] : null;
         var problems = new List<Finding>();
         var gate = new object();
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
 
-        System.Threading.Tasks.Parallel.ForEach(
-            files,
+        System.Threading.Tasks.Parallel.For(
+            0,
+            files.Count,
             () => new List<Finding>(),
-            (file, _, local) =>
+            (index, _, local) =>
             {
+                var file = files[index];
                 SyntaxTree tree;
                 string text;
 
                 try
                 {
                     text = SourceTree.Read(file);
-                    tree = CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Preview), file);
+                    tree = CSharpSyntaxTree.ParseText(text, parseOptions, file);
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
@@ -116,16 +119,11 @@ static class SyntaxTreeCache
                     return local;
                 }
 
-                var summary = buildSummaries ? BuildSummary(tree, text, root) : null;
+                parsedTrees[index] = tree;
 
-                lock (gate)
+                if (parsedSummaries is not null)
                 {
-                    trees[file] = tree;
-
-                    if (summary is not null)
-                    {
-                        summaries[file] = summary;
-                    }
+                    parsedSummaries[index] = BuildSummary(tree, text, root);
                 }
 
                 Register(file, tree);
@@ -136,11 +134,32 @@ static class SyntaxTreeCache
             },
             local =>
             {
+                if (local.Count == 0)
+                {
+                    return;
+                }
+
                 lock (gate)
                 {
                     problems.AddRange(local);
                 }
             });
+
+        var trees = new Dictionary<string, SyntaxTree>(files.Count, StringComparer.Ordinal);
+        var summaries = new Dictionary<string, FileSummary>(buildSummaries ? files.Count : 0, StringComparer.Ordinal);
+
+        for (var index = 0; index < files.Count; index++)
+        {
+            if (parsedTrees[index] is { } tree)
+            {
+                trees[files[index]] = tree;
+
+                if (parsedSummaries is not null && parsedSummaries[index] is { } summary)
+                {
+                    summaries[files[index]] = summary;
+                }
+            }
+        }
 
         return (trees, summaries, problems);
     }

@@ -103,13 +103,16 @@ sealed class DotnetBackendReader : IBackendReader
         }
 
         var (trees, summaries, problems) = SyntaxTreeCache.ParseWithSummaries(files, onParsed);
+        var semanticsTask = System.Threading.Tasks.Task.Run(() => BackendSemantics.TryCreateWithReason(config, trees));
+        var holdersTask = System.Threading.Tasks.Task.Run(() => RepositoryImplementationReader.RepositoryHoldersOf(summaries, files));
+        var constantsTask = System.Threading.Tasks.Task.Run(() => ConstRefusalCodes.Collect(summaries));
         var (context, qualified) = KindClosure.Of(config, summaries, files, portRoots);
 
         var helpers = CalledMethodIndex.Build(summaries, files, qualified);
         var aggregateRoots = new HashSet<string>(context.AggregateRoots, StringComparer.Ordinal);
-        var holders = RepositoryImplementationReader.RepositoryHoldersOf(summaries, files);
-        var constants = ConstRefusalCodes.Collect(summaries);
-        var (semantics, unavailableReason) = BackendSemantics.TryCreateWithReason(config, trees);
+        var holders = holdersTask.GetAwaiter().GetResult();
+        var constants = constantsTask.GetAwaiter().GetResult();
+        var (semantics, unavailableReason) = semanticsTask.GetAwaiter().GetResult();
 
         var merged = new CodeFacts();
         var gate = new object();

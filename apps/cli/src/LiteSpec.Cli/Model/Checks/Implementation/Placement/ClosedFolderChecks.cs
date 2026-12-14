@@ -151,80 +151,86 @@ internal static partial class ClosedFolderChecks
         var externalNames = DeclaredExternalNames(model);
         var aggregateMarked = AggregateMarkedFiles(model);
 
-        void CheckModulesRoot(string modulesRoot, List<Finding> rootFindings)
-        {
-            if (modulesRoot.Length == 0 || !Directory.Exists(modulesRoot))
-            {
-                return;
-            }
-
-            if (SourceRoots.IsSingleModulesProject(modulesRoot))
-            {
-                CheckSingleModulesRoot(model.Config, modulesRoot, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, rootFindings);
-            }
-            else
-            {
-                CheckModuleProject(model.Config, modulesRoot, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, rootFindings);
-            }
-
-            CheckMessageFiles(model.Config, modulesRoot, aggregates, domainTypes, useCases, rootFindings, model);
-            CheckPublicUseCaseFiles(model.Config, modulesRoot, model.Config.ModulesRoots, aggregates, publicUseCases, rootFindings, model);
-        }
-
         if (model.SourceTrees.Count > 0)
         {
             SortedSourceFilesOf(model);
         }
 
-        if (model.Config.ModulesRoots.Count < ParallelThreshold)
+        // Build independent work items in exact deterministic output order so
+        // large module roots (for example a module with hundreds of use-case
+        // files) run their folder, message, and public-use-case walks on
+        // separate threads alongside Kernel, Platform, Rulebook, and frontends.
+        var tasks = new List<Action<List<Finding>>>();
+
+        foreach (var modulesRoot in model.Config.ModulesRoots)
         {
-            foreach (var modulesRoot in model.Config.ModulesRoots)
+            if (modulesRoot.Length == 0 || !Directory.Exists(modulesRoot))
             {
-                CheckModulesRoot(modulesRoot, findings);
+                continue;
+            }
+
+            var root = modulesRoot;
+
+            if (SourceRoots.IsSingleModulesProject(root))
+            {
+                tasks.Add(local => CheckSingleModulesRoot(model.Config, root, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, local));
+            }
+            else
+            {
+                tasks.Add(local => CheckModuleProject(model.Config, root, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, local));
+            }
+
+            tasks.Add(local => CheckMessageFiles(model.Config, root, aggregates, domainTypes, useCases, local, model));
+            tasks.Add(local => CheckPublicUseCaseFiles(model.Config, root, model.Config.ModulesRoots, aggregates, publicUseCases, local, model));
+        }
+
+        if (model.Config.KernelRoot.Length > 0 && Directory.Exists(model.Config.KernelRoot))
+        {
+            tasks.Add(local => CheckKernelRoot(model.Config, local));
+        }
+
+        if (model.Config.PlatformRoot.Length > 0 && Directory.Exists(model.Config.PlatformRoot))
+        {
+            tasks.Add(local => CheckPlatformRoot(model.Config, local));
+        }
+
+        if (SourceRoots.RulebookRoot(model.Config) is { Length: > 0 } rulebooks)
+        {
+            var capturedRulebooks = rulebooks;
+            tasks.Add(local => CheckRulebookRoot(model.Config, capturedRulebooks, local));
+        }
+
+        foreach (var frontend in model.Config.Frontends)
+        {
+            var capturedFrontend = frontend;
+            tasks.Add(local => CheckFrontendRoot(model.Config, capturedFrontend, modules, local));
+        }
+
+        tasks.Add(local => CheckSharedComponents(model.Config, local));
+
+        if (tasks.Count < ParallelThreshold)
+        {
+            foreach (var task in tasks)
+            {
+                task(findings);
             }
         }
         else
         {
-            // Each module root is checked into its own list in parallel, and the lists join in
-            // root order, so the findings match the sequential walk exactly.
-            var slots = new List<Finding>[model.Config.ModulesRoots.Count];
+            var slots = new List<Finding>[tasks.Count];
 
-            Parallel.ForEach(
-                Enumerable.Range(0, model.Config.ModulesRoots.Count),
-                index =>
-                {
-                    var local = new List<Finding>();
-                    CheckModulesRoot(model.Config.ModulesRoots[index], local);
-                    slots[index] = local;
-                });
+            Parallel.For(0, tasks.Count, index =>
+            {
+                var local = new List<Finding>();
+                tasks[index](local);
+                slots[index] = local;
+            });
 
             foreach (var slot in slots)
             {
                 findings.AddRange(slot);
             }
         }
-
-        if (model.Config.KernelRoot.Length > 0 && Directory.Exists(model.Config.KernelRoot))
-        {
-            CheckKernelRoot(model.Config, findings);
-        }
-
-        if (model.Config.PlatformRoot.Length > 0 && Directory.Exists(model.Config.PlatformRoot))
-        {
-            CheckPlatformRoot(model.Config, findings);
-        }
-
-        if (SourceRoots.RulebookRoot(model.Config) is { Length: > 0 } rulebooks)
-        {
-            CheckRulebookRoot(model.Config, rulebooks, findings);
-        }
-
-        foreach (var frontend in model.Config.Frontends)
-        {
-            CheckFrontendRoot(model.Config, frontend, modules, findings);
-        }
-
-        CheckSharedComponents(model.Config, findings);
     }
 
     /// <summary>The syntax tree of one C# file: the tree the backend read parsed into the model when the model holds one for the file, else the tree already parsed in this process, else the file text parsed on demand.</summary>
