@@ -45,31 +45,33 @@ internal static class AdversarialRunner
 
         var cache = new ProbeSignInCache();
         var failedPersons = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
-        var index = 0;
+        var parallelIndices = new List<int>();
+        var serialIndices = new List<int>();
 
-        while (index < probes.Count)
+        for (var i = 0; i < probes.Count; i++)
         {
-            if (!IsParallelSafe(probes[index], raceOwners))
+            if (IsParallelSafe(probes[i], raceOwners))
             {
-                slots[index] = RunProbe(config, baseUrl, probes[index], raceOwners, cache, failedPersons);
-                index++;
-                continue;
+                parallelIndices.Add(i);
             }
-
-            var batchEnd = index + 1;
-
-            while (batchEnd < probes.Count && IsParallelSafe(probes[batchEnd], raceOwners))
+            else
             {
-                batchEnd++;
+                serialIndices.Add(i);
             }
+        }
 
+        if (parallelIndices.Count > 0)
+        {
             var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 4, 16) };
-            Parallel.For(
-                index,
-                batchEnd,
+            Parallel.ForEach(
+                parallelIndices,
                 options,
                 slot => slots[slot] = RunProbe(config, baseUrl, probes[slot], raceOwners, cache, failedPersons));
-            index = batchEnd;
+        }
+
+        foreach (var slot in serialIndices)
+        {
+            slots[slot] = RunProbe(config, baseUrl, probes[slot], raceOwners, cache, failedPersons);
         }
 
         var findings = new List<Finding>();

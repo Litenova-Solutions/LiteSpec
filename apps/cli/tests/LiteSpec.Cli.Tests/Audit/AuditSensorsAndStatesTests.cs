@@ -256,13 +256,13 @@ public sealed class AuditSensorsAndStatesTests
         Assert.Equal(0, options!.Concurrency);
     }
 
-    /// <summary>The default concurrency bound is half the processor count, between four and sixteen.</summary>
+    /// <summary>The default concurrency bound is the processor count, between four and twenty-four.</summary>
     /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
-    [Fact(DisplayName = "default concurrency is half the processor count clamped to four through sixteen")]
-    public void DefaultConcurrencyIsHalfProcessorCountClamped()
+    [Fact(DisplayName = "default concurrency is the processor count clamped to four through twenty-four")]
+    public void DefaultConcurrencyIsProcessorCountClamped()
     {
-        Assert.Equal(Math.Clamp(Environment.ProcessorCount / 2, 4, 16), AuditOptions.DefaultConcurrency());
-        Assert.InRange(AuditOptions.DefaultConcurrency(), 4, 16);
+        Assert.Equal(Math.Clamp(Environment.ProcessorCount, 4, 24), AuditOptions.DefaultConcurrency());
+        Assert.InRange(AuditOptions.DefaultConcurrency(), 4, 24);
     }
 
     /// <summary>The browser count shards concurrent pages across one to six browsers, one browser per four pages.</summary>

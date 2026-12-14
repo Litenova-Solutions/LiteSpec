@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -12,6 +13,9 @@ namespace LiteSpec.Cli.Verify.Probes;
 /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
 internal sealed class ProbeSession : IDisposable
 {
+    /// <summary>Shared keep-alive HTTP clients keyed by base address and default headers, because cookies live on each session.</summary>
+    private static readonly ConcurrentDictionary<string, HttpClient> SharedClients = new(StringComparer.Ordinal);
+
     /// <summary>Guards reads and writes on the session cookie container across concurrent probe repeats.</summary>
     private readonly Lock _cookieGate = new();
 
@@ -219,8 +223,10 @@ internal sealed class ProbeSession : IDisposable
         }
     }
 
-    /// <summary>Releases the HTTP client.</summary>
-    public void Dispose() => Client.Dispose();
+    /// <summary>No-op: the pooled HTTP client stays alive for connection reuse across sessions.</summary>
+    public void Dispose()
+    {
+    }
 
     /// <summary>Sends one request with the session cookies and keeps the cookies the answer sets.</summary>
     /// <param name="message">The request.</param>
@@ -262,23 +268,36 @@ internal sealed class ProbeSession : IDisposable
         return response;
     }
 
-    /// <summary>Creates the HTTP client of one session, with the verify headers on every request.</summary>
+    /// <summary>Returns a shared keep-alive HTTP client for the base address and default verify headers.</summary>
     /// <param name="baseUri">The base address of the host.</param>
     /// <param name="headers">The headers sent on every request of the session.</param>
-    /// <returns>The client.</returns>
+    /// <returns>The pooled client.</returns>
     private static HttpClient NewClient(Uri baseUri, IReadOnlyDictionary<string, string> headers)
     {
-        // The session never follows a redirect: a sign-in that redirects has set its cookie, and a probe sees the
-        // answer the host gave, not the page a redirect leads to.
-        var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false };
-        var client = new HttpClient(handler) { BaseAddress = baseUri, Timeout = TimeSpan.FromSeconds(10) };
+        var key = baseUri.AbsoluteUri
+            + "|"
+            + string.Join('\n', headers.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
 
-        foreach (var (name, value) in headers)
+        return SharedClients.GetOrAdd(key, _ =>
         {
-            client.DefaultRequestHeaders.TryAddWithoutValidation(name, value);
-        }
+            // The session never follows a redirect: a sign-in that redirects has set its cookie, and a probe sees the
+            // answer the host gave, not the page a redirect leads to. Cookies live on each ProbeSession instance.
+            var handler = new SocketsHttpHandler
+            {
+                UseCookies = false,
+                AllowAutoRedirect = false,
+                MaxConnectionsPerServer = 64,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            };
+            var client = new HttpClient(handler) { BaseAddress = baseUri, Timeout = TimeSpan.FromSeconds(10) };
 
-        return client;
+            foreach (var (name, value) in headers)
+            {
+                client.DefaultRequestHeaders.TryAddWithoutValidation(name, value);
+            }
+
+            return client;
+        });
     }
 
     /// <summary>Copies one cookie so seeding a container never shares the snapshot instance.</summary>

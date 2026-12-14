@@ -428,28 +428,29 @@ static class AuditBrowser
                 IReadOnlyList<string> stateDefaultMarkers = [];
                 var stateWidth = initialWidth;
                 var currentWidth = initialWidth;
+                var currentScheme = initialScheme;
 
-                for (var schemeIndex = 0; schemeIndex < options.Schemes.Count; schemeIndex++)
+                // Sweep widths monotonically (never shrinking from desktop back to mobile, which
+                // avoids Chromium mobile viewport shrink-to-fit scaling) and alternate schemes
+                // within each width so scheme switches stay minimal too.
+                for (var widthIndex = 0; widthIndex < options.Widths.Count; widthIndex++)
                 {
-                    var scheme = options.Schemes[schemeIndex];
+                    var width = options.Widths[widthIndex];
 
-                    if (schemeIndex > 0)
+                    if (width != currentWidth)
                     {
                         await cdp.SendAsync(
-                            "Emulation.setEmulatedMedia",
-                            new JsonObject
-                            {
-                                ["media"] = "screen",
-                                ["features"] = new JsonArray((JsonNode)new JsonObject { ["name"] = "prefers-color-scheme", ["value"] = scheme }),
-                            },
+                            "Emulation.setDeviceMetricsOverride",
+                            new JsonObject { ["width"] = width, ["height"] = ViewportHeightForWidth(width), ["deviceScaleFactor"] = 1, ["mobile"] = width < 600 },
                             sessionId,
                             CommandTimeout,
                             CancellationToken.None).ConfigureAwait(false);
+                        currentWidth = width;
                         await cdp.SendAsync(
                             "Runtime.evaluate",
                             new JsonObject
                             {
-                                ["expression"] = "new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 50))",
+                                ["expression"] = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))",
                                 ["awaitPromise"] = true,
                             },
                             sessionId,
@@ -457,30 +458,32 @@ static class AuditBrowser
                             CancellationToken.None).ConfigureAwait(false);
                     }
 
-                    // Alternate width order between schemes so the first width of the second scheme
-                    // reuses the current viewport without an extra resize round-trip.
-                    var widthOrder = schemeIndex % 2 == 0
-                        ? Enumerable.Range(0, options.Widths.Count)
-                        : Enumerable.Range(0, options.Widths.Count).Reverse();
+                    var schemeOrder = widthIndex % 2 == 0
+                        ? Enumerable.Range(0, options.Schemes.Count)
+                        : Enumerable.Range(0, options.Schemes.Count).Reverse();
 
-                    foreach (var widthIndex in widthOrder)
+                    foreach (var schemeIndex in schemeOrder)
                     {
-                        var width = options.Widths[widthIndex];
+                        var scheme = options.Schemes[schemeIndex];
 
-                        if (width != currentWidth)
+                        if (!string.Equals(scheme, currentScheme, StringComparison.Ordinal))
                         {
                             await cdp.SendAsync(
-                                "Emulation.setDeviceMetricsOverride",
-                                new JsonObject { ["width"] = width, ["height"] = ViewportHeightForWidth(width), ["deviceScaleFactor"] = 1, ["mobile"] = width < 600 },
+                                "Emulation.setEmulatedMedia",
+                                new JsonObject
+                                {
+                                    ["media"] = "screen",
+                                    ["features"] = new JsonArray((JsonNode)new JsonObject { ["name"] = "prefers-color-scheme", ["value"] = scheme }),
+                                },
                                 sessionId,
                                 CommandTimeout,
                                 CancellationToken.None).ConfigureAwait(false);
-                            currentWidth = width;
+                            currentScheme = scheme;
                             await cdp.SendAsync(
                                 "Runtime.evaluate",
                                 new JsonObject
                                 {
-                                    ["expression"] = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))",
+                                    ["expression"] = "new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 50))",
                                     ["awaitPromise"] = true,
                                 },
                                 sessionId,
@@ -527,7 +530,7 @@ static class AuditBrowser
                 // heuristic into pointer mode or leave residual dialog state for later widths.
                 if (!skipRedirectedDeepChecks && options.Widths.Count > 0)
                 {
-                    if (options.Schemes.Count > 1)
+                    if (!string.Equals(currentScheme, initialScheme, StringComparison.Ordinal))
                     {
                         await cdp.SendAsync(
                             "Emulation.setEmulatedMedia",
