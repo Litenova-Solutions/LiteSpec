@@ -120,6 +120,21 @@ public sealed class WithheldProofChecksTests
             && finding.Subject == "rule/loan.late-fee-totals");
     }
 
+    /// <summary>Record Reader Skips Held-Back Proof Files Under Proof Withheld.</summary>
+    /// <proves>litespec/core/agent#protect-proofs-from-implementation-edits</proves>
+    [Fact]
+    public void RecordReaderSkipsHeldBackProofFilesUnderProofWithheld()
+    {
+        using var temp = TestCli.Temp("checks");
+        var config = TestModel.Config(temp.Path);
+        var model = TestModel.Model(config);
+        WriteWithheldCase(model, "rule/loan.late-fee-totals");
+
+        var read = LiteSpec.Cli.Model.Records.RecordReader.Read(config);
+
+        Assert.DoesNotContain(read.Problems, finding => finding.Code == "record-invalid");
+    }
+
     /// <summary>Runs the withheld-proof check alone and returns its findings.</summary>
     /// <param name="model">The hand-built model under test.</param>
     /// <returns>The findings the check raises.</returns>

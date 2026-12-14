@@ -41,6 +41,9 @@ static class RecordReader
         files.RemoveAll(file => file.Equals(ConsumerRoot.ProjectFile(config.Root), StringComparison.OrdinalIgnoreCase)
             || file.Equals(ConsumerRoot.UiRegistryLockFile(config.Root), StringComparison.OrdinalIgnoreCase));
 
+        // Held-back proof cases under proof/withheld/ are checked by WithheldProofChecks, not read as LiteSpec records.
+        files.RemoveAll(file => IsWithheldProofFile(config, file));
+
         var records = new List<Record>();
         var bodies = new List<PageBody>();
         var problems = new List<Finding>();
@@ -94,6 +97,25 @@ static class RecordReader
         DeriveResults(config, records, config.ForbiddenCode, config.InvalidInputCode);
 
         return new RecordRead(records, bodies, ReadProvisions(), problems);
+    }
+
+    /// <summary>Whether the file sits under a record root's <c>proof/withheld/</c> folder.</summary>
+    /// <param name="config">The consumer configuration holding the record roots.</param>
+    /// <param name="file">The absolute file path to inspect.</param>
+    /// <returns>True when the file holds a held-back proof case rather than a LiteSpec record.</returns>
+    private static bool IsWithheldProofFile(ConsumerConfig config, string file)
+    {
+        foreach (var root in config.RecordRoots)
+        {
+            var prefix = Path.GetFullPath(Path.Combine(root, "proof", "withheld")) + Path.DirectorySeparatorChar;
+
+            if (file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
