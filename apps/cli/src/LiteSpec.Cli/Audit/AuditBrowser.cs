@@ -37,8 +37,8 @@ static class AuditBrowser
     /// <summary>How long a page may take to load and settle: fifteen seconds.</summary>
     static readonly TimeSpan SettleTimeout = TimeSpan.FromSeconds(15);
 
-    /// <summary>The quiet network window after the load event: 150 ms without a request before document settle.</summary>
-    static readonly TimeSpan QuietWait = TimeSpan.FromMilliseconds(150);
+    /// <summary>The quiet network window after the load event: 350 ms without a request before document settle so client hydration and initial data fetches begin.</summary>
+    static readonly TimeSpan QuietWait = TimeSpan.FromMilliseconds(350);
 
     /// <summary>Runs the audit script over every route, state, width and scheme in a bounded parallel pool, screenshotting each page.</summary>
     /// <param name="options">The parsed audit options.</param>
@@ -1386,7 +1386,7 @@ static class AuditBrowser
     {
         const string Quiet = """
             new Promise((resolve) => {
-              const quietFor = 250;
+              const quietFor = 350;
               const cap = 10000;
               const fontsCap = 1000;
               const busyCap = 2500;
