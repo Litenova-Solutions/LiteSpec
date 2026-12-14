@@ -22,6 +22,9 @@
 		goToStepLabel = (title: string): string => `Go to step: ${title}`,
 		failedLabel = 'Failed',
 		optionalLabel = 'Optional',
+		completedLabel = 'completed',
+		skippedLabel = 'skipped',
+		upcomingLabel = 'upcoming',
 		class: className = ''
 	}: {
 		steps: readonly WizardStep[];
@@ -33,6 +36,12 @@
 		goToStepLabel?: ((title: string) => string) | undefined;
 		failedLabel?: string | undefined;
 		optionalLabel?: string | undefined;
+		// Accessible state word of a completed step.
+		completedLabel?: string | undefined;
+		// Accessible state word of a skipped step.
+		skippedLabel?: string | undefined;
+		// Accessible state word of an upcoming step.
+		upcomingLabel?: string | undefined;
 		class?: string | undefined;
 	} = $props();
 
@@ -46,13 +55,13 @@
 	function statusSuffix(status: WizardStepStatus): string {
 		switch (status) {
 			case 'complete':
-				return '(completed)';
+				return `(${completedLabel})`;
 			case 'upcoming':
-				return '(upcoming)';
+				return `(${upcomingLabel})`;
 			case 'error':
 				return `(${failedLabel})`;
 			case 'skipped':
-				return '(skipped)';
+				return `(${skippedLabel})`;
 			case 'disabled':
 				return '(disabled)';
 			case 'current':

@@ -9,21 +9,46 @@ using LiteSpec.Cli.Tests.Support;
 namespace LiteSpec.Cli.Tests.Serve;
 
 /// <summary>Proves the serve session answers MCP messages from the warm model.</summary>
-public sealed class ServeTests
+public sealed class ServeTests : IClassFixture<ServeTests.ServeFixture>
 {
     /// <summary>The borrow use case the packet, impact and slice tests read from the small fixture.</summary>
     internal const string BorrowId = "use-case/lending.borrow-copy";
 
+    /// <summary>The shared warm model over the small fixture.</summary>
+    readonly ServeModel state;
+
+    /// <summary>Initializes a new instance of the <see cref="ServeTests"/> class with the shared small fixture.</summary>
+    /// <param name="fixture">The small fixture, prepared once for the class.</param>
+    public ServeTests(ServeFixture fixture) => state = fixture.State;
+
+    /// <summary>The small fixture with its warm model, prepared once and read by every session case.</summary>
+    public sealed class ServeFixture : IDisposable
+    {
+        /// <summary>The prepared small fixture folder.</summary>
+        readonly TempFolder prepared = Model.ModelFixture.Prepare("small");
+
+        /// <summary>Initializes a new instance of the <see cref="ServeFixture"/> class and opens the warm model.</summary>
+        public ServeFixture() => State = new ServeModel(ConsumerConfig.Load(prepared.Path));
+
+        /// <summary>Gets the warm model over the small fixture.</summary>
+        internal ServeModel State { get; }
+
+        /// <summary>Disposes the warm model and deletes the fixture.</summary>
+        public void Dispose()
+        {
+            State.Dispose();
+            prepared.Dispose();
+        }
+    }
+
     /// <summary>Runs one serve session over the small fixture and returns the response lines.</summary>
     /// <param name="lines">The JSON-RPC request lines, one message per line.</param>
     /// <returns>The response lines in order.</returns>
-    internal static IReadOnlyList<string> Serve(params string[] lines)
+    IReadOnlyList<string> Serve(params string[] lines)
     {
-        using var prepared = Model.ModelFixture.Prepare("small");
-        var config = ConsumerConfig.Load(prepared.Path);
         using var input = new StringReader(string.Join("\n", lines));
         using var output = new StringWriter();
-        var exit = ServeCommand.RunSession(input, output, config);
+        var exit = ServeCommand.RunSession(input, output, state);
         Assert.Equal(0, exit);
         return output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
     }
@@ -53,7 +78,7 @@ public sealed class ServeTests
     /// <param name="name">The tool name.</param>
     /// <param name="arguments">The tool arguments object.</param>
     /// <returns>The content text.</returns>
-    internal static string CallTool(string name, string arguments) =>
+    string CallTool(string name, string arguments) =>
         CallText(Serve(Request(1, "tools/call", $"{{\"name\":\"{name}\",\"arguments\":{arguments}}}")));
 
     /// <summary>One JSON-RPC request line.</summary>

@@ -4,20 +4,24 @@
 	import type { UnsavedChangesLabels } from './UnsavedChangesGuard.svelte';
 	import type { DataTableColumnKind } from './table-helpers.js';
 	import type { StatusTone } from './status-tone.js';
-	import type { FormField, FormValues, TemplateCommand, TemplateState } from './template-helpers.js';
-	import type { UnderlineTabItem } from './workflow-helpers.js';
+	import type { FormField, FormValues, TemplateCommand, TemplateState, WorkbenchModeEntry } from './template-helpers.js';
+	import { tabCountText, type UnderlineTabItem } from './workflow-helpers.js';
 	import type { MomentPattern, MoneyPattern, TemplateValue } from './value-format.js';
 
 	// One record: the value of each fact name the read query returns.
 	export type WorkbenchRecord = Record<string, TemplateValue>;
 
+	export type { WorkbenchModeEntry };
+
 	// The part of a workbench screen contract the template reads. The generated contract
-	// carries more fields; a structural subset is enough.
+	// carries more fields; a structural subset is enough. `facts` is present only when
+	// the screen reads one record; a decisions-only workbench omits it.
 	export interface WorkbenchContract {
 		workbench: {
-			facts: readonly { name: string; kind: DataTableColumnKind }[];
+			facts?: readonly { name: string; kind: DataTableColumnKind }[];
 			// One decision per command the screen offers, in record order.
 			decisions: readonly { command: string; fields: readonly FormField[] }[];
+			modes?: readonly WorkbenchModeEntry[];
 		};
 		states: readonly TemplateState[];
 	}
@@ -42,8 +46,10 @@
 		documentTitle?: string;
 		description?: string;
 		back?: string;
-		// Accessible name of the mode tabs. Defaults to Sections.
+		// Accessible name of the mode toggle group.
 		modesLabel?: string;
+		// Text of a contract mode by mode name. Without one, the contract label stands.
+		modes?: Record<string, string>;
 		// Accessible name of the facts region.
 		factsLabel: string;
 		// Legend of the decision choice, drawn when the record offers more than one decision.
@@ -70,7 +76,7 @@
 		// Text of the retry button of the error state.
 		retry?: string | undefined;
 		// Copy of each state the page draws.
-		states: Partial<Record<TemplateState, { title: string; description?: string }>>;
+		states: Partial<Record<TemplateState, { title: string; description?: string; action?: string }>>;
 	}
 
 	// A refusal of a decision. The sentence sits beside the field the rule governs; without one, it stands in the summary alone.
@@ -102,7 +108,6 @@
 	import Split from './Split.svelte';
 	import Stack from './Stack.svelte';
 	import StatusBadge from './StatusBadge.svelte';
-	import UnderlineTabs from './UnderlineTabs.svelte';
 	import UnsavedChangesGuard from './UnsavedChangesGuard.svelte';
 	import {
 		draftChanged,
@@ -136,6 +141,10 @@
 		modes = undefined,
 		modeId = $bindable(''),
 		backHref = undefined,
+		guardActionHref = undefined,
+		guardActionLabel = undefined,
+		guardTitle = undefined,
+		guardDescription = undefined,
 		onDecide,
 		onRetry = undefined,
 		documentBody = undefined,
@@ -162,10 +171,16 @@
 		uploads?: Record<string, FormFieldUpload> | undefined;
 		lineItems?: Record<string, FormFieldLineItems> | undefined;
 		dateTimes?: Record<string, DateTimeFieldConfig> | undefined;
-		// The modes of the record, drawn as tabs. Drawn only when given.
+		// The modes drawn as toggle buttons. Given, they stand; else the contract modes are drawn.
 		modes?: readonly UnderlineTabItem[] | undefined;
 		modeId?: string;
 		backHref?: string | undefined;
+		// The guard action of the signed-out, no-business and forbidden states, forwarded to the frame.
+		// Without them the guard copy of the drawn state and the back link stand.
+		guardActionHref?: string | undefined;
+		guardActionLabel?: string | undefined;
+		guardTitle?: string | undefined;
+		guardDescription?: string | undefined;
 		onDecide: (command: string, values: FormValues) => void | Promise<void>;
 		// Runs when the reader presses the retry button of the error state. No button is drawn without it.
 		onRetry?: (() => void) | undefined;
@@ -179,6 +194,22 @@
 	} = $props();
 
 	const decisions = $derived(contract.workbench.decisions);
+
+	// The modes drawn as toggle buttons: the given modes stand, else the contract modes
+	// are drawn with the route text for a mode name where the route gives one.
+	const effectiveModes = $derived<readonly UnderlineTabItem[]>(
+		modes !== undefined && modes.length > 0
+			? modes
+			: (contract.workbench.modes ?? []).map((mode) => ({
+					id: mode.name,
+					label: labels.modes?.[mode.name] ?? mode.label
+				}))
+	);
+
+	/** Selects a mode. The pressed button is the drawn state; the route reads modeId. */
+	function selectMode(id: string): void {
+		modeId = id;
+	}
 
 	// Each decision keeps its own draft; a decision the route gave no draft starts empty.
 	untrack(() => {
@@ -214,10 +245,25 @@
 		forced = readForcedState(drawable);
 	});
 	const shown = $derived<State>(forced ?? stateProp);
+	// Guard states come from the session, never from the address, so they pass through to the frame unforced.
 	const frameState = $derived<PageFrameState>(
-		shown === 'error' ? 'error' : shown === 'not-found' || shown === 'forbidden' ? 'forbidden' : 'ready'
+		shown === 'error'
+			? 'error'
+			: shown === 'signedOut' || shown === 'noBusiness'
+				? shown
+				: shown === 'not-found' || shown === 'forbidden'
+					? 'forbidden'
+					: 'ready'
 	);
-	const guardCopy = $derived(shown === 'not-found' ? labels.states['not-found'] : labels.states.forbidden);
+	const guardCopy = $derived(
+		shown === 'not-found'
+			? labels.states['not-found']
+			: shown === 'signedOut'
+				? labels.states.signedOut
+				: shown === 'noBusiness'
+					? labels.states.noBusiness
+					: labels.states.forbidden
+	);
 	const decisionDrawn = $derived(
 		chosen !== undefined && (shown === 'ready' || shown === 'refused' || shown === 'submitting')
 	);
@@ -302,7 +348,8 @@
 		unsaved?.guard(proceed);
 	}
 
-	const factRows = $derived(contract.workbench.facts.filter((fact) => fact.name !== labels.statusFact));
+	// A decisions-only workbench declares no facts; the fact list is then empty and the panes draw no facts.
+	const factRows = $derived((contract.workbench.facts ?? []).filter((fact) => fact.name !== labels.statusFact));
 
 	function rawText(value: TemplateValue | undefined): string {
 		if (value === null || value === undefined) return '';
@@ -362,7 +409,7 @@
 		<fieldset data-region="workspace" disabled={locked} class="min-w-0">
 			{@render workspace({ disabled: locked, state: shown })}
 		</fieldset>
-	{:else if record !== null && record !== undefined}
+	{:else if record !== null && record !== undefined && factRows.length > 0}
 		<section aria-label={labels.factsLabel} data-region="panes" class="@container min-w-0">
 			<div class={cn('grid min-w-0 items-start gap-6', documentBody !== undefined && '@md:grid-cols-2')}>
 				<FactList facts={factItems} {entryFormats} choices={labels.choices} tones={labels.tones} class="min-w-0" />
@@ -373,6 +420,12 @@
 				{/if}
 			</div>
 		</section>
+	{:else if documentBody !== undefined}
+		<div data-region="panes" class="min-w-0">
+			<div data-region="document" class="min-w-0">
+				{@render documentBody()}
+			</div>
+		</div>
 	{/if}
 {/snippet}
 
@@ -449,15 +502,42 @@
 		errorMessage={labels.states.error?.description ?? null}
 		{onRetry}
 		retryLabel={labels.retry}
-		guardTitle={guardCopy?.title}
-		guardDescription={guardCopy?.description}
-		guardActionHref={backHref}
-		guardActionLabel={labels.back ?? 'Back'}
+		guardTitle={guardTitle ?? guardCopy?.title}
+		guardDescription={guardDescription ?? guardCopy?.description}
+		guardActionHref={guardActionHref ?? backHref}
+		guardActionLabel={guardActionLabel ?? guardCopy?.action ?? labels.back ?? 'Back'}
 	>
 		<Stack gap="section">
-			{#if modes !== undefined && modes.length > 0}
+			{#if effectiveModes.length > 0}
 				<div data-region="modes" class="min-w-0">
-					<UnderlineTabs items={modes} bind:value={modeId} ariaLabel={labels.modesLabel} />
+					<div
+						role="group"
+						aria-label={labels.modesLabel}
+						class="inline-flex min-h-8 max-w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-[2px]"
+					>
+						{#each effectiveModes as mode (mode.id)}
+							{@const active = modeId === mode.id}
+							{@const countText = tabCountText(mode)}
+							<Button
+								variant="ghost"
+								size="sm"
+								disabled={mode.disabled === true}
+								aria-pressed={active}
+								onclick={() => selectMode(mode.id)}
+								class={cn(
+									'min-h-7',
+									active
+										? 'bg-background text-foreground shadow-sm hover:bg-background'
+										: 'text-muted-foreground'
+								)}
+							>
+								{mode.label}
+								{#if countText !== undefined}
+									<span class="text-xs tabular-nums text-muted-foreground">{countText}</span>
+								{/if}
+							</Button>
+						{/each}
+					</div>
 				</div>
 			{/if}
 			<Split aside="end" asideWidth="md" gap="section">

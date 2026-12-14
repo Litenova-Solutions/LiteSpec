@@ -160,12 +160,107 @@ public sealed class RouteCoverageChecksTests
         Assert.Equal("screen/library-app.loan-detail", finding.Subject);
     }
 
+    /// <summary>No routeSuite and no every-route.spec.ts passes when a passing route-suite.json covering every screen already exists.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "route-suite.json alone satisfies route coverage without a Playwright route spec")]
+    public void RouteSuiteJsonAloneSatisfiesCoverageWithoutRouteSpec()
+    {
+        using var root = CreateConsumerWithScreens(includeRouteSuite: false, includeRouteSpec: false);
+        WriteFile(root.Path, ".litespec/proof/checks/route-suite.json", """
+            {
+              "check": "route-suite",
+              "passed": true,
+              "value": "No findings across 2 routes.",
+              "routes": [
+                { "path": "/loans", "subject": "screen/library-app.loan-list" },
+                { "path": "/loans/loan-101", "subject": "screen/library-app.loan-detail" }
+              ]
+            }
+            """);
+
+        var report = UiValidator.Validate(root.Path);
+
+        Assert.DoesNotContain(report.Problems, problem => problem.Code == "ui-route-suite-missing");
+    }
+
+    /// <summary>No routeSuite, no every-route.spec.ts, and no route-suite.json still reports ui-route-suite-missing.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "missing route spec and route-suite.json reports ui-route-suite-missing")]
+    public void MissingRouteSpecAndRouteSuiteJsonStillReportsMissing()
+    {
+        using var root = CreateConsumerWithScreens(includeRouteSuite: false, includeRouteSpec: false);
+
+        var report = UiValidator.Validate(root.Path);
+
+        var missing = report.Problems.Where(problem => problem.Code == "ui-route-suite-missing").ToList();
+        Assert.Contains(missing, problem => problem.Message.Contains("has no route suite", StringComparison.Ordinal));
+        Assert.Contains(missing, problem => problem.Subject == "screen/library-app.loan-list");
+        Assert.Contains(missing, problem => problem.Subject == "screen/library-app.loan-detail");
+    }
+
+    /// <summary>A routeSuite path pointing directly at an existing route-suite.json passes without a Playwright route spec.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "routeSuite pointing at route-suite.json passes without a Playwright route spec")]
+    public void RouteSuitePointingAtRouteSuiteJsonPassesWithoutRouteSpec()
+    {
+        using var root = CreateConsumerWithScreens(
+            includeRouteSpec: false,
+            routeSuiteValue: ".litespec/proof/checks/route-suite.json");
+        WriteFile(root.Path, ".litespec/proof/checks/route-suite.json", """
+            {
+              "check": "route-suite",
+              "passed": true,
+              "value": "No findings across 2 routes.",
+              "routes": [
+                { "path": "/loans", "subject": "screen/library-app.loan-list" },
+                { "path": "/loans/loan-101", "subject": "screen/library-app.loan-detail" }
+              ]
+            }
+            """);
+
+        var report = UiValidator.Validate(root.Path);
+
+        Assert.DoesNotContain(report.Problems, problem => problem.Code == "ui-route-suite-missing");
+    }
+
+    /// <summary>An explicitly declared routeSuite path that does not exist still reports ui-route-suite-missing even when a route-suite.json exists elsewhere.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "missing declared routeSuite path reports ui-route-suite-missing")]
+    public void MissingDeclaredRouteSuitePathStillReportsMissing()
+    {
+        using var root = CreateConsumerWithScreens(
+            includeRouteSpec: false,
+            routeSuiteValue: "apps/web/tests/missing-routes");
+        WriteFile(root.Path, ".litespec/proof/checks/route-suite.json", """
+            {
+              "check": "route-suite",
+              "passed": true,
+              "value": "No findings across 2 routes.",
+              "routes": [
+                { "path": "/loans", "subject": "screen/library-app.loan-list" },
+                { "path": "/loans/loan-101", "subject": "screen/library-app.loan-detail" }
+              ]
+            }
+            """);
+
+        var report = UiValidator.Validate(root.Path);
+
+        var finding = Assert.Single(report.Problems, problem => problem.Code == "ui-route-suite-missing");
+        Assert.Contains("has no route suite", finding.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>Creates a temporary consumer with a Svelte frontend and two screen records.</summary>
+    /// <param name="includeRouteSuite">Whether to declare a routeSuite path on the frontend.</param>
+    /// <param name="includeRouteSpec">Whether to write the Playwright route specification file.</param>
+    /// <param name="routeSuiteValue">The declared routeSuite path value when <paramref name="includeRouteSuite"/> is true.</param>
     /// <returns>The temporary consumer folder.</returns>
-    static TempFolder CreateConsumerWithScreens()
+    static TempFolder CreateConsumerWithScreens(
+        bool includeRouteSuite = true,
+        bool includeRouteSpec = true,
+        string routeSuiteValue = "apps/web/tests/routes")
     {
         var root = TestCli.Temp("ui-route-coverage");
-        WriteFile(root.Path, ".litespec/project.yaml", """
+        var projectYaml = """
             schemaVersion: 1
             project:
               name: Library
@@ -184,10 +279,14 @@ public sealed class RouteCoverageChecksTests
               path: apps/web
               platform: svelte
               entryPoint: entry-point/library-app
-              routeSuite: apps/web/tests/routes
+              __ROUTE_SUITE_LINE__
               ui:
                 profile: application-balanced
-            """);
+            """;
+        projectYaml = projectYaml.Replace(
+            "__ROUTE_SUITE_LINE__",
+            includeRouteSuite ? $"routeSuite: {routeSuiteValue}" : "");
+        WriteFile(root.Path, ".litespec/project.yaml", projectYaml);
         TestRecords.Write(
             root.Path,
             ".litespec/behavior/entry-points/library-app/entry-point.yaml",
@@ -201,7 +300,12 @@ public sealed class RouteCoverageChecksTests
             ".litespec/behavior/entry-points/library-app/screens/library-app.loan-detail/library-app.loan-detail.yaml",
             """{"type":"screen","id":"screen/library-app.loan-detail","title":"Loan Detail","summary":"Shows one loan.","route":"/loans/{loanId}","job":"Inspect one loan.","offers":[],"leadsTo":[]}""");
         WriteFile(root.Path, "apps/web/src/routes/loans/+page.svelte", "<h1>Loans</h1>\n");
-        WriteFile(root.Path, "apps/web/tests/routes/every-route.spec.ts", "import { test } from \"@playwright/test\";\ntest(\"loans\", async () => {});\n");
+
+        if (includeRouteSpec)
+        {
+            WriteFile(root.Path, "apps/web/tests/routes/every-route.spec.ts", "import { test } from \"@playwright/test\";\ntest(\"loans\", async () => {});\n");
+        }
+
         return root;
     }
 

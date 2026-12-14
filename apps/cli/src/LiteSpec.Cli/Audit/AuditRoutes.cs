@@ -12,7 +12,7 @@ namespace LiteSpec.Cli.Audit;
 static class AuditRoutes
 {
     /// <summary>The field that names explicit route parameter values beside a screen or cast record.</summary>
-    const string RouteParamsField = "routeParams";
+    const string RouteParametersField = "routeParameters";
 
     /// <summary>Collects the route of every written screen record, resolving parameterized routes from the cast records in the same list and omitting the ones no cast entry resolves.</summary>
     /// <param name="records">Every written record, cast entries included.</param>
@@ -84,7 +84,7 @@ static class AuditRoutes
                 warnings.Add((
                     record.Id,
                     route,
-                    $"Warning: screen '{record.Id}' route '{route}' was not audited: cast.yaml holds no entry for {names} and no routeParams value names it. Pass --routes with a concrete path to audit this route."));
+                    $"Warning: screen '{record.Id}' route '{route}' was not audited: cast.yaml holds no entry for {names} and no routeParameters value names it. Pass --routes with a concrete path to audit this route."));
             }
         }
 
@@ -384,7 +384,7 @@ static class AuditRoutes
         return null;
     }
 
-    /// <summary>Reads the explicit route parameter values a record declares in its <c>routeParams</c> field.</summary>
+    /// <summary>Reads the explicit route parameter values a record declares in its <c>routeParameters</c> field.</summary>
     /// <param name="record">The screen or cast record.</param>
     /// <returns>The parameter values by name; an object form {name: value} and an array form of {name, value} entries both read.</returns>
     static Dictionary<string, string> RouteParamsOf(Record record)
@@ -392,7 +392,7 @@ static class AuditRoutes
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         if (record.Raw.ValueKind != JsonValueKind.Object
-            || !record.Raw.TryGetProperty(RouteParamsField, out var declared))
+            || !record.Raw.TryGetProperty(RouteParametersField, out var declared))
         {
             return values;
         }

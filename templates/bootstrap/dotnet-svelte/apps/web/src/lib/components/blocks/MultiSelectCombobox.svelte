@@ -39,7 +39,11 @@
 		chipDisplay = 'chips',
 		countLabel,
 		removeLabel,
+		removedLabel = undefined,
 		clearAllLabel = 'Clear all',
+		clearAllAnnouncement = undefined,
+		maxVisibleChips = undefined,
+		overflowLabel = undefined,
 		loading = false,
 		loadingLabel = 'Loading options',
 		disabled = false,
@@ -63,7 +67,15 @@
 		chipDisplay?: 'chips' | 'count';
 		countLabel?: (count: number) => string;
 		removeLabel?: (label: string) => string;
+		// The live-region announcement after a chip is removed, by the removed chip's label.
+		removedLabel?: ((label: string) => string) | undefined;
 		clearAllLabel?: string;
+		// The live-region announcement after all selections are cleared.
+		clearAllAnnouncement?: string | undefined;
+		// How many selected chips show before the rest collapse into one overflow chip. Undefined shows every chip.
+		maxVisibleChips?: number | undefined;
+		// The overflow chip's text: the hidden count by this function, or this text as it stands.
+		overflowLabel?: string | ((hidden: number) => string) | undefined;
 		loading?: boolean;
 		loadingLabel?: string;
 		disabled?: boolean;
@@ -124,6 +136,21 @@
 		}));
 	});
 
+	const visibleSelectedOptions = $derived(
+		maxVisibleChips === undefined
+			? selectedOptions
+			: selectedOptions.slice(0, Math.max(0, Math.trunc(maxVisibleChips)))
+	);
+	const hiddenSelectedCount = $derived(selectedOptions.length - visibleSelectedOptions.length);
+
+	function overflowTextFor(hidden: number): string {
+		if (typeof overflowLabel === 'function') return overflowLabel(hidden);
+		if (typeof overflowLabel === 'string') return overflowLabel;
+		return `+${hidden} more`;
+	}
+
+	const overflowText = $derived(hiddenSelectedCount > 0 ? overflowTextFor(hiddenSelectedCount) : '');
+
 	const triggerText = $derived(
 		chipDisplay === 'count' && values.length > 0
 			? (countLabel?.(values.length) ?? `${values.length} selected`)
@@ -167,7 +194,9 @@
 
 	function handleRemove(event: MouseEvent, value: string): void {
 		event.stopPropagation();
+		const removedText = optionByValue.get(value)?.label ?? value;
 		commit(values.filter((entry) => entry !== value));
+		announce(removedLabel?.(removedText) ?? `${removedText} removed`);
 		void focusSearchOrTrigger();
 	}
 
@@ -176,6 +205,7 @@
 			return;
 		}
 		commit([]);
+		announce(clearAllAnnouncement ?? 'All selections cleared');
 		await focusSearchOrTrigger();
 	}
 
@@ -190,7 +220,7 @@
 		event.preventDefault();
 		const targetLabel = optionByValue.get(target)?.label ?? target;
 		commit(values.filter((value) => value !== target));
-		announce(`${targetLabel} removed`);
+		announce(removedLabel?.(targetLabel) ?? `${targetLabel} removed`);
 	}
 </script>
 
@@ -207,7 +237,7 @@
 		)}
 	>
 		{#if chipDisplay === 'chips'}
-			{#each selectedOptions as selected (selected.value)}
+			{#each visibleSelectedOptions as selected (selected.value)}
 				<Badge variant="secondary" class="h-auto min-h-5 min-w-0 max-w-full shrink py-0.5 text-base md:text-xs">
 					<span class="min-w-0 truncate" title={selected.label}>{selected.label}</span>
 					{#if !selected.disabled}
@@ -224,6 +254,11 @@
 					{/if}
 				</Badge>
 			{/each}
+			{#if hiddenSelectedCount > 0}
+				<Badge variant="secondary" class="h-auto min-h-5 shrink py-0.5 text-base md:text-xs">
+					<span class="truncate">{overflowText}</span>
+				</Badge>
+			{/if}
 		{/if}
 		<Popover.Root
 			bind:open

@@ -7,22 +7,50 @@ using LiteSpec.Cli.Tests.Support;
 namespace LiteSpec.Cli.Tests.Serve;
 
 /// <summary>Proves the task packet prints the behavioral screen card: archetype, offers, leadsTo, and states.</summary>
-public sealed class ScreenPacketTests
+public sealed class ScreenPacketTests : IClassFixture<ScreenPacketTests.ScreenPacketFixture>
 {
     const string ScreenId = "screen/library-app.loans";
     const string CustomScreenId = "screen/library-app.reading-room";
     const string AuthScreenId = "screen/library-app.sign-in";
 
-    static IReadOnlyList<string> Serve(params string[] lines)
+    /// <summary>The shared warm model over the screened small fixture.</summary>
+    readonly ServeModel state;
+
+    /// <summary>Initializes a new instance of the <see cref="ScreenPacketTests"/> class with the shared screened fixture.</summary>
+    /// <param name="fixture">The screened small fixture, prepared once for the class.</param>
+    public ScreenPacketTests(ScreenPacketFixture fixture) => state = fixture.State;
+
+    /// <summary>The small fixture with its three screens, prepared once and read by every packet case.</summary>
+    public sealed class ScreenPacketFixture : IDisposable
     {
-        using var prepared = ModelFixture.Prepare("small");
-        WriteScreen(prepared.Path, "library-app.loans", ScreenYaml);
-        WriteScreen(prepared.Path, "library-app.reading-room", CustomScreenYaml);
-        WriteScreen(prepared.Path, "library-app.sign-in", AuthScreenYaml);
-        var config = ConsumerConfig.Load(prepared.Path);
+        /// <summary>The prepared small fixture folder.</summary>
+        readonly TempFolder prepared = ModelFixture.Prepare("small");
+
+        /// <summary>Initializes a new instance of the <see cref="ScreenPacketFixture"/> class, writes the screens and opens the warm model.</summary>
+        public ScreenPacketFixture()
+        {
+            WriteScreen(prepared.Path, "library-app.loans", ScreenYaml);
+            WriteScreen(prepared.Path, "library-app.reading-room", CustomScreenYaml);
+            WriteScreen(prepared.Path, "library-app.sign-in", AuthScreenYaml);
+            State = new ServeModel(ConsumerConfig.Load(prepared.Path));
+        }
+
+        /// <summary>Gets the warm model over the screened fixture.</summary>
+        internal ServeModel State { get; }
+
+        /// <summary>Disposes the warm model and deletes the fixture.</summary>
+        public void Dispose()
+        {
+            State.Dispose();
+            prepared.Dispose();
+        }
+    }
+
+    IReadOnlyList<string> Serve(params string[] lines)
+    {
         using var input = new StringReader(string.Join("\n", lines));
         using var output = new StringWriter();
-        var exit = ServeCommand.RunSession(input, output, config);
+        var exit = ServeCommand.RunSession(input, output, state);
         Assert.Equal(0, exit);
         return output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
     }

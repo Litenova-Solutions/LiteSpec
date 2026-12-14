@@ -146,7 +146,7 @@ public sealed class ProductionClockAnalyzer : LayerAnalyzer
                 }
             }
 
-            return false;
+            return EnclosingType(context.ContainingSymbol)?.Name.EndsWith("Composition", StringComparison.Ordinal) == true;
         }
 
         /// <summary>Returns true when the candidate is type; otherwise false.</summary>

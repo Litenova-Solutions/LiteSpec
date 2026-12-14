@@ -41,6 +41,7 @@
 		ariaInvalid = false,
 		size = 'default',
 		onValueChange,
+		onSearchChange = undefined,
 		class: className
 	}: {
 		options: readonly ComboboxOption[];
@@ -62,6 +63,8 @@
 		ariaInvalid?: boolean;
 		size?: 'default' | 'sm';
 		onValueChange?: (value: string) => void;
+		// Runs when the search query changes, so a caller can load server-filtered options. Client-side filtering stays the default when it is not given.
+		onSearchChange?: ((query: string) => void) | undefined;
 		class?: string;
 	} = $props();
 
@@ -72,6 +75,7 @@
 	const inputId = $derived(id ?? `${uid}-trigger`);
 
 	let open = $state(false);
+	let search = $state('');
 	let triggerRef = $state<HTMLElement | null>(null);
 
 	const selected = $derived(options.find((option) => option.value === value));
@@ -128,7 +132,14 @@
 			boxHeight
 		)}
 	>
-		<Popover.Root bind:open>
+		<Popover.Root
+			bind:open
+			onOpenChange={(nextOpen) => {
+				if (!nextOpen) {
+					search = '';
+				}
+			}}
+		>
 			<Popover.Trigger>
 				{#snippet child({ props })}
 					<Button
@@ -171,7 +182,13 @@
 				align="start"
 			>
 				<Command.Root>
-					<Command.Input placeholder={searchPlaceholder} aria-label={searchLabel} class="text-base md:text-sm" />
+					<Command.Input
+						bind:value={search}
+						placeholder={searchPlaceholder}
+						aria-label={searchLabel}
+						class="text-base md:text-sm"
+						oninput={(event) => onSearchChange?.(event.currentTarget.value)}
+					/>
 					<Command.List id={listboxId} aria-busy={loading}>
 						{#if loading}
 							<div

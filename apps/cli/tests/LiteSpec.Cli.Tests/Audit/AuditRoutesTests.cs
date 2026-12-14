@@ -182,16 +182,16 @@ public sealed class AuditRoutesTests
         Assert.Equal(["/expenses/expense-1"], routes.Select(route => route.Path).ToArray());
     }
 
-    /// <summary>An explicit routeParams value wins over the cast entry, on the screen record and on the cast page.</summary>
+    /// <summary>An explicit routeParameters value wins over the cast entry, on the screen record and on the cast page.</summary>
     /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
-    [Fact(DisplayName = "an explicit routeParams value wins over the cast entry")]
+    [Fact(DisplayName = "an explicit routeParameters value wins over the cast entry")]
     public void ResolvesParameterizedRoutesFromExplicitRouteParams()
     {
         var records = new[]
         {
-            Screen("screen/app.expense-record", """{"route":"/expenses/{expenseId}","routeParams":{"expenseId":"explicit-9"}}"""),
+            Screen("screen/app.expense-record", """{"route":"/expenses/{expenseId}","routeParameters":{"expenseId":"explicit-9"}}"""),
             Screen("screen/app.receipt", """{"route":"/receipts/{receiptId}"}"""),
-            TestModel.Record("cast", "cast/app", "cast.yaml", """{"routeParams":{"receiptId":"receipt-7"}}"""),
+            TestModel.Record("cast", "cast/app", "cast.yaml", """{"routeParameters":{"receiptId":"receipt-7"}}"""),
             CastEntry("figure", "figure/expense-1"),
         };
 
@@ -210,7 +210,7 @@ public sealed class AuditRoutesTests
     {
         var records = new[]
         {
-            Screen("screen/app.expense-record", """{"route":"/expenses/{expenseId}","routeParams":[{"name":"expenseId","value":"array-3"}]}"""),
+            Screen("screen/app.expense-record", """{"route":"/expenses/{expenseId}","routeParameters":[{"name":"expenseId","value":"array-3"}]}"""),
         };
 
         var (routes, warnings) = AuditRoutes.CollectWithWarnings(records, records);
@@ -219,14 +219,14 @@ public sealed class AuditRoutesTests
         Assert.Equal(["/expenses/array-3"], routes.Select(route => route.Path).ToArray());
     }
 
-    /// <summary>An empty routeParams value does not resolve; the cast entry fills the parameter instead.</summary>
+    /// <summary>An empty routeParameters value does not resolve; the cast entry fills the parameter instead.</summary>
     /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
-    [Fact(DisplayName = "an empty routeParams value falls back to the cast entry")]
+    [Fact(DisplayName = "an empty routeParameters value falls back to the cast entry")]
     public void EmptyRouteParamsValueFallsBackToCastEntry()
     {
         var records = new[]
         {
-            Screen("screen/app.expense-record", """{"route":"/expenses/{expenseId}","routeParams":{"expenseId":""}}"""),
+            Screen("screen/app.expense-record", """{"route":"/expenses/{expenseId}","routeParameters":{"expenseId":""}}"""),
             CastEntry("figure", "figure/expense-1"),
         };
 
@@ -251,7 +251,7 @@ public sealed class AuditRoutesTests
 
         Assert.Empty(routes);
         Assert.Equal(
-            ["Warning: screen 'screen/claimwick-app.expense-record' route '/expenses/{expenseId}' was not audited: cast.yaml holds no entry for parameter 'expenseId' and no routeParams value names it. Pass --routes with a concrete path to audit this route."],
+            ["Warning: screen 'screen/claimwick-app.expense-record' route '/expenses/{expenseId}' was not audited: cast.yaml holds no entry for parameter 'expenseId' and no routeParameters value names it. Pass --routes with a concrete path to audit this route."],
             warnings);
     }
 
@@ -270,7 +270,7 @@ public sealed class AuditRoutesTests
 
         Assert.Empty(routes);
         Assert.Equal(
-            ["Warning: screen 'screen/app.report-expense' route '/reports/{reportId}/expenses/{expenseId}' was not audited: cast.yaml holds no entry for parameter 'reportId' and no routeParams value names it. Pass --routes with a concrete path to audit this route."],
+            ["Warning: screen 'screen/app.report-expense' route '/reports/{reportId}/expenses/{expenseId}' was not audited: cast.yaml holds no entry for parameter 'reportId' and no routeParameters value names it. Pass --routes with a concrete path to audit this route."],
             warnings);
     }
 
@@ -289,7 +289,7 @@ public sealed class AuditRoutesTests
 
         Assert.Empty(routes);
         Assert.Equal(
-            ["Warning: screen 'screen/app.files' route '/files/*' was not audited: cast.yaml holds no entry for parameter '*' and no routeParams value names it. Pass --routes with a concrete path to audit this route."],
+            ["Warning: screen 'screen/app.files' route '/files/*' was not audited: cast.yaml holds no entry for parameter '*' and no routeParameters value names it. Pass --routes with a concrete path to audit this route."],
             warnings);
     }
 

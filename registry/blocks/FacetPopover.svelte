@@ -17,7 +17,9 @@
 		selected = $bindable<string[]>([]),
 		onChange = undefined,
 		clearLabel = 'Clear',
+		searchable = undefined,
 		searchPlaceholder = 'Search',
+		disableZeroCount = false,
 		emptyLabel = 'No options match.',
 		class: className = '',
 	}: {
@@ -26,7 +28,9 @@
 		selected?: string[] | undefined;
 		onChange?: ((selected: string[]) => void) | undefined;
 		clearLabel?: string | undefined;
+		searchable?: boolean | undefined;
 		searchPlaceholder?: string | undefined;
+		disableZeroCount?: boolean | undefined;
 		emptyLabel?: string | undefined;
 		class?: string | undefined;
 	} = $props();
@@ -35,10 +39,22 @@
 	let open = $state(false);
 	let query = $state('');
 
+	// A short option list needs no search box; a long one gets one by default.
+	const effectiveSearchable = $derived(searchable ?? options.length > 8);
+
 	const visibleOptions = $derived.by(() => {
+		// Zero-count options stay out of the list unless the caller selected one,
+		// so a selected value can always be cleared from here.
+		let candidates = options;
+		if (disableZeroCount) {
+			candidates = options.filter(
+				(option) => option.count !== 0 || selected.includes(option.value),
+			);
+		}
+		if (!effectiveSearchable) return candidates;
 		const needle = query.trim().toLowerCase();
-		if (needle === '') return options;
-		return options.filter((option) => option.label.toLowerCase().includes(needle));
+		if (needle === '') return candidates;
+		return candidates.filter((option) => option.label.toLowerCase().includes(needle));
 	});
 
 	function setSelected(next: string[]): void {
@@ -95,7 +111,7 @@
 						</Button.Root>
 					{/if}
 				</div>
-				{#if options.length > 0}
+				{#if effectiveSearchable && options.length > 0}
 					<div class="relative">
 						<Search
 							class="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground"

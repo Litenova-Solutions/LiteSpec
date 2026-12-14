@@ -2,15 +2,19 @@
 	import type { ComboboxOption } from './Combobox.svelte';
 	import type { DateTimeFieldConfig, FormFieldsLabels, FormEntryFormats, FormFieldLineItems, FormFieldUpload } from './FormFields.svelte';
 	import type { UnsavedChangesLabels } from './UnsavedChangesGuard.svelte';
-	import type { FormField, FormRefusal, FormValues, TemplateCommand, TemplateState } from './template-helpers.js';
+	import type { FormContractEntry, FormField, FormRefusal, FormValues, TemplateCommand, TemplateState } from './template-helpers.js';
+
+	export type { FormContractEntry };
 
 	// The part of a form screen contract the template reads. The generated contract
-	// carries more fields; a structural subset is enough.
+	// carries more fields; a structural subset is enough. `form` is the first
+	// submitted command; `forms` lists every submitted command in record order.
 	export interface FormContract {
-		form: {
+		form?: {
 			command: string;
 			fields: readonly FormField[];
 		};
+		forms?: readonly FormContractEntry[];
 		states: readonly TemplateState[];
 	}
 
@@ -28,7 +32,7 @@
 		invalid?: (label: string) => string;
 		errorSummaryTitle?: string;
 		leave: UnsavedChangesLabels;
-		states: Partial<Record<TemplateState, { title: string; description?: string }>>;
+		states: Partial<Record<TemplateState, { title: string; description?: string; action?: string }>>;
 	}
 </script>
 
@@ -62,6 +66,7 @@
 		entryFormats,
 		labels,
 		values = $bindable({}),
+		commandId = $bindable(undefined),
 		errors = {},
 		refusal = undefined,
 		state: stateProp = 'ready',
@@ -74,12 +79,19 @@
 		onSubmit,
 		documentTitle = undefined,
 		backHref = undefined,
+		guardActionHref = undefined,
+		guardActionLabel = undefined,
+		guardTitle = undefined,
+		guardDescription = undefined,
 		class: className = ''
 	}: {
 		contract: FormContract;
 		entryFormats: FormEntryFormats;
 		labels: FormPageLabels;
 		values?: FormValues;
+		// The submitted command whose fields the page draws and carries as data-command.
+		// Unset, the contract form is drawn, so a single-command screen needs no choice.
+		commandId?: string | undefined;
 		errors?: Record<string, string>;
 		refusal?: FormRefusal | undefined;
 		state?: TemplateState | undefined;
@@ -96,13 +108,27 @@
 		// Builds the document title from the page title. Without it the template sets no title.
 		documentTitle?: ((title: string) => string) | undefined;
 		backHref?: string | undefined;
+		// The guard action of the signed-out, no-business and forbidden states, forwarded to the frame.
+		// Without them the guard copy of the drawn state stands, with no action button.
+		guardActionHref?: string | undefined;
+		guardActionLabel?: string | undefined;
+		guardTitle?: string | undefined;
+		guardDescription?: string | undefined;
 		class?: string | undefined;
 	} = $props();
 
 	// The draft as the form was first drawn. A save that keeps the page calls markSaved.
 	let initial = $state<FormValues>(untrack(() => $state.snapshot(values) as FormValues));
+	// The submitted command the page draws: commandId selects among contract.forms,
+	// else the contract form, else the first of contract.forms.
+	const activeForm = $derived(
+		(commandId !== undefined ? contract.forms?.find((entry) => entry.command === commandId) : undefined) ??
+			(commandId !== undefined && contract.form?.command === commandId ? contract.form : undefined) ??
+			contract.form ??
+			contract.forms?.[0]
+	);
 	// A route-bound field takes no part in the unsaved-changes comparison: the route fills it, not the reader.
-	const dirty = $derived(draftChanged(initial, values, routeBoundNamesOf(contract.form.fields)));
+	const dirty = $derived(draftChanged(initial, values, routeBoundNamesOf(activeForm?.fields ?? [])));
 
 	// The states this template draws. A forced state from the address is honored only when the contract allows it.
 	const drawable = $derived<readonly TemplateState[]>(
@@ -115,7 +141,17 @@
 		forced = readForcedState(drawable);
 	});
 	const shown = $derived<TemplateState>(forced ?? stateProp);
-	const frameState = $derived<PageFrameState>(shown === 'forbidden' ? 'forbidden' : 'ready');
+	// Guard states come from the session, never from the address, so they pass through to the frame unforced.
+	const frameState = $derived<PageFrameState>(
+		shown === 'forbidden' || shown === 'signedOut' || shown === 'noBusiness' ? shown : 'ready'
+	);
+	const guardCopy = $derived(
+		shown === 'signedOut'
+			? labels.states.signedOut
+			: shown === 'noBusiness'
+				? labels.states.noBusiness
+				: labels.states.forbidden
+	);
 
 	// Submitting holds the form: a second submit does nothing until the first returns.
 	let busy = $state(false);
@@ -125,7 +161,7 @@
 	let localErrors = $state<Record<string, string>>({});
 	let attempt = $state(0);
 
-	const fields = $derived(contract.form.fields);
+	const fields = $derived(activeForm?.fields ?? []);
 	const drawnFields = $derived(drawnFieldsOf(fields));
 	const requiredText = $derived(labels.required ?? ((label: string) => `Enter ${label.toLowerCase()}`));
 	const invalidText = $derived(labels.invalid ?? ((label: string) => `${label} is not valid`));
@@ -190,8 +226,10 @@
 		backHref={backHref}
 		backLabel={labels.back ?? 'Back'}
 		state={frameState}
-		guardTitle={labels.states.forbidden?.title}
-		guardDescription={labels.states.forbidden?.description}
+		guardTitle={guardTitle ?? guardCopy?.title}
+		guardDescription={guardDescription ?? guardCopy?.description}
+		{guardActionHref}
+		guardActionLabel={guardActionLabel ?? guardCopy?.action}
 	>
 		{#if shown === 'error' && errorCopy !== undefined}
 			<div class="mb-6 w-full max-w-form-body min-w-0">
@@ -239,7 +277,7 @@
 				{/if}
 
 				<div data-region="actions" class="flex flex-wrap items-center gap-3">
-					<Button type="submit" disabled={locked} data-command={contract.form.command} aria-busy={locked}>
+					<Button type="submit" disabled={locked} data-command={activeForm?.command} aria-busy={locked}>
 						{locked ? labels.submitting : labels.submit}
 					</Button>
 					{#each commands as command (command.id)}

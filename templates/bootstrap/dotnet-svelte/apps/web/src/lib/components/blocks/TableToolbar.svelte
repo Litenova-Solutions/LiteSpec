@@ -36,6 +36,9 @@
 		tabsAriaLabel = undefined,
 		resultCountText = undefined,
 		busy = false,
+		chips = undefined,
+		activeSecondaryCount = undefined,
+		hideResetWhenChipsShown = false,
 		class: className = '',
 	}: {
 		search?: string | undefined;
@@ -57,8 +60,22 @@
 		tabsAriaLabel?: string | undefined;
 		resultCountText?: string | undefined;
 		busy?: boolean | undefined;
+		chips?: Snippet | undefined;
+		activeSecondaryCount?: number | undefined;
+		hideResetWhenChipsShown?: boolean | undefined;
 		class?: string | undefined;
 	} = $props();
+
+	const secondaryCount = $derived.by(() => {
+		if (activeSecondaryCount === undefined) return 0;
+		if (!Number.isFinite(activeSecondaryCount) || activeSecondaryCount <= 0) return 0;
+		return Math.floor(activeSecondaryCount);
+	});
+	// With chips on show, each chip removes its own filter, so the inline
+	// reset would only repeat what the chips already offer.
+	const showReset = $derived(
+		hasActiveFilters && !(hideResetWhenChipsShown && chips !== undefined),
+	);
 
 	function clearSearch(): void {
 		search = '';
@@ -147,13 +164,18 @@
 					)}
 					aria-hidden="true"
 				/>
+				{#if secondaryCount > 0}
+					<Badge variant="secondary" class="h-auto min-h-5 tabular-nums">
+						{secondaryCount > 99 ? '99+' : secondaryCount}
+					</Badge>
+				{/if}
 			</Collapsible.Trigger>
 			<Collapsible.Content class="flex basis-full flex-wrap items-center gap-2">
 				{@render secondaryFilters()}
 			</Collapsible.Content>
 		</Collapsible.Root>
 	{/if}
-	{#if hasActiveFilters}
+	{#if showReset}
 		<Button.Root
 			variant="ghost"
 			size="sm"
@@ -173,6 +195,11 @@
 	{#if trailing !== undefined}
 		<div class="ms-auto flex flex-wrap items-center gap-2">
 			{@render trailing()}
+		</div>
+	{/if}
+	{#if chips !== undefined}
+		<div class="flex basis-full flex-wrap items-center gap-2">
+			{@render chips()}
 		</div>
 	{/if}
 </div>

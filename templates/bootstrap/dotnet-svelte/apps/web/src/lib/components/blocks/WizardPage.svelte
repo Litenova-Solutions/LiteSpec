@@ -2,19 +2,27 @@
 	import type { ComboboxOption } from './Combobox.svelte';
 	import type { DateTimeFieldConfig, FormFieldsLabels, FormEntryFormats, FormFieldLineItems, FormFieldUpload } from './FormFields.svelte';
 	import type { UnsavedChangesLabels } from './UnsavedChangesGuard.svelte';
-	import type { FormField, FormValues, TemplateCommand, TemplateState } from './template-helpers.js';
+	import type { FormContractEntry, FormField, FormValues, TemplateCommand, TemplateState } from './template-helpers.js';
 	import type { MomentPattern } from './value-format.js';
 	import type { WizardPageStep, WizardReviewLabels } from './workflow-helpers.js';
 
 	export type { WizardPageStep };
 
+	// One step of the wizard page. `commandId` names the submitted command whose
+	// fields the step draws, selected among the contract forms.
+	export interface WizardStep extends WizardPageStep {
+		commandId?: string;
+	}
+
 	// The part of a wizard screen contract the template reads. The generated contract
-	// carries more fields; a structural subset is enough.
+	// carries more fields; a structural subset is enough. `form` is the first
+	// submitted command; `forms` lists every submitted command in record order.
 	export interface WizardContract {
-		form: {
+		form?: {
 			command: string;
 			fields: readonly FormField[];
 		};
+		forms?: readonly FormContractEntry[];
 		states: readonly TemplateState[];
 	}
 
@@ -43,7 +51,7 @@
 		invalid?: (label: string) => string;
 		errorSummaryTitle?: string;
 		leave: UnsavedChangesLabels;
-		states: Partial<Record<TemplateState, { title: string; description?: string }>>;
+		states: Partial<Record<TemplateState, { title: string; description?: string; action?: string }>>;
 	}
 
 	export interface WizardRefusal {
@@ -106,6 +114,10 @@
 		lineItems = {},
 		dateTimes = {},
 		backHref = undefined,
+		guardActionHref = undefined,
+		guardActionLabel = undefined,
+		guardTitle = undefined,
+		guardDescription = undefined,
 		alert = undefined,
 		readiness = undefined,
 		stepContent = undefined,
@@ -117,7 +129,7 @@
 		entryFormats: WizardEntryFormats;
 		labels: WizardPageLabels;
 		// The steps in order. The last step is the review that the final command follows.
-		steps: readonly WizardPageStep[];
+		steps: readonly WizardStep[];
 		values?: FormValues;
 		// The id of the step the page is on. Unset or unknown, the page starts on its first step.
 		stepId?: string | undefined;
@@ -134,6 +146,12 @@
 		// The configuration of each date-time field, by field name.
 		dateTimes?: Record<string, DateTimeFieldConfig> | undefined;
 		backHref?: string | undefined;
+		// The guard action of the signed-out, no-business and forbidden states, forwarded to the frame.
+		// Without them the guard copy of the drawn state stands, with no action button.
+		guardActionHref?: string | undefined;
+		guardActionLabel?: string | undefined;
+		guardTitle?: string | undefined;
+		guardDescription?: string | undefined;
 		// Drawn above the step list, such as a notice about the whole wizard.
 		alert?: Snippet | undefined;
 		// Drawn below the step list, such as a readiness checklist.
@@ -146,9 +164,30 @@
 		class?: string | undefined;
 	} = $props();
 
+	// The submitted command a step selects among the contract forms, when it names one the contract holds.
+	function formEntryOf(id: string | undefined): FormContractEntry | undefined {
+		if (id === undefined) return undefined;
+		return (
+			contract.forms?.find((entry) => entry.command === id) ??
+			(contract.form?.command === id ? contract.form : undefined)
+		);
+	}
+
+	// The fields a step draws its answers from: its selected command when it selects one, else the contract form.
+	function stepSourceFields(step: WizardStep | undefined): readonly FormField[] {
+		return formEntryOf(step?.commandId)?.fields ?? contract.form?.fields ?? contract.forms?.[0]?.fields ?? [];
+	}
+
+	// Every field of every submitted command, by name, for the review and the unsaved-changes guard.
+	const allFields = $derived<readonly FormField[]>(
+		[...(contract.forms?.flatMap((entry) => entry.fields) ?? []), ...(contract.form?.fields ?? [])].filter(
+			(field, index, fields) => fields.findIndex((candidate) => candidate.name === field.name) === index
+		)
+	);
+
 	// The draft as the wizard was first drawn. A save that keeps the page calls markSaved.
 	let initial = $state<FormValues>(untrack(() => $state.snapshot(values) as FormValues));
-	const dirty = $derived(draftChanged(initial, values, routeBoundNamesOf(contract.form.fields)));
+	const dirty = $derived(draftChanged(initial, values, routeBoundNamesOf(allFields)));
 
 	// The states this template draws. A forced state from the address is honored only when the contract allows it.
 	const drawable = $derived<readonly TemplateState[]>(
@@ -161,7 +200,17 @@
 		forced = readForcedState(drawable);
 	});
 	const shown = $derived<TemplateState>(forced ?? stateProp);
-	const frameState = $derived<PageFrameState>(shown === 'forbidden' ? 'forbidden' : 'ready');
+	// Guard states come from the session, never from the address, so they pass through to the frame unforced.
+	const frameState = $derived<PageFrameState>(
+		shown === 'forbidden' || shown === 'signedOut' || shown === 'noBusiness' ? shown : 'ready'
+	);
+	const guardCopy = $derived(
+		shown === 'signedOut'
+			? labels.states.signedOut
+			: shown === 'noBusiness'
+				? labels.states.noBusiness
+				: labels.states.forbidden
+	);
 
 	// Submitting holds the wizard: nothing moves and no second submit starts until the first returns.
 	let busy = $state(false);
@@ -170,7 +219,13 @@
 	const index = $derived(stepIndexOf(steps, stepId));
 	const current = $derived(steps[index]);
 	const isLast = $derived(wizardIsLastStep(index, steps.length, false));
-	const currentFields = $derived(stepFieldsOf(contract.form.fields, current?.fields ?? []));
+	const currentFields = $derived(stepFieldsOf(stepSourceFields(current), current?.fields ?? []));
+	// The final command: the last step selects it when it names one, else the contract form submits.
+	const finalCommand = $derived(
+		formEntryOf(steps[steps.length - 1]?.commandId)?.command ??
+			contract.form?.command ??
+			contract.forms?.[0]?.command
+	);
 	const stepperSteps = $derived(steps.map((step) => ({ id: step.id, title: step.label })));
 
 	// Problems found by the template on the last Next or submit, and the attempt that found them.
@@ -209,9 +264,6 @@
 	);
 	const messageByField = $derived(messagesByFieldOf(items));
 
-	// The steps are the field names of every step, so the final submit checks each of them.
-	const stepFieldNames = $derived(steps.flatMap((step) => [...step.fields]));
-
 	function goTo(target: number): void {
 		const step = steps[target];
 		if (step === undefined) return;
@@ -242,7 +294,12 @@
 	// The final command checks every step. A failing field moves the page to its step and keeps the messages.
 	async function submitAll(): Promise<void> {
 		if (locked) return;
-		const found = validationErrorsOf(stepFieldsOf(contract.form.fields, stepFieldNames), values, labelOf, messages);
+		const found = validationErrorsOf(
+			steps.flatMap((step) => stepFieldsOf(stepSourceFields(step), step.fields)),
+			values,
+			labelOf,
+			messages
+		);
 		attempt += 1;
 		localErrors = found;
 		if (Object.keys(found).length > 0) {
@@ -268,7 +325,7 @@
 	const reviewFacts = $derived(
 		reviewFactsOf({
 			steps,
-			fields: contract.form.fields,
+			fields: allFields,
 			values,
 			labels: labels.fields,
 			options,
@@ -383,7 +440,7 @@
 			>
 		{/each}
 		{#if isLast}
-			<Button type="submit" class="ms-auto" disabled={locked} aria-busy={locked} data-command={contract.form.command}>
+			<Button type="submit" class="ms-auto" disabled={locked} aria-busy={locked} data-command={finalCommand}>
 				{wizardSubmitLabel(locked, labels.submit, labels.submitting)}
 			</Button>
 		{:else}
@@ -400,8 +457,10 @@
 		{backHref}
 		backLabel={labels.back}
 		state={frameState}
-		guardTitle={labels.states.forbidden?.title}
-		guardDescription={labels.states.forbidden?.description}
+		guardTitle={guardTitle ?? guardCopy?.title}
+		guardDescription={guardDescription ?? guardCopy?.description}
+		{guardActionHref}
+		guardActionLabel={guardActionLabel ?? guardCopy?.action}
 	>
 		<form class="flex w-full max-w-form-body min-w-0 flex-col gap-section" onsubmit={onFormSubmit} novalidate>
 			<Stack gap="section">

@@ -28,6 +28,7 @@ verify:
     envFile: deploy/.env.example
     baseUrl: http://localhost:5005
     health: /health/ready
+    migrate: docker compose -f deploy/compose.yaml run --rm api --migrate
 sync:
 - kind: refusal-codes
   stack: dotnet

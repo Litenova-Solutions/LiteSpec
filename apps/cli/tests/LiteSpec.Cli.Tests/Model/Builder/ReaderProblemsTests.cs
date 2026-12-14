@@ -30,9 +30,10 @@ public sealed class ReaderProblemsTests
     }
 
     /// <summary>A backend file another process holds open reports one reader-missing finding naming the file.</summary>
+    /// <returns>The completed test.</returns>
     /// <proves>litespec/core/model#mark-every-check-with-its-level</proves>
     [Fact]
-    public void UnreadableBackendFileReportsReaderMissing()
+    public async Task UnreadableBackendFileReportsReaderMissing()
     {
         using var temp = TestCli.Temp("reader-problems");
         WriteProject(temp.Path);
@@ -46,7 +47,29 @@ public sealed class ReaderProblemsTests
             """);
 
         using var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None);
-        var read = new DotnetBackendReader().ReadWithProblems(ConsumerConfig.Load(temp.Path));
+        var started = new ManualResetEventSlim();
+        var reading = Task.Run(() =>
+        {
+            started.Set();
+            return new DotnetBackendReader().ReadWithProblems(ConsumerConfig.Load(temp.Path));
+        });
+        started.Wait(TestContext.Current.CancellationToken);
+
+        // The reader retries a held file with growing waits; once it has failed twice, removing
+        // the file ends the retry at once with the same reader-missing finding.
+        Thread.Sleep(TimeSpan.FromMilliseconds(700));
+        if (OperatingSystem.IsWindows())
+        {
+            held.Dispose();
+            File.Delete(file);
+        }
+        else
+        {
+            File.Delete(file);
+            held.Dispose();
+        }
+
+        var read = await reading;
         var problem = Assert.Single(read.Problems);
 
         Assert.Equal("reader-missing", problem.Code);

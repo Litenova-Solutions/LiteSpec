@@ -619,3 +619,46 @@ export function columnVisibilityPriority<T>(
 ): DataTableColumnPriority | undefined {
   return column.kind === 'status' ? 'primary' : column.priority;
 }
+
+/** The inputs of one uniform table item count label. */
+export interface TableCountOptions {
+  /** How many rows are shown. */
+  shown: number;
+  /** How many rows exist in total. When given, the label reads as a range. */
+  total?: number | null | undefined;
+  /** Whether more rows can load. Reads as a loaded count when no total is given. */
+  hasMore?: boolean | undefined;
+  /** Locale for number formatting. Defaults to the runtime locale. */
+  locale?: string | undefined;
+  /** Template used when a total is given. Defaults to 'Showing {shown} of {total}'. */
+  showingOfLabel?: string | undefined;
+  /** Template used while more rows can load. Defaults to '{shown} loaded'. */
+  loadedLabel?: string | undefined;
+  /** Template used with neither a total nor more rows. Defaults to '{shown} shown'. */
+  countLabel?: string | undefined;
+}
+
+/**
+ * Formats one uniform table item count label: 'Showing {shown} of {total}'
+ * when a total is given, '{shown} loaded' while more rows can load, and
+ * '{shown} shown' otherwise. Numbers use the given locale.
+ */
+export function formatTableCount(options: TableCountOptions): string {
+  const formatter = new Intl.NumberFormat(options.locale);
+  const safeShown =
+    Number.isFinite(options.shown) && options.shown > 0 ? Math.floor(options.shown) : 0;
+  const shownText = formatter.format(safeShown);
+  if (options.total !== undefined && options.total !== null && Number.isFinite(options.total)) {
+    const safeTotal = Math.max(safeShown, Math.floor(options.total));
+    const template = options.showingOfLabel ?? 'Showing {shown} of {total}';
+    return template
+      .replaceAll('{shown}', shownText)
+      .replaceAll('{total}', formatter.format(safeTotal));
+  }
+  if (options.hasMore === true) {
+    const template = options.loadedLabel ?? '{shown} loaded';
+    return template.replaceAll('{shown}', shownText);
+  }
+  const template = options.countLabel ?? '{shown} shown';
+  return template.replaceAll('{shown}', shownText);
+}

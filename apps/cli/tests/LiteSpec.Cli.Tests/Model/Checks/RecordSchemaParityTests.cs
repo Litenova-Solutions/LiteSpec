@@ -18,6 +18,17 @@ public sealed class RecordSchemaParityTests
     /// <summary>The record schema file, relative to the release root.</summary>
     internal const string SchemaFile = "schemas/record.schema.yaml";
 
+    /// <summary>The record schema text, read once for the whole suite.</summary>
+    static readonly Lazy<JsonNode?> SchemaText = new(() => RecordText.Read(LiteSpecHome.PathTo(SchemaFile)));
+
+    /// <summary>
+    ///     The shape messages of every parity case, from one model check over one model holding every
+    ///     case at its own file: shape findings belong to the record that carries them, so one run
+    ///     proves each case alone. A case outside the known set falls back to its own run.
+    /// </summary>
+    static readonly Lazy<IReadOnlyDictionary<(string Type, string Id, string Json), List<string>>> BatchedShapeMessages =
+        new(BuildBatchedShapeMessages);
+
     /// <summary>The finding codes the model check uses for a record shape failure.</summary>
     internal static readonly string[] ShapeCodes = ["record-invalid", "record-invalid"];
 
@@ -191,9 +202,8 @@ public sealed class RecordSchemaParityTests
     internal static List<string> SchemaProblems(string type, string id, string json)
     {
         var record = Node(type, id, json);
-        var schema = RecordText.Read(LiteSpecHome.PathTo(SchemaFile));
 
-        return JsonSchema.Problems(SchemaFile, record, id, _ => schema);
+        return JsonSchema.Problems(SchemaFile, record, id, _ => SchemaText.Value);
     }
 
     /// <summary>The shape messages the model check reports for the record.</summary>
@@ -203,6 +213,11 @@ public sealed class RecordSchemaParityTests
     /// <returns>The messages of the record-invalid and record-invalid findings, empty when the check accepts the record.</returns>
     internal static List<string> ModelShapeMessages(string type, string id, string json)
     {
+        if (BatchedShapeMessages.Value.TryGetValue((type, id, json), out var batched))
+        {
+            return [.. batched];
+        }
+
         using var temp = TestCli.Temp("parity");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
@@ -212,6 +227,52 @@ public sealed class RecordSchemaParityTests
             .Where(finding => ShapeCodes.Contains(finding.Code, StringComparer.Ordinal))
             .Select(finding => finding.Message)
             .ToList();
+    }
+
+    /// <summary>Every parity case at its own file in one model, checked once, its shape messages keyed by the case.</summary>
+    /// <returns>The shape messages of each distinct valid, invalid and screen-variant case.</returns>
+    static IReadOnlyDictionary<(string Type, string Id, string Json), List<string>> BuildBatchedShapeMessages()
+    {
+        var cases = new List<(string Type, string Id, string Json)>();
+        foreach (var row in ValidRecords())
+        {
+            var (type, id, json) = row.Data;
+            cases.Add((type, id, json));
+        }
+
+        foreach (var row in InvalidRecords())
+        {
+            var (_, type, id, json) = row.Data;
+            cases.Add((type, id, json));
+        }
+
+        var screen = Baselines["screen"];
+        cases.Add(("screen", screen.Id, Without(screen.Json, "states")));
+        cases.Add(("screen", screen.Id, Replace(screen.Json, "states", "[]")));
+        cases.Add(("screen", screen.Id, Replace(screen.Json, "states", "[{\"name\": \"default\", \"shows\": \"The ready state.\"}]")));
+
+        using var temp = TestCli.Temp("parity-batch");
+        var fileOf = new Dictionary<(string Type, string Id, string Json), string>();
+        var records = new List<LiteSpec.Cli.Model.Records.Record>();
+        foreach (var (type, id, json) in cases.Distinct())
+        {
+            var file = Path.Combine(temp.Path, $"case-{fileOf.Count}.yaml");
+            fileOf[(type, id, json)] = file;
+            records.AddRange(TestModel.Records(type, id, file, json));
+        }
+
+        var model = TestModel.Model(TestModel.Config(temp.Path), [.. records]);
+        var byFile = Checker.Check(model).Findings
+            .Where(finding => ShapeCodes.Contains(finding.Code, StringComparer.Ordinal))
+            .GroupBy(finding => finding.Path, StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Select(finding => finding.Message).ToList(),
+                StringComparer.Ordinal);
+
+        return fileOf.ToDictionary(
+            pair => pair.Key,
+            pair => byFile.TryGetValue(pair.Value, out var messages) ? messages : []);
     }
 
     /// <summary>The record as the schema reads it: the type, identifier and title, then the fields.</summary>

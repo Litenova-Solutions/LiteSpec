@@ -5,6 +5,7 @@
 	import ChevronsRight from '@lucide/svelte/icons/chevrons-right';
 	import { cn } from '#lib/utils.js';
 	import * as Button from '#lib/components/ui/button/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { offsetPageState } from './table-toolbar-helpers.js';
@@ -27,6 +28,8 @@
 		pageLabel = 'Page {page} of {pages}',
 		locale = undefined,
 		paginationLabel = 'Pagination',
+		showPageJump = false,
+		pageJumpLabel = 'Go to page',
 		class: className = '',
 	}: {
 		pageIndex: number;
@@ -44,11 +47,14 @@
 		pageLabel?: string | undefined;
 		locale?: string | undefined;
 		paginationLabel?: string | undefined;
+		showPageJump?: boolean | undefined;
+		pageJumpLabel?: string | undefined;
 		class?: string | undefined;
 	} = $props();
 
 	const uid = $props.id();
 	const pageSizeId = `${uid}-page-size`;
+	const pageJumpId = `${uid}-page-jump`;
 
 	const numberFormatter = $derived(new Intl.NumberFormat(locale));
 	function formatCount(value: number): string {
@@ -84,6 +90,17 @@
 		const next = Number.parseInt(value, 10);
 		if (Number.isFinite(next) && next > 0) onPageSizeChange?.(next);
 	}
+
+	// A direct jump earns its place only on a long page list, where stepping
+	// page by page stops being reasonable.
+	const showJump = $derived(showPageJump && pageCount > 20);
+
+	function applyPageJump(raw: string): void {
+		const next = Number.parseInt(raw, 10);
+		if (!Number.isFinite(next)) return;
+		const clamped = Math.min(Math.max(next, 1), Math.max(pageCount, 1));
+		onPageChange(clamped - 1);
+	}
 </script>
 
 <nav
@@ -114,6 +131,26 @@
 			</div>
 		{/if}
 		<span class="text-xs whitespace-nowrap text-muted-foreground tabular-nums">{pageText}</span>
+		{#if showJump}
+			<div class="flex items-center gap-1.5">
+				<Label for={pageJumpId} class="text-xs font-normal text-muted-foreground">
+					{pageJumpLabel}
+				</Label>
+				<Input
+					id={pageJumpId}
+					type="number"
+					min={1}
+					max={pageCount}
+					placeholder={formatCount(currentPage + 1)}
+					aria-label={pageJumpLabel}
+					class="h-8 w-16 text-xs tabular-nums"
+					onchange={(event) => applyPageJump(event.currentTarget.value)}
+					onkeydown={(event) => {
+						if (event.key === 'Enter') applyPageJump(event.currentTarget.value);
+					}}
+				/>
+			</div>
+		{/if}
 		<div class="flex shrink-0 items-center gap-1">
 			<Button.Root
 				variant="outline"

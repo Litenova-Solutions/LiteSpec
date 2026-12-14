@@ -25,11 +25,17 @@ import {
 	listValueOf,
 	messagesByFieldOf,
 	payloadOf,
+	recordStateTokens,
 	routeBoundNamesOf,
+	templateStates,
 	uploadRulesOf,
 	summaryTargetOf,
 	validationErrorsOf,
-	type FormField
+	type FormContractEntry,
+	type FormField,
+	type ReportContractEntry,
+	type ScreenFormField,
+	type WorkbenchModeEntry
 } from '#blocks/template-helpers.js';
 import { lineIdKey } from '#blocks/line-items-helpers.js';
 import type { UploadedFile } from '#blocks/file-upload-helpers.js';
@@ -47,6 +53,48 @@ describe('forcedStateOf', () => {
 		expect(forcedStateOf('?litespec-state=bogus', allowed)).toBeNull();
 		expect(forcedStateOf('?other=error', allowed)).toBeNull();
 		expect(forcedStateOf('', allowed)).toBeNull();
+	});
+
+	it('never forces a guard state from the address, even when the template can draw one', () => {
+		// signedOut and noBusiness come from session and tenancy, so the sweep
+		// must not reach them through litespec-state.
+		expect(forcedStateOf('?litespec-state=signedOut', [...templateStates])).toBeNull();
+		expect(forcedStateOf('?litespec-state=noBusiness', [...templateStates])).toBeNull();
+		expect(forcedStateOf('?litespec-state=loading', [...templateStates])).toBe('loading');
+		expect(forcedStateOf('?litespec-state=ready', [...templateStates])).toBe('ready');
+	});
+});
+
+describe('recordStateTokens', () => {
+	it('names exactly the nine display tokens a screen record names, in order', () => {
+		expect([...recordStateTokens]).toEqual([
+			'loading',
+			'empty',
+			'first-use',
+			'no-results',
+			'not-found',
+			'forbidden',
+			'error',
+			'submitting',
+			'refused'
+		]);
+		expect(recordStateTokens).toHaveLength(9);
+	});
+
+	it('keeps the guard states and ready out of the record tokens', () => {
+		expect(recordStateTokens).not.toContain('signedOut');
+		expect(recordStateTokens).not.toContain('noBusiness');
+		expect(recordStateTokens).not.toContain('ready');
+	});
+
+	it('draws ready and the two guard states beside the nine record tokens', () => {
+		expect([...templateStates]).toEqual(['ready', ...recordStateTokens, 'signedOut', 'noBusiness']);
+		expect(templateStates).toHaveLength(12);
+		for (const token of recordStateTokens) {
+			expect(isTemplateState(token)).toBe(true);
+		}
+		expect(isTemplateState('signedOut')).toBe(true);
+		expect(isTemplateState('noBusiness')).toBe(true);
 	});
 });
 
@@ -82,6 +130,21 @@ describe('listColumnPriorityOf', () => {
 		expect(listColumnPriorityOf('date-time', false)).toBe('secondary');
 		expect(listColumnPriorityOf('id', false)).toBe('optional');
 		expect(listColumnPriorityOf('id', true)).toBe('optional');
+	});
+
+	it('keeps the identity column primary whatever its kind, id and quantity included', () => {
+		expect(listColumnPriorityOf('id', false, true)).toBe('primary');
+		expect(listColumnPriorityOf('id', true, true)).toBe('primary');
+		expect(listColumnPriorityOf('quantity', false, true)).toBe('primary');
+		for (const kind of ['money', 'date', 'date-time', 'status', 'text'] as const) {
+			expect(listColumnPriorityOf(kind, false, true)).toBe('primary');
+		}
+	});
+
+	it('reads an explicit false identity exactly as the two-argument call', () => {
+		expect(listColumnPriorityOf('id', false, false)).toBe('optional');
+		expect(listColumnPriorityOf('quantity', false, false)).toBe('secondary');
+		expect(listColumnPriorityOf('text', true, false)).toBe('primary');
 	});
 });
 
@@ -178,6 +241,43 @@ describe('isWellFormed', () => {
 
 	it('does not check an empty value, which the required rule checks', () => {
 		expect(isWellFormed(kind('integer'), '')).toBe(true);
+	});
+
+	it('accepts a declared choice for a single-value field and refuses any other text', () => {
+		const field: FormField = { name: 'category', kind: 'choice', required: true, choices: ['travel', 'meals'] };
+		expect(isWellFormed(field, 'travel')).toBe(true);
+		expect(isWellFormed(field, 'meals')).toBe(true);
+		expect(isWellFormed(field, 'lodging')).toBe(false);
+		expect(isWellFormed(field, 'Travel')).toBe(false);
+		expect(isWellFormed(field, ['travel'])).toBe(false);
+	});
+
+	it('accepts every declared choice for a multiple field and refuses a list with an undeclared value', () => {
+		const field: FormField = { name: 'tags', kind: 'choice', required: false, multiple: true, choices: ['email', 'post'] };
+		expect(isWellFormed(field, ['email', 'post'])).toBe(true);
+		expect(isWellFormed(field, ['post'])).toBe(true);
+		expect(isWellFormed(field, 'email')).toBe(true);
+		expect(isWellFormed(field, ['email', 'phone'])).toBe(false);
+		expect(isWellFormed(field, [''])).toBe(false);
+		expect(isWellFormed(field, 'phone')).toBe(false);
+	});
+
+	it('refuses every filled value when the field declares no choices', () => {
+		const empty: FormField = { name: 'category', kind: 'choice', required: false, choices: [] };
+		const unstated: FormField = { name: 'category', kind: 'choice', required: false };
+		const many: FormField = { name: 'tags', kind: 'choice', required: false, multiple: true, choices: [] };
+		expect(isWellFormed(empty, 'travel')).toBe(false);
+		expect(isWellFormed(unstated, 'travel')).toBe(false);
+		expect(isWellFormed(many, ['travel'])).toBe(false);
+	});
+
+	it('does not check an empty choice value, which the required rule checks', () => {
+		const single: FormField = { name: 'category', kind: 'choice', required: true, choices: ['travel'] };
+		const many: FormField = { name: 'tags', kind: 'choice', required: true, multiple: true, choices: ['email'] };
+		expect(isWellFormed(single, '')).toBe(true);
+		expect(isWellFormed(single, undefined)).toBe(true);
+		expect(isWellFormed(many, [])).toBe(true);
+		expect(isWellFormed(many, undefined)).toBe(true);
 	});
 });
 
@@ -596,5 +696,31 @@ describe('date-time values', () => {
 		expect(draftChanged({ remindAt: '2026-10-25T02:30:00+02:00' }, { remindAt: '2026-10-25T02:30:00+01:00' })).toBe(true);
 		expect(draftChanged({ remindAt: '' }, { remindAt: null })).toBe(true);
 		expect(draftChanged({ remindAt: '' }, { remindAt: '' })).toBe(false);
+	});
+});
+
+describe('screen contract entries', () => {
+	it('states a form, a report and a workbench branch in the shapes the page templates read', () => {
+		const category: ScreenFormField = { name: 'category', kind: 'choice', required: true, choices: ['travel', 'meals'] };
+		const form: FormContractEntry = { command: 'spending.submit-expense', fields: [category] };
+		const report: ReportContractEntry = {
+			query: 'spending.spend-by-category',
+			parameters: [category],
+			columns: [{ name: 'category', kind: 'text' }],
+			exports: ['csv']
+		};
+		const mode: WorkbenchModeEntry = { name: 'review', label: 'Review', offers: ['spending.approve-expense'] };
+		expect(form.command).toBe('spending.submit-expense');
+		expect(form.fields).toEqual([category]);
+		expect(report.query).toBe('spending.spend-by-category');
+		expect(report.columns).toEqual([{ name: 'category', kind: 'text' }]);
+		expect(mode.offers).toEqual(['spending.approve-expense']);
+	});
+
+	it('reads a screen form field through the form helpers exactly as a form field', () => {
+		const category: ScreenFormField = { name: 'category', kind: 'choice', required: true, choices: ['travel', 'meals'] };
+		expect(controlOf(category)).toBe('radio-group');
+		expect(isWellFormed(category, 'meals')).toBe(true);
+		expect(isWellFormed(category, 'lodging')).toBe(false);
 	});
 });

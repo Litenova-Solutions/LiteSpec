@@ -2,7 +2,7 @@
 	import type { DataTableColumnKind } from './table-helpers.js';
 	import type { StatusTone } from './status-tone.js';
 	import type { MomentPattern, MoneyPattern, TemplateValue } from './value-format.js';
-	import type { TemplateCommand, TemplateState } from './template-helpers.js';
+	import type { ScreenFormField, TemplateCommand, TemplateState } from './template-helpers.js';
 
 	export type ListRow = Record<string, TemplateValue>;
 
@@ -12,6 +12,8 @@
 		columns: readonly { name: string; kind: DataTableColumnKind }[];
 		list: {
 			filters: readonly { name: string; choices: readonly string[] }[];
+			// Every caller input of the list query, in record order, beside the choice filters.
+			inputs?: readonly ScreenFormField[];
 			identity: string;
 			defaultLimit: number | null;
 		};
@@ -90,6 +92,18 @@
 		onFilter = undefined,
 		onRetry = undefined,
 		onPage = undefined,
+		onLoadMore = undefined,
+		hasMore = false,
+		loadingMore = false,
+		loadMoreLabel = 'Load more',
+		searchValue = $bindable(''),
+		onSearch = undefined,
+		searchPlaceholder = undefined,
+		search = undefined,
+		guardActionHref = undefined,
+		guardActionLabel = undefined,
+		guardTitle = undefined,
+		guardDescription = undefined,
 		rowHref = undefined,
 		summary = undefined,
 		bulkBar = undefined,
@@ -109,6 +123,19 @@
 		// Runs when the reader presses the retry button of the error state. No button is drawn without it.
 		onRetry?: (() => void) | undefined;
 		onPage?: ((pageIndex: number) => void) | undefined;
+		// Cursor paging: when given, a load-more button replaces the offset pager.
+		onLoadMore?: (() => void) | undefined;
+		hasMore?: boolean | undefined;
+		loadingMore?: boolean | undefined;
+		loadMoreLabel?: string | undefined;
+		searchValue?: string | undefined;
+		onSearch?: ((value: string) => void) | undefined;
+		searchPlaceholder?: string | undefined;
+		search?: Snippet | undefined;
+		guardActionHref?: string | undefined;
+		guardActionLabel?: string | undefined;
+		guardTitle?: string | undefined;
+		guardDescription?: string | undefined;
 		rowHref?: ((row: RowFor<C>) => string | null | undefined) | undefined;
 		summary?: Snippet | undefined;
 		bulkBar?: Snippet | undefined;
@@ -123,7 +150,25 @@
 		forced = readForcedState(drawable);
 	});
 	const shown = $derived<State>(forced ?? stateProp);
-	const frameState = $derived<PageFrameState>(shown === 'error' || shown === 'forbidden' ? shown : 'ready');
+	const frameState = $derived<PageFrameState>(
+		shown === 'error' || shown === 'forbidden' || shown === 'signedOut' || shown === 'noBusiness'
+			? shown
+			: 'ready',
+	);
+	const guardCopy = $derived(
+		shown === 'signedOut'
+			? labels.states.signedOut
+			: shown === 'noBusiness'
+				? labels.states.noBusiness
+				: labels.states.forbidden,
+	);
+	let notifiedSearch = searchValue;
+	$effect(() => {
+		if (onSearch !== undefined && searchValue !== notifiedSearch) {
+			notifiedSearch = searchValue;
+			onSearch(searchValue);
+		}
+	});
 	const pageSize = $derived(contract.list.defaultLimit);
 
 	function rawText(value: TemplateValue | undefined): string {
@@ -166,13 +211,21 @@
 
 	// Columns: the kind fixes the cell; the first text column names the row and carries the link.
 	const firstTextName = $derived(contract.columns.find((column) => column.kind === 'text')?.name);
+	// The identity column stays primary even as an id, and with no text column the first id column takes that place, so row links stay visible at phone width.
+	const identityName = $derived(
+		contract.columns.some((column) => column.name === contract.list.identity)
+			? contract.list.identity
+			: firstTextName === undefined
+				? contract.columns.find((column) => column.kind === 'id')?.name
+				: undefined,
+	);
 	const columns = $derived<DataTableColumn<RowFor<C>>[]>(
 		contract.columns.map((column) => {
 			const base = {
 				id: column.name,
 				header: labels.columns[column.name as C['columns'][number]['name']] ?? column.name,
 				kind: column.kind,
-				priority: listColumnPriorityOf(column.kind, column.name === firstTextName),
+				priority: listColumnPriorityOf(column.kind, column.name === firstTextName, column.name === identityName),
 			};
 			if (column.kind === 'status') {
 				return {
@@ -227,8 +280,10 @@
 		errorMessage={labels.states.error?.description ?? null}
 		{onRetry}
 		retryLabel={labels.retry}
-		guardTitle={labels.states.forbidden?.title}
-		guardDescription={labels.states.forbidden?.description}
+		guardTitle={guardTitle ?? guardCopy?.title}
+		guardDescription={guardDescription ?? guardCopy?.description}
+		guardActionHref={guardActionHref}
+		guardActionLabel={guardActionLabel}
 	>
 		{#snippet actions()}
 			{#each commands as command (command.id)}
@@ -249,8 +304,13 @@
 		{:else}
 			<Stack gap="group">
 				<div data-region="toolbar">
+					{#if search !== undefined}
+						{@render search()}
+					{/if}
 					<TableToolbar
-						showSearch={false}
+						bind:search={searchValue}
+						searchPlaceholder={searchPlaceholder}
+						showSearch={search === undefined && onSearch !== undefined}
 						tabs={tabs.length > 0 ? tabs : undefined}
 						activeTab={tabFilter === undefined ? '' : (appliedFilters[tabFilter.name] ?? '')}
 						onTabChange={(value) => {
@@ -290,7 +350,15 @@
 				{#if bulkBar !== undefined}
 					<div data-region="bulk-bar">{@render bulkBar()}</div>
 				{/if}
-				{#if pageSize !== null && showsPager(total, pageSize)}
+				{#if onLoadMore !== undefined}
+					{#if hasMore}
+						<div data-region="pager" class="flex justify-center print:hidden">
+							<Button variant="outline" onclick={() => onLoadMore?.()} disabled={loadingMore} data-command="load-more"
+								>{loadMoreLabel}</Button
+							>
+						</div>
+					{/if}
+				{:else if pageSize !== null && showsPager(total, pageSize)}
 					<div data-region="pager">
 						<PaginationBar
 							{pageIndex}

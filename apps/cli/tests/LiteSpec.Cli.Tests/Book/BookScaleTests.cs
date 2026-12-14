@@ -6,9 +6,39 @@ using LiteSpec.Cli.Tests.Support;
 namespace LiteSpec.Cli.Tests.Book;
 
 /// <summary>Proves the book holds a large product: 21,500 records pack under their shard caps with a complete outline and a full shard map.</summary>
-public sealed class BookScaleTests
+public sealed class BookScaleTests : IClassFixture<BookScaleTests.ScaleBookFixture>
 {
     const int ScaleRecords = 21500;
+
+    /// <summary>The shared scale book: the scale model written once, read by every scale fact.</summary>
+    readonly ScaleBookFixture book;
+
+    /// <summary>Initializes a new instance of the <see cref="BookScaleTests"/> class with the shared scale book fixture.</summary>
+    /// <param name="book">The scale book written once for the class.</param>
+    public BookScaleTests(ScaleBookFixture book) => this.book = book;
+
+    /// <summary>The scale book on disk, written once for every scale fact of the class.</summary>
+    public sealed class ScaleBookFixture : IDisposable
+    {
+        /// <summary>The folder holding the written scale book.</summary>
+        readonly TempFolder temp = TestCli.Temp("book-scale");
+
+        /// <summary>Initializes a new instance of the <see cref="ScaleBookFixture"/> class and writes the scale book.</summary>
+        public ScaleBookFixture() =>
+            Line = BookTestBooks.Write(WriteScaleModel(), temp.Path, OutPath);
+
+        /// <summary>Gets the console line of the book write.</summary>
+        internal string Line { get; }
+
+        /// <summary>Gets the data folder of the written book.</summary>
+        internal string DataPath => Path.Combine(OutPath, "data");
+
+        /// <summary>Gets the output folder of the written book.</summary>
+        string OutPath => Path.Combine(temp.Path, "out");
+
+        /// <summary>Deletes the written book.</summary>
+        public void Dispose() => temp.Dispose();
+    }
     const long FirstPaintBudgetBytes = 1024L * 1024;
     const long LayerBudgetBytes = 1536L * 1024;
 
@@ -19,10 +49,9 @@ public sealed class BookScaleTests
     [Fact]
     public void ScaleModelPacksEveryShardUnderItsCap()
     {
-        using var temp = TestCli.Temp("book-scale");
-        var line = BookTestBooks.Write(WriteScaleModel(), temp.Path, Out(temp));
+        var line = book.Line;
 
-        var data = Path.Combine(Out(temp), "data");
+        var data = book.DataPath;
         var recordShards = Directory.GetFiles(data, "records-*.js");
         Assert.True(recordShards.Length > 1, "The scale model packed into one records shard.");
         foreach (var file in recordShards)
@@ -85,10 +114,7 @@ public sealed class BookScaleTests
     [Fact]
     public void ScaleOutlinePlacesEveryRecordExactlyOnce()
     {
-        using var temp = TestCli.Temp("book-scale");
-        BookTestBooks.Write(WriteScaleModel(), temp.Path, Out(temp));
-
-        var data = Path.Combine(Out(temp), "data");
+        var data = book.DataPath;
         var manifest = ReadShard(Path.Combine(data, "manifest.js"), "manifest");
         var placed = RecordNodes(data, manifest);
 
@@ -109,10 +135,7 @@ public sealed class BookScaleTests
     [Fact]
     public void ScaleShardMapReachesEveryRecord()
     {
-        using var temp = TestCli.Temp("book-scale");
-        BookTestBooks.Write(WriteScaleModel(), temp.Path, Out(temp));
-
-        var data = Path.Combine(Out(temp), "data");
+        var data = book.DataPath;
         var manifest = ReadShard(Path.Combine(data, "manifest.js"), "manifest");
         var shardOf = manifest["shardOf"]!.AsObject();
         Assert.Equal(ScaleRecords, shardOf.Count);

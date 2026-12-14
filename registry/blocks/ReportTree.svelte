@@ -29,12 +29,19 @@
 	};
 
 	export type ReportTreeState = 'ready' | 'loading' | 'empty' | 'error';
+
+	// One extra foot row. Cells hold exact decimal text by column id for money and quantity columns, as TreeRow cells do.
+	export interface ReportTreeTotalRow {
+		label: string;
+		cells: Record<string, string | null>;
+	}
 </script>
 
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { cn } from '#lib/utils.js';
@@ -59,6 +66,13 @@
 		labels,
 		state = 'ready',
 		onDrill = undefined,
+		caption = undefined,
+		hideZeroRows = $bindable(false),
+		showZeroToggle = false,
+		showZeroLabel = 'Show zero rows',
+		hiddenZeroCountText = undefined,
+		imbalanceMessage = null,
+		totals = undefined,
 		class: className = ''
 	}: {
 		// The columns in draw order. The first holds the row label; the rest hold values.
@@ -74,16 +88,51 @@
 		state?: ReportTreeState | undefined;
 		// Runs when the drill button of a leaf row is pressed. A leaf with drillHref draws a link instead.
 		onDrill?: ((row: TreeRow) => void) | undefined;
+		// Table caption text. Drawn as the table caption and used as the region name when set.
+		caption?: string | undefined;
+		// Hides leaf rows whose summable cells are all zero.
+		hideZeroRows?: boolean;
+		// Draws a checkbox that turns the hiding of zero rows on and off.
+		showZeroToggle?: boolean | undefined;
+		showZeroLabel?: string | undefined;
+		// Text naming how many zero rows the hiding holds back, by their count.
+		hiddenZeroCountText?: ((count: number) => string) | undefined;
+		// A caller-computed imbalance notice, drawn in an alert when non-empty.
+		imbalanceMessage?: string | null | undefined;
+		// The foot total row: true or undefined draws the exact foot total of every column, false draws none, and extra foot rows draw below it with their exact decimal cells.
+		totals?: boolean | readonly ReportTreeTotalRow[] | undefined;
 		class?: string | undefined;
 	} = $props();
 
 	const uid = $props.id();
 	const openIds = $derived<ReadonlySet<string>>(expanded ?? new Set<string>());
-	const drawn = $derived(state === 'ready' && rows.length > 0 ? visibleRows(rows, openIds) : []);
+	const drawn = $derived(
+		state === 'ready' && rows.length > 0
+			? visibleRows(rows, openIds).filter((entry) => !(hideZeroRows && isZeroLeaf(entry.row)))
+			: []
+	);
 	const parentIds = $derived(new Set(rows.flatMap((row) => (row.parentId === null ? [] : [row.parentId]))));
 	const domIds = $derived(new Map(rows.map((row, index) => [row.id, `${uid}-row-${index}`])));
 	const foot = $derived(columns.map((column) => footTotal(rows, column)));
 	const labelColumn = $derived(columns[0]);
+	const summableColumns = $derived(
+		columns.slice(1).filter((column) => isSummableColumnKind(column.kind))
+	);
+	const hasImbalance = $derived(imbalanceMessage !== null && imbalanceMessage !== undefined && imbalanceMessage !== '');
+	const showComputedFoot = $derived(totals !== false);
+	const extraTotals = $derived<readonly ReportTreeTotalRow[]>(Array.isArray(totals) ? totals : []);
+
+	function isZeroDecimal(text: string | null | undefined): boolean {
+		if (text === null || text === undefined) return true;
+		return /^-?0+(\.0*)?$/.test(text.trim());
+	}
+
+	function isZeroLeaf(row: TreeRow): boolean {
+		if (parentIds.has(row.id) || summableColumns.length === 0) return false;
+		return summableColumns.every((column) => isZeroDecimal(row.cells[column.id] ?? null));
+	}
+
+	const hiddenZeroCount = $derived(rows.filter((row) => isZeroLeaf(row)).length);
 
 	function domIdOf(id: string): string {
 		return domIds.get(id) ?? '';
@@ -146,6 +195,11 @@
 {/snippet}
 
 <div class={cn('min-w-0 min-h-24', className)}>
+	{#if hasImbalance}
+		<Alert.Root variant="destructive" class="mb-3">
+			<Alert.Description>{imbalanceMessage}</Alert.Description>
+		</Alert.Root>
+	{/if}
 	{#if state === 'loading'}
 		<div aria-busy="true">
 			<span class="sr-only">{labels.loading}</span>
@@ -159,13 +213,38 @@
 	{:else if state === 'empty' || rows.length === 0}
 		<p class="text-muted-foreground text-sm">{labels.empty}</p>
 	{:else}
-		<div class="mb-2 flex flex-wrap justify-end gap-tight print:hidden">
-			<Button variant="outline" size="sm" onclick={expandEverything}>{labels.expandAll}</Button>
-			<Button variant="outline" size="sm" onclick={collapseEverything}>{labels.collapseAll}</Button>
+		<div class="mb-2 flex flex-wrap items-center justify-between gap-tight print:hidden">
+			<div class="flex flex-wrap items-center gap-2">
+				{#if showZeroToggle}
+					<label class="flex items-center gap-1.5 text-sm">
+						<input
+							type="checkbox"
+							class="size-4 accent-primary"
+							checked={!hideZeroRows}
+							onchange={(event) => {
+								hideZeroRows = !event.currentTarget.checked;
+							}}
+						/>
+						<span>{showZeroLabel}</span>
+					</label>
+				{/if}
+				{#if hideZeroRows && hiddenZeroCount > 0}
+					<span class="text-xs text-muted-foreground">
+						{hiddenZeroCountText?.(hiddenZeroCount) ?? `${hiddenZeroCount} hidden`}
+					</span>
+				{/if}
+			</div>
+			<div class="ms-auto flex flex-wrap justify-end gap-tight">
+				<Button variant="outline" size="sm" onclick={expandEverything}>{labels.expandAll}</Button>
+				<Button variant="outline" size="sm" onclick={collapseEverything}>{labels.collapseAll}</Button>
+			</div>
 		</div>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-		<div role="region" aria-label={labels.caption} tabindex="0" class="relative overflow-x-auto overflow-y-hidden print:overflow-visible">
+		<div role="region" aria-label={caption ?? labels.caption} tabindex="0" class="relative overflow-x-auto overflow-y-hidden print:overflow-visible">
 			<table class="w-full text-sm">
+				{#if caption !== undefined}
+					<caption class="caption-top p-2 text-start text-sm font-medium">{caption}</caption>
+				{/if}
 				<thead class="print:table-header-group">
 					<tr class="border-b text-muted-foreground">
 						{#each columns as column, index (column.id)}
@@ -236,23 +315,41 @@
 						</tr>
 					{/each}
 				</tbody>
-				<tfoot>
-					<tr class="border-t font-semibold">
-						{#each columns as column, index (column.id)}
-							{#if index === 0}
-								<th scope="row" class="sticky print:static start-0 z-10 min-w-40 bg-background p-2 text-start">{labels.total}</th>
-							{:else}
-								{@const total = foot[index] ?? null}
-								<td class={cn('p-2 whitespace-nowrap', alignOf(column))}>
-									{#if total !== null}
-										{@render amount(column, total, true)}
+				{#if showComputedFoot || extraTotals.length > 0}
+					<tfoot>
+						{#if showComputedFoot}
+							<tr class="border-t font-semibold">
+								{#each columns as column, index (column.id)}
+									{#if index === 0}
+										<th scope="row" class="sticky print:static start-0 z-10 min-w-40 bg-background p-2 text-start">{labels.total}</th>
+									{:else}
+										{@const total = foot[index] ?? null}
+										<td class={cn('p-2 whitespace-nowrap', alignOf(column))}>
+											{#if total !== null}
+												{@render amount(column, total, true)}
+											{/if}
+										</td>
 									{/if}
-								</td>
-							{/if}
+								{/each}
+								<td class="p-2 print:hidden"></td>
+							</tr>
+						{/if}
+						{#each extraTotals as totalRow, totalIndex (totalIndex)}
+							<tr class="border-t font-semibold">
+								{#each columns as column, index (column.id)}
+									{#if index === 0}
+										<th scope="row" class="sticky print:static start-0 z-10 min-w-40 bg-background p-2 text-start">{totalRow.label}</th>
+									{:else}
+										<td class={cn('p-2 whitespace-nowrap', alignOf(column))}>
+											{@render amount(column, totalRow.cells[column.id] ?? null, true)}
+										</td>
+									{/if}
+								{/each}
+								<td class="p-2 print:hidden"></td>
+							</tr>
 						{/each}
-						<td class="p-2 print:hidden"></td>
-					</tr>
-				</tfoot>
+					</tfoot>
+				{/if}
 			</table>
 		</div>
 	{/if}

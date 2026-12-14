@@ -7,8 +7,53 @@ namespace LiteSpec.Cli.Tests.Serve;
 
 /// <summary>Proves the serve session answers the wave plan tool and enriches the task packet with upstream intent, owned files and synced files.</summary>
 /// <proves>litespec/core/agent#select-task-context</proves>
-public sealed class ServeSwarmToolsTests
+public sealed class ServeSwarmToolsTests : IClassFixture<ServeSwarmToolsTests.SwarmFixture>
 {
+    /// <summary>The shared warm models over the plain small and large fixtures.</summary>
+    readonly ServeModel smallState;
+
+    /// <summary>The shared warm model over the plain large fixture.</summary>
+    readonly ServeModel largeState;
+
+    /// <summary>Initializes a new instance of the <see cref="ServeSwarmToolsTests"/> class with the shared plain fixtures.</summary>
+    /// <param name="fixture">The small and large fixtures, prepared once for the class.</param>
+    public ServeSwarmToolsTests(SwarmFixture fixture)
+    {
+        smallState = fixture.SmallState;
+        largeState = fixture.LargeState;
+    }
+
+    /// <summary>The plain small and large fixtures with their warm models, prepared once and read by every plain case.</summary>
+    public sealed class SwarmFixture : IDisposable
+    {
+        /// <summary>The prepared small fixture folder.</summary>
+        readonly TempFolder small = Model.ModelFixture.Prepare("small");
+
+        /// <summary>The prepared large fixture folder.</summary>
+        readonly TempFolder large = Model.ModelFixture.Prepare("large");
+
+        /// <summary>Initializes a new instance of the <see cref="SwarmFixture"/> class and opens both warm models.</summary>
+        public SwarmFixture()
+        {
+            SmallState = new ServeModel(ConsumerConfig.Load(small.Path));
+            LargeState = new ServeModel(ConsumerConfig.Load(large.Path));
+        }
+
+        /// <summary>Gets the warm model over the small fixture.</summary>
+        internal ServeModel SmallState { get; }
+
+        /// <summary>Gets the warm model over the large fixture.</summary>
+        internal ServeModel LargeState { get; }
+
+        /// <summary>Disposes both warm models and deletes both fixtures.</summary>
+        public void Dispose()
+        {
+            SmallState.Dispose();
+            LargeState.Dispose();
+            small.Dispose();
+            large.Dispose();
+        }
+    }
     /// <summary>The borrow use case the packet tests read from the small fixture.</summary>
     const string BorrowId = "use-case/lending.borrow-copy";
 
@@ -23,13 +68,11 @@ public sealed class ServeSwarmToolsTests
     /// <summary>Runs one serve session over the small fixture and returns the response lines.</summary>
     /// <param name="lines">The JSON-RPC request lines, one message per line.</param>
     /// <returns>The response lines in order.</returns>
-    static IReadOnlyList<string> Serve(params string[] lines)
+    IReadOnlyList<string> Serve(params string[] lines)
     {
-        using var prepared = Model.ModelFixture.Prepare("small");
-        var config = ConsumerConfig.Load(prepared.Path);
         using var input = new StringReader(string.Join("\n", lines));
         using var output = new StringWriter();
-        var exit = ServeCommand.RunSession(input, output, config);
+        var exit = ServeCommand.RunSession(input, output, smallState);
         Assert.Equal(0, exit);
         return output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
     }
@@ -73,8 +116,7 @@ public sealed class ServeSwarmToolsTests
     [Fact]
     public void PlanWavesJsonReportsWaveDependsOwnsAndFrozen()
     {
-        using var prepared = Model.ModelFixture.Prepare("small");
-        using var state = OpenState(prepared);
+        var state = smallState;
 
         var (text, isError) = ServeTools.PlanWavesText(state, "json");
 
@@ -114,8 +156,7 @@ public sealed class ServeSwarmToolsTests
     [Fact]
     public void PlanWavesTextReportsWaveDependsOwnsAndFrozen()
     {
-        using var prepared = Model.ModelFixture.Prepare("small");
-        using var state = OpenState(prepared);
+        var state = smallState;
 
         var (text, isError) = ServeTools.PlanWavesText(state, "text");
 
@@ -134,8 +175,7 @@ public sealed class ServeSwarmToolsTests
     [Fact]
     public void PlanWavesEmptyFormatDefaultsToJson()
     {
-        using var prepared = Model.ModelFixture.Prepare("small");
-        using var state = OpenState(prepared);
+        var state = smallState;
 
         var (emptyText, emptyError) = ServeTools.PlanWavesText(state, "");
         var (upperText, upperError) = ServeTools.PlanWavesText(state, "JSON");
@@ -150,8 +190,7 @@ public sealed class ServeSwarmToolsTests
     [Fact]
     public void PlanWavesUnknownFormatIsError()
     {
-        using var prepared = Model.ModelFixture.Prepare("small");
-        using var state = OpenState(prepared);
+        var state = smallState;
 
         var (text, isError) = ServeTools.PlanWavesText(state, "yaml");
 
@@ -189,8 +228,7 @@ public sealed class ServeSwarmToolsTests
     [Fact]
     public void TaskPacketTextListsUpstreamIntentForRequirement()
     {
-        using var prepared = Model.ModelFixture.Prepare("small");
-        using var state = OpenState(prepared);
+        var state = smallState;
 
         var (text, isError) = ServeTools.TaskPacketText(state, RequirementId);
 
@@ -203,8 +241,7 @@ public sealed class ServeSwarmToolsTests
     [Fact]
     public void TaskPacketTextListsOwnedImplementationAndTestsForBorrow()
     {
-        using var prepared = Model.ModelFixture.Prepare("small");
-        using var state = OpenState(prepared);
+        var state = smallState;
 
         var (text, isError) = ServeTools.TaskPacketText(state, BorrowId);
 
@@ -219,8 +256,7 @@ public sealed class ServeSwarmToolsTests
     [Fact]
     public void TaskPacketTextListsOwnedTestFileInLargeFixture()
     {
-        using var prepared = Model.ModelFixture.Prepare("large");
-        using var state = OpenState(prepared);
+        var state = largeState;
 
         var (text, isError) = ServeTools.TaskPacketText(state, BorrowId);
 
@@ -233,8 +269,7 @@ public sealed class ServeSwarmToolsTests
     [Fact]
     public void TaskPacketTextListsUpstreamRequirementForBorrow()
     {
-        using var prepared = Model.ModelFixture.Prepare("small");
-        using var state = OpenState(prepared);
+        var state = smallState;
 
         var (text, isError) = ServeTools.TaskPacketText(state, BorrowId);
 
@@ -247,8 +282,7 @@ public sealed class ServeSwarmToolsTests
     [Fact]
     public void TaskPacketJsonReturnsStructuredPacket()
     {
-        using var prepared = Model.ModelFixture.Prepare("small");
-        using var state = OpenState(prepared);
+        var state = smallState;
 
         var (text, isError) = ServeTools.TaskPacketText(state, BorrowId, "json");
 
@@ -283,8 +317,7 @@ public sealed class ServeSwarmToolsTests
     [Fact]
     public void TaskPacketJsonListsUpstreamIntentForRequirement()
     {
-        using var prepared = Model.ModelFixture.Prepare("small");
-        using var state = OpenState(prepared);
+        var state = smallState;
 
         var (text, isError) = ServeTools.TaskPacketText(state, RequirementId, "json");
 
@@ -301,8 +334,7 @@ public sealed class ServeSwarmToolsTests
     [Fact]
     public void TaskPacketTextStaysBackwardCompatible()
     {
-        using var prepared = Model.ModelFixture.Prepare("small");
-        using var state = OpenState(prepared);
+        var state = smallState;
 
         var (text, isError) = ServeTools.TaskPacketText(state, BorrowId, "text");
 
@@ -320,8 +352,7 @@ public sealed class ServeSwarmToolsTests
     [Fact]
     public void TaskPacketUnknownFormatIsError()
     {
-        using var prepared = Model.ModelFixture.Prepare("small");
-        using var state = OpenState(prepared);
+        var state = smallState;
 
         var (text, isError) = ServeTools.TaskPacketText(state, BorrowId, "jsn");
 
@@ -359,8 +390,7 @@ public sealed class ServeSwarmToolsTests
     [Fact]
     public void TaskPacketUnknownTargetIsErrorInBothFormats()
     {
-        using var prepared = Model.ModelFixture.Prepare("small");
-        using var state = OpenState(prepared);
+        var state = smallState;
 
         var (textText, textError) = ServeTools.TaskPacketText(state, "use-case/lending.missing-copy", "text");
         var (jsonText, jsonError) = ServeTools.TaskPacketText(state, "use-case/lending.missing-copy", "json");

@@ -9,9 +9,10 @@ import { lineCellId, lineIdKey, validateRows } from './line-items-helpers.js';
 import type { Money, MoneyPattern, TemplateValue } from './value-format.js';
 import { formatMoney } from './value-format.js';
 
-/** The state tokens a template draws, as the screen record names them, plus ready. */
-export const templateStates = [
-	'ready',
+/**
+ * The nine display state tokens a screen record names. The guard states are not among them: they come from session and tenancy, never from a screen record or the address.
+ */
+export const recordStateTokens = [
 	'loading',
 	'empty',
 	'first-use',
@@ -22,6 +23,11 @@ export const templateStates = [
 	'submitting',
 	'refused'
 ] as const;
+
+export type RecordStateToken = (typeof recordStateTokens)[number];
+
+/** The state tokens a template draws, as the screen record names them, plus ready and the two guard states. */
+export const templateStates = ['ready', ...recordStateTokens, 'signedOut', 'noBusiness'] as const;
 
 export type TemplateState = (typeof templateStates)[number];
 
@@ -52,6 +58,8 @@ export function isTemplateState(value: string | null): value is TemplateState {
 export function forcedStateOf(search: string, allowed: readonly TemplateState[]): TemplateState | null {
 	const value = new URLSearchParams(search).get('litespec-state');
 	if (!isTemplateState(value)) return null;
+	// Guard states come from session and tenancy, never from the address, so the sweep never forces one.
+	if (value === 'signedOut' || value === 'noBusiness') return null;
 	return allowed.includes(value) ? value : null;
 }
 
@@ -80,9 +88,15 @@ export function filterControlOf(choiceCount: number): FilterControl {
  * The container-size priority of a list column, from its kind.
  * @param kind the column kind.
  * @param firstText true for the first text column, which names the row.
- * @returns primary for the row name, money and status; secondary for other text, quantity and dates; optional for ids.
+ * @param identity true for the column the contract names as the row identity, or for the first id column when the list has no text column. It stays primary, so row links remain visible at phone width.
+ * @returns primary for the identity column, the row name, money and status; secondary for other text, quantity and dates; optional for ids.
  */
-export function listColumnPriorityOf(kind: DataTableColumnKind, firstText: boolean): DataTableColumnPriority {
+export function listColumnPriorityOf(
+	kind: DataTableColumnKind,
+	firstText: boolean,
+	identity: boolean = false,
+): DataTableColumnPriority {
+	if (identity) return 'primary';
 	if (kind === 'id') return 'optional';
 	if (kind === 'money' || kind === 'status') return 'primary';
 	if (kind === 'text') return firstText ? 'primary' : 'secondary';
@@ -129,6 +143,30 @@ export interface FormField {
 	item?: FormField;
 	// The route parameter that supplies this id field. A route-bound field is never drawn, and the route fills it.
 	fromRoute?: string;
+}
+
+/** One caller input as the generated screen contract states it: the same shape a form field holds. */
+export type ScreenFormField = FormField;
+
+/** One submitted command of a form or wizard screen, with the fields the caller sets. The first entry is also the screen's form. */
+export interface FormContractEntry {
+	command: string;
+	fields: readonly ScreenFormField[];
+}
+
+/** One report query of a report screen, with its parameters, columns and exports. The first entry is also the screen's report. */
+export interface ReportContractEntry {
+	query?: string;
+	parameters: readonly ScreenFormField[];
+	columns: readonly { name: string; kind: DataTableColumnKind }[];
+	exports: readonly string[];
+}
+
+/** One decision branch of a workbench screen: its name, its label and the use cases it offers. */
+export interface WorkbenchModeEntry {
+	name: string;
+	label: string;
+	offers: readonly string[];
 }
 
 /** The control a form field draws. */
@@ -552,7 +590,7 @@ export function isInstantText(text: string): boolean {
  * @param field the form field.
  * @param value the value of the field.
  * @returns true when the value is well formed for the kind: a whole number for integer, a decimal for decimal, an address for email, exact money for money,
- * and an instant with its offset for date-time. A date-time that holds null is not well formed: its wall time does not resolve.
+ * an instant with its offset for date-time, and one of the declared choices for choice. A date-time that holds null is not well formed: its wall time does not resolve.
  */
 export function isWellFormed(field: FormField, value: FormValue | undefined): boolean {
 	if (field.kind === 'date-time') {
@@ -569,6 +607,14 @@ export function isWellFormed(field: FormField, value: FormValue | undefined): bo
 			return typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 		case 'money':
 			return isMoney(value) && isMoneyExact(value);
+		case 'choice': {
+			const choices = field.choices ?? [];
+			if (field.multiple === true) {
+				const values: readonly unknown[] = Array.isArray(value) ? value : [value];
+				return values.every((item) => typeof item === 'string' && choices.includes(item));
+			}
+			return typeof value === 'string' && choices.includes(value);
+		}
 		default:
 			return true;
 	}

@@ -5,15 +5,38 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Tests.Book;
 
 /// <summary>Proves the book shards carry the readable specification: bodies, lifecycles, sentences, traces and views.</summary>
-public sealed class BookViewsTests
+public sealed class BookViewsTests : IClassFixture<BookViewsTests.ReviewBookFixture>
 {
+    /// <summary>The shared review book, written once for the class.</summary>
+    readonly ReviewBookFixture book;
+
+    /// <summary>Initializes a new instance of the <see cref="BookViewsTests"/> class with the shared review book fixture.</summary>
+    /// <param name="book">The review book fixture, prepared once for the class.</param>
+    public BookViewsTests(ReviewBookFixture book) => this.book = book;
+
+    /// <summary>The review book written once, read by every plain views case of the class.</summary>
+    public sealed class ReviewBookFixture : IDisposable
+    {
+        /// <summary>Initializes a new instance of the <see cref="ReviewBookFixture"/> class and writes the review book.</summary>
+        public ReviewBookFixture()
+        {
+            Temp = TestCli.Temp("book-views");
+            BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), Temp.Path, Temp.Path);
+        }
+
+        /// <summary>Gets the folder holding the written review book.</summary>
+        internal TempFolder Temp { get; }
+
+        /// <summary>Deletes the written review book.</summary>
+        public void Dispose() => Temp.Dispose();
+    }
+
     /// <summary>Every record type renders: each type is counted, sharded, searchable and placed once in the outline.</summary>
     /// <proves>litespec/core/model#organize-the-book-by-the-record-layers</proves>
     [Fact]
     public void EveryRecordTypeRendersInShardsSearchAndOutline()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
 
         var data = Path.Combine(temp.Path, "data");
         var manifest = ReadShard(Path.Combine(data, "manifest.js"), "manifest");
@@ -175,8 +198,7 @@ public sealed class BookViewsTests
     [Fact]
     public void RecordExplanationRendersAsEscapedHtmlWithSections()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var loan = ReadRecords(Path.Combine(temp.Path, "data"))["aggregate/lending.loan"];
         var html = BodyOf(loan);
         Assert.Contains("<strong>one copy</strong>", html, StringComparison.Ordinal);
@@ -207,8 +229,7 @@ public sealed class BookViewsTests
     [Fact]
     public void RecordExplanationEscapesMarkup()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var html = BodyOf(ReadRecords(Path.Combine(temp.Path, "data"))["runbook/overdue-notice"]);
         Assert.Contains("<code>&lt;code&gt;LOAN-1&lt;/code&gt;</code>", html, StringComparison.Ordinal);
         Assert.DoesNotContain("<code>LOAN-1</code>", html, StringComparison.Ordinal);
@@ -219,8 +240,7 @@ public sealed class BookViewsTests
     [Fact]
     public void NoShardHoldsRawJsonOrObjectDumps()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         foreach (var shard in Directory.GetFiles(Path.Combine(temp.Path, "data"), "*.js"))
         {
             var text = File.ReadAllText(shard);
@@ -234,8 +254,7 @@ public sealed class BookViewsTests
     [Fact]
     public void AggregateDetailCarriesLifecycleFieldsAndReachableStates()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var loan = ReadRecords(Path.Combine(temp.Path, "data"))["aggregate/lending.loan"];
         var fields = Obj(loan, "fields");
         Assert.Equal(3, Arr(fields, "states").Count);
@@ -251,8 +270,7 @@ public sealed class BookViewsTests
     [Fact]
     public void ScenarioDetailCarriesSentencesExamplesAndProof()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         var passing = details["scenario/borrow-copy.borrowing-an-available-copy-succeeds"];
         var fields = Obj(passing, "fields");
@@ -280,8 +298,7 @@ public sealed class BookViewsTests
     [Fact]
     public void ScenarioTracesToItsGoalThroughEdges()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         Assert.True(HasEdge(
             Arr(details["scenario/borrow-copy.borrowing-an-available-copy-succeeds"], "out"),
@@ -341,8 +358,7 @@ public sealed class BookViewsTests
     [Fact]
     public void ConnectionSentencesResolveFromLexiconPhrases()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var data = Path.Combine(temp.Path, "data");
         var details = ReadRecords(data);
         var links = ReadShard(Path.Combine(data, "lexicon.js"), "lexicon")["links"]!.AsArray();
@@ -394,8 +410,7 @@ public sealed class BookViewsTests
     [Fact]
     public void GoalTraceReachesMetRequirements()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         Assert.True(HasEdge(
             Arr(details["goal/faster-borrowing"], "in"), "feature/self-checkout", "feature.advances"));
@@ -444,8 +459,7 @@ public sealed class BookViewsTests
     [Fact]
     public void RuleDetailCarriesKindGovernsAndRefusal()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         var invariant = details["rule/loan.one-loan-per-copy"];
         Assert.Equal("invariant", Str(Obj(invariant, "fields"), "kind"));

@@ -5,7 +5,7 @@
 	import { comparisonOf, isSamePeriod, type ComparisonKind, type Period } from './period-helpers.js';
 	import type { ReportTreeColumn } from './ReportTree.svelte';
 	import type { DataTableColumnKind } from './table-helpers.js';
-	import type { FormField, FormValues, TemplateCommand, TemplateState } from './template-helpers.js';
+	import type { FormField, FormValues, ReportContractEntry, TemplateCommand, TemplateState } from './template-helpers.js';
 	import type { MomentPattern, MoneyPattern, TemplateValue } from './value-format.js';
 	import {
 		initialPickerOf,
@@ -27,6 +27,8 @@
 			columns: readonly { name: string; kind: DataTableColumnKind }[];
 			exports: readonly string[];
 		};
+		// Every qualifying report query in record order; the first entry is also report.
+		reports?: readonly ReportContractEntry[];
 	}
 
 	export interface ReportEntryFormats {
@@ -100,6 +102,10 @@
 		onApply,
 		onExport = undefined,
 		onRetry = undefined,
+		guardActionHref = undefined,
+		guardActionLabel = undefined,
+		guardTitle = undefined,
+		guardDescription = undefined,
 		sections = undefined,
 		summary = undefined,
 		class: className = ''
@@ -124,6 +130,10 @@
 		onExport?: ((useCaseId: string) => void) | undefined;
 		// Runs when the reader presses the retry button of the error state. No button is drawn without it.
 		onRetry?: (() => void) | undefined;
+		guardActionHref?: string | undefined;
+		guardActionLabel?: string | undefined;
+		guardTitle?: string | undefined;
+		guardDescription?: string | undefined;
 		// Charts and breakdowns the route passes, drawn after the results.
 		sections?: Snippet | undefined;
 		// Charts or figures the route passes, drawn between the parameters and the results. Drawn in the ready state only.
@@ -206,7 +216,18 @@
 
 	const requested = $derived<State>(forced ?? stateProp);
 	const shown = $derived<State>(fault !== null && requested === 'ready' ? 'error' : requested);
-	const frameState = $derived<PageFrameState>(shown === 'error' || shown === 'forbidden' ? shown : 'ready');
+	const frameState = $derived<PageFrameState>(
+		shown === 'error' || shown === 'forbidden' || shown === 'signedOut' || shown === 'noBusiness'
+			? shown
+			: 'ready',
+	);
+	const guardCopy = $derived(
+		shown === 'signedOut'
+			? labels.states.signedOut
+			: shown === 'noBusiness'
+				? labels.states.noBusiness
+				: labels.states.forbidden,
+	);
 	const busy = $derived(shown === 'loading');
 
 	function copyFor(token: State): { title: string; description?: string } {
@@ -291,8 +312,10 @@
 		errorMessage={fault ?? labels.states.error?.description ?? null}
 		{onRetry}
 		retryLabel={labels.retry}
-		guardTitle={labels.states.forbidden?.title}
-		guardDescription={labels.states.forbidden?.description}
+		guardTitle={guardTitle ?? guardCopy?.title}
+		guardDescription={guardDescription ?? guardCopy?.description}
+		guardActionHref={guardActionHref}
+		guardActionLabel={guardActionLabel}
 	>
 		{#snippet actions()}
 			{#each commands as command (command.id)}

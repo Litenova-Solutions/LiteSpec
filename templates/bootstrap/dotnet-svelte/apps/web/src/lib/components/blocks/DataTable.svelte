@@ -60,6 +60,13 @@
     selectable = false,
     selectedIds = $bindable<string[]>([]),
     bulkBar = undefined,
+    selectionBar = undefined,
+    maxHeight = undefined,
+    footerRule = undefined,
+    emptyMode = 'no-data',
+    onClearFilters = undefined,
+    clearFiltersLabel = 'Clear filters',
+    countText = undefined,
     hasMore = false,
     loadingMore = false,
     onLoadMore = undefined,
@@ -101,6 +108,13 @@
     selectable?: boolean | undefined;
     selectedIds?: string[] | undefined;
     bulkBar?: Snippet<[string[], () => void]> | undefined;
+    selectionBar?: Snippet<[string[], () => void]> | undefined;
+    maxHeight?: string | undefined;
+    footerRule?: 'single' | 'double' | undefined;
+    emptyMode?: 'no-data' | 'no-match' | undefined;
+    onClearFilters?: (() => void) | undefined;
+    clearFiltersLabel?: string | undefined;
+    countText?: string | undefined;
     hasMore?: boolean | undefined;
     loadingMore?: boolean | undefined;
     onLoadMore?: (() => void) | undefined;
@@ -296,6 +310,13 @@
       summaryCells !== undefined &&
       summaryCells.length > 0 &&
       displayRowCount > 0,
+  );
+  const hasMaxHeight = $derived(maxHeight !== undefined && maxHeight !== '');
+  const effectiveFooterRule = $derived(
+    footerRule ?? (surface === 'ledger' ? 'double' : 'single'),
+  );
+  const showClearFilters = $derived(
+    emptyMode === 'no-match' && onClearFilters !== undefined,
   );
   const actionLists = $derived.by<DataTableRowAction[][]>(() => {
     if (rowActions === undefined) return [];
@@ -582,6 +603,11 @@
       {@render bulkBar(selectedIds, clearSelection)}
     </div>
   {/if}
+  {#if selectable && selectionBar !== undefined && selectedIds.length > 0}
+    <div class="print:hidden">
+      {@render selectionBar(selectedIds, clearSelection)}
+    </div>
+  {/if}
   {#if toolbar !== undefined}
     <div class="mb-3 flex flex-wrap items-center gap-2 print:hidden">
       {@render toolbar()}
@@ -591,7 +617,12 @@
     <!-- Keyboard-scrollable region required by WCAG scrollable-region-focusable -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
-      class="relative overflow-x-auto overflow-y-hidden print:overflow-visible focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset"
+      class={cn(
+        'relative overflow-x-auto print:overflow-visible focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset',
+        hasMaxHeight ? 'overflow-y-auto' : 'overflow-y-hidden',
+      )}
+      data-scroll-region={hasMaxHeight ? '' : undefined}
+      style={hasMaxHeight ? `max-height: ${maxHeight}` : undefined}
       role="region"
       aria-label={caption ?? 'Data table'}
       aria-busy={loading ? true : undefined}
@@ -611,7 +642,12 @@
       {#if caption !== undefined}
         <Table.Caption class="sr-only">{caption}</Table.Caption>
       {/if}
-      <Table.Header class="print:table-header-group">
+      <Table.Header
+        class={cn(
+          'print:table-header-group',
+          hasMaxHeight && '[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-background',
+        )}
+      >
         <Table.Row class={headerRowClass}>
           {#if expandableRow !== undefined}
             <Table.Head class={cn('w-14 px-1 @md:w-11', headClass, headTextClass)}>
@@ -745,9 +781,22 @@
                     <Empty.Description>{emptyDescription}</Empty.Description>
                   {/if}
                 </Empty.Header>
-                {#if emptyAction !== undefined}
+                {#if emptyAction !== undefined || showClearFilters}
                   <Empty.Content>
-                    {@render emptyAction()}
+                    <div class="flex flex-wrap items-center justify-center gap-2">
+                      {#if emptyAction !== undefined}
+                        {@render emptyAction()}
+                      {/if}
+                      {#if showClearFilters}
+                        <Button.Root
+                          variant="outline"
+                          size="sm"
+                          onclick={() => onClearFilters?.()}
+                        >
+                          {clearFiltersLabel}
+                        </Button.Root>
+                      {/if}
+                    </div>
                   </Empty.Content>
                 {/if}
               </Empty.Root>
@@ -795,8 +844,16 @@
         {/if}
       </Table.Body>
       {#if hasSummaryFooter}
-        <Table.Footer>
-          <Table.Row class="border-border/70 bg-muted/25 hover:bg-muted/25 font-medium">
+        <Table.Footer
+          data-footer-rule={effectiveFooterRule}
+          class={cn(effectiveFooterRule === 'double' && 'border-t-0')}
+        >
+          <Table.Row
+            class={cn(
+              'border-border/70 bg-muted/25 hover:bg-muted/25 font-medium',
+              effectiveFooterRule === 'double' && 'border-t-4 border-double',
+            )}
+          >
             {#if expandableRow !== undefined}
               <Table.Cell class={cn('w-14 px-1 @md:w-11', cellPadClass)}></Table.Cell>
             {/if}
@@ -829,6 +886,9 @@
     </table>
     </div>
   </div>
+  {#if countText !== undefined}
+    <p class="mt-2 text-sm text-muted-foreground tabular-nums">{countText}</p>
+  {/if}
   {#if footer !== undefined}
     <div class="mt-3">
       {@render footer()}

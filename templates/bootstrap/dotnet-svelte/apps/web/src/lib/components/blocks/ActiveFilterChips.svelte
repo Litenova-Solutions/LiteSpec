@@ -19,21 +19,54 @@
 		onResetAll = undefined,
 		resetAllLabel = 'Reset all',
 		removeLabel = 'Remove filter',
+		maxVisibleNarrow = 3,
+		moreLabel = undefined,
+		showLessLabel = 'Show less',
 		class: className = '',
 	}: {
 		chips: readonly ActiveFilterChip[];
 		onResetAll?: (() => void) | undefined;
 		resetAllLabel?: string | undefined;
 		removeLabel?: string | undefined;
+		maxVisibleNarrow?: number | undefined;
+		moreLabel?: ((hidden: number) => string) | string | undefined;
+		showLessLabel?: string | undefined;
 		class?: string | undefined;
 	} = $props();
+
+	let expanded = $state(false);
+
+	// At narrow container widths only the first chips show; the rest wait
+	// behind a toggle. At wider widths every chip shows, toggle or not. Three
+	// chips show by default; pass a larger limit to show more at narrow widths.
+	const narrowLimit = $derived.by(() => {
+		if (maxVisibleNarrow === undefined) return undefined;
+		if (!Number.isFinite(maxVisibleNarrow) || maxVisibleNarrow <= 0) return undefined;
+		return Math.floor(maxVisibleNarrow);
+	});
+	const hiddenCount = $derived(
+		narrowLimit === undefined ? 0 : Math.max(0, chips.length - narrowLimit),
+	);
+	const canCollapse = $derived(narrowLimit !== undefined && hiddenCount > 0);
+	const moreText = $derived.by(() => {
+		if (typeof moreLabel === 'function') return moreLabel(hiddenCount);
+		if (typeof moreLabel === 'string') {
+			return moreLabel.replaceAll('{hidden}', String(hiddenCount)).replaceAll('{count}', String(hiddenCount));
+		}
+		return `+${hiddenCount} more`;
+	});
 </script>
 
 {#if chips.length > 0}
 	<div class={cn('@container flex flex-wrap items-center gap-2', className)}>
-		{#each chips as chip (chip.id)}
+		{#each chips as chip, chipIndex (chip.id)}
+			{@const collapsedHere =
+				canCollapse && !expanded && narrowLimit !== undefined && chipIndex >= narrowLimit}
 			<span
-				class="inline-flex max-w-full items-center gap-1.5 rounded-full bg-secondary py-0 pe-1.5 ps-2.5 text-xs font-medium text-secondary-foreground"
+				class={cn(
+					'inline-flex max-w-full items-center gap-1.5 rounded-full bg-secondary py-0 pe-1.5 ps-2.5 text-xs font-medium text-secondary-foreground',
+					collapsedHere && 'hidden @md:inline-flex',
+				)}
 			>
 				<span class="min-w-0 truncate py-1.5" title={`${chip.label}: ${chip.value}`}>
 					<span class="font-semibold">{chip.label}:</span>
@@ -49,6 +82,19 @@
 				</button>
 			</span>
 		{/each}
+		{#if canCollapse}
+			<Button.Root
+				variant="ghost"
+				size="sm"
+				class="@md:hidden"
+				aria-expanded={expanded}
+				onclick={() => {
+					expanded = !expanded;
+				}}
+			>
+				<span>{expanded ? showLessLabel : moreText}</span>
+			</Button.Root>
+		{/if}
 		{#if onResetAll !== undefined}
 			<Button.Root variant="ghost" size="sm" onclick={() => onResetAll?.()}>
 				<X class="size-4" aria-hidden="true" />

@@ -50,6 +50,7 @@
 		disabled = false,
 		id,
 		ariaInvalid = false,
+		error = null,
 		onValueChange,
 		class: className
 	}: {
@@ -73,6 +74,8 @@
 		disabled?: boolean;
 		id?: string;
 		ariaInvalid?: boolean;
+		// A specific validation message from the caller, shown in the one range error when set. It takes precedence over rangeErrorLabel and invalidLabel.
+		error?: string | null;
 		onValueChange?: (range: DateRangeValue) => void;
 		class?: string;
 	} = $props();
@@ -147,7 +150,11 @@
 
 	// ISO dates compare in calendar order, so a reversed pair is an end before its start.
 	const rangeInvalid = $derived(value.start !== '' && value.end !== '' && value.end < value.start);
-	const effectiveInvalid = $derived(ariaInvalid || rangeInvalid);
+	const hasSpecificError = $derived(error !== null && error !== undefined && error !== '');
+	const effectiveInvalid = $derived(ariaInvalid || rangeInvalid || hasSpecificError);
+	const rangeErrorText = $derived(
+		hasSpecificError ? (error ?? '') : rangeInvalid ? rangeErrorLabel : invalidLabel
+	);
 	const edgeDescribedBy = $derived(
 		[hintId, effectiveInvalid ? rangeErrorId : undefined].filter((part) => part !== undefined).join(' ')
 	);
@@ -369,6 +376,6 @@
 	</div>
 	<FieldDescription id={hintId}>{hintText}</FieldDescription>
 	{#if effectiveInvalid}
-		<FieldError id={rangeErrorId}>{rangeInvalid ? rangeErrorLabel : invalidLabel}</FieldError>
+		<FieldError id={rangeErrorId}>{rangeErrorText}</FieldError>
 	{/if}
 </Field>

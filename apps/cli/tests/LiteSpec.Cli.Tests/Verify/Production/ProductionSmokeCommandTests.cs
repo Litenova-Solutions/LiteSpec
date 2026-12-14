@@ -145,7 +145,7 @@ public sealed class ProductionSmokeCommandTests
         WriteProductionBlock(consumer.Path, "http://127.0.0.1:" + ClosedPort());
         var fake = new FakeProductionProcessRunner();
 
-        var (status, stdout, _) = RunSmoke(consumer.Path, fake, ["--root", consumer.Path], TimeSpan.FromSeconds(2), Poll, TimeSpan.FromSeconds(1));
+        var (status, stdout, _) = RunSmoke(consumer.Path, fake, ["--root", consumer.Path], TimeSpan.FromSeconds(1), Poll, TimeSpan.FromSeconds(1));
 
         Assert.Equal(1, status);
         Assert.Contains("[production-readiness-failed]", stdout, StringComparison.Ordinal);
@@ -178,7 +178,7 @@ public sealed class ProductionSmokeCommandTests
         {
             if (request.Url!.AbsolutePath == "/slow")
             {
-                Thread.Sleep(TimeSpan.FromSeconds(2));
+                Thread.Sleep(TimeSpan.FromSeconds(1));
             }
 
             return (200, "{}");

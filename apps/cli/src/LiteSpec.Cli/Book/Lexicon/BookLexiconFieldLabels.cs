@@ -57,7 +57,7 @@ static class BookLexiconFieldLabels
             ["value"] = "Value", ["trigger"] = "Trigger", ["severity"] = "Severity",
             ["reason"] = "Reason",
             ["covers"] = "Covers", ["waives"] = "Waives", ["appliesTo"] = "Applies to", ["expiresOn"] = "Expires on", ["paths"] = "Paths", ["closedBy"] = "Closed by",
-            ["detailLevels"] = "Detail levels", ["detailLevelStorage"] = "Detail level storage", ["detailLevel"] = "Detail level", ["modes"] = "Modes",
+            ["detailLevels"] = "Detail levels", ["detailLevelStorage"] = "Detail level storage", ["detailLevel"] = "Detail level", ["modes"] = "Modes", ["routeParameters"] = "Route parameters",
             ["protectedResourceMetadata"] = "Protected resource metadata", ["contentTrust"] = "Content trust", ["confirmation"] = "Confirmation",
             ["plainLabels"] = "Plain labels",
             ["citation"] = "Citation", ["sourceUrl"] = "Source URL", ["explanations"] = "Explanations",

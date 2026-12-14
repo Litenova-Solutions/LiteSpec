@@ -362,6 +362,7 @@
 				options={statusOptions}
 				selected={query.facets.status ?? []}
 				onChange={(next) => setFacet('status', next)}
+				searchable={true}
 				searchPlaceholder="Search statuses"
 			/>
 			<RangePopover

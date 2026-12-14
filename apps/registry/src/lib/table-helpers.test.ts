@@ -11,6 +11,7 @@ import {
   downloadCsv,
   escapeCsvCell,
   formatCellText,
+  formatTableCount,
   groupTableRows,
   isSummableColumnKind,
   serializeCsv,
@@ -961,5 +962,65 @@ describe('createClientTableQuery', () => {
     data = rows;
     expect(query.totalCount).toBe(5);
     expect(ids(query.filteredRows)).toEqual(['r1', 'r2', 'r3', 'r4', 'r5']);
+  });
+});
+
+describe('formatTableCount', () => {
+  it('reads as a range when a total is given, and a total wins over more rows to load', () => {
+    expect(formatTableCount({ shown: 10, total: 24 })).toBe('Showing 10 of 24');
+    expect(formatTableCount({ shown: 24, total: 24 })).toBe('Showing 24 of 24');
+    expect(formatTableCount({ shown: 10, total: 24, hasMore: true })).toBe('Showing 10 of 24');
+  });
+
+  it('reads as a loaded count while more rows can load, and as a plain count otherwise', () => {
+    expect(formatTableCount({ shown: 10, hasMore: true })).toBe('10 loaded');
+    expect(formatTableCount({ shown: 10 })).toBe('10 shown');
+    expect(formatTableCount({ shown: 10, hasMore: false })).toBe('10 shown');
+    expect(formatTableCount({ shown: 10, total: null })).toBe('10 shown');
+    expect(formatTableCount({ shown: 10, total: undefined, hasMore: true })).toBe('10 loaded');
+  });
+
+  it('formats the numbers in the given locale', () => {
+    expect(formatTableCount({ shown: 1234, total: 56789, locale: 'en-US' })).toBe(
+      'Showing 1,234 of 56,789',
+    );
+    expect(formatTableCount({ shown: 1234, total: 56789, locale: 'de-DE' })).toBe(
+      'Showing 1.234 of 56.789',
+    );
+    expect(formatTableCount({ shown: 1234, hasMore: true, locale: 'en-US' })).toBe('1,234 loaded');
+  });
+
+  it('fills every placeholder of a custom template and ignores the templates of the other branches', () => {
+    expect(
+      formatTableCount({ shown: 10, total: 24, showingOfLabel: '{shown} of {total} ({shown} visible)' }),
+    ).toBe('10 of 24 (10 visible)');
+    expect(formatTableCount({ shown: 10, hasMore: true, loadedLabel: '{shown} rows loaded so far' })).toBe(
+      '10 rows loaded so far',
+    );
+    expect(formatTableCount({ shown: 10, countLabel: '{shown} rows' })).toBe('10 rows');
+    expect(
+      formatTableCount({ shown: 10, hasMore: true, countLabel: '{shown} rows', showingOfLabel: '{shown} of {total}' }),
+    ).toBe('10 loaded');
+    expect(formatTableCount({ shown: 10, total: 24, loadedLabel: '{shown} loaded' })).toBe('Showing 10 of 24');
+  });
+
+  it('clamps a total below the shown count up to the shown count', () => {
+    expect(formatTableCount({ shown: 20, total: 10 })).toBe('Showing 20 of 20');
+    expect(formatTableCount({ shown: 5, total: 0 })).toBe('Showing 5 of 5');
+    expect(formatTableCount({ shown: 3, total: -4 })).toBe('Showing 3 of 3');
+  });
+
+  it('clamps a negative, fractional or missing shown count, and floors a fractional total', () => {
+    expect(formatTableCount({ shown: -5 })).toBe('0 shown');
+    expect(formatTableCount({ shown: Number.NaN, total: 10 })).toBe('Showing 0 of 10');
+    expect(formatTableCount({ shown: Number.POSITIVE_INFINITY })).toBe('0 shown');
+    expect(formatTableCount({ shown: 12.9, total: 24.9 })).toBe('Showing 12 of 24');
+    expect(formatTableCount({ shown: 0, hasMore: true })).toBe('0 loaded');
+  });
+
+  it('falls back to the loaded or plain reading when the total is not a finite number', () => {
+    expect(formatTableCount({ shown: 5, total: Number.NaN })).toBe('5 shown');
+    expect(formatTableCount({ shown: 5, total: Number.NaN, hasMore: true })).toBe('5 loaded');
+    expect(formatTableCount({ shown: 5, total: Number.POSITIVE_INFINITY })).toBe('5 shown');
   });
 });

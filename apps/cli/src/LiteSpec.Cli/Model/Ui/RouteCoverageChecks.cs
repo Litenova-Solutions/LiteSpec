@@ -145,7 +145,8 @@ sealed class RouteCoverageChecks
                 ? Path.GetFullPath(Path.Combine(session.Root, routeSuitePath))
                 : Path.Combine(frontendRoot, "tests", "routes", "every-route.spec.ts");
 
-            if (!File.Exists(suite) && !Directory.Exists(suite))
+            if (!File.Exists(suite) && !Directory.Exists(suite)
+                && !HasExistingRouteSuiteJson(frontendRoot, routeSuitePath))
             {
                 var expected = PathText.Relative(session.Root, suite);
 
@@ -157,6 +158,24 @@ sealed class RouteCoverageChecks
         }
 
         ValidateRouteSuiteJson(label, frontendRoot, entryPointId, routeSuitePath);
+    }
+
+    /// <summary>
+    ///     Whether an existing <c>route-suite.json</c> stands in for the Playwright route specification when no <c>routeSuite</c> path is declared.
+    /// </summary>
+    /// <param name="frontendRoot">The frontend root.</param>
+    /// <param name="routeSuitePath">The declared routeSuite path on the frontend, or null.</param>
+    /// <returns>True when no routeSuite path is declared and a <c>route-suite.json</c> already exists.</returns>
+    bool HasExistingRouteSuiteJson(string frontendRoot, string? routeSuitePath)
+    {
+        if (routeSuitePath is { Length: > 0 })
+        {
+            return false;
+        }
+
+        var (config, _) = session.GetModelData();
+
+        return config is not null && ResolveRouteSuiteJson(config, frontendRoot, routeSuitePath) is not null;
     }
 
     /// <summary>Parses <c>route-suite.json</c> and verifies every non-waived <c>screen/*</c> record for the frontend is covered.</summary>

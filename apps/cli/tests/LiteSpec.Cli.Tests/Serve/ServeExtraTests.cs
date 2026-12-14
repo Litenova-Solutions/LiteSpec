@@ -10,13 +10,32 @@ using LiteSpec.Cli.Tests.Support;
 namespace LiteSpec.Cli.Tests.Serve;
 
 /// <summary>Proves serve rebuilds its warm model on watched changes and caps oversized output.</summary>
-public sealed class ServeExtraTests
+public sealed class ServeExtraTests : IClassFixture<ServeTests.ServeFixture>
 {
+    /// <summary>The shared warm model over the small fixture.</summary>
+    readonly ServeModel state;
+
+    /// <summary>Initializes a new instance of the <see cref="ServeExtraTests"/> class with the shared small fixture.</summary>
+    /// <param name="fixture">The small fixture, prepared once for the class.</param>
+    public ServeExtraTests(ServeTests.ServeFixture fixture) => state = fixture.State;
+
+    /// <summary>Runs one serve session over the small fixture and returns the response lines.</summary>
+    /// <param name="lines">The JSON-RPC request lines, one message per line.</param>
+    /// <returns>The response lines in order.</returns>
+    IReadOnlyList<string> Serve(params string[] lines)
+    {
+        using var input = new StringReader(string.Join("\n", lines));
+        using var output = new StringWriter();
+        var exit = ServeCommand.RunSession(input, output, state);
+        Assert.Equal(0, exit);
+        return output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    }
+
     /// <summary>A notification answers nothing.</summary>
     [Fact]
     public void InitializedNotificationAnswersNothing()
     {
-        var responses = ServeTests.Serve(
+        var responses = Serve(
             Request(1, "initialize", """{"protocolVersion":"2024-11-05","capabilities":{}}"""),
             """{"jsonrpc":"2.0","method":"notifications/initialized"}""",
             Request(2, "ping"));

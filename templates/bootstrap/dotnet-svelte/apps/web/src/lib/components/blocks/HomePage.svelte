@@ -88,6 +88,9 @@
 		content = undefined,
 		emptyActions = undefined,
 		guardActionHref = undefined,
+		guardActionLabel = undefined,
+		guardTitle = undefined,
+		guardDescription = undefined,
 		errorTraceId = null,
 		onRetry = undefined,
 		class: className = '',
@@ -112,6 +115,9 @@
 		content?: Snippet | undefined;
 		emptyActions?: Snippet | undefined;
 		guardActionHref?: string | undefined;
+		guardActionLabel?: string | undefined;
+		guardTitle?: string | undefined;
+		guardDescription?: string | undefined;
 		errorTraceId?: string | null | undefined;
 		onRetry?: (() => void) | undefined;
 		class?: string | undefined;
@@ -126,7 +132,18 @@
 		forced = readForcedState(drawable);
 	});
 	const shown = $derived<State>(forced ?? stateProp);
-	const frameState = $derived<PageFrameState>(shown === 'error' || shown === 'forbidden' ? shown : 'ready');
+	const frameState = $derived<PageFrameState>(
+		shown === 'error' || shown === 'forbidden' || shown === 'signedOut' || shown === 'noBusiness'
+			? shown
+			: 'ready',
+	);
+	const guardCopy = $derived(
+		shown === 'signedOut'
+			? labels.states.signedOut
+			: shown === 'noBusiness'
+				? labels.states.noBusiness
+				: labels.states.forbidden,
+	);
 
 	const hasAttention = $derived(homeHasAttention(attention.length, attentionAction !== undefined));
 	const hasQueues = $derived(queues.length > 0);
@@ -183,10 +200,10 @@
 		{errorTraceId}
 		onRetry={onRetry}
 		retryLabel={labels.retry}
-		guardTitle={labels.states.forbidden?.title}
-		guardDescription={labels.states.forbidden?.description}
+		guardTitle={guardTitle ?? guardCopy?.title}
+		guardDescription={guardDescription ?? guardCopy?.description}
 		guardActionHref={guardActionHref}
-		guardActionLabel={labels.states.forbidden?.action}
+		guardActionLabel={guardActionLabel ?? guardCopy?.action}
 	>
 		{#snippet actions()}
 			{#each commands as command (command.id)}

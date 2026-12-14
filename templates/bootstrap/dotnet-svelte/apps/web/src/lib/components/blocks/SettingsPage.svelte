@@ -102,6 +102,10 @@
 		lineItems = {},
 		dateTimes = {},
 		backHref = undefined,
+		guardActionHref = undefined,
+		guardActionLabel = undefined,
+		guardTitle = undefined,
+		guardDescription = undefined,
 		sectionBody = undefined,
 		onSave,
 		onChange,
@@ -126,6 +130,10 @@
 		lineItems?: Record<string, FormFieldLineItems> | undefined;
 		dateTimes?: Record<string, DateTimeFieldConfig> | undefined;
 		backHref?: string | undefined;
+		guardActionHref?: string | undefined;
+		guardActionLabel?: string | undefined;
+		guardTitle?: string | undefined;
+		guardDescription?: string | undefined;
 		// Route-owned content of each section, drawn after its fields. It receives the section id, so the route draws its own content for one section.
 		// When a body is given, every section draws Save, because the body may change any section.
 		sectionBody?: Snippet<[SectionBodyContext]> | undefined;
@@ -192,7 +200,16 @@
 		forced = readForcedState(drawable);
 	});
 	const shown = $derived<TemplateState>(forced ?? stateProp);
-	const frameState = $derived<PageFrameState>(shown === 'forbidden' ? 'forbidden' : 'ready');
+	const frameState = $derived<PageFrameState>(
+		shown === 'forbidden' || shown === 'signedOut' || shown === 'noBusiness' ? shown : 'ready',
+	);
+	const guardCopy = $derived(
+		shown === 'signedOut'
+			? labels.states.signedOut
+			: shown === 'noBusiness'
+				? labels.states.noBusiness
+				: labels.states.forbidden,
+	);
 
 	// Each section saves on its own: its own save, its own busy state and its own messages.
 	let busy = $state<Record<string, boolean>>({});
@@ -402,8 +419,10 @@
 		{backHref}
 		backLabel={labels.back ?? 'Back'}
 		state={frameState}
-		guardTitle={labels.states.forbidden?.title}
-		guardDescription={labels.states.forbidden?.description}
+		guardTitle={guardTitle ?? guardCopy?.title}
+		guardDescription={guardDescription ?? guardCopy?.description}
+		guardActionHref={guardActionHref}
+		guardActionLabel={guardActionLabel}
 	>
 		{#snippet actions()}
 			{#each commands as command (command.id)}

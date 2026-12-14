@@ -7,4 +7,8 @@
     <PackageReference Include="LiteBus.Analyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers" />
     <PackageReference Include="LiteSpec.Analyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="__NAMESPACE__.Tests" />
+  </ItemGroup>
 </Project>

@@ -5246,6 +5246,12 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       route:
         $ref: '#/$defs/nonEmptyString'
+      routeParameters:
+        description: Concrete values for parameterized route segments used by automated UI audits when cast entries do not resolve them.
+        type: object
+        minProperties: 1
+        additionalProperties:
+          $ref: '#/$defs/nonEmptyString'
       host:
         $ref: '#/$defs/screenId'
         x-reads-as: opens on
@@ -5737,6 +5743,12 @@ $defs:
         minItems: 1
         items:
           $ref: '#/$defs/figureEntry'
+      routeParameters:
+        description: Concrete values for parameterized route segments shared across screens during automated UI audits.
+        type: object
+        minProperties: 1
+        additionalProperties:
+          $ref: '#/$defs/nonEmptyString'
   partyEntry:
     type: object
     additionalProperties: false

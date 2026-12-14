@@ -1,4 +1,4 @@
-namespace __NAMESPACE__.Kernel.Domain;
+namespace __NAMESPACE__.Platform.Messaging;
 
 /// <summary>
 /// The stable reason codes the use case validators report. Each finding names

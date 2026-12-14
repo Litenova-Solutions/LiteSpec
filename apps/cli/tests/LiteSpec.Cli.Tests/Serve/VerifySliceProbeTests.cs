@@ -23,18 +23,18 @@ public sealed class VerifySliceProbeTests
         AddAnonymousProbe(prepared.Path);
 
         using var server = TestProbeServer.Start((request, body) => (200, """{"state":"lent"}"""));
-        var script = "node -e \"setTimeout(()=>{require('fs').writeFileSync('values-from-marker.txt','done')},8000)\"";
+        var script = "node -e \"setTimeout(()=>{require('fs').writeFileSync('values-from-marker.txt','done')},4500)\"";
         var quoted = script.Replace("'", "''", StringComparison.Ordinal);
         AppendProjectYaml(prepared.Path, $"\nverify:\n  baseUrl: {server.BaseUrl}\n  valuesFrom: '{quoted}'\n");
         using var state = OpenState(prepared);
         var lines = new List<string>();
         var isError = false;
 
-        ServeTools.AppendVerifySliceExecution(state, BorrowId, true, lines, ref isError, TimeSpan.FromSeconds(2));
-        Thread.Sleep(TimeSpan.FromMilliseconds(2500));
+        ServeTools.AppendVerifySliceExecution(state, BorrowId, true, lines, ref isError, TimeSpan.FromSeconds(1));
+        Thread.Sleep(TimeSpan.FromMilliseconds(1200));
 
         Assert.True(isError);
-        Assert.Contains(lines, line => line.StartsWith("- probes: timed out after 2 seconds.", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.StartsWith("- probes: timed out after 1 seconds.", StringComparison.Ordinal));
         Assert.False(
             File.Exists(Path.Combine(prepared.Path, "values-from-marker.txt")),
             "The values command wrote its marker file after the timeout.");

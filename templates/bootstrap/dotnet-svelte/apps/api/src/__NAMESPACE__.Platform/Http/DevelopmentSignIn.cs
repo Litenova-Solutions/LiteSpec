@@ -1,3 +1,4 @@
+#if DEBUG
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -10,10 +11,14 @@ namespace __NAMESPACE__.Platform.Http;
 
 /// <summary>
 /// The development sign-in: a cookie session for the cast persons, with no
-/// external provider. Every environment registers the cookie baseline; only
-/// Development maps the sign-in route, so production has no way to mint a person.
+/// external provider. It compiles only into Debug builds and its route maps
+/// only in the Development environment, so a release artifact holds no way
+/// to mint a person. The host registers a scheme-less authentication in
+/// release builds instead, and the fallback policy refuses every caller
+/// until the product adds its own sign-in scheme.
 /// </summary>
 /// <follows>litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind</follows>
+/// <development-shortcut>Development cookie sign-in for cast persons.</development-shortcut>
 public static class DevelopmentSignIn
 {
     /// <summary>The cookie authentication scheme of the development sign-in.</summary>
@@ -21,6 +26,13 @@ public static class DevelopmentSignIn
 
     /// <summary>The cookie name of the development session.</summary>
     public const string CookieName = "__SCOPE__.dev";
+
+    /// <summary>
+    /// The cast person slugs the development sign-in accepts. These mirror the
+    /// person keys of the cast record; a slug outside this set is refused, so
+    /// the route mints a session only for a declared cast person.
+    /// </summary>
+    private static readonly string[] CastPersonSlugs = ["ava"];
 
     /// <summary>Registers the development cookie session.</summary>
     /// <param name="services">The service collection.</param>
@@ -76,6 +88,11 @@ public static class DevelopmentSignIn
             return Results.BadRequest(new { error = "The person slug is required." });
         }
 
+        if (!CastPersonSlugs.Contains(person, StringComparer.Ordinal))
+        {
+            return Results.NotFound(new { error = "The person is not in the cast." });
+        }
+
         var claims = new[]
         {
             new Claim(ClaimTypes.Name, person),
@@ -87,3 +104,4 @@ public static class DevelopmentSignIn
         return Results.Ok(new { person });
     }
 }
+#endif

@@ -87,12 +87,14 @@
 	let actionsRegion: HTMLElement | undefined = $state();
 
 	// The frame holds at most commandCap header commands. The count runs when
-	// the actions region mounts and when the state changes.
+	// the actions region mounts and when the state changes, and reads data-command
+	// markers so one command drawn as several elements counts once. An excess
+	// warns in development instead of crashing the page.
 	$effect(() => {
 		if (frameState !== 'ready' || actionsRegion === undefined) return;
-		const commands = actionsRegion.querySelectorAll('button, a[href]').length;
-		if (commands > commandCap) {
-			throw new Error(`PageFrame offers ${commands} header commands; the cap is ${commandCap}.`);
+		const commands = actionsRegion.querySelectorAll('[data-command]').length;
+		if (commands > commandCap && import.meta.env?.DEV) {
+			console.warn(`PageFrame offers ${commands} header commands; the cap is ${commandCap}.`);
 		}
 	});
 

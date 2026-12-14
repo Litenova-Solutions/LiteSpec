@@ -9,7 +9,7 @@ using __NAMESPACE__.Platform.Persistence;
 namespace __NAMESPACE__.WebApi.Composition;
 
 /// <summary>
-/// Registers the web services: the development sign-in scheme, the fallback
+/// Registers the web services: the fallback
 /// authorization policy, errors, the OpenAPI document, CORS for local
 /// development, and the JSON converters the HTTP layer shares with the store.
 /// The hosting order lives in Program.cs.

@@ -46,6 +46,7 @@
 		describedBy,
 		name,
 		ariaInvalid = false,
+		error = null,
 		onValueChange,
 		onInvalidChange,
 		class: className
@@ -59,6 +60,8 @@
 		placeholder?: string;
 		showHint?: boolean;
 		invalidLabel?: string;
+		// A specific validation message from the caller, shown in the field error when set. It takes precedence over invalidLabel.
+		error?: string | null;
 		showCalendarTrigger?: boolean;
 		calendarLabel?: string;
 		clearable?: boolean;
@@ -100,11 +103,12 @@
 		selected === undefined ? value : formatTypedDate(selected, locale, dayFirst)
 	);
 	const shownText = $derived(editing || invalid ? draft : displayFromValue);
-	const effectiveInvalid = $derived(ariaInvalid || invalid || valueState === 'invalid');
+	const hasSpecificError = $derived(error !== null && error !== undefined && error !== '');
+	const effectiveInvalid = $derived(ariaInvalid || invalid || valueState === 'invalid' || hasSpecificError);
 	// A consumer's ariaInvalid shows its own error text only when invalidLabel is set; the range
 	// passes ariaInvalid without it so its one error text is not repeated on each edge.
 	const showError = $derived(
-		invalid || valueState === 'invalid' || (ariaInvalid && invalidLabel !== undefined)
+		hasSpecificError || invalid || valueState === 'invalid' || (ariaInvalid && invalidLabel !== undefined)
 	);
 	const showClear = $derived(
 		clearable && !disabled && !readonly && (value !== '' || shownText !== '')
@@ -115,7 +119,9 @@
 			: `Format ${pattern}, or YYYY-MM-DD.`
 	);
 	const errorText = $derived(
-		invalidLabel ?? `Enter a real date in the format ${pattern} within the allowed dates.`
+		hasSpecificError
+			? (error ?? '')
+			: (invalidLabel ?? `Enter a real date in the format ${pattern} within the allowed dates.`)
 	);
 	const describedByIds = $derived(
 		[describedBy, showHint ? hintId : undefined, showError ? errorId : undefined]

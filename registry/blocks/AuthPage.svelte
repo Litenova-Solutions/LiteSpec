@@ -50,6 +50,8 @@
 		onSubmit,
 		recoveryHref = undefined,
 		recoveryLabel = 'Forgot your password?',
+		providers = undefined,
+		body = undefined,
 		footer = undefined,
 		class: className = ''
 	}: {
@@ -67,6 +69,12 @@
 		onSubmit: (values: FormValues) => void | Promise<void>;
 		recoveryHref?: string | undefined;
 		recoveryLabel?: string | undefined;
+		// Provider buttons drawn above the credential form, such as OAuth or SSO entry points.
+		// Each button the route draws carries its own data-command.
+		providers?: Snippet | undefined;
+		// Replaces the credential form and its submit region, such as a consent decision
+		// or a workspace chooser. The brand, title, alerts and footer stay drawn here.
+		body?: Snippet | undefined;
 		// Content under the recovery link, such as a link to the other auth screen.
 		footer?: Snippet | undefined;
 		class?: string | undefined;
@@ -156,7 +164,22 @@
 					</Alert.Root>
 				{/if}
 
-				<form class="grid gap-3" onsubmit={submit} novalidate>
+				{#if providers !== undefined}
+					<div data-region="providers" class="grid min-w-0 gap-3">
+						{@render providers()}
+					</div>
+				{/if}
+				{#if body !== undefined}
+					{#if summaryItems.length > 0}
+						{#key attempt}
+							<ErrorSummary title={labels.errorSummaryTitle} items={summaryItems} />
+						{/key}
+					{/if}
+					<div data-region="body" class="grid min-w-0 gap-3">
+						{@render body()}
+					</div>
+				{:else}
+					<form class="grid gap-3" onsubmit={submit} novalidate>
 					{#if summaryItems.length > 0}
 						{#key attempt}
 							<ErrorSummary title={labels.errorSummaryTitle} items={summaryItems} />
@@ -182,7 +205,8 @@
 							{shown === 'submitting' ? labels.submitting : labels.submit}
 						</Button>
 					</div>
-				</form>
+					</form>
+				{/if}
 			</div>
 		</Card.Content>
 		{#if recoveryHref || footer}

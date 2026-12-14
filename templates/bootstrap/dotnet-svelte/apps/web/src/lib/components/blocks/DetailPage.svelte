@@ -80,6 +80,10 @@
 		state: stateProp = 'ready',
 		commands = [],
 		backHref = undefined,
+		guardActionHref = undefined,
+		guardActionLabel = undefined,
+		guardTitle = undefined,
+		guardDescription = undefined,
 		onRetry = undefined,
 		detailHref = undefined,
 		master = undefined,
@@ -96,6 +100,10 @@
 		state?: State | undefined;
 		commands?: readonly TemplateCommand[] | undefined;
 		backHref?: string | undefined;
+		guardActionHref?: string | undefined;
+		guardActionLabel?: string | undefined;
+		guardTitle?: string | undefined;
+		guardDescription?: string | undefined;
 		onRetry?: (() => void) | undefined;
 		detailHref?: string | undefined;
 		master?: Snippet | undefined;
@@ -114,9 +122,23 @@
 	});
 	const shown = $derived<State>(forced ?? stateProp);
 	const frameState = $derived<PageFrameState>(
-		shown === 'error' ? 'error' : shown === 'not-found' || shown === 'forbidden' ? 'forbidden' : 'ready',
+		shown === 'error'
+			? 'error'
+			: shown === 'signedOut' || shown === 'noBusiness'
+				? shown
+				: shown === 'not-found' || shown === 'forbidden'
+					? 'forbidden'
+					: 'ready',
 	);
-	const guardCopy = $derived(shown === 'not-found' ? labels.states['not-found'] : labels.states.forbidden);
+	const guardCopy = $derived(
+		shown === 'signedOut'
+			? labels.states.signedOut
+			: shown === 'noBusiness'
+				? labels.states.noBusiness
+				: shown === 'not-found'
+					? labels.states['not-found']
+					: labels.states.forbidden,
+	);
 
 	// A master-detail page has a list pane; its detail pane is empty until a record is selected.
 	const paneState = $derived(masterDetailPaneState(master !== undefined, record !== null));
@@ -243,10 +265,10 @@
 		errorMessage={labels.states.error?.description ?? null}
 		{onRetry}
 		retryLabel={labels.retry}
-		guardTitle={guardCopy?.title}
-		guardDescription={guardCopy?.description}
-		guardActionHref={backHref}
-		guardActionLabel={labels.back}
+		guardTitle={guardTitle ?? guardCopy?.title}
+		guardDescription={guardDescription ?? guardCopy?.description}
+		guardActionHref={guardActionHref ?? backHref}
+		guardActionLabel={guardActionLabel ?? labels.back}
 	>
 		<Stack gap="section">
 			{#if shown === 'refused' && labels.states.refused !== undefined}

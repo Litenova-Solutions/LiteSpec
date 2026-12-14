@@ -44,6 +44,10 @@
 		doneLabel = 'Done',
 		todoLabel = 'To do',
 		blockedLabel = 'Blocked',
+		blockingLabel = undefined,
+		blockingRemainingLabel = undefined,
+		readyLabel = undefined,
+		recommendedLabel = undefined,
 		emptyText = 'No steps yet.',
 		class: className = ''
 	}: {
@@ -59,17 +63,39 @@
 		doneLabel?: string | undefined;
 		todoLabel?: string | undefined;
 		blockedLabel?: string | undefined;
+		// State word for a blocked step. Overrides blockedLabel when given.
+		blockingLabel?: string | undefined;
+		// State word shown while blocked steps remain.
+		blockingRemainingLabel?: string | undefined;
+		// State word for a done step and for a checklist with nothing left to do. Overrides doneLabel when given.
+		readyLabel?: string | undefined;
+		// State word shown while steps remain to do and none is blocked.
+		recommendedLabel?: string | undefined;
 		emptyText?: string | undefined;
 		class?: string | undefined;
 	} = $props();
 
 	function stateLabel(state: ReadinessStepState): string {
-		if (state === 'done') return doneLabel;
-		if (state === 'blocked') return blockedLabel;
+		if (state === 'done') return readyLabel ?? doneLabel;
+		if (state === 'blocked') return blockingLabel ?? blockedLabel;
 		return todoLabel;
 	}
 
 	const percent = $derived(readinessPercent(completedCount, totalCount));
+	const blockedCount = $derived(steps.filter((step) => step.state === 'blocked').length);
+	const hasStateWords = $derived(
+		blockingLabel !== undefined ||
+			blockingRemainingLabel !== undefined ||
+			readyLabel !== undefined ||
+			recommendedLabel !== undefined
+	);
+	const summaryWord = $derived.by((): string | undefined => {
+		if (!hasStateWords) return undefined;
+		if (blockedCount > 0) return blockingRemainingLabel ?? blockingLabel ?? blockedLabel;
+		if (totalCount > 0 && completedCount >= totalCount) return readyLabel ?? doneLabel;
+		if (steps.some((step) => step.state === 'todo')) return recommendedLabel;
+		return undefined;
+	});
 </script>
 
 <Card.Root class={cn('@container', className)} aria-busy={loading}>
@@ -77,6 +103,9 @@
 		<div class="flex min-w-0 flex-col gap-1">
 			<Card.Title>{title}</Card.Title>
 			{#if !loading}<Card.Description>{progressLabel}</Card.Description>{/if}
+			{#if !loading && summaryWord !== undefined}
+				<p class="text-xs font-medium text-muted-foreground">{summaryWord}</p>
+			{/if}
 		</div>
 		{#if onDismiss !== undefined && !loading}
 			<Card.Action>

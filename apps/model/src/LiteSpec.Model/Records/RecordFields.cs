@@ -990,6 +990,9 @@ public static class RecordFields
     /// <summary>Gets the name of the `modes` field.</summary>
     public const string Modes = "modes";
 
+    /// <summary>Gets the name of the `routeParameters` field.</summary>
+    public const string RouteParameters = "routeParameters";
+
     /// <summary>Gets the name of the `protectedResourceMetadata` field.</summary>
     public const string ProtectedResourceMetadata = "protectedResourceMetadata";
 

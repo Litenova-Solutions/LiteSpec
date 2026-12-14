@@ -6,15 +6,20 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Tests.Book;
 
 /// <summary>Proves the requirement, reaction, flow, search and trace views of the book shards.</summary>
-public sealed class BookViewsExtraTests
+public sealed class BookViewsExtraTests : IClassFixture<BookViewsTests.ReviewBookFixture>
 {
+    /// <summary>The shared review book, written once for the class.</summary>
+    readonly ReviewBookFixture book;
+
+    /// <summary>Initializes a new instance of the <see cref="BookViewsExtraTests"/> class with the shared review book fixture.</summary>
+    /// <param name="book">The review book fixture, prepared once for the class.</param>
+    public BookViewsExtraTests(BookViewsTests.ReviewBookFixture book) => this.book = book;
     /// <summary>A requirement detail states its fit criterion and whether it is met.</summary>
     /// <proves>litespec/core/model#show-only-computed-judgments-in-the-book</proves>
     [Fact]
     public void RequirementDetailCarriesFitCriterionAndVerification()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var data = Path.Combine(temp.Path, "data");
         var details = ReadRecords(data);
         var measured = details["requirement/self-checkout.max-wait"];
@@ -42,8 +47,7 @@ public sealed class BookViewsExtraTests
     [Fact]
     public void ReactionAndNotificationDetailsCarryTriggerAndAudience()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         var reactionId = details.Keys.First(id =>
             Str(details[id], "type") == "reaction"
@@ -65,8 +69,7 @@ public sealed class BookViewsExtraTests
     [Fact]
     public void ScheduledJobDetailCarriesScheduleFields()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         var scheduled = details.Keys.First(id =>
             Str(details[id], "type") == "job"
@@ -83,8 +86,7 @@ public sealed class BookViewsExtraTests
     [Fact]
     public void FlowDetailCarriesItsChapter()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         var flow = details["flow/borrowing"];
         var fields = Obj(flow, "fields");
@@ -111,8 +113,7 @@ public sealed class BookViewsExtraTests
     [Fact]
     public void SettingAndUseCaseDetailsCarryMeaningAccessAndServes()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         var setting = details["setting/lending.max-active-loans"];
         Assert.Equal("Active loans per member.", Str(Obj(setting, "fields"), "meaning"));
@@ -138,8 +139,7 @@ public sealed class BookViewsExtraTests
     [Fact]
     public void SearchShardsCoverStatementsAndExplanationHeads()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var data = Path.Combine(temp.Path, "data");
         var rows = ReadSearchRows(data);
         var manifest = ReadShard(Path.Combine(data, "manifest.js"), "manifest");
@@ -167,8 +167,7 @@ public sealed class BookViewsExtraTests
     [Fact]
     public void DetailsCarryNoStatusOwnerDeciderOrHeldBy()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         foreach (var pair in details)
         {
@@ -187,8 +186,7 @@ public sealed class BookViewsExtraTests
     [Fact]
     public void ImplementationAndProofRailSections()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         var borrow = details["use-case/lending.borrow-copy"];
         Assert.True(BoolOf(Obj(borrow, "expect")["impl"]));
@@ -223,8 +221,7 @@ public sealed class BookViewsExtraTests
     [Fact]
     public void ExplanationSectionsListByHeading()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         var goal = Obj(details["goal/faster-borrowing"], "sections");
         Assert.Equal("", Str(goal, "intro"));
@@ -245,8 +242,7 @@ public sealed class BookViewsExtraTests
     [Fact]
     public void NumberedReferenceListsReadFromFieldsAndEdges()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         Assert.True(HasEdge(Arr(details["feature/self-checkout"], "out"), "goal/faster-borrowing", "feature.advances"));
         Assert.Equal(
@@ -268,8 +264,7 @@ public sealed class BookViewsExtraTests
     [Fact]
     public void RefusalResultCarriesJoinedMeaningAndProblemType()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         var fields = Obj(details["result/borrow-copy.copy-unavailable"], "fields");
         Assert.Equal(
@@ -287,8 +282,7 @@ public sealed class BookViewsExtraTests
     [Fact]
     public void ModuleEventCarriesItsSelectedFields()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         var fields = Obj(details["module-event/lending.loan-borrowed"], "fields");
         Assert.Equal(
@@ -305,8 +299,7 @@ public sealed class BookViewsExtraTests
     [Fact]
     public void ScreenAndServedContentFulfillTheLateFeeRequirement()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         Assert.True(HasEdge(
             Arr(details["screen/library-app.search"], "out"),
@@ -336,8 +329,7 @@ public sealed class BookViewsExtraTests
     [Fact]
     public void TraceBandsReadFromEdgesAndKeptBy()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         Assert.True(HasEdge(Arr(details["goal/faster-borrowing"], "in"), "feature/self-checkout", "feature.advances"));
         foreach (var id in new[]

@@ -181,7 +181,7 @@ public sealed class VerifySliceRunnerTests
 
         using var server = TestProbeServer.Start((request, body) =>
         {
-            Thread.Sleep(TimeSpan.FromSeconds(5));
+            Thread.Sleep(TimeSpan.FromSeconds(2));
             return (200, """{"state":"lent"}""");
         });
         AppendVerifyBaseUrl(prepared.Path, server.BaseUrl);
