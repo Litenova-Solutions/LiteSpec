@@ -191,8 +191,13 @@ namespace LiteSpec.Cli.Verify.Full
             var model = ModelBuilder.Build(config);
             var probes = ProbeCollector.Collect(model, null, out _);
 
-            // Start the independent withheld-proofs shell stage while in-process model, sync,
-            // and persistence-compat checks run, then record results in deterministic order.
+            // Start the independent offline stages while the in-process model and sync
+            // checks and the network probes run, then record their results in their exact
+            // report slots. The persistence-compat lines are captured on its own task and
+            // replayed as one block, so no stage output interleaves with another.
+            var persistenceTask = config.Verify.Persistence is not null
+                ? Task.Run(() => PersistenceCompatStageResult(config, skipPersistence))
+                : null;
             var withheldTask = !string.IsNullOrWhiteSpace(config.Verify.Withheld)
                 ? Task.Run(() => RunStage(WithheldProofsStage, () => WithheldProofs(config, skipWithheld)))
                 : null;
@@ -200,9 +205,52 @@ namespace LiteSpec.Cli.Verify.Full
             stages.Add(RunStage(ModelCheckStage, () => ModelCheck(model, config)));
             stages.Add(RunStage(SyncCheckStage, () => SyncCheck(model)));
 
-            if (config.Verify.Persistence is not null)
+            // Resolve the verify values once and share them with the scenario probes and
+            // the UI audit, so verify.valuesFrom does not run again for either stage. A
+            // failed resolution stays unresolved here: the scenario probes still report
+            // it as before, and the UI audit falls back to verify.values as before.
+            IReadOnlyDictionary<string, string>? sharedValues = null;
+            string? sharedValuesBaseUrl = null;
+
+            if (!string.IsNullOrWhiteSpace(baseUrl)
+                && (config.Verify.Values.Count > 0 || !string.IsNullOrWhiteSpace(config.Verify.ValuesFrom))
+                && (probes.Count > 0 || (!skipUi && !string.IsNullOrWhiteSpace(uiUrl))))
             {
-                stages.Add(RunStage(PersistenceCompatStage, () => PersistenceCompat(config, skipPersistence, json)));
+                try
+                {
+                    sharedValues = VerifyValues.Of(config, baseUrl);
+                    sharedValuesBaseUrl = baseUrl;
+                }
+                catch (ProbeUnreachableException)
+                {
+                    sharedValues = null;
+                    sharedValuesBaseUrl = null;
+                }
+            }
+
+            var scenarioProbesResult = RunStage(
+                ScenarioProbesStage, () => ScenarioProbes(config, probes, baseUrl, json, sharedValues));
+            var adversarialProbesResult = RunStage(
+                AdversarialProbesStage, () => AdversarialProbes(config, probes, baseUrl, json));
+
+            if (persistenceTask is not null)
+            {
+                var (persistenceResult, persistenceStdout, persistenceStderr) = persistenceTask.GetAwaiter().GetResult();
+
+                if (!json)
+                {
+                    if (persistenceStdout.Length > 0)
+                    {
+                        CliHost.Out.Write(persistenceStdout);
+                    }
+
+                    if (persistenceStderr.Length > 0)
+                    {
+                        CliHost.Error.Write(persistenceStderr);
+                    }
+                }
+
+                stages.Add(persistenceResult);
             }
 
             if (withheldTask is not null)
@@ -210,15 +258,15 @@ namespace LiteSpec.Cli.Verify.Full
                 stages.Add(withheldTask.GetAwaiter().GetResult());
             }
 
-            stages.Add(RunStage(ScenarioProbesStage, () => ScenarioProbes(config, probes, baseUrl, json)));
-            stages.Add(RunStage(AdversarialProbesStage, () => AdversarialProbes(config, probes, baseUrl, json)));
+            stages.Add(scenarioProbesResult);
+            stages.Add(adversarialProbesResult);
 
             // Run the read-only filmstrip child process concurrently with the UI audit browser
             // pool so both browser sweeps overlap on multi-core hosts, then append in order.
             var filmstripTask = !skipFilmstrip && !string.IsNullOrWhiteSpace(config.Verify.Filmstrip)
                 ? Task.Run(() => RunStage(FilmstripStage, () => Filmstrip(config, skipFilmstrip)))
                 : null;
-            stages.Add(RunStage(UiAuditStage, () => UiAudit(model, config, uiUrl, concurrency, skipUi, json)));
+            stages.Add(RunStage(UiAuditStage, () => UiAudit(model, config, uiUrl, concurrency, skipUi, json, sharedValues, sharedValuesBaseUrl)));
             stages.Add(filmstripTask is not null
                 ? filmstripTask.GetAwaiter().GetResult()
                 : RunStage(FilmstripStage, () => Filmstrip(config, skipFilmstrip)));
@@ -345,26 +393,63 @@ namespace LiteSpec.Cli.Verify.Full
             return ConfigCommandStage(config.Verify.Tests!, config.Root, BackendTestsTimeout, "Backend tests command passed.", "Backend tests");
         }
 
-        /// <summary>The persistence-compat stage: the persistence compatibility command over the configured harness, or skipped by --skip-persistence.</summary>
+        /// <summary>The persistence-compat stage as a timed stage result with the output its subcommand captured.</summary>
         /// <param name="config">The consumer configuration holding the verify block.</param>
         /// <param name="skipPersistence">Whether --skip-persistence was passed.</param>
-        /// <param name="json">Whether the report goes to standard output as JSON, so the compatibility lines stay off it.</param>
-        /// <returns>The stage status, blocking count and detail.</returns>
-        private static (string Status, int BlockingCount, string Detail) PersistenceCompat(ConsumerConfig config, bool skipPersistence, bool json)
+        /// <returns>The stage result and the captured standard output and standard error.</returns>
+        private static (FullVerifyReport.StageResult Result, string Stdout, string Stderr) PersistenceCompatStageResult(
+            ConsumerConfig config, bool skipPersistence) =>
+            RunStageCaptured(PersistenceCompatStage, () => PersistenceCompatCaptured(config, skipPersistence));
+
+        /// <summary>The persistence-compat stage: the persistence compatibility command over the configured harness, or skipped by --skip-persistence. Its lines are captured, never written, so the stage can run beside the probe stages.</summary>
+        /// <param name="config">The consumer configuration holding the verify block.</param>
+        /// <param name="skipPersistence">Whether --skip-persistence was passed.</param>
+        /// <returns>The stage status, blocking count and detail, with the captured standard output and standard error.</returns>
+        private static ((string Status, int BlockingCount, string Detail) Stage, string Stdout, string Stderr) PersistenceCompatCaptured(
+            ConsumerConfig config, bool skipPersistence)
         {
             if (skipPersistence)
             {
-                return (FullVerifyReport.Skipped, 0, "Skipped by --skip-persistence.");
+                return ((FullVerifyReport.Skipped, 0, "Skipped by --skip-persistence."), string.Empty, string.Empty);
             }
 
-            var exit = RunSubcommand(
+            var (exit, stdout, stderr) = RunSubcommandCaptured(
                 config.Root,
-                () => PersistenceCompatCommand.Run(["--root", config.Root]),
-                json);
+                () => PersistenceCompatCommand.Run(["--root", config.Root]));
 
-            return exit == 0
+            return (exit == 0
                 ? (FullVerifyReport.Passed, 0, "Persistence compatibility passed.")
-                : (FullVerifyReport.Failed, 1, $"Persistence compatibility exited with {exit}.");
+                : (FullVerifyReport.Failed, 1, $"Persistence compatibility exited with {exit}."),
+                stdout, stderr);
+        }
+
+        /// <summary>Runs one stage under a timer, turning a thrown failure into a failed stage, and keeps the output the stage body captured.</summary>
+        /// <param name="name">The stage name.</param>
+        /// <param name="run">The stage body: its status, blocking count and detail, with its captured output.</param>
+        /// <returns>The stage result with its measured duration, and the captured output.</returns>
+        private static (FullVerifyReport.StageResult Result, string Stdout, string Stderr) RunStageCaptured(
+            string name, Func<((string Status, int BlockingCount, string Detail) Stage, string Stdout, string Stderr)> run)
+        {
+            var watch = Stopwatch.StartNew();
+            (string Status, int BlockingCount, string Detail) stage;
+            var stdout = string.Empty;
+            var stderr = string.Empty;
+
+            try
+            {
+                (stage, stdout, stderr) = run();
+            }
+            catch (FailFast fail)
+            {
+                stage = (FullVerifyReport.Failed, 1, fail.Message);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonException)
+            {
+                stage = (FullVerifyReport.Failed, 1, exception.Message);
+            }
+
+            watch.Stop();
+            return (new FullVerifyReport.StageResult(name, stage.Status, watch.ElapsedMilliseconds, stage.BlockingCount, stage.Detail), stdout, stderr);
         }
 
         /// <summary>The withheld-proofs stage: the configured held-back proof command under a bounded timeout, or skipped by --skip-withheld.</summary>
@@ -420,9 +505,10 @@ namespace LiteSpec.Cli.Verify.Full
         /// <param name="probes">The scenario probes the model holds.</param>
         /// <param name="baseUrl">The API host address, or null when none is configured.</param>
         /// <param name="json">Whether the report goes to standard output as JSON, so the probe lines stay off it.</param>
+        /// <param name="preResolvedValues">The verify values the full run already resolved, or null when the probe command resolves them itself.</param>
         /// <returns>The stage status, blocking count and detail.</returns>
         private static (string Status, int BlockingCount, string Detail) ScenarioProbes(
-            ConsumerConfig config, IReadOnlyList<ProbeCase> probes, string? baseUrl, bool json)
+            ConsumerConfig config, IReadOnlyList<ProbeCase> probes, string? baseUrl, bool json, IReadOnlyDictionary<string, string>? preResolvedValues)
         {
             if (probes.Count == 0)
             {
@@ -438,7 +524,7 @@ namespace LiteSpec.Cli.Verify.Full
             DeleteIfPresent(report);
             var exit = RunSubcommand(
                 config.Root,
-                () => VerifyCommand.Run(["--root", config.Root, "--base-url", baseUrl]),
+                () => VerifyCommand.Run(["--root", config.Root, "--base-url", baseUrl], preResolvedValues),
                 json);
 
             if (exit == 0)
@@ -500,9 +586,12 @@ namespace LiteSpec.Cli.Verify.Full
         /// <param name="concurrency">How many browser targets the audit runs at once.</param>
         /// <param name="skipUi">Whether --skip-ui was passed.</param>
         /// <param name="json">Whether the report goes to standard output as JSON, so the audit lines stay off it.</param>
+        /// <param name="sharedValues">The verify values the full run already resolved for its base address, or null when none were resolved.</param>
+        /// <param name="sharedValuesBaseUrl">The base address the shared values were resolved for, or null when none were resolved.</param>
         /// <returns>The stage status, blocking count and detail.</returns>
         private static (string Status, int BlockingCount, string Detail) UiAudit(
-            ProjectModel model, ConsumerConfig config, string? uiUrl, int concurrency, bool skipUi, bool json)
+            ProjectModel model, ConsumerConfig config, string? uiUrl, int concurrency, bool skipUi, bool json,
+            IReadOnlyDictionary<string, string>? sharedValues, string? sharedValuesBaseUrl)
         {
             if (skipUi)
             {
@@ -516,19 +605,30 @@ namespace LiteSpec.Cli.Verify.Full
 
             var (routes, routeWarnings) = AuditRoutes.CollectWithWarnings(model.Records, model.Records);
             IReadOnlyDictionary<string, string>? verifyValues = null;
+            var auditBaseUrl = config.Verify.BaseUrl ?? uiUrl;
+            var canReuseSharedValues = sharedValues is not null
+                && string.Equals(auditBaseUrl, sharedValuesBaseUrl, StringComparison.Ordinal);
+
+            if (canReuseSharedValues)
+            {
+                verifyValues = sharedValues;
+            }
 
             if (routeWarnings.Count > 0
                 && config.Verify.Ui?.Routes is null
                 && (config.Verify.Values.Count > 0 || !string.IsNullOrWhiteSpace(config.Verify.ValuesFrom)))
             {
-                try
+                if (!canReuseSharedValues)
                 {
-                    verifyValues = VerifyValues.Of(config, config.Verify.BaseUrl ?? uiUrl);
-                }
-                catch (ProbeUnreachableException exception)
-                {
-                    CliHost.Error.WriteLine($"warning: {exception.Message} Falling back to verify.values for route parameters.");
-                    verifyValues = config.Verify.Values;
+                    try
+                    {
+                        verifyValues = VerifyValues.Of(config, auditBaseUrl);
+                    }
+                    catch (ProbeUnreachableException exception)
+                    {
+                        CliHost.Error.WriteLine($"warning: {exception.Message} Falling back to verify.values for route parameters.");
+                        verifyValues = config.Verify.Values;
+                    }
                 }
 
                 (routes, routeWarnings) = AuditRoutes.CollectWithWarnings(model.Records, model.Records, verifyValues);
@@ -661,6 +761,15 @@ namespace LiteSpec.Cli.Verify.Full
                 return run();
             }
 
+            return RunSubcommandCaptured(root, run).Exit;
+        }
+
+        /// <summary>Runs one stage subcommand with captured writers, so its output never reaches the shared console.</summary>
+        /// <param name="root">The consumer root, the working directory of the captured run.</param>
+        /// <param name="run">The subcommand body.</param>
+        /// <returns>The subcommand exit code and its captured standard output and standard error.</returns>
+        private static (int Exit, string Stdout, string Stderr) RunSubcommandCaptured(string root, Func<int> run)
+        {
             var stdout = new StringWriter();
             var stderr = new StringWriter();
             var captured = new CliRun(
@@ -669,7 +778,8 @@ namespace LiteSpec.Cli.Verify.Full
                 root,
                 new Dictionary<string, string>(StringComparer.Ordinal));
 
-            return CliHost.Run(captured, run);
+            var exit = CliHost.Run(captured, run);
+            return (exit, stdout.ToString(), stderr.ToString());
         }
 
         /// <summary>Resolves a <c>verify.ui</c> path against the consumer root when it is not already absolute.</summary>

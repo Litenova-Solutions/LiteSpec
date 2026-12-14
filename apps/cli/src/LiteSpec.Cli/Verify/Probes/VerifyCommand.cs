@@ -61,7 +61,13 @@ internal static class VerifyCommand
     /// <summary>Runs the verify command.</summary>
     /// <param name="args">The command arguments.</param>
     /// <returns>The exit code: 0 passed, 1 a probe failed or was unreachable, 2 a usage error.</returns>
-    public static int Run(string[] args)
+    public static int Run(string[] args) => Run(args, preResolvedValues: null);
+
+    /// <summary>Runs the verify command with verify values the caller already resolved, so <c>verify.valuesFrom</c> does not run again.</summary>
+    /// <param name="args">The command arguments.</param>
+    /// <param name="preResolvedValues">The resolved <c>verify.values</c> and <c>verify.valuesFrom</c> values, or null to resolve them for this run.</param>
+    /// <returns>The exit code: 0 passed, 1 a probe failed or was unreachable, 2 a usage error.</returns>
+    internal static int Run(string[] args, IReadOnlyDictionary<string, string>? preResolvedValues)
     {
         if (args is ["--help"] or ["-h"] or ["help"])
         {
@@ -187,7 +193,7 @@ internal static class VerifyCommand
                 json: false);
         }
 
-        var findings = RunProbes(config, probes, baseUrl);
+        var findings = RunProbes(config, probes, baseUrl, preResolvedValues);
         var report = ProbeReport.Write(config, baseUrl, probes, findings);
 
         if (findings.Any(finding => finding.Message.Contains("verify.valuesFrom", StringComparison.Ordinal)))
@@ -213,8 +219,10 @@ internal static class VerifyCommand
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="probes">The probes in run order.</param>
     /// <param name="baseUrl">The API host address.</param>
+    /// <param name="preResolvedValues">The resolved verify values the caller passes, or null to resolve them for this run.</param>
     /// <returns>The findings, in probe order.</returns>
-    private static List<Finding> RunProbes(ConsumerConfig config, IReadOnlyList<ProbeCase> probes, string baseUrl)
+    private static List<Finding> RunProbes(
+        ConsumerConfig config, IReadOnlyList<ProbeCase> probes, string baseUrl, IReadOnlyDictionary<string, string>? preResolvedValues)
     {
         var findings = new List<Finding>();
 
@@ -223,21 +231,30 @@ internal static class VerifyCommand
             // The values command runs once for the whole run. Read it before the
             // first probe so its failure is one finding that names
             // verify.valuesFrom, not one sign-in failure repeated per probe.
+            // A caller that already resolved the values passes them in, so the
+            // values command does not run again for this run.
             IReadOnlyDictionary<string, string> values;
 
-            try
+            if (preResolvedValues is not null)
             {
-                values = VerifyValues.Of(config, baseUrl);
+                values = preResolvedValues;
             }
-            catch (ProbeUnreachableException exception)
+            else
             {
-                findings.Add(new Finding(
-                    "probe-unreachable",
-                    $"{ShortReason(exception.Message)}: every probe is unreachable and no request is sent.",
-                    ConsumerRoot.ProjectFile(config.Root),
-                    1,
-                    null));
-                return findings;
+                try
+                {
+                    values = VerifyValues.Of(config, baseUrl);
+                }
+                catch (ProbeUnreachableException exception)
+                {
+                    findings.Add(new Finding(
+                        "probe-unreachable",
+                        $"{ShortReason(exception.Message)}: every probe is unreachable and no request is sent.",
+                        ConsumerRoot.ProjectFile(config.Root),
+                        1,
+                        null));
+                    return findings;
+                }
             }
 
             // Consecutive read-only and stateless-refusal probes run in parallel on sessions seeded from the

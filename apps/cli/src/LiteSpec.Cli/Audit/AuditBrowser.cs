@@ -109,16 +109,27 @@ static class AuditBrowser
             // width via Emulation.setEmulatedMedia and Emulation.setDeviceMetricsOverride so
             // the dev server and renderer avoid redundant full page loads across schemes and
             // widths while keeping full per-scheme and per-width checks.
+            // Longest jobs first: authenticated routes with the most declared states enter
+            // the bounded pool before anonymous routes, so a slow route cannot sit at the
+            // tail of the queue. Each result lands in its declared job slot, so findings
+            // still assemble in exact job order.
+            var scheduledJobs = jobs
+                .Select((job, originalIndex) => (Job: job, OriginalIndex: originalIndex))
+                .OrderBy(entry => entry.Job.IsAnonymous)
+                .ThenByDescending(entry => entry.Job.Route.DeclaredStates.Count)
+                .ThenBy(entry => entry.OriginalIndex)
+                .ToList();
+            var pageResults = new List<AuditRawFinding>[jobs.Count];
             using var gate = new SemaphoreSlim(limit, limit);
-            var pageTasks = jobs.Select(async (job, jobIndex) =>
+            var pageTasks = scheduledJobs.Select(async (entry, scheduleIndex) =>
             {
-                var cdp = pool[jobIndex % pool.Count].Cdp;
+                var cdp = pool[scheduleIndex % pool.Count].Cdp;
                 await gate.WaitAsync().ConfigureAwait(false);
 
                 try
                 {
-                    return await AuditRouteAsync(
-                        cdp, options, job.Storage, job.Route, job.StateTag, job.IsAnonymous, script, outDir, axeScript, notes, pendingWrites, redirectedShots).ConfigureAwait(false);
+                    pageResults[entry.OriginalIndex] = await AuditRouteAsync(
+                        cdp, options, entry.Job.Storage, entry.Job.Route, entry.Job.StateTag, entry.Job.IsAnonymous, script, outDir, axeScript, notes, pendingWrites, redirectedShots).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -126,7 +137,7 @@ static class AuditBrowser
                 }
             });
 
-            var pageResults = await Task.WhenAll(pageTasks).ConfigureAwait(false);
+            await Task.WhenAll(pageTasks).ConfigureAwait(false);
             await Task.WhenAll(pendingWrites).ConfigureAwait(false);
 
             foreach (var pageFindings in pageResults)
@@ -960,6 +971,13 @@ static class AuditBrowser
 
         foreach (var state in route.DeclaredStates)
         {
+            // The default view already drew this state, so visiting it again with the
+            // state parameter would only repeat the navigation.
+            if (defaultMarkers.Contains(state, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
             var separator = url.Contains('?', StringComparison.Ordinal) ? "&" : "?";
             var drawn = await NavigateAndWaitForStateAsync(
                 cdp, sessionId, $"{url}{separator}{StateParameter}={Uri.EscapeDataString(state)}", state, script).ConfigureAwait(false);
