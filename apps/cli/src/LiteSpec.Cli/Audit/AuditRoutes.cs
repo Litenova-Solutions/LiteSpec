@@ -72,8 +72,10 @@ static class AuditRoutes
                 continue;
             }
 
+            var modeOffers = ModeOfferIds(record);
             var offers = record.Ids(RecordFields.Offers)
-                .Where(id => !useCaseKinds.TryGetValue(id, out var kind) || !string.Equals(kind, "query", StringComparison.Ordinal))
+                .Where(id => !modeOffers.Contains(id)
+                    && (!useCaseKinds.TryGetValue(id, out var kind) || !string.Equals(kind, "query", StringComparison.Ordinal)))
                 .ToList();
             var states = StateNames(record);
 
@@ -111,6 +113,41 @@ static class AuditRoutes
         });
 
         return (routes, warnings.Select(warning => warning.Message).ToList());
+    }
+
+    /// <summary>Reads the command use-case ids scoped to individual modes on a screen record, so a single rendered mode is not expected to draw every other mode's controls at once.</summary>
+    /// <param name="record">The screen record.</param>
+    /// <returns>The mode-scoped offered ids; empty when the screen declares no modes.</returns>
+    internal static HashSet<string> ModeOfferIds(Record record)
+    {
+        var scoped = new HashSet<string>(StringComparer.Ordinal);
+
+        if (record.Raw.ValueKind != System.Text.Json.JsonValueKind.Object
+            || !record.Raw.TryGetProperty(RecordFields.Modes, out var modes)
+            || modes.ValueKind != System.Text.Json.JsonValueKind.Array)
+        {
+            return scoped;
+        }
+
+        foreach (var mode in modes.EnumerateArray())
+        {
+            if (mode.ValueKind != System.Text.Json.JsonValueKind.Object
+                || !mode.TryGetProperty(RecordFields.Offers, out var offers)
+                || offers.ValueKind != System.Text.Json.JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            foreach (var offer in offers.EnumerateArray())
+            {
+                if (offer.ValueKind == System.Text.Json.JsonValueKind.String && offer.GetString() is { Length: > 0 } id)
+                {
+                    scoped.Add(id);
+                }
+            }
+        }
+
+        return scoped;
     }
 
     /// <summary>Reads the names of the states a screen record declares, in record order.</summary>

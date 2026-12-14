@@ -109,35 +109,55 @@ static class AuditBrowser
             // width via Emulation.setEmulatedMedia and Emulation.setDeviceMetricsOverride so
             // the dev server and renderer avoid redundant full page loads across schemes and
             // widths while keeping full per-scheme and per-width checks.
-            // Longest jobs first: authenticated routes with the most declared states enter
-            // the bounded pool before anonymous routes, so a slow route cannot sit at the
-            // tail of the queue. Each result lands in its declared job slot, so findings
-            // still assemble in exact job order.
-            var scheduledJobs = jobs
-                .Select((job, originalIndex) => (Job: job, OriginalIndex: originalIndex))
-                .OrderBy(entry => entry.Job.IsAnonymous)
-                .ThenByDescending(entry => entry.Job.Route.DeclaredStates.Count)
-                .ThenBy(entry => entry.OriginalIndex)
-                .ToList();
+            // Run anonymous jobs in a first wave before authenticated jobs set cookies into
+            // the shared browser context, so anonymous routes never inherit an authenticated
+            // session cookie. Within the authenticated wave, schedule longest jobs first
+            // (most declared states first) so slow routes do not sit at the tail of the pool.
+            // Each result lands in its declared job slot, so findings assemble in exact order.
             var pageResults = new List<AuditRawFinding>[jobs.Count];
             using var gate = new SemaphoreSlim(limit, limit);
-            var pageTasks = scheduledJobs.Select(async (entry, scheduleIndex) =>
+
+            async Task RunWaveAsync(IEnumerable<(int OriginalIndex, (string? StateTag, AuditStorage.State? Storage, bool IsAnonymous, AuditRoute Route) Job)> wave)
             {
-                var cdp = pool[scheduleIndex % pool.Count].Cdp;
-                await gate.WaitAsync().ConfigureAwait(false);
-
-                try
+                var waveTasks = wave.Select(async (entry, scheduleIndex) =>
                 {
-                    pageResults[entry.OriginalIndex] = await AuditRouteAsync(
-                        cdp, options, entry.Job.Storage, entry.Job.Route, entry.Job.StateTag, entry.Job.IsAnonymous, script, outDir, axeScript, notes, pendingWrites, redirectedShots).ConfigureAwait(false);
-                }
-                finally
-                {
-                    gate.Release();
-                }
-            });
+                    var cdp = pool[scheduleIndex % pool.Count].Cdp;
+                    await gate.WaitAsync().ConfigureAwait(false);
 
-            await Task.WhenAll(pageTasks).ConfigureAwait(false);
+                    try
+                    {
+                        pageResults[entry.OriginalIndex] = await AuditRouteAsync(
+                            cdp, options, entry.Job.Storage, entry.Job.Route, entry.Job.StateTag, entry.Job.IsAnonymous, script, outDir, axeScript, notes, pendingWrites, redirectedShots).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        gate.Release();
+                    }
+                });
+
+                await Task.WhenAll(waveTasks).ConfigureAwait(false);
+            }
+
+            var indexedJobs = jobs
+                .Select((job, originalIndex) => (OriginalIndex: originalIndex, Job: job))
+                .ToList();
+            var anonymousWave = indexedJobs.Where(entry => entry.Job.IsAnonymous).ToList();
+            var authenticatedWave = indexedJobs
+                .Where(entry => !entry.Job.IsAnonymous)
+                .OrderByDescending(entry => entry.Job.Route.DeclaredStates.Count)
+                .ThenBy(entry => entry.OriginalIndex)
+                .ToList();
+
+            if (anonymousWave.Count > 0)
+            {
+                await RunWaveAsync(anonymousWave).ConfigureAwait(false);
+            }
+
+            if (authenticatedWave.Count > 0)
+            {
+                await RunWaveAsync(authenticatedWave).ConfigureAwait(false);
+            }
+
             await Task.WhenAll(pendingWrites).ConfigureAwait(false);
 
             foreach (var pageFindings in pageResults)

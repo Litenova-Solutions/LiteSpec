@@ -311,6 +311,29 @@ public sealed class AuditRoutesTests
             warnings);
     }
 
+    /// <summary>Commands scoped to screen modes are omitted from unconditional route offers, while unmodeled commands remain.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "mode-scoped offers are excluded from unconditional route offers while shared commands remain")]
+    public void ExcludesModeScopedOffersFromUnconditionalOffers()
+    {
+        var records = new[]
+        {
+            Screen(
+                "screen/claimwick-app.expense",
+                """{"route":"/expenses","offers":["use-case/spending.read-expense","use-case/spending.download-receipt","use-case/spending.submit-expense","use-case/spending.approve-expense"],"modes":[{"name":"draft","label":"Draft","offers":["use-case/spending.submit-expense"]},{"name":"submitted","label":"Submitted","offers":["use-case/spending.approve-expense"]}]}"""),
+            TestModel.Record("use-case", "use-case/spending.read-expense", "read.yaml", """{"kind":"query"}"""),
+            TestModel.Record("use-case", "use-case/spending.download-receipt", "download.yaml", """{"kind":"command"}"""),
+            TestModel.Record("use-case", "use-case/spending.submit-expense", "submit.yaml", """{"kind":"command"}"""),
+            TestModel.Record("use-case", "use-case/spending.approve-expense", "approve.yaml", """{"kind":"command"}"""),
+        };
+
+        var (routes, warnings) = AuditRoutes.CollectWithWarnings(records, records);
+
+        Assert.Empty(warnings);
+        var route = Assert.Single(routes);
+        Assert.Equal(["use-case/spending.download-receipt"], route.OfferedIds.ToArray());
+    }
+
     /// <summary>Builds one screen record from its JSON fields.</summary>
     /// <param name="id">The screen id.</param>
     /// <param name="json">The record fields as one JSON object.</param>
