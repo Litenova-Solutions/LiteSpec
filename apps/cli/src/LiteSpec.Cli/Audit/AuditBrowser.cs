@@ -477,7 +477,10 @@ static class AuditBrowser
                         await RunAxeAsync(cdp, sessionId, route.Path, scheme, width, stateTag, findings).ConfigureAwait(false);
                     }
 
-                    await AuditOverlaysAsync(cdp, sessionId, route.Path, scheme, width, stateTag, script, findings).ConfigureAwait(false);
+                    if (widthIndex == 0 || widthIndex == options.Widths.Count - 1)
+                    {
+                        await AuditOverlaysAsync(cdp, sessionId, route.Path, scheme, width, stateTag, script, findings).ConfigureAwait(false);
+                    }
                 }
 
                 lock (thrown)
@@ -641,7 +644,7 @@ static class AuditBrowser
                     new JsonObject { ["mode"] = "overlay-click", ["triggerIndex"] = index, ["dispatchClick"] = true }).ConfigureAwait(false);
             }
 
-            await WaitForOverlaySettledAsync(cdp, sessionId).ConfigureAwait(false);
+            await WaitForOverlaySettledAsync(cdp, sessionId, waitForScrollRelease: false).ConfigureAwait(false);
 
             var openJson = await EvaluateScriptAsync(
                 cdp,
@@ -651,7 +654,7 @@ static class AuditBrowser
             findings.AddRange(ReadScriptFindings(openJson, route, scheme, width, stateTag));
 
             await DispatchEscapeKeyAsync(cdp, sessionId).ConfigureAwait(false);
-            await WaitForOverlaySettledAsync(cdp, sessionId).ConfigureAwait(false);
+            await WaitForOverlaySettledAsync(cdp, sessionId, waitForScrollRelease: true).ConfigureAwait(false);
 
             var closeJson = await EvaluateScriptAsync(
                 cdp,
@@ -665,12 +668,16 @@ static class AuditBrowser
     /// <summary>Waits for an overlay open or close transition to settle; the fallback ceiling is two seconds.</summary>
     /// <param name="cdp">The connected protocol client.</param>
     /// <param name="sessionId">The target session.</param>
+    /// <param name="waitForScrollRelease">True when closing an overlay and waiting for body scroll lock release; false when opening an overlay (which intentionally locks scroll).</param>
     /// <returns>A task that completes when animations finish and the document goes quiet, or the ceiling passes.</returns>
-    static async Task WaitForOverlaySettledAsync(AuditCdp cdp, string sessionId)
+    static async Task WaitForOverlaySettledAsync(AuditCdp cdp, string sessionId, bool waitForScrollRelease)
     {
-        const string Settled = """
+        var scrollCondition = waitForScrollRelease
+            ? "(scrollReleased() || elapsed >= 1200)"
+            : "true";
+        var settled = $$"""
             new Promise((resolve) => {
-              const quietFor = 120;
+              const quietFor = 60;
               const cap = 2000;
               const started = Date.now();
               let last = Date.now();
@@ -689,11 +696,11 @@ static class AuditBrowser
                 finishAnimations();
                 const elapsed = Date.now() - started;
                 const quiet = animationsSettled() && Date.now() - last >= quietFor;
-                if ((quiet && (scrollReleased() || elapsed >= 1200)) || elapsed >= cap) {
+                if ((quiet && {{scrollCondition}}) || elapsed >= cap) {
                   observer.disconnect();
                   resolve(true);
                 } else {
-                  setTimeout(tick, 25);
+                  setTimeout(tick, 20);
                 }
               };
               tick();
@@ -702,7 +709,7 @@ static class AuditBrowser
 
         await cdp.SendAsync(
             "Runtime.evaluate",
-            new JsonObject { ["expression"] = Settled, ["awaitPromise"] = true, ["returnByValue"] = true },
+            new JsonObject { ["expression"] = settled, ["awaitPromise"] = true, ["returnByValue"] = true },
             sessionId,
             CommandTimeout,
             CancellationToken.None).ConfigureAwait(false);
