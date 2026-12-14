@@ -100,64 +100,65 @@ static class AuditBrowser
         var limit = AuditOptions.ResolveConcurrency(options.Concurrency, jobs.Count);
         var browserCount = AuditOptions.BrowserCount(limit);
         var pool = await LaunchBrowserPoolAsync(browserPath, browserCount).ConfigureAwait(false);
+        var authContexts = new string?[pool.Count];
 
         try
         {
+            if (jobs.Any(static job => !job.IsAnonymous))
+            {
+                var contextTasks = pool.Select(async (slot, index) =>
+                {
+                    var created = await slot.Cdp.SendAsync(
+                        "Target.createBrowserContext",
+                        new JsonObject { ["disposeOnDetach"] = true },
+                        null,
+                        CommandTimeout,
+                        CancellationToken.None).ConfigureAwait(false);
+                    authContexts[index] = created["browserContextId"] is JsonValue idValue && idValue.TryGetValue<string>(out var idText)
+                        ? idText
+                        : null;
+                });
+
+                await Task.WhenAll(contextTasks).ConfigureAwait(false);
+            }
+
             // Pages audit in parallel on separate targets behind one bounded gate, sharded
             // round-robin across the browser pool: each (state, route) opens one target,
             // navigates once, injects axe-core once, and sweeps every configured scheme and
             // width via Emulation.setEmulatedMedia and Emulation.setDeviceMetricsOverride so
             // the dev server and renderer avoid redundant full page loads across schemes and
             // widths while keeping full per-scheme and per-width checks.
-            // Run anonymous jobs in a first wave before authenticated jobs set cookies into
-            // the shared browser context, so anonymous routes never inherit an authenticated
-            // session cookie. Within the authenticated wave, schedule longest jobs first
-            // (most declared states first) so slow routes do not sit at the tail of the pool.
-            // Each result lands in its declared job slot, so findings assemble in exact order.
+            // Authenticated jobs run inside a dedicated browser context per browser process,
+            // keeping anonymous cookies and storage completely isolated without a wave barrier.
+            // Longest jobs (authenticated routes with the most declared states) start first
+            // so slow routes do not sit at the tail of the pool; each result lands in its
+            // declared job slot, so findings assemble in exact order.
             var pageResults = new List<AuditRawFinding>[jobs.Count];
             using var gate = new SemaphoreSlim(limit, limit);
-
-            async Task RunWaveAsync(IEnumerable<(int OriginalIndex, (string? StateTag, AuditStorage.State? Storage, bool IsAnonymous, AuditRoute Route) Job)> wave)
-            {
-                var waveTasks = wave.Select(async (entry, scheduleIndex) =>
-                {
-                    var cdp = pool[scheduleIndex % pool.Count].Cdp;
-                    await gate.WaitAsync().ConfigureAwait(false);
-
-                    try
-                    {
-                        pageResults[entry.OriginalIndex] = await AuditRouteAsync(
-                            cdp, options, entry.Job.Storage, entry.Job.Route, entry.Job.StateTag, entry.Job.IsAnonymous, script, outDir, axeScript, notes, pendingWrites, redirectedShots).ConfigureAwait(false);
-                    }
-                    finally
-                    {
-                        gate.Release();
-                    }
-                });
-
-                await Task.WhenAll(waveTasks).ConfigureAwait(false);
-            }
-
-            var indexedJobs = jobs
+            var scheduledJobs = jobs
                 .Select((job, originalIndex) => (OriginalIndex: originalIndex, Job: job))
-                .ToList();
-            var anonymousWave = indexedJobs.Where(entry => entry.Job.IsAnonymous).ToList();
-            var authenticatedWave = indexedJobs
-                .Where(entry => !entry.Job.IsAnonymous)
-                .OrderByDescending(entry => entry.Job.Route.DeclaredStates.Count)
+                .OrderByDescending(entry => entry.Job.IsAnonymous ? -1 : entry.Job.Route.DeclaredStates.Count)
                 .ThenBy(entry => entry.OriginalIndex)
                 .ToList();
-
-            if (anonymousWave.Count > 0)
+            var pageTasks = scheduledJobs.Select(async (entry, scheduleIndex) =>
             {
-                await RunWaveAsync(anonymousWave).ConfigureAwait(false);
-            }
+                var poolIndex = scheduleIndex % pool.Count;
+                var cdp = pool[poolIndex].Cdp;
+                var browserContextId = entry.Job.IsAnonymous ? null : authContexts[poolIndex];
+                await gate.WaitAsync().ConfigureAwait(false);
 
-            if (authenticatedWave.Count > 0)
-            {
-                await RunWaveAsync(authenticatedWave).ConfigureAwait(false);
-            }
+                try
+                {
+                    pageResults[entry.OriginalIndex] = await AuditRouteAsync(
+                        cdp, options, entry.Job.Storage, entry.Job.Route, entry.Job.StateTag, entry.Job.IsAnonymous, script, outDir, axeScript, notes, pendingWrites, redirectedShots, browserContextId).ConfigureAwait(false);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            });
 
+            await Task.WhenAll(pageTasks).ConfigureAwait(false);
             await Task.WhenAll(pendingWrites).ConfigureAwait(false);
 
             foreach (var pageFindings in pageResults)
@@ -183,6 +184,26 @@ static class AuditBrowser
         }
         finally
         {
+            for (var index = 0; index < pool.Count; index++)
+            {
+                if (authContexts[index] is { Length: > 0 } contextId)
+                {
+                    try
+                    {
+                        await pool[index].Cdp.SendAsync(
+                            "Target.disposeBrowserContext",
+                            new JsonObject { ["browserContextId"] = contextId },
+                            null,
+                            TimeSpan.FromSeconds(5),
+                            CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (exception is InvalidOperationException or TimeoutException or TaskCanceledException or OperationCanceledException or WebSocketException or ObjectDisposedException or IOException)
+                    {
+                        // Browser process is about to be disposed anyway.
+                    }
+                }
+            }
+
             DisposeBrowserPool(pool);
         }
     }
@@ -300,6 +321,7 @@ static class AuditBrowser
     /// <param name="notes">The run's notes; the page appends the checks it could not run.</param>
     /// <param name="pendingWrites">Background screenshot disk writes awaited before the run returns.</param>
     /// <param name="redirectedShots">Cached screenshot bytes for anonymous redirected landings keyed by landing path, scheme, and width.</param>
+    /// <param name="browserContextId">Optional browser context id isolating authenticated cookies and storage from anonymous targets.</param>
     /// <returns>The raw findings across every configured scheme and width for this route.</returns>
     static async Task<List<AuditRawFinding>> AuditRouteAsync(
         AuditCdp cdp,
@@ -313,14 +335,22 @@ static class AuditBrowser
         string? axeScript,
         ConcurrentBag<string> notes,
         ConcurrentBag<Task> pendingWrites,
-        ConcurrentDictionary<string, byte[]> redirectedShots)
+        ConcurrentDictionary<string, byte[]> redirectedShots,
+        string? browserContextId = null)
     {
         var url = options.BaseUrl + (route.Path.StartsWith('/') ? route.Path : "/" + route.Path);
         string? targetId = null;
 
         try
         {
-            var created = await cdp.SendAsync("Target.createTarget", new JsonObject { ["url"] = "about:blank" }, null, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
+            var targetArgs = new JsonObject { ["url"] = "about:blank" };
+
+            if (browserContextId is { Length: > 0 })
+            {
+                targetArgs["browserContextId"] = browserContextId;
+            }
+
+            var created = await cdp.SendAsync("Target.createTarget", targetArgs, null, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
             targetId = created["targetId"] is JsonValue createdId && createdId.TryGetValue<string>(out var createdText) ? createdText : null;
 
             if (targetId is null)
@@ -843,16 +873,44 @@ static class AuditBrowser
                 new JsonObject { ["mode"] = "overlay-open-check", ["triggerSelector"] = triggerSelector }).ConfigureAwait(false);
             var openFindings = ReadScriptFindings(openJson, route, scheme, width, stateTag);
 
-            // If a trusted coordinate click missed during post-resize reflow, re-measure and
-            // click once more before recording overlay-open-failed; a genuinely broken trigger
-            // still fails both attempts.
+            // If a trusted coordinate click missed during post-resize reflow, wait two frames,
+            // re-measure, and click once more with a trusted pointer event (or synthetic fallback
+            // if off-screen) before recording overlay-open-failed; a genuinely broken trigger
+            // fails both attempts.
             if (openFindings.Any(static finding => string.Equals(finding.Code, "overlay-open-failed", StringComparison.Ordinal)))
             {
-                await EvaluateScriptAsync(
+                await cdp.SendAsync(
+                    "Runtime.evaluate",
+                    new JsonObject
+                    {
+                        ["expression"] = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))",
+                        ["awaitPromise"] = true,
+                    },
+                    sessionId,
+                    CommandTimeout,
+                    CancellationToken.None).ConfigureAwait(false);
+                var retryJson = await EvaluateScriptAsync(
                     cdp,
                     sessionId,
                     script,
-                    new JsonObject { ["mode"] = "overlay-click", ["triggerIndex"] = index, ["dispatchClick"] = true }).ConfigureAwait(false);
+                    new JsonObject { ["mode"] = "overlay-click", ["triggerIndex"] = index, ["dispatchClick"] = false }).ConfigureAwait(false);
+
+                if (JsonNode.Parse(retryJson) is JsonObject retryObj
+                    && retryObj["x"] is JsonValue retryXValue && retryXValue.TryGetValue<double>(out var retryX)
+                    && retryObj["y"] is JsonValue retryYValue && retryYValue.TryGetValue<double>(out var retryY)
+                    && retryX >= 0 && retryY >= 0 && retryX < width && retryY < ViewportHeightForWidth(width))
+                {
+                    await DispatchTrustedClickAsync(cdp, sessionId, retryX, retryY).ConfigureAwait(false);
+                }
+                else
+                {
+                    await EvaluateScriptAsync(
+                        cdp,
+                        sessionId,
+                        script,
+                        new JsonObject { ["mode"] = "overlay-click", ["triggerIndex"] = index, ["dispatchClick"] = true }).ConfigureAwait(false);
+                }
+
                 await WaitForOverlaySettledAsync(cdp, sessionId, waitForScrollRelease: false).ConfigureAwait(false);
                 openJson = await EvaluateScriptAsync(
                     cdp,
@@ -884,8 +942,8 @@ static class AuditBrowser
     static async Task WaitForOverlaySettledAsync(AuditCdp cdp, string sessionId, bool waitForScrollRelease)
     {
         var readyCondition = waitForScrollRelease
-            ? "(scrollReleased() || elapsed >= 1200)"
-            : "(hasVisibleOverlay() || elapsed >= 1000)";
+            ? "((scrollReleased() && !hasVisibleOverlay()) || elapsed >= 1200)"
+            : "(hasVisibleOverlay() || elapsed >= 1500)";
         var settled = $$"""
             new Promise((resolve) => {
               const quietFor = 60;
@@ -894,14 +952,18 @@ static class AuditBrowser
               let last = Date.now();
               const observer = new MutationObserver(() => { last = Date.now(); });
               observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+              const isFiniteAnimation = (animation) => {
+                const timing = animation.effect && animation.effect.getTiming ? animation.effect.getTiming() : null;
+                return timing === null || Number.isFinite(timing.iterations ?? 1);
+              };
               const finishAnimations = () => {
                 for (const animation of document.getAnimations()) {
-                  if (animation.playState === 'running' || animation.playState === 'pending') {
+                  if (isFiniteAnimation(animation) && (animation.playState === 'running' || animation.playState === 'pending')) {
                     try { animation.finish(); } catch {}
                   }
                 }
               };
-              const animationsSettled = () => document.getAnimations().every((animation) => animation.playState === 'finished' || animation.playState === 'idle');
+              const animationsSettled = () => document.getAnimations().every((animation) => !isFiniteAnimation(animation) || animation.playState === 'finished' || animation.playState === 'idle');
               const scrollReleased = () => document.body?.style.overflow !== 'hidden' && document.documentElement?.style.overflow !== 'hidden';
               const hasVisibleOverlay = () => {
                 const nodes = document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="select-content"], [data-slot="sheet-content"]');
