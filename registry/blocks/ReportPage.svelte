@@ -405,6 +405,7 @@
 											rows={busy ? [] : treeCheck.rows}
 											state={busy ? 'loading' : 'ready'}
 											expanded={tree.expanded}
+											totals={tree.totals}
 											{entryFormats}
 											labels={tree.labels}
 										/>

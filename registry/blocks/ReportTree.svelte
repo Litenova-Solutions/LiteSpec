@@ -99,7 +99,7 @@
 		hiddenZeroCountText?: ((count: number) => string) | undefined;
 		// A caller-computed imbalance notice, drawn in an alert when non-empty.
 		imbalanceMessage?: string | null | undefined;
-		// The foot total row: true or undefined draws the exact foot total of every column, false draws none, and extra foot rows draw below it with their exact decimal cells.
+		// The foot total row: true or undefined draws the exact foot total of every column, false draws none, and a list of foot rows replaces the computed foot with those exact decimal rows.
 		totals?: boolean | readonly ReportTreeTotalRow[] | undefined;
 		class?: string | undefined;
 	} = $props();
@@ -119,7 +119,7 @@
 		columns.slice(1).filter((column) => isSummableColumnKind(column.kind))
 	);
 	const hasImbalance = $derived(imbalanceMessage !== null && imbalanceMessage !== undefined && imbalanceMessage !== '');
-	const showComputedFoot = $derived(totals !== false);
+	const showComputedFoot = $derived(totals === undefined || totals === true);
 	const extraTotals = $derived<readonly ReportTreeTotalRow[]>(Array.isArray(totals) ? totals : []);
 
 	function isZeroDecimal(text: string | null | undefined): boolean {

@@ -3,7 +3,7 @@
 
 import type { PeriodPickerLabels, PeriodPickerPreset, PeriodPickerValue } from './PeriodPicker.svelte';
 import { isCalendarDay, isSamePeriod, periodOf, type Period } from './period-helpers.js';
-import type { ReportTreeColumn, ReportTreeLabels } from './ReportTree.svelte';
+import type { ReportTreeColumn, ReportTreeLabels, ReportTreeTotalRow } from './ReportTree.svelte';
 import { validateTree, type TreeRow } from './report-tree-helpers.js';
 import type { FormValues } from './template-helpers.js';
 import type { TemplateValue } from './value-format.js';
@@ -39,6 +39,8 @@ export interface ReportTreeConfig {
 	currency: string;
 	// The ids of the parents that start open. Empty by default, so every parent starts closed.
 	expanded?: ReadonlySet<string> | undefined;
+	// The foot total row: true or undefined draws the computed foot, false draws none, and a list replaces the computed foot.
+	totals?: boolean | readonly ReportTreeTotalRow[] | undefined;
 	labels: ReportTreeLabels;
 }
 
