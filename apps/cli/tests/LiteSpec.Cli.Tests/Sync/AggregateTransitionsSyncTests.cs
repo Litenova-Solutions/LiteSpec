@@ -306,7 +306,7 @@ public sealed class AggregateTransitionsSyncTests
     {
         /// <summary>Initializes a new instance of the <see cref="ProbeContext"/> class.</summary>
         public ProbeContext()
-            : base("AggregateTransitionsProbe", isCollectible: true)
+            : base("AggregateTransitionsProbe", isCollectible: false)
         {
         }
 
@@ -315,6 +315,11 @@ public sealed class AggregateTransitionsSyncTests
         /// <returns>The loaded assembly, or null for the default context.</returns>
         protected override Assembly? Load(AssemblyName assemblyName)
         {
+            if (Default.Assemblies.Any(loaded => string.Equals(loaded.GetName().Name, assemblyName.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                return null;
+            }
+
             var directories = new[]
             {
                 AppContext.BaseDirectory,
