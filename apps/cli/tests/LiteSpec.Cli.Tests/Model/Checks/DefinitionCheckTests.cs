@@ -20,7 +20,7 @@ public sealed class DefinitionCheckTests
         var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "permission/approve-expense", "tenant": "own"}, "audit": {"level": "required", "targetKind": "expense"}, "idempotency": {"mode": "key", "key": "expense-id", "scope": "tenant"}}""");
         WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "TenancyDeclaration.Required() : ITenancyDefinition<BorrowCopyCommand>");
         WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"approve-expense\"))");
-        WriteDefinition(folder, "BorrowCopyCommandAuditDefinition.cs", "(AuditDeclaration.Audited(\"use-case/lending.borrow-copy\") with { Category = \"lending\" }).WithTargetFrom<BorrowCopyCommand>(command => command.CopyId)");
+        WriteDefinition(folder, "BorrowCopyCommandAuditDefinition.cs", "(AuditDeclaration.Audited(\"use-case/lending.borrow-copy\") with { Category = \"lending\" }).WithTargetFrom<BorrowCopyCommand>(command => command.CopyId.ToString())");
         WriteDefinition(folder, "BorrowCopyCommandIdempotencyDefinition.cs", "IdempotencyDeclaration.Idempotent(Key.From(\"expense-id\"))");
 
         Assert.Empty(Run(model));
@@ -133,7 +133,7 @@ public sealed class DefinitionCheckTests
         using var temp = TestCli.Temp("checks");
         var folder = ApplicationFolder(temp.Path);
         var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "anonymous", "tenant": "public"}}""");
-        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "TenancyDeclaration.Public() : ITenancyDefinition<BorrowCopyCommand>");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "TenancyDeclaration.None(\"public request carries no tenant\") : ITenancyDefinition<BorrowCopyCommand>");
         WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "AuthorizationDeclaration.Authorized()");
 
         var finding = Assert.Single(Run(model));
@@ -151,7 +151,7 @@ public sealed class DefinitionCheckTests
         using var temp = TestCli.Temp("checks");
         var folder = ApplicationFolder(temp.Path);
         var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "anonymous", "tenant": "public"}}""");
-        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "TenancyDeclaration.Public() : ITenancyDefinition<BorrowCopyCommand>");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "TenancyDeclaration.None(\"public request carries no tenant\") : ITenancyDefinition<BorrowCopyCommand>");
         WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "AuthorizationDeclaration.Authorized(AccessPolicies.Anonymous)");
 
         Assert.Empty(Run(model));
@@ -165,7 +165,7 @@ public sealed class DefinitionCheckTests
         using var temp = TestCli.Temp("checks");
         var folder = ApplicationFolder(temp.Path);
         var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "anonymous", "tenant": "public"}}""");
-        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "TenancyDeclaration.Public() : ITenancyDefinition<BorrowCopyCommand>");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "TenancyDeclaration.None(\"public request carries no tenant\") : ITenancyDefinition<BorrowCopyCommand>");
         WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "AuthorizationDeclaration.Exempt(\"The catalog is open to every caller.\")");
 
         Assert.Empty(Run(model));
@@ -179,7 +179,7 @@ public sealed class DefinitionCheckTests
         using var temp = TestCli.Temp("checks");
         var folder = ApplicationFolder(temp.Path);
         var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "anonymous", "tenant": "public"}}""");
-        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "TenancyDeclaration.Public() : ITenancyDefinition<BorrowCopyCommand>");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "TenancyDeclaration.None(\"public request carries no tenant\") : ITenancyDefinition<BorrowCopyCommand>");
         WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"approve-expense\"))");
 
         var finding = Assert.Single(Run(model));
@@ -217,7 +217,7 @@ public sealed class DefinitionCheckTests
         var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "permission/approve-expense", "tenant": "own"}, "audit": {"exemptBecause": "reading only"}}""");
         WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "TenancyDeclaration.Required() : ITenancyDefinition<BorrowCopyCommand>");
         WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"approve-expense\"))");
-        WriteDefinition(folder, "BorrowCopyCommandAuditDefinition.cs", "(AuditDeclaration.Audited(\"use-case/lending.borrow-copy\") with { Category = \"lending\" }).WithTargetFrom<BorrowCopyCommand>(command => command.CopyId)");
+        WriteDefinition(folder, "BorrowCopyCommandAuditDefinition.cs", "(AuditDeclaration.Audited(\"use-case/lending.borrow-copy\") with { Category = \"lending\" }).WithTargetFrom<BorrowCopyCommand>(command => command.CopyId.ToString())");
 
         var finding = Assert.Single(Run(model));
 
@@ -306,7 +306,7 @@ public sealed class DefinitionCheckTests
         WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "TenancyDeclaration.Required() : ITenancyDefinition<BorrowCopyCommand>");
         WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"approve-expense\"))");
         WriteDefinition(folder, "BorrowCopyCommandAuditDefinition.cs", "AuditDeclaration.Exempt(\"The hold only prepares use-case/lending.borrow-copy; the borrowing records the change once it completes.\")");
-        WriteDefinition(folder, "ReserveCopyCommandAuditDefinition.cs", "(AuditDeclaration.Audited(\"use-case/lending.borrow-copy\") with { Category = \"lending\" }).WithTargetFrom<ReserveCopyCommand>(command => command.CopyId)");
+        WriteDefinition(folder, "ReserveCopyCommandAuditDefinition.cs", "(AuditDeclaration.Audited(\"use-case/lending.borrow-copy\") with { Category = \"lending\" }).WithTargetFrom<ReserveCopyCommand>(command => command.CopyId.ToString())");
 
         Assert.Empty(Run(model));
     }

@@ -50,7 +50,7 @@ Reusable step definitions stay narrow and serve one business vocabulary. A step 
 
 The small pull-request subset carries a critical test trait on the test, separate from the `proves` claim, whether the test is plain xUnit or a LightBDD scenario. The trait selects the small subset whose failure stops a release, for fast pull-request feedback. The subset keeps a stated size bound and an owner keeping it within that bound.
 
-Every .NET test project runs xUnit v3 4.x on Microsoft.Testing.Platform v2 (`xunit.v3.mtp-v2`), each pinned in the manifest. A project adding LightBDD takes `LightBDD.XUnit3` beside the same runner, so plain tests and feature classes share one test host and one result format.
+Every .NET test project runs xUnit v3 4.x (`xunit.v3`) on `Microsoft.Testing.Platform` with `Microsoft.Testing.Extensions.TrxReport`, each pinned in the manifest. A project adding LightBDD takes `LightBDD.XUnit3` beside the same host, so plain tests and feature classes share one test host and one result format.
 
 ### Persistence Snapshot Harness
 

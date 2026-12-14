@@ -271,15 +271,16 @@ static class PipelineDefinitionsRenderer
 
         var declaration = AuthorizationOf(grant);
 
-        if (TextOf(access, RecordFields.RecentSignInWindow) is { Length: > 0 } window)
-        {
-            declaration += $".WithRecentSignIn(\"{SyncNaming.EscapeLiteral(window)}\")";
-        }
-
         var lines = DefinitionDocs($"Authorizes {useCase.Title} from the {grant} grant.", useCase.Id);
         lines.Add($"internal sealed class {message}AuthorizationDefinition : IAuthorizationDefinition<{message}>");
         lines.Add("{");
         lines.Add("    /// <summary>Gets the authorization the guard evaluates for the message.</summary>");
+
+        if (TextOf(access, RecordFields.RecentSignInWindow) is { Length: > 0 } window)
+        {
+            lines.Add($"    // Requires RecentSignIn window \"{SyncNaming.EscapeLiteral(window)}\"; bind via MessagePolicy.RecentSignIn in Platform AccessPolicies.");
+        }
+
         lines.Add($"    public AuthorizationDeclaration Authorization => {declaration};");
         lines.Add("}");
 
@@ -331,8 +332,8 @@ static class PipelineDefinitionsRenderer
             if (AuditTargetsOf(audit) is { Count: > 0 } targets)
             {
                 var projector = targets.Count == 1
-                    ? $"static command => command.{Naming.Pascal(targets[0])}"
-                    : $"static command => new {{ {string.Join(", ", targets.Select(target => "command." + Naming.Pascal(target)))} }}";
+                    ? $"static command => command.{Naming.Pascal(targets[0])}.ToString()"
+                    : $"static command => $\"{string.Join(":", targets.Select(target => $"{{command.{Naming.Pascal(target)}}}"))}\"";
                 declaration += $".WithTargetFrom<{message}>({projector})";
             }
         }
@@ -423,11 +424,15 @@ static class PipelineDefinitionsRenderer
         var reason = TextOf(access, RecordFields.TenantReason);
         var declaration = tenant switch
         {
-            "cross" => "TenancyDeclaration.CrossTenant()",
+            "cross" => reason is { Length: > 0 }
+                ? $"TenancyDeclaration.CrossTenant(\"{SyncNaming.EscapeLiteral(reason)}\")"
+                : "TenancyDeclaration.CrossTenant(\"The record declares cross-tenant reach.\")",
             "none" => reason is { Length: > 0 }
                 ? $"TenancyDeclaration.None(\"{SyncNaming.EscapeLiteral(reason)}\")"
-                : "TenancyDeclaration.None()",
-            "public" => "TenancyDeclaration.Public()",
+                : "TenancyDeclaration.None(\"The record declares no tenant.\")",
+            "public" => reason is { Length: > 0 }
+                ? $"TenancyDeclaration.None(\"{SyncNaming.EscapeLiteral(reason)}\")"
+                : "TenancyDeclaration.None(\"public request carries no tenant\")",
             _ => "TenancyDeclaration.Required()",
         };
         var summary = reason is { Length: > 0 }

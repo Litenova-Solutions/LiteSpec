@@ -36,7 +36,7 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.Contains("internal sealed class SubmitExpenseCommandAuthorizationDefinition : IAuthorizationDefinition<SubmitExpenseCommand>", text);
         Assert.Contains("public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"request-expense\"));", text);
         Assert.Contains("internal sealed class SubmitExpenseCommandAuditDefinition : IAuditDefinition<SubmitExpenseCommand>", text);
-        Assert.Contains("public AuditDeclaration Audit => AuditDeclaration.Audited(\"use-case/spending.submit-expense\").WithTargetFrom<SubmitExpenseCommand>(static command => command.ExpenseId);", text);
+        Assert.Contains("public AuditDeclaration Audit => AuditDeclaration.Audited(\"use-case/spending.submit-expense\").WithTargetFrom<SubmitExpenseCommand>(static command => command.ExpenseId.ToString());", text);
         Assert.Contains("/// <summary>Audits Submit Expense under monetary-action.</summary>", text);
         Assert.Contains("internal sealed class SubmitExpenseCommandTenancyDefinition : ITenancyDefinition<SubmitExpenseCommand>", text);
         Assert.Contains("public TenancyDeclaration Tenancy => TenancyDeclaration.Required();", text);
@@ -95,9 +95,14 @@ public sealed class PipelineDefinitionsSyncTests
             Path.Combine(temp.Path, "read-loan.yaml"),
             """{"title": "Read Loan", "kind": "query", "access": {"grant": "self(permission/read-loans)", "tenant": "cross"}}""");
 
+        var borrowCopy = Render(signedIn, "BorrowCopyCommand");
         Assert.Contains(
-            "public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.SignedIn).WithRecentSignIn(\"setting/authentication.recent-sign-in\");",
-            Render(signedIn, "BorrowCopyCommand"));
+            "public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.SignedIn);",
+            borrowCopy);
+        Assert.Contains(
+            "// Requires RecentSignIn window \"setting/authentication.recent-sign-in\"; bind via MessagePolicy.RecentSignIn in Platform AccessPolicies.",
+            borrowCopy);
+        Assert.DoesNotContain("WithRecentSignIn", borrowCopy);
         Assert.Contains(
             "public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.System);",
             Render(system, "ExpireLoansCommand"));
@@ -105,7 +110,7 @@ public sealed class PipelineDefinitionsSyncTests
             "public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.Self(\"read-loans\"));",
             Render(self, "ReadLoanQuery"));
         Assert.Contains("public TenancyDeclaration Tenancy => TenancyDeclaration.None(\"No tenant owns the expiry sweep.\");", Render(system, "ExpireLoansCommand"));
-        Assert.Contains("public TenancyDeclaration Tenancy => TenancyDeclaration.CrossTenant();", Render(self, "ReadLoanQuery"));
+        Assert.Contains("public TenancyDeclaration Tenancy => TenancyDeclaration.CrossTenant(\"The record declares cross-tenant reach.\");", Render(self, "ReadLoanQuery"));
     }
 
     /// <summary>A non-idempotent command renders the exempt idempotency declaration with its reason, and a state command reads its recognized-by reason.</summary>
@@ -158,7 +163,7 @@ public sealed class PipelineDefinitionsSyncTests
         var text = Render(record, "SubmitExpenseCommand");
 
         Assert.Contains("IdempotencyDeclaration.KeyedBy<SubmitExpenseCommand>(static command => $\"{command.ExpenseId}:{command.Amount}\")", text);
-        Assert.Contains("public TenancyDeclaration Tenancy => TenancyDeclaration.Public();", text);
+        Assert.Contains("public TenancyDeclaration Tenancy => TenancyDeclaration.None(\"public request carries no tenant\");", text);
     }
 
     /// <summary>Audit targets render one projector per listed input, and an outputs target renders no projector.</summary>
@@ -185,7 +190,7 @@ public sealed class PipelineDefinitionsSyncTests
             """);
 
         Assert.Contains(
-            ".WithTargetFrom<AttachReceiptCommand>(static command => new { command.Expense, command.Receipt })",
+            ".WithTargetFrom<AttachReceiptCommand>(static command => $\"{command.Expense}:{command.Receipt}\")",
             Render(listed, "AttachReceiptCommand"));
         Assert.Contains(
             "public AuditDeclaration Audit => AuditDeclaration.Audited(\"use-case/spending.submit-expense\");",

@@ -425,7 +425,7 @@ internal static class DefinitionChecks
         "own" => "Required",
         "cross" => "CrossTenant",
         "none" => ".None(",
-        "public" => "Public",
+        "public" => ".None(",
         _ => null,
     };
 

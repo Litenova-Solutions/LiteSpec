@@ -40,7 +40,7 @@ Each generated table has one source: `LiteSpecRegistry` answers a message type's
 
 ### Test Runners and the Mutation Gate
 
-Every .NET test project references xUnit v3 4.x and runs on Microsoft.Testing.Platform v2, with the root `global.json` naming that runner; no test project runs on a separate older runner. LightBDD stays optional for projects that select it. Each test package resolves at the version `litespec.manifest.yaml` pins: the test SDK, the Testing.Platform extensions, the xUnit runner, the property-test and mock libraries, and the selected database provider.
+Every .NET test project references `xunit.v3` 4.x and runs on `Microsoft.Testing.Platform`, with the root `global.json` naming that host; no test project runs on a separate older host. LightBDD stays optional for projects that select it. Each test package resolves at the version `litespec.manifest.yaml` pins: `xunit.v3`, `Microsoft.Testing.Platform` extensions (`Microsoft.Testing.Extensions.TrxReport` and `Microsoft.Testing.Extensions.CodeCoverage`), the property-test and mock libraries, and the selected database provider.
 
 A PostgreSQL integration test project starts the pinned PostgreSQL in a Testcontainers container that starts and stops with the test run. A SQLite integration test project uses an isolated file-backed database and the real EF Core provider, so it needs no database container. The mutation gate runs the Stryker.NET runner pinned in the root tool manifest, so a developer and CI run the same mutants against the same tool.
 

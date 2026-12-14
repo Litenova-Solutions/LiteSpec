@@ -809,6 +809,12 @@ static class ScaffoldRender
         lines.Add($"internal sealed class {names.Message}AuthorizationDefinition : IAuthorizationDefinition<{names.Message}>");
         lines.Add("{");
         lines.Add("    /// <summary>Gets the authorization the guard evaluates for the message.</summary>");
+
+        if (plan.RecentSignInWindow is { Length: > 0 } window)
+        {
+            lines.Add($"    // Requires RecentSignIn window \"{ScaffoldNaming.Escape(window)}\"; bind via MessagePolicy.RecentSignIn in Platform AccessPolicies.");
+        }
+
         lines.Add($"    public AuthorizationDeclaration Authorization => {declaration};");
         lines.Add("}");
 
@@ -821,7 +827,8 @@ static class ScaffoldRender
     private static string AuthorizationOf(ScaffoldedUseCase plan)
     {
         var grant = plan.Grant ?? "anonymous";
-        string declaration = grant switch
+
+        return grant switch
         {
             "anonymous" => "AuthorizationDeclaration.Exempt(\"Anonymous callers reach this use case.\")",
             "system" => "AuthorizationDeclaration.Authorized(AccessPolicies.System)",
@@ -832,13 +839,6 @@ static class ScaffoldRender
                 $"AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"{ScaffoldNaming.Escape(grant["permission/".Length..])}\"))",
             _ => $"AuthorizationDeclaration.Exempt(\"The {grant} grant reaches this use case.\")",
         };
-
-        if (plan.RecentSignInWindow is { Length: > 0 } window)
-        {
-            declaration += $".WithRecentSignIn(\"{ScaffoldNaming.Escape(window)}\")";
-        }
-
-        return declaration;
     }
 
     /// <summary>Renders the audit definition from the audit target.</summary>
@@ -868,8 +868,8 @@ static class ScaffoldRender
             if (plan.AuditTargetInputs is { Count: > 0 } targets)
             {
                 var projector = targets.Count == 1
-                    ? $"static command => command.{ScaffoldNaming.PropertyName(targets[0])}"
-                    : $"static command => new {{ {string.Join(", ", targets.Select(target => "command." + ScaffoldNaming.PropertyName(target)))} }}";
+                    ? $"static command => command.{ScaffoldNaming.PropertyName(targets[0])}.ToString()"
+                    : $"static command => $\"{string.Join(":", targets.Select(target => $"{{command.{ScaffoldNaming.PropertyName(target)}}}"))}\"";
                 declaration += $".WithTargetFrom<{names.Message}>({projector})";
             }
         }
@@ -903,11 +903,15 @@ static class ScaffoldRender
     {
         var declaration = plan.Tenant switch
         {
-            "cross" => "TenancyDeclaration.CrossTenant()",
+            "cross" => plan.TenantReason is { Length: > 0 } crossReason
+                ? $"TenancyDeclaration.CrossTenant(\"{ScaffoldNaming.Escape(crossReason)}\")"
+                : "TenancyDeclaration.CrossTenant(\"The record declares cross-tenant reach.\")",
             "none" => plan.TenantReason is { Length: > 0 } reason
                 ? $"TenancyDeclaration.None(\"{ScaffoldNaming.Escape(reason)}\")"
-                : "TenancyDeclaration.None()",
-            "public" => "TenancyDeclaration.Public()",
+                : "TenancyDeclaration.None(\"The record declares no tenant.\")",
+            "public" => plan.TenantReason is { Length: > 0 } publicReason
+                ? $"TenancyDeclaration.None(\"{ScaffoldNaming.Escape(publicReason)}\")"
+                : "TenancyDeclaration.None(\"public request carries no tenant\")",
             null => "TenancyDeclaration.None(\"The record states no tenant reach.\")",
             _ => "TenancyDeclaration.Required()",
         };

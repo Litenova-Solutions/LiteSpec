@@ -580,6 +580,37 @@ public sealed class ScaffoldCommandTests
         Assert.Contains("Template: ListPage", result.Stdout);
     }
 
+    /// <summary>Scaffold emits LiteBus 8.0.0 compliant authorization, audit target, and tenancy declarations.</summary>
+    [Fact]
+    public void ScaffoldRendersLiteBus8DefinitionsForTargetsRecentSignInAndTenancy()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        RemoveStaleScaffoldOutputs(temp.Path);
+        var record = BorrowCopyRecordPath(temp.Path);
+        var text = File.ReadAllText(record);
+        text = text
+            .Replace("grant: permission/borrow-copy", "grant: signed-in", StringComparison.Ordinal)
+            .Replace("tenant: own", "tenant: public\n  recentSignInWindow: setting/authentication.recent-sign-in", StringComparison.Ordinal)
+            .Replace("exemptBecause: Internal state transition covered by its aggregate lifecycle.", "level: required\n  target: copyId", StringComparison.Ordinal);
+        File.WriteAllText(record, text);
+
+        var result = Run("use-case/lending.borrow-copy", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+
+        var definitions = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions");
+        var authorization = File.ReadAllText(Path.Combine(definitions, "BorrowCopyCommandAuthorizationDefinition.cs"));
+        Assert.Contains("public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.SignedIn);", authorization);
+        Assert.Contains("// Requires RecentSignIn window \"setting/authentication.recent-sign-in\"; bind via MessagePolicy.RecentSignIn in Platform AccessPolicies.", authorization);
+        Assert.DoesNotContain("WithRecentSignIn", authorization);
+
+        var audit = File.ReadAllText(Path.Combine(definitions, "BorrowCopyCommandAuditDefinition.cs"));
+        Assert.Contains("AuditDeclaration.Audited(\"use-case/lending.borrow-copy\").WithTargetFrom<BorrowCopyCommand>(static command => command.CopyId.ToString());", audit);
+
+        var tenancy = File.ReadAllText(Path.Combine(definitions, "BorrowCopyCommandTenancyDefinition.cs"));
+        Assert.Contains("public TenancyDeclaration Tenancy => TenancyDeclaration.None(\"public request carries no tenant\");", tenancy);
+    }
+
     /// <summary>The expected Application files of one scaffolded use case.</summary>
     /// <param name="aggregates">The plural aggregate folder.</param>
     /// <param name="stem">The use case stem.</param>
