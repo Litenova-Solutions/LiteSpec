@@ -41,6 +41,7 @@ sealed class DotnetScenarioReader : IScenarioReader
         var parsedFiles = new System.Collections.Concurrent.ConcurrentBag<(string File, SyntaxTree Tree, SyntaxNode Root)>();
         var classMethods = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentBag<MethodDeclarationSyntax>>(StringComparer.Ordinal);
         var classBases = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentBag<string>>(StringComparer.Ordinal);
+        var classMemberTypes = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentBag<(string Name, string Type)>>(StringComparer.Ordinal);
         var problems = new List<Finding>();
         var gate = new object();
 
@@ -66,6 +67,18 @@ sealed class DotnetScenarioReader : IScenarioReader
                             foreach (var method in methods)
                             {
                                 bag.Add(method);
+                            }
+                        }
+
+                        var memberTypes = MemberTypes(type);
+
+                        if (memberTypes.Count > 0)
+                        {
+                            var memberBag = classMemberTypes.GetOrAdd(typeName, static _ => []);
+
+                            foreach (var pair in memberTypes)
+                            {
+                                memberBag.Add((pair.Key, pair.Value));
                             }
                         }
 
@@ -107,6 +120,20 @@ sealed class DotnetScenarioReader : IScenarioReader
             pair => pair.Key,
             pair => pair.Value.Distinct(StringComparer.Ordinal).ToList(),
             StringComparer.Ordinal);
+        var memberTypesByClass = classMemberTypes.ToDictionary(
+            pair => pair.Key,
+            pair =>
+            {
+                var map = new Dictionary<string, string>(StringComparer.Ordinal);
+
+                foreach (var (name, typeName) in pair.Value)
+                {
+                    map.TryAdd(name, typeName);
+                }
+
+                return map;
+            },
+            StringComparer.Ordinal);
 
         var scenarios = new List<CodeScenarioTest>();
         var comments = new List<CodeComment>();
@@ -121,7 +148,7 @@ sealed class DotnetScenarioReader : IScenarioReader
             () => (Scenarios: new List<CodeScenarioTest>(), Comments: new List<CodeComment>(), Elements: new List<MarkedElement>(), Strays: new List<StrayMark>()),
             (entry, _, local) =>
             {
-                ReadParsedFile(entry.File, entry.Tree, entry.Root, methodsByClass, basesByClass, local.Scenarios, local.Comments, local.Elements, local.Strays, stepCalls, probes, stepFacts);
+                ReadParsedFile(entry.File, entry.Tree, entry.Root, methodsByClass, basesByClass, memberTypesByClass, local.Scenarios, local.Comments, local.Elements, local.Strays, stepCalls, probes, stepFacts);
 
                 return local;
             },
@@ -255,6 +282,7 @@ sealed class DotnetScenarioReader : IScenarioReader
     /// <param name="root">The syntax root of the file.</param>
     /// <param name="methodsByClass">All declared methods indexed by simple class name across the test roots.</param>
     /// <param name="basesByClass">Direct base type names indexed by simple class name across the test roots.</param>
+    /// <param name="memberTypesByClass">Declared field and property types indexed by simple class name across the test roots.</param>
     /// <param name="scenarios">The scenarios collected so far, added to in place.</param>
     /// <param name="comments">The code comments collected so far, added to in place.</param>
     /// <param name="elements">The marked elements collected so far, added to in place.</param>
@@ -268,6 +296,7 @@ sealed class DotnetScenarioReader : IScenarioReader
         SyntaxNode root,
         Dictionary<string, List<MethodDeclarationSyntax>> methodsByClass,
         Dictionary<string, List<string>> basesByClass,
+        Dictionary<string, Dictionary<string, string>> memberTypesByClass,
         List<CodeScenarioTest> scenarios,
         List<CodeComment> comments,
         List<MarkedElement> elements,
@@ -495,7 +524,7 @@ sealed class DotnetScenarioReader : IScenarioReader
             }
 
             var containing = method.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();
-            var types = containing is null ? new Dictionary<string, string>(StringComparer.Ordinal) : MemberTypes(containing);
+            var types = containing is null ? new Dictionary<string, string>(StringComparer.Ordinal) : MemberTypesWithBases(containing, basesByClass, memberTypesByClass);
 
             var steps = new List<ScenarioStep>();
             var statuses = new List<int>();
@@ -543,7 +572,18 @@ sealed class DotnetScenarioReader : IScenarioReader
                 }
                 foreach (var name in node.DescendantNodes().OfType<IdentifierNameSyntax>())
                 {
-                    identifiers.Add(name.Identifier.ValueText);
+                    var ident = name.Identifier.ValueText;
+                    identifiers.Add(ident);
+
+                    if (types.TryGetValue(ident, out var memberType))
+                    {
+                        var simpleType = memberType.Split('<', '.').Last().TrimEnd('?');
+
+                        if (simpleType.Length > 0)
+                        {
+                            identifiers.Add(simpleType);
+                        }
+                    }
                 }
 
                 foreach (var construction in node.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
@@ -1281,6 +1321,56 @@ sealed class DotnetScenarioReader : IScenarioReader
             foreach (var variable in field.Declaration.Variables)
             {
                 types.TryAdd(variable.Identifier.ValueText, field.Declaration.Type.ToString());
+            }
+        }
+
+        return types;
+    }
+
+    /// <summary>The declared field and property types of a containing type and its inherited base-class chain across the test roots.</summary>
+    /// <param name="containing">The type declaring the test method.</param>
+    /// <param name="basesByClass">Direct base type names indexed by simple class name across the test roots.</param>
+    /// <param name="memberTypesByClass">Declared field and property types indexed by simple class name across the test roots.</param>
+    /// <returns>The member types by member name.</returns>
+    private static Dictionary<string, string> MemberTypesWithBases(
+        TypeDeclarationSyntax containing,
+        Dictionary<string, List<string>> basesByClass,
+        Dictionary<string, Dictionary<string, string>> memberTypesByClass)
+    {
+        var types = MemberTypes(containing);
+        var typeName = containing.Identifier.ValueText;
+
+        if (!basesByClass.TryGetValue(typeName, out var directBases) || directBases.Count == 0)
+        {
+            return types;
+        }
+
+        var visited = new HashSet<string>(StringComparer.Ordinal) { typeName };
+        var queue = new Queue<string>(directBases);
+
+        while (queue.Count > 0 && visited.Count < 16)
+        {
+            var current = queue.Dequeue();
+
+            if (!visited.Add(current))
+            {
+                continue;
+            }
+
+            if (memberTypesByClass.TryGetValue(current, out var inheritedTypes))
+            {
+                foreach (var pair in inheritedTypes)
+                {
+                    types.TryAdd(pair.Key, pair.Value);
+                }
+            }
+
+            if (basesByClass.TryGetValue(current, out var nextBases))
+            {
+                foreach (var next in nextBases)
+                {
+                    queue.Enqueue(next);
+                }
             }
         }
 
