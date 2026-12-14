@@ -88,6 +88,20 @@ public sealed class IntegrationFactProofTests
         Assert.True(ProvesLink(document.RootElement, "scenario/borrow-copy.borrowing-an-available-copy-succeeds").GetProperty("confirmed").GetBoolean());
     }
 
+    /// <summary>A scenario dispatching a command built by a local factory helper and modified with a with-expression confirms.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void ScenarioFactSendingViaFactoryHelperAndWithExpressionConfirms()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/success-scenario.yaml", SuccessScenarioJson);
+        Write(temp.Path, "apps/api/tests/Library.Integration.Tests/Strength/FactoryHelperFactTests.cs", FactoryHelperFile);
+
+        using var document = Build(temp.Path);
+
+        Assert.True(ProvesLink(document.RootElement, "scenario/borrow-copy.borrowing-an-available-copy-succeeds").GetProperty("confirmed").GetBoolean());
+    }
+
     static JsonElement ProvesLink(JsonElement root, string claim)
     {
         foreach (var link in root.GetProperty("links").GetProperty("proves").EnumerateArray())
@@ -227,6 +241,24 @@ public sealed class IntegrationFactProofTests
                 var outcome = await gateway.SendAsync(command);
                 Assert.NotNull(outcome);
             }
+        }
+        """;
+
+    const string FactoryHelperFile = """
+        namespace Library.Integration.Tests.Strength;
+
+        public sealed class FactoryHelperFactTests
+        {
+            /// <proves>scenario/borrow-copy.borrowing-an-available-copy-succeeds</proves>
+            [Fact]
+            public async Task BorrowingViaFactoryHelper()
+            {
+                var outcome = await gateway.TrySendAsync(BuildBorrowCommand("copy-1") with { CopyId = "copy-2" });
+                Assert.NotNull(outcome);
+            }
+
+            private static BorrowCopyCommand BuildBorrowCommand(string copyId) =>
+                new() { CopyId = copyId };
         }
         """;
 }

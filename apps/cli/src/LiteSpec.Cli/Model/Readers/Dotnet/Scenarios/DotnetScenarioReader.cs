@@ -641,7 +641,7 @@ sealed class DotnetScenarioReader : IScenarioReader
             {
                 MethodHash = MethodHashOf(method),
                 TransitiveHash = TransitiveHashOf(method, reachedMethods),
-                DispatchedTypes = DispatchedTypesIn(reached),
+                DispatchedTypes = DispatchedTypesIn(reached, declared),
                 RequestedRoutes = RequestedRoutesIn(reached, containing),
                 HasNonTrivialAssertion = hasNonTrivialAssertion,
                 HasNonStatusAssertion = hasNonStatusAssertion,
@@ -1880,14 +1880,41 @@ sealed class DotnetScenarioReader : IScenarioReader
     ///     outside such a call dispatch nothing.
     /// </summary>
     /// <param name="reached">The syntax nodes the test reaches in its own file, including helpers it calls.</param>
+    /// <param name="declared">Methods declared in the same file, used to resolve factory helpers returning commands or queries.</param>
     /// <returns>The dotted names of the types passed to send or query invocations.</returns>
-    private static HashSet<string> DispatchedTypesIn(IReadOnlyList<SyntaxNode> reached)
+    private static HashSet<string> DispatchedTypesIn(
+        IReadOnlyList<SyntaxNode> reached,
+        Dictionary<string, List<MethodDeclarationSyntax>> declared)
     {
         var dispatched = new HashSet<string>(StringComparer.Ordinal);
 
+        void CollectReturnTypes(string helperName)
+        {
+            if (!declared.TryGetValue(helperName, out var helpers))
+            {
+                return;
+            }
+
+            foreach (var helper in helpers)
+            {
+                if (QualifiedName(helper.ReturnType) is { Length: > 0 } returnType)
+                {
+                    dispatched.Add(returnType);
+                }
+
+                foreach (var creation in helper.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
+                {
+                    if (QualifiedName(creation.Type) is { Length: > 0 } built)
+                    {
+                        dispatched.Add(built);
+                    }
+                }
+            }
+        }
+
         foreach (var node in reached)
         {
-            var variables = CreatedTypeVariables(node);
+            var variables = CreatedTypeVariables(node, declared);
 
             foreach (var invocation in node.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
             {
@@ -1936,6 +1963,21 @@ sealed class DotnetScenarioReader : IScenarioReader
                     {
                         dispatched.Add(held);
                     }
+                    else if (argument.Expression is InvocationExpressionSyntax argCall
+                        && InvocationNameOf(argCall) is { Length: > 0 } factoryName)
+                    {
+                        CollectReturnTypes(factoryName);
+                    }
+                    else if (argument.Expression is WithExpressionSyntax { Expression: IdentifierNameSyntax withId }
+                        && variables.TryGetValue(withId.Identifier.ValueText, out var withHeld))
+                    {
+                        dispatched.Add(withHeld);
+                    }
+                    else if (argument.Expression is WithExpressionSyntax { Expression: InvocationExpressionSyntax withCall }
+                        && InvocationNameOf(withCall) is { Length: > 0 } withFactory)
+                    {
+                        CollectReturnTypes(withFactory);
+                    }
                 }
             }
         }
@@ -1945,10 +1987,29 @@ sealed class DotnetScenarioReader : IScenarioReader
 
     /// <summary>The message type each variable in a node is created with, by variable name.</summary>
     /// <param name="node">The syntax node whose variable creations are read.</param>
+    /// <param name="declared">Declared methods in the file and its base classes, indexed by name.</param>
     /// <returns>The created type name by variable name, from declarations and assignments in the node.</returns>
-    private static Dictionary<string, string> CreatedTypeVariables(SyntaxNode node)
+    private static Dictionary<string, string> CreatedTypeVariables(
+        SyntaxNode node,
+        Dictionary<string, List<MethodDeclarationSyntax>> declared)
     {
         var variables = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        string HelperReturnType(string helperName)
+        {
+            if (declared.TryGetValue(helperName, out var helpers))
+            {
+                foreach (var helper in helpers)
+                {
+                    if (QualifiedName(helper.ReturnType) is { Length: > 0 } returnType)
+                    {
+                        return returnType;
+                    }
+                }
+            }
+
+            return "";
+        }
 
         void Hold(string name, ExpressionSyntax? value, TypeSyntax? declaredType)
         {
@@ -1956,6 +2017,9 @@ sealed class DotnetScenarioReader : IScenarioReader
             {
                 ObjectCreationExpressionSyntax creation => QualifiedName(creation.Type),
                 ImplicitObjectCreationExpressionSyntax when declaredType is not null => QualifiedName(declaredType),
+                InvocationExpressionSyntax call when InvocationNameOf(call) is { Length: > 0 } factory => HelperReturnType(factory),
+                WithExpressionSyntax { Expression: IdentifierNameSyntax id } when variables.TryGetValue(id.Identifier.ValueText, out var existing) => existing,
+                WithExpressionSyntax { Expression: InvocationExpressionSyntax call } when InvocationNameOf(call) is { Length: > 0 } factory => HelperReturnType(factory),
                 _ => "",
             };
 
@@ -2172,6 +2236,19 @@ sealed class DotnetScenarioReader : IScenarioReader
     {
         foreach (var declaration in helpers.Prepend(method))
         {
+            var aliases = new List<string>();
+            if (declaration.SyntaxTree.GetRoot() is CompilationUnitSyntax unit)
+            {
+                foreach (var usingDirective in unit.Usings)
+                {
+                    if (usingDirective.Alias is not null
+                        && usingDirective.NamespaceOrType.ToString().Contains(marker, StringComparison.Ordinal))
+                    {
+                        aliases.Add(usingDirective.Alias.Name.Identifier.ValueText);
+                    }
+                }
+            }
+
             foreach (var attributeList in declaration.AttributeLists)
             {
                 foreach (var attribute in attributeList.Attributes)
@@ -2184,10 +2261,14 @@ sealed class DotnetScenarioReader : IScenarioReader
                         attributeName = attributeName[..^"Attribute".Length];
                     }
 
-                    if (string.Equals(attributeName, "MemberData", StringComparison.Ordinal)
-                        && attribute.ToString().Contains(marker, StringComparison.Ordinal))
+                    if (string.Equals(attributeName, "MemberData", StringComparison.Ordinal))
                     {
-                        return true;
+                        var text = attribute.ToString();
+                        if (text.Contains(marker, StringComparison.Ordinal)
+                            || aliases.Any(alias => text.Contains($"typeof({alias})", StringComparison.Ordinal) || text.Contains($"{alias}.", StringComparison.Ordinal)))
+                        {
+                            return true;
+                        }
                     }
                 }
             }
