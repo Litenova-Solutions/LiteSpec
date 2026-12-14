@@ -46,6 +46,25 @@ public sealed class PublishLocalFastTests
         Assert.Equal(PublishPackProject.Cli, native.Project);
     }
 
+    /// <summary>A full run normalises distro-specific runtime identifiers to portable RIDs matching the tool package list.</summary>
+    /// <param name="hostRid">The host runtime identifier reported by the machine.</param>
+    /// <param name="expectedRid">The portable runtime identifier expected on the native pack.</param>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Theory]
+    [InlineData("ubuntu.26.04-x64", "linux-x64")]
+    [InlineData("debian.12-arm64", "linux-arm64")]
+    [InlineData("alpine.3.20-x64", "linux-musl-x64")]
+    [InlineData("osx.15-arm64", "osx-arm64")]
+    [InlineData("win10-x64", "win-x64")]
+    [InlineData("linux-x64", "linux-x64")]
+    public void FullRunNormalisesDistroRuntimeIdentifiersToPortableOnes(string hostRid, string expectedRid)
+    {
+        var full = PublishLocalEdits.Packs(false, hostRid);
+        var native = full[^1];
+
+        Assert.Equal(["--runtime", expectedRid], native.Extra);
+    }
+
     /// <summary>Fast pins the consumer exactly as a full run does.</summary>
     /// <proves>litespec/core/release#run-one-litespec-build</proves>
     [Fact]

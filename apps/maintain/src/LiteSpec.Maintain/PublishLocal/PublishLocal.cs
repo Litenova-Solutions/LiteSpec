@@ -84,10 +84,70 @@ static class PublishLocal
 
         if (!fast)
         {
-            packs.Add(new(PublishPackProject.Cli, ["--runtime", runtimeIdentifier]));
+            packs.Add(new(PublishPackProject.Cli, ["--runtime", PortableRuntimeIdentifier(runtimeIdentifier)]));
         }
 
         return packs;
+    }
+
+    /// <summary>
+    ///     Normalises a host runtime identifier such as <c>ubuntu.26.04-x64</c>, <c>osx.15-arm64</c>,
+    ///     or <c>win10-x64</c> to the portable runtime identifier listed in
+    ///     <c>LiteSpec.Cli.csproj</c>'s <c>ToolPackageRuntimeIdentifiers</c>, so a consumer
+    ///     restore selects the native package instead of falling back or linking against a
+    ///     distribution-specific NativeAOT pack.
+    /// </summary>
+    /// <param name="runtimeIdentifier">The host runtime identifier reported by the runtime.</param>
+    /// <returns>The matching portable runtime identifier, or <paramref name="runtimeIdentifier"/> when already portable or unknown.</returns>
+    internal static string PortableRuntimeIdentifier(string runtimeIdentifier)
+    {
+        if (string.IsNullOrWhiteSpace(runtimeIdentifier))
+        {
+            return runtimeIdentifier;
+        }
+
+        var dash = runtimeIdentifier.LastIndexOf('-');
+
+        if (dash <= 0 || dash >= runtimeIdentifier.Length - 1)
+        {
+            return runtimeIdentifier;
+        }
+
+        var os = runtimeIdentifier[..dash];
+        var arch = runtimeIdentifier[(dash + 1)..];
+
+        if (os.StartsWith("win", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"win-{arch}";
+        }
+
+        if (os.StartsWith("osx", StringComparison.OrdinalIgnoreCase)
+            || os.StartsWith("macos", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"osx-{arch}";
+        }
+
+        if (os.Contains("musl", StringComparison.OrdinalIgnoreCase)
+            || os.StartsWith("alpine", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"linux-musl-{arch}";
+        }
+
+        if (os.Equals("linux", StringComparison.OrdinalIgnoreCase)
+            || os.StartsWith("ubuntu", StringComparison.OrdinalIgnoreCase)
+            || os.StartsWith("debian", StringComparison.OrdinalIgnoreCase)
+            || os.StartsWith("fedora", StringComparison.OrdinalIgnoreCase)
+            || os.StartsWith("rhel", StringComparison.OrdinalIgnoreCase)
+            || os.StartsWith("centos", StringComparison.OrdinalIgnoreCase)
+            || os.StartsWith("opensuse", StringComparison.OrdinalIgnoreCase)
+            || os.StartsWith("sles", StringComparison.OrdinalIgnoreCase)
+            || os.StartsWith("arch", StringComparison.OrdinalIgnoreCase)
+            || os.StartsWith("linux.", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"linux-{arch}";
+        }
+
+        return runtimeIdentifier;
     }
 
     /// <summary>Whether a <c>--from-ci</c> value names a CI run: a positive whole number.</summary>
