@@ -545,9 +545,11 @@ static partial class SyncPlan
             return null;
         }
 
+        ScreenContractsRenderer.ScreenDetail? fallback = null;
+
         foreach (var offered in recordOffers)
         {
-            if (!model.ById.TryGetValue(offered, out var query) || !IsQuery(query) || ListItemsOf(query) is not null)
+            if (!model.ById.TryGetValue(offered, out var query) || !IsQuery(query))
             {
                 continue;
             }
@@ -602,30 +604,66 @@ static partial class SyncPlan
                 }
             }
 
-            if (identity is null)
+            if (identity is not null)
             {
-                continue;
+                return new ScreenContractsRenderer.ScreenDetail(offered, identity, facts);
             }
 
-            return new ScreenContractsRenderer.ScreenDetail(offered, identity, facts);
+            if (fallback is null && IsUnpaged(query) && IsSingleRecordFallback(query, callerInputs))
+            {
+                fallback = new ScreenContractsRenderer.ScreenDetail(offered, parameters[^1], facts);
+            }
         }
 
-        return null;
+        return fallback;
     }
 
     /// <summary>
-    ///     Whether one caller input matches one route parameter: by exact name, or because the parameter names the
-    ///     aggregate the input identifies, either as the aggregate's own name or with the Id suffix its route
-    ///     parameter carries.
+    ///     Whether an unpaged query with scalar facts reads one identified record when its input name differs from the
+    ///     screen's route parameter (for example a screen route using a shorter domain alias than the aggregate name).
+    /// </summary>
+    /// <param name="query">The candidate query record.</param>
+    /// <param name="callerInputs">The caller inputs declared by the query.</param>
+    /// <returns>True when the query's HTTP route or required identity inputs indicate a single-record read.</returns>
+    private static bool IsSingleRecordFallback(Record query, IReadOnlyList<JsonElement> callerInputs)
+    {
+        if (query.Raw.TryGetProperty(RecordFields.Http, out var http)
+            && http.ValueKind == JsonValueKind.Object
+            && JsonString(http, RecordFields.Route) is { } httpRoute)
+        {
+            var routeParameters = ScreenContractsRenderer.RouteParameters(httpRoute);
+            var lastSegment = httpRoute.TrimEnd('/').Split('/')[^1];
+
+            if (routeParameters.Count > 0 && lastSegment.StartsWith('{') && lastSegment.EndsWith('}'))
+            {
+                return callerInputs.Any(input =>
+                    JsonString(input, RecordFields.Type) == RecordFields.Id
+                    && MatchesParameter(input, routeParameters[^1]));
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Whether one caller input matches one route parameter: by exact name, by standard identifier suffix
+    ///     (Id, Code, Key), or because the parameter names the aggregate the input identifies, either as the
+    ///     aggregate's own name or with the Id suffix its route parameter carries.
     /// </summary>
     /// <param name="input">The caller input record node.</param>
     /// <param name="parameter">The route parameter name.</param>
     /// <returns>True when the input reads its value from that parameter.</returns>
     private static bool MatchesParameter(JsonElement input, string parameter)
     {
-        if (JsonString(input, RecordFields.Name) == parameter)
+        if (JsonString(input, RecordFields.Name) is { Length: > 0 } name)
         {
-            return true;
+            if (name == parameter
+                || string.Equals(parameter, name + "Id", StringComparison.Ordinal)
+                || string.Equals(parameter, name + "Code", StringComparison.Ordinal)
+                || string.Equals(parameter, name + "Key", StringComparison.Ordinal))
+            {
+                return true;
+            }
         }
 
         if (JsonString(input, RecordFields.Identifies) is not { } identifies)

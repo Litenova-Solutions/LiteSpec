@@ -1285,6 +1285,77 @@ public sealed class SyncCommandTests
             """);
     }
 
+    /// <summary>A detail query carrying scalar facts alongside a paged child list matches a suffix-named route parameter.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncDetailEmitsContractForQueriesWithChildListsAndSuffixMatchedParameters()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        ReplaceFrontends(temp.Path);
+        MakeBrowserEntryPoint(temp.Path);
+        WriteQueryRecord(
+            temp.Path,
+            "read-loan-ledger",
+            """
+            type: use-case
+            id: use-case/lending.read-loan-ledger
+            title: Read loan ledger
+            summary: A reader sees one loan's header facts and its paged activity rows.
+            kind: query
+            access:
+              grant: permission/borrow-copy
+              tenant: own
+            via:
+            - entry-point/library-app
+            inputs:
+            - name: loan
+              meaning: The loan code to read.
+              type: text
+              required: true
+              origin: caller
+              classification: internal
+            outputs:
+              include:
+                ledger:
+                  fields:
+                  - name: balance
+                    meaning: Current fine balance.
+                    type: money
+                  - name: events
+                    meaning: Activity rows for this loan.
+                    type: list
+                    items:
+                      fields:
+                      - name: note
+                        meaning: Event note.
+                        type: text
+                  classification: internal
+                  reads:
+                  - aggregate/lending.loan
+                  freshness:
+                    mode: immediate
+            paging:
+              mode: pages
+              order: Recorded day, oldest first.
+              cursor: The date and identity of the last row.
+            """);
+        WriteScreenRecord(
+            temp.Path,
+            "loan-ledger",
+            "/loans/{loanCode}",
+            "detail",
+            ["use-case/lending.read-loan-ledger"]);
+
+        var result = TestCli.Run("sync", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+        var contracts = File.ReadAllText(ScreenContractsFile(temp.Path));
+        Assert.Contains("\"screen/library-app.loan-ledger\"", contracts);
+        Assert.Contains("read: \"use-case/lending.read-loan-ledger\"", contracts);
+        Assert.Contains("identity: \"loanCode\"", contracts);
+        Assert.Contains("{ name: \"balance\", kind: \"money\" }", contracts);
+    }
+
     /// <summary>Writes a screen offering the list-loans use case, so the capabilities table has one route.</summary>
     /// <param name="root">The prepared fixture folder.</param>
     static void WriteScreen(string root)
