@@ -27,8 +27,8 @@ namespace LiteSpec.Cli.Verify.Full
     {
         /// <summary>The usage text for the full verification command, printed on help and on usage errors.</summary>
         public const string Usage = """
-            Usage: litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--skip-ui] [--skip-filmstrip] [--format json] [--help]
-                   litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--skip-ui] [--skip-filmstrip] [--format json] [--help]
+            Usage: litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--skip-ui] [--skip-filmstrip] [--format json] [--help]
+                   litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--skip-ui] [--skip-filmstrip] [--format json] [--help]
 
             Runs every verification stage in order and writes one report: the model check,
             the sync check, the scenario probes, the adversarial probes, the UI audit and
@@ -38,6 +38,8 @@ namespace LiteSpec.Cli.Verify.Full
               --base-url        The API host address. Overrides verify.baseUrl of the project file.
               --ui-url          The web UI host address. Overrides verify.uiBaseUrl of the project file.
               --concurrency     Concurrent browser targets for the UI audit. Defaults to the processor count, at most eight.
+              --adversarial     Accepted beside --full. The full run already runs the adversarial stage, so this records that stage explicitly.
+              --allow-empty     Accepted beside --full. Stages with nothing to run record skipped, so an empty project still passes its configured stages.
               --skip-ui         Skip the UI audit stage.
               --skip-filmstrip  Skip the filmstrip stage.
               --format          json prints the report as JSON; text is the default.
@@ -80,7 +82,7 @@ namespace LiteSpec.Cli.Verify.Full
 
             var parsed = CliArgs.Parse(
                 args,
-                ["--full", "--skip-ui", "--skip-filmstrip"],
+                ["--full", "--skip-ui", "--skip-filmstrip", "--adversarial", "--allow-empty"],
                 ["--root", "--base-url", "--ui-url", "--concurrency", "--format"],
                 maxPositionals: 1);
             var json = parsed.Json;
@@ -369,29 +371,77 @@ namespace LiteSpec.Cli.Verify.Full
                 return (FullVerifyReport.Skipped, 0, "No UI address: pass --ui-url or set verify.uiBaseUrl in .litespec/project.yaml.");
             }
 
-            var routes = AuditRoutes.Collect(model.Records);
+            var (routes, routeWarnings) = AuditRoutes.CollectWithWarnings(model.Records, model.Records);
 
-            if (routes.Count == 0)
+            foreach (var warning in routeWarnings)
             {
-                return (FullVerifyReport.Skipped, 0, "No browser routes exist.");
+                CliHost.Error.WriteLine($"warning: {warning}");
             }
 
-            var auditArgs = new[]
+            var warningDetail = routeWarnings.Count == 0
+                ? string.Empty
+                : $" {routeWarnings.Count} parameterized {(routeWarnings.Count == 1 ? "route was" : "routes were")} not audited; see the warnings above.";
+
+            if (routes.Count == 0 && config.Verify.Ui?.Routes is null)
+            {
+                return (FullVerifyReport.Skipped, 0, $"No browser routes exist.{warningDetail}");
+            }
+
+            var auditArgs = new List<string>
             {
                 "--root", config.Root,
                 "--base-url", uiUrl,
                 "--concurrency", concurrency.ToString(CultureInfo.InvariantCulture),
                 "--out", Path.Combine(config.Root, ".litespec", "verify", "ui-audit"),
             };
+
+            if (config.Verify.Ui is { } ui)
+            {
+                if (ui.States.Count > 0)
+                {
+                    auditArgs.Add("--states");
+                    auditArgs.Add(string.Join(",", ui.States));
+                }
+
+                if (ui.StorageState is { Length: > 0 } storageState)
+                {
+                    auditArgs.Add("--storage-state");
+                    auditArgs.Add(ConsumerPath(config.Root, storageState));
+                }
+
+                if (ui.Widths.Count > 0)
+                {
+                    auditArgs.Add("--widths");
+                    auditArgs.Add(string.Join(",", ui.Widths.Select(width => width.ToString(CultureInfo.InvariantCulture))));
+                }
+
+                if (ui.Schemes.Count > 0)
+                {
+                    auditArgs.Add("--schemes");
+                    auditArgs.Add(string.Join(",", ui.Schemes));
+                }
+
+                if (ui.Routes is { Length: > 0 } routesFile)
+                {
+                    auditArgs.Add("--routes");
+                    auditArgs.Add(ConsumerPath(config.Root, routesFile));
+                }
+            }
+
             var exit = RunSubcommand(
                 config.Root,
                 ["ui", "audit", .. auditArgs],
-                () => AuditCommand.Run(auditArgs),
+                () => AuditCommand.Run(auditArgs.ToArray()),
                 json);
 
-            return exit == 0
-                ? (FullVerifyReport.Passed, 0, $"UI audit passed across {routes.Count} routes.")
-                : (FullVerifyReport.Failed, 1, $"UI audit exited with {exit}.");
+            if (exit != 0)
+            {
+                return (FullVerifyReport.Failed, 1, $"UI audit exited with {exit}.{warningDetail}");
+            }
+
+            return routes.Count > 0
+                ? (FullVerifyReport.Passed, 0, $"UI audit passed across {routes.Count} routes.{warningDetail}")
+                : (FullVerifyReport.Passed, 0, $"UI audit passed.{warningDetail}");
         }
 
         /// <summary>The filmstrip stage: the consumer filmstrip command under a bounded timeout, or skipped with its reason.</summary>
@@ -461,6 +511,13 @@ namespace LiteSpec.Cli.Verify.Full
 
             return CliHost.Run(captured, entryArgs);
         }
+
+        /// <summary>Resolves a <c>verify.ui</c> path against the consumer root when it is not already absolute.</summary>
+        /// <param name="root">The consumer root.</param>
+        /// <param name="path">The configured path.</param>
+        /// <returns>The absolute path.</returns>
+        private static string ConsumerPath(string root, string path) =>
+            Path.IsPathFullyQualified(path) ? path : Path.GetFullPath(Path.Combine(root, path));
 
         /// <summary>Whether the value is an absolute HTTP or HTTPS address.</summary>
         /// <param name="value">The address to read.</param>

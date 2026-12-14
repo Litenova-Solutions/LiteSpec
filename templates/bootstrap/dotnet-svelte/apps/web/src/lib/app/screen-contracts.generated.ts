@@ -34,6 +34,7 @@ export const screens = {
     ] as const,
     list: {
       filters: [] as const,
+      inputs: [] as const,
       identity: "checkInId",
       rowOpens: "screen/__SCOPE__-app.check-in-record",
       defaultLimit: null,

@@ -42,7 +42,6 @@ static class ScaffoldRender
 
         if (HasStructuralRules(plan))
         {
-            files.Add(new(At(inputsDir, names.Message + "ValidationFinding.cs"), ValidationFinding(plan, names)));
             files.Add(new(At(appDir, names.Message + "Validator.cs"), Validator(plan, names)));
         }
 
@@ -56,25 +55,10 @@ static class ScaffoldRender
             }
         }
 
-        if (plan.Grant is not null)
-        {
-            files.Add(new(At(definitionsDir, names.Message + "AuthorizationDefinition.cs"), Authorization(plan, names)));
-        }
-
-        if (!plan.AuditExempt)
-        {
-            files.Add(new(At(definitionsDir, names.Message + "AuditDefinition.cs"), Audit(plan, names)));
-        }
-
-        if (plan.Tenant is not null)
-        {
-            files.Add(new(At(definitionsDir, names.Message + "TenancyDefinition.cs"), Tenancy(plan, names)));
-        }
-
-        if (plan.Kind == "command" && plan.IdempotencyMode is not null)
-        {
-            files.Add(new(At(definitionsDir, names.Message + "IdempotencyDefinition.cs"), Idempotency(plan, names)));
-        }
+        files.Add(new(At(definitionsDir, names.Message + "AuthorizationDefinition.cs"), Authorization(plan, names)));
+        files.Add(new(At(definitionsDir, names.Message + "AuditDefinition.cs"), Audit(plan, names)));
+        files.Add(new(At(definitionsDir, names.Message + "TenancyDefinition.cs"), Tenancy(plan, names)));
+        files.Add(new(At(definitionsDir, names.Message + "IdempotencyDefinition.cs"), Idempotency(plan, names)));
 
         if (plan.WriteEndpoint)
         {
@@ -167,10 +151,19 @@ static class ScaffoldRender
     {
         var lines = new List<string>
         {
-            $"namespace {names.Inputs};",
-            "",
-            $"/// <summary>{plan.Title}.</summary>",
+            plan.Kind == "command" ? "using LiteBus.Commands.Abstractions;" : "using LiteBus.Queries.Abstractions;",
+            $"using {names.Outputs};",
         };
+
+        if (plan.Inputs.Any(InputNeedsValues))
+        {
+            lines.Add($"using {names.Domain}.Values;");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {names.Inputs};");
+        lines.Add("");
+        lines.Add($"/// <summary>{plan.Title}.</summary>");
 
         foreach (var input in plan.Inputs)
         {
@@ -178,25 +171,70 @@ static class ScaffoldRender
         }
 
         lines.Add($"/// <implements>{plan.UseCaseId}</implements>");
-
-        if (plan.Inputs.Count == 0)
-        {
-            lines.Add($"internal sealed record {names.Message};");
-        }
-        else
-        {
-            lines.Add($"internal sealed record {names.Message}(");
-
-            for (var index = 0; index < plan.Inputs.Count; index++)
-            {
-                var input = plan.Inputs[index];
-                var last = index == plan.Inputs.Count - 1;
-                var comma = last ? ");" : ",";
-                lines.Add($"    {InputType(input, names.Message)} {ScaffoldNaming.PropertyName(input.Name)}{comma}");
-            }
-        }
+        var baseClause = plan.Kind == "command" ? $": ICommand<{names.Result}>" : $": IQuery<{names.Result}>";
+        var fields = plan.Inputs.Select(input => (InputType(input, names.Message), ScaffoldNaming.PropertyName(input.Name))).ToList();
+        lines.AddRange(RecordLines(names.Message, fields, baseClause));
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The most positional record parameters the style budget allows before a record takes init properties.</summary>
+    private const int MaxPositionalFields = 6;
+
+    /// <summary>Whether an input names a typed identifier type from the Domain values folder.</summary>
+    /// <param name="input">The input to check.</param>
+    /// <returns>True when the input type or a row leaf type is an identity.</returns>
+    private static bool InputNeedsValues(ScaffoldInput input) =>
+        input.Type == "id" || (input.RowFields?.Any(leaf => leaf.Type == "id") ?? false);
+
+    /// <summary>Whether any field names a typed identifier type from the Domain values folder.</summary>
+    /// <param name="fields">The fields to check.</param>
+    /// <returns>True when a field or a row leaf type is an identity.</returns>
+    private static bool NeedsValues(IEnumerable<FieldShape> fields) =>
+        fields.Any(field => field.Type == "id" || (field.RowFields?.Any(leaf => leaf.Type == "id") ?? false));
+
+    /// <summary>The product root segment of the namespace base, such as Library for Library.Lending.</summary>
+    /// <param name="names">The computed namespaces and type names.</param>
+    /// <returns>The root segment.</returns>
+    private static string RootSegment(ScaffoldNames names) => names.Domain.Split('.')[0];
+
+    /// <summary>The declaration lines of one record: a positional record within the parameter budget, otherwise init properties.</summary>
+    /// <param name="typeName">The record type name.</param>
+    /// <param name="fields">The field types and names in record order.</param>
+    /// <param name="baseClause">The base interface clause of the record, or null.</param>
+    /// <returns>The declaration lines.</returns>
+    private static List<string> RecordLines(string typeName, List<(string Type, string Name)> fields, string? baseClause = null)
+    {
+        var clause = baseClause is null ? "" : $" {baseClause}";
+
+        if (fields.Count == 0)
+        {
+            return [$"internal sealed record {typeName}{clause};"];
+        }
+
+        if (fields.Count > MaxPositionalFields)
+        {
+            var lines = new List<string> { $"internal sealed record {typeName}{clause}", "{" };
+
+            foreach (var field in fields)
+            {
+                lines.Add($"    public required {field.Type} {field.Name} {{ get; init; }}");
+            }
+
+            lines.Add("}");
+
+            return lines;
+        }
+
+        var positional = new List<string> { $"internal sealed record {typeName}(" };
+
+        for (var index = 0; index < fields.Count; index++)
+        {
+            var comma = index == fields.Count - 1 ? $"){clause};" : ",";
+            positional.Add($"    {fields[index].Type} {fields[index].Name}{comma}");
+        }
+
+        return positional;
     }
 
     /// <summary>One complex sub-type of the message, result, request or response, written as one file in its part folder.</summary>
@@ -254,12 +292,17 @@ static class ScaffoldRender
     /// <returns>The file text with LF line endings.</returns>
     private static string RowFile(string rowNamespace, ScaffoldedUseCase plan, ScaffoldRow row)
     {
-        var lines = new List<string>
+        var lines = new List<string>();
+
+        if (NeedsValues(row.Leaves))
         {
-            $"namespace {rowNamespace};",
-            "",
-            $"/// <summary>{row.Meaning}</summary>",
-        };
+            lines.Add($"using {NamesOf(plan).Domain}.Values;");
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {rowNamespace};");
+        lines.Add("");
+        lines.Add($"/// <summary>{row.Meaning}</summary>");
 
         foreach (var leaf in row.Leaves)
         {
@@ -267,13 +310,8 @@ static class ScaffoldRender
         }
 
         lines.Add($"/// <implements>{plan.UseCaseId}</implements>");
-        lines.Add($"internal sealed record {row.Name}(");
-
-        for (var index = 0; index < row.Leaves.Count; index++)
-        {
-            var comma = index == row.Leaves.Count - 1 ? ");" : ",";
-            lines.Add($"    {RowLeafType(row.Leaves[index])} {ScaffoldNaming.PropertyName(row.Leaves[index].Name)}{comma}");
-        }
+        var fields = row.Leaves.Select(leaf => (RowLeafType(leaf), ScaffoldNaming.PropertyName(leaf.Name))).ToList();
+        lines.AddRange(RecordLines(row.Name, fields));
 
         return string.Join('\n', lines) + "\n";
     }
@@ -353,6 +391,7 @@ static class ScaffoldRender
     {
         var lines = new List<string>
         {
+            plan.Kind == "command" ? "using LiteBus.Commands.Abstractions;" : "using LiteBus.Queries.Abstractions;",
             $"using {names.Inputs};",
             $"using {names.Outputs};",
         };
@@ -387,7 +426,7 @@ static class ScaffoldRender
         var creation = loader is null;
         var factory = creation ? FactoryCall(plan, names, variable) : null;
         var load = creation
-            ? factory ?? "throw new NotImplementedException(\"Wire aggregate factory arguments from command.\");"
+            ? factory
             : $"var {variable} = await {field}.GetByIdAsync(command.{ScaffoldNaming.PropertyName(loader!.Name)}, cancellationToken);";
 
         lines.Add($"internal sealed class {names.Message}Handler : ICommandHandler<{names.Message}, {names.Result}>");
@@ -408,18 +447,31 @@ static class ScaffoldRender
         lines.Add("    /// <returns>The command result.</returns>");
         lines.Add($"    public async Task<{names.Result}> HandleAsync({names.Message} command, CancellationToken cancellationToken)");
         lines.Add("    {");
+        if (creation && factory is null)
+        {
+            lines.Add("        throw new NotImplementedException(\"Wire aggregate factory arguments from command.\");");
+            lines.Add("    }");
+            lines.Add("}");
+
+            return lines;
+        }
+
         lines.Add($"        {load}");
 
-        if (!creation || factory is not null)
+        if (!creation)
         {
-            if (!creation)
-            {
-                lines.Add($"        {variable}.{plan.Act}();");
-            }
-
-            lines.Add($"        {field}.Store({variable});");
-            lines.Add($"        return {ResultValue(plan, names, variable)};");
+            var arguments = string.Join(", ", plan.Inputs
+                .Where(input => !ReferenceEquals(input, loader))
+                .Select(input => "command." + ScaffoldNaming.PropertyName(input.Name)));
+            lines.Add($"        {variable}.{plan.Act}({arguments});");
         }
+
+        lines.Add($"        {field}.Store({variable});");
+        var resultValue = ResultValue(plan, names, variable);
+
+        lines.Add(resultValue is null
+            ? "        throw new NotImplementedException(\"Map command outputs to the result.\");"
+            : $"        return {resultValue};");
 
         lines.Add("    }");
         lines.Add("}");
@@ -476,12 +528,12 @@ static class ScaffoldRender
         && LoadInput(plan) is null
         && string.Equals(plan.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The result value the command handler returns.</summary>
+    /// <summary>The result value the command handler returns, or null when an output cannot be mapped from the aggregate.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
     /// <param name="names">The computed namespaces and type names.</param>
     /// <param name="variable">The aggregate variable name.</param>
-    /// <returns>The return expression.</returns>
-    private static string ResultValue(ScaffoldedUseCase plan, ScaffoldNames names, string variable)
+    /// <returns>The return expression, or null when an output has no mapping.</returns>
+    private static string? ResultValue(ScaffoldedUseCase plan, ScaffoldNames names, string variable)
     {
         if (plan.CommandOutputs is null || plan.CommandOutputs.Count == 0)
         {
@@ -489,13 +541,25 @@ static class ScaffoldRender
         }
 
         var identity = names.Aggregate + "Id";
-        var values = plan.CommandOutputs
-            .Select(output => string.Equals(ScaffoldNaming.PropertyName(output.Name), identity, StringComparison.Ordinal)
-                ? variable + ".Id"
-                : "default")
-            .ToList();
 
-        return $"new {names.Result}({string.Join(", ", values)})";
+        foreach (var output in plan.CommandOutputs)
+        {
+            if (!string.Equals(ScaffoldNaming.PropertyName(output.Name), identity, StringComparison.Ordinal))
+            {
+                return null;
+            }
+        }
+
+        if (plan.CommandOutputs.Count > MaxPositionalFields)
+        {
+            var assignments = string.Join(", ", plan.CommandOutputs.Select(output => $"{ScaffoldNaming.PropertyName(output.Name)} = {variable}.Id"));
+
+            return $"new {names.Result} {{ {assignments} }}";
+        }
+
+        var values = string.Join(", ", plan.CommandOutputs.Select(output => variable + ".Id"));
+
+        return $"new {names.Result}({values})";
     }
 
     /// <summary>Appends the query handler body: project the read through the configured read session or database context.</summary>
@@ -536,26 +600,7 @@ static class ScaffoldRender
         return lines;
     }
 
-    /// <summary>Renders the validator finding of a command with inputs: the finding record the validator reports.</summary>
-    /// <param name="plan">The resolved use case scaffold.</param>
-    /// <param name="names">The computed namespaces and type names.</param>
-    /// <returns>The file text with LF line endings.</returns>
-    private static string ValidationFinding(ScaffoldedUseCase plan, ScaffoldNames names)
-    {
-        return string.Join('\n', new List<string>
-        {
-            $"namespace {names.Inputs};",
-            "",
-            $"/// <summary>A structural finding of {plan.Title}: the member, the reason code, and the caller-safe message.</summary>",
-            "/// <param name=\"Member\">The input member the finding reports on.</param>",
-            "/// <param name=\"Code\">The stable reason code.</param>",
-            "/// <param name=\"Message\">The caller-safe message.</param>",
-            $"/// <implements>{plan.UseCaseId}</implements>",
-            $"internal sealed record {names.Message}ValidationFinding(string Member, string Code, string Message);",
-        }) + "\n";
-    }
-
-    /// <summary>Renders the validator of a command with inputs: one presence check per required caller input.</summary>
+    /// <summary>Renders the validator of a command with inputs: one presence check per required caller input, on the LiteBus validator contract.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
     /// <param name="names">The computed namespaces and type names.</param>
     /// <returns>The file text with LF line endings.</returns>
@@ -563,20 +608,23 @@ static class ScaffoldRender
     {
         var lines = new List<string>
         {
+            "using LiteBus.Commands.Abstractions;",
+            $"using {names.Outputs};",
             $"using {names.Inputs};",
+            "using LiteBus.Messaging.Abstractions;",
+            $"using {RootSegment(names)}.Kernel.Domain;",
             "",
             $"namespace {names.App};",
             "",
             $"/// <summary>Checks the structural input of {plan.UseCaseName} before Domain runs.</summary>",
             $"/// <implements>{plan.UseCaseId}</implements>",
-            $"internal sealed class {names.Message}Validator",
+            $"internal sealed class {names.Message}Validator : ICommandValidator<{names.Message}>",
             "{",
-            "    /// <summary>Validates the message, reporting every structural problem in one answer.</summary>",
-            $"    /// <param name=\"command\">The command to validate.</param>",
-            "    /// <returns>The structural findings; empty when the input is well formed.</returns>",
-            $"    public IReadOnlyList<{names.Message}ValidationFinding> Validate({names.Message} command)",
+            "    /// <inheritdoc />",
+            $"    public Task<Validity> ValidateAsync({names.Message} command, CancellationToken cancellationToken = default)",
             "    {",
-            $"        var findings = new List<{names.Message}ValidationFinding>();",
+            "        ArgumentNullException.ThrowIfNull(command);",
+            "        var failures = new List<ValidationFailure>();",
             "",
         };
 
@@ -587,13 +635,14 @@ static class ScaffoldRender
                 var member = ScaffoldNaming.PropertyName(input.Name);
                 lines.Add($"        if ({check})");
                 lines.Add("        {");
-                lines.Add($"            findings.Add(new {names.Message}ValidationFinding(\"{member}\", \"required\", \"A {input.Name} is required.\"));");
+                lines.Add("            failures.Add(new ValidationFailure(");
+                lines.Add($"                \"A {ScaffoldNaming.Escape(input.Name)} is required.\", nameof(command.{member}), ValidationCodes.Required));");
                 lines.Add("        }");
                 lines.Add("");
             }
         }
 
-        lines.Add("        return findings;");
+        lines.Add("        return Task.FromResult(failures.Count == 0 ? Validity.Valid : Validity.Invalid(failures));");
         lines.Add("    }");
         lines.Add("}");
 
@@ -633,11 +682,7 @@ static class ScaffoldRender
     /// <returns>The file text with LF line endings.</returns>
     private static string Result(ScaffoldedUseCase plan, ScaffoldNames names)
     {
-        var lines = new List<string>
-        {
-            $"namespace {names.Outputs};",
-            "",
-        };
+        var lines = new List<string>();
 
         if (plan.Kind == "command")
         {
@@ -645,6 +690,15 @@ static class ScaffoldRender
             var summary = outputs.Count == 0 && plan.SuccessMeaning is { Length: > 0 } meaning
                 ? meaning
                 : plan.Title + ".";
+
+            if ((outputs.Count == 0 && plan.AggregateName is not null) || NeedsValues(outputs))
+            {
+                lines.Add($"using {names.Domain}.Values;");
+                lines.Add("");
+            }
+
+            lines.Add($"namespace {names.Outputs};");
+            lines.Add("");
 
             if (outputs.Count == 0 && plan.AggregateName is not null)
             {
@@ -663,19 +717,23 @@ static class ScaffoldRender
                 }
 
                 lines.Add($"/// <implements>{plan.UseCaseId}</implements>");
-                lines.Add($"internal sealed record {names.Result}(");
-
-                for (var index = 0; index < outputs.Count; index++)
-                {
-                    var comma = index == outputs.Count - 1 ? ");" : ",";
-                    lines.Add($"    {ShapeType(outputs[index], names.Result)} {ScaffoldNaming.PropertyName(outputs[index].Name)}{comma}");
-                }
+                var fields = outputs.Select(output => (ShapeType(output, names.Result), ScaffoldNaming.PropertyName(output.Name))).ToList();
+                lines.AddRange(RecordLines(names.Result, fields));
             }
         }
         else
         {
             var summary = plan.SuccessMeaning is { Length: > 0 } meaning ? meaning : plan.Title + ".";
             var fields = (plan.QueryGroups ?? []).SelectMany(group => group.Fields).ToList();
+
+            if (NeedsValues(fields))
+            {
+                lines.Add($"using {names.Domain}.Values;");
+                lines.Add("");
+            }
+
+            lines.Add($"namespace {names.Outputs};");
+            lines.Add("");
             lines.Add($"/// <summary>{summary}</summary>");
 
             foreach (var field in fields)
@@ -684,21 +742,8 @@ static class ScaffoldRender
             }
 
             lines.Add($"/// <implements>{plan.UseCaseId}</implements>");
-
-            if (fields.Count == 0)
-            {
-                lines.Add($"internal sealed record {names.Result};");
-            }
-            else
-            {
-                lines.Add($"internal sealed record {names.Result}(");
-
-                for (var index = 0; index < fields.Count; index++)
-                {
-                    var comma = index == fields.Count - 1 ? ");" : ",";
-                    lines.Add($"    {ShapeType(fields[index], names.Result)} {ScaffoldNaming.PropertyName(fields[index].Name)}{comma}");
-                }
-            }
+            var shapes = fields.Select(field => (ShapeType(field, names.Result), ScaffoldNaming.PropertyName(field.Name))).ToList();
+            lines.AddRange(RecordLines(names.Result, shapes));
         }
 
         return string.Join('\n', lines) + "\n";
@@ -743,16 +788,29 @@ static class ScaffoldRender
         var declaration = AuthorizationOf(plan);
         var lines = new List<string>
         {
-            $"namespace {names.App}.Definitions;",
-            "",
-            $"/// <summary>Authorizes {plan.Title} from the {plan.Grant} grant.</summary>",
-            $"/// <implements>{plan.UseCaseId}</implements>",
-            $"internal sealed class {names.Message}AuthorizationDefinition : IAuthorizationDefinition<{names.Message}>",
-            "{",
-            "    /// <summary>Gets the authorization the guard evaluates for the message.</summary>",
-            $"    public AuthorizationDeclaration Authorization => {declaration};",
-            "}",
+            "using LiteBus.Messaging.Abstractions;",
+            $"using {names.Outputs};",
+            $"using {names.Inputs};",
         };
+
+        if (declaration.Contains("AccessPolicies", StringComparison.Ordinal))
+        {
+            lines.Add($"using {RootSegment(names)}.Platform.Access;");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {names.App}.Definitions;");
+        lines.Add("");
+        var summary = plan.Grant is null
+            ? $"Authorizes {plan.Title}."
+            : $"Authorizes {plan.Title} from the {plan.Grant} grant.";
+        lines.Add($"/// <summary>{summary}</summary>");
+        lines.Add($"/// <implements>{plan.UseCaseId}</implements>");
+        lines.Add($"internal sealed class {names.Message}AuthorizationDefinition : IAuthorizationDefinition<{names.Message}>");
+        lines.Add("{");
+        lines.Add("    /// <summary>Gets the authorization the guard evaluates for the message.</summary>");
+        lines.Add($"    public AuthorizationDeclaration Authorization => {declaration};");
+        lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
     }
@@ -789,21 +847,40 @@ static class ScaffoldRender
     /// <returns>The file text with LF line endings.</returns>
     private static string Audit(ScaffoldedUseCase plan, ScaffoldNames names)
     {
-        var declaration = $"AuditDeclaration.Audited(\"{plan.UseCaseId}\")";
-        var summary = plan.AuditCategory is { Length: > 0 } category
-            ? $"Audits {plan.Title} under {category}."
-            : $"Audits {plan.Title}.";
+        string declaration;
+        string summary;
 
-        if (plan.AuditTargetInputs is { Count: > 0 } targets)
+        if (plan.AuditExempt)
         {
-            var projector = targets.Count == 1
-                ? $"static command => command.{ScaffoldNaming.PropertyName(targets[0])}"
-                : $"static command => new {{ {string.Join(", ", targets.Select(target => "command." + ScaffoldNaming.PropertyName(target)))} }}";
-            declaration += $".WithTargetFrom<{names.Message}>({projector})";
+            var reason = plan.AuditReason is { Length: > 0 } exemptReason
+                ? exemptReason
+                : "The record exempts this use case from auditing.";
+            declaration = $"AuditDeclaration.Exempt(\"{ScaffoldNaming.Escape(reason)}\")";
+            summary = $"Declares {plan.Title} exempt from auditing.";
+        }
+        else
+        {
+            declaration = $"AuditDeclaration.Audited(\"{plan.UseCaseId}\")";
+            summary = plan.AuditCategory is { Length: > 0 } category
+                ? $"Audits {plan.Title} under {category}."
+                : $"Audits {plan.Title}.";
+
+            if (plan.AuditTargetInputs is { Count: > 0 } targets)
+            {
+                var projector = targets.Count == 1
+                    ? $"static command => command.{ScaffoldNaming.PropertyName(targets[0])}"
+                    : $"static command => new {{ {string.Join(", ", targets.Select(target => "command." + ScaffoldNaming.PropertyName(target)))} }}";
+                declaration += $".WithTargetFrom<{names.Message}>({projector})";
+            }
         }
 
         var lines = new List<string>
         {
+            "using LiteBus.Auditing.Abstractions;",
+            $"using {names.Outputs};",
+            $"using {names.Inputs};",
+            "using LiteBus.Messaging.Abstractions;",
+            "",
             $"namespace {names.App}.Definitions;",
             "",
             $"/// <summary>{summary}</summary>",
@@ -831,13 +908,20 @@ static class ScaffoldRender
                 ? $"TenancyDeclaration.None(\"{ScaffoldNaming.Escape(reason)}\")"
                 : "TenancyDeclaration.None()",
             "public" => "TenancyDeclaration.Public()",
+            null => "TenancyDeclaration.None(\"The record states no tenant reach.\")",
             _ => "TenancyDeclaration.Required()",
         };
-        var summary = plan.TenantReason is { Length: > 0 } tenantReason
-            ? $"Declares the {plan.Tenant} tenant reach: {tenantReason}."
-            : $"Declares the {plan.Tenant} tenant reach for the message.";
+        var summary = plan.Tenant is null
+            ? $"Declares the tenancy of {plan.Title}."
+            : plan.TenantReason is { Length: > 0 } tenantReason
+                ? $"Declares the {plan.Tenant} tenant reach: {tenantReason}."
+                : $"Declares the {plan.Tenant} tenant reach for the message.";
         var lines = new List<string>
         {
+            "using LiteBus.Messaging.Abstractions.Tenancy;",
+            $"using {names.Outputs};",
+            $"using {names.Inputs};",
+            "",
             $"namespace {names.App}.Definitions;",
             "",
             $"/// <summary>{summary}</summary>",
@@ -861,13 +945,22 @@ static class ScaffoldRender
         string declaration = plan.IdempotencyMode switch
         {
             "key" => $"IdempotencyDeclaration.KeyedBy<{names.Message}>({KeySelector(plan)})",
+            null when plan.Kind == "query" => "IdempotencyDeclaration.Exempt(\"A query changes no state, so it carries no idempotency key.\")",
+            null => "IdempotencyDeclaration.Exempt(\"The record states no idempotency mode.\")",
             _ => $"IdempotencyDeclaration.Exempt(\"{ScaffoldNaming.Escape(plan.IdempotencyReason ?? plan.IdempotencyMode ?? "none")}\")",
         };
+        var summary = plan.IdempotencyMode is null
+            ? $"Declares {plan.Title} exempt from idempotency keys."
+            : $"Declares the {plan.IdempotencyMode} idempotency of {plan.Title}.";
         var lines = new List<string>
         {
+            "using LiteBus.Messaging.Abstractions;",
+            $"using {names.Outputs};",
+            $"using {names.Inputs};",
+            "",
             $"namespace {names.App}.Definitions;",
             "",
-            $"/// <summary>Declares the {plan.IdempotencyMode} idempotency of {plan.Title}.</summary>",
+            $"/// <summary>{summary}</summary>",
             $"/// <implements>{plan.UseCaseId}</implements>",
             $"internal sealed class {names.Message}IdempotencyDefinition : IIdempotencyDefinition<{names.Message}>",
             "{",
@@ -948,21 +1041,30 @@ static class ScaffoldRender
         return route;
     }
 
-    /// <summary>The message arguments the endpoint builds from route identities and the request body.</summary>
+    /// <summary>The message construction the endpoint builds from route identities and the request body.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
-    /// <returns>The argument expressions in record order.</returns>
-    private static string EndpointArguments(ScaffoldedUseCase plan)
+    /// <param name="names">The computed namespaces and type names.</param>
+    /// <returns>The construction expression, positional within the parameter budget and an object initializer past it.</returns>
+    private static string MessageConstruction(ScaffoldedUseCase plan, ScaffoldNames names)
     {
         var routes = new HashSet<string>(RouteIds(plan).Select(routeId => routeId.Name), StringComparer.Ordinal);
-
-        return string.Join(", ", plan.Inputs.Select(input =>
+        var values = plan.Inputs.Select(input =>
             routes.Contains(input.Name)
                 ? input.Name
                 : input.Origin == VerifiedClaim
                     ? "session." + ScaffoldNaming.PropertyName(input.Name)
                     : input.Origin == Derived
                         ? DerivedValue(input)
-                        : "request." + ScaffoldNaming.PropertyName(input.Name)));
+                        : "request." + ScaffoldNaming.PropertyName(input.Name)).ToList();
+
+        if (values.Count > MaxPositionalFields)
+        {
+            var assignments = string.Join(", ", plan.Inputs.Zip(values, (input, value) => $"{ScaffoldNaming.PropertyName(input.Name)} = {value}"));
+
+            return $"new {names.Message} {{ {assignments} }}";
+        }
+
+        return $"new {names.Message}({string.Join(", ", values)})";
     }
 
     /// <summary>The origin of an input a provider verifies: it comes from the verified session, never from the request.</summary>
@@ -980,7 +1082,7 @@ static class ScaffoldRender
         {
             var id = ScaffoldNaming.IdType(input.Identifies);
 
-            return id == "Guid" ? "Guid.NewGuid()" : id + ".New()";
+            return id == "Guid" ? "Guid.CreateVersion7()" : id + ".New()";
         }
 
         if (input.Type == "date-time")
@@ -993,7 +1095,7 @@ static class ScaffoldRender
             return "DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime)";
         }
 
-        return "default";
+        return $"throw new NotImplementedException(\"Mint the derived {ScaffoldNaming.Escape(input.Name)} value.\")";
     }
 
     /// <summary>Whether any derived input mints its value from the clock the endpoint receives.</summary>
@@ -1027,7 +1129,9 @@ static class ScaffoldRender
             "DELETE" => "MapDelete",
             _ => "MapPost",
         };
-        var mediator = plan.Kind == "command" ? "ICommandMediator" : "IQueryMediator";
+        var isCommand = plan.Kind == "command";
+        var mediator = isCommand ? "ICommandMediator" : "IQueryMediator";
+        var mediatorName = isCommand ? "commands" : "queries";
         var request = plan.Stem + "Request";
         var response = plan.Stem + "Response";
         var routeIds = RouteIds(plan);
@@ -1055,11 +1159,11 @@ static class ScaffoldRender
             parameters.Add("TimeProvider timeProvider");
         }
 
-        parameters.Add($"{mediator} commands");
+        parameters.Add($"{mediator} {mediatorName}");
         parameters.Add("CancellationToken cancellationToken");
-        var arguments = EndpointArguments(plan);
         var lines = new List<string>
         {
+            isCommand ? "using LiteBus.Commands.Abstractions;" : "using LiteBus.Queries.Abstractions;",
             $"using {names.Inputs};",
             $"using {names.Requests};",
             $"using {names.Responses};",
@@ -1102,12 +1206,13 @@ static class ScaffoldRender
             lines.Add("    /// <param name=\"timeProvider\">The clock the endpoint mints derived timestamps through.</param>");
         }
 
-        lines.Add($"    /// <param name=\"commands\">The mediator the endpoint sends through.</param>");
+        lines.Add($"    /// <param name=\"{mediatorName}\">The mediator the endpoint sends through.</param>");
         lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
         lines.Add("    /// <returns>The HTTP response.</returns>");
         lines.Add($"    private static async Task<{(creation ? $"Created<{response}>" : $"Ok<{response}>")}> HandleAsync({string.Join(", ", parameters)})");
         lines.Add("    {");
-        lines.Add($"        var result = await commands.SendAsync(new {names.Message}({arguments}), cancellationToken);");
+        var send = isCommand ? "SendAsync" : "QueryAsync";
+        lines.Add($"        var result = await {mediatorName}.{send}({MessageConstruction(plan, names)}, cancellationToken);");
         lines.Add(creation
             ? $"        return TypedResults.Created(\"{route}\", {ResponseValue(plan, names)});"
             : $"        return TypedResults.Ok({ResponseValue(plan, names)});");
@@ -1133,6 +1238,13 @@ static class ScaffoldRender
         var fields = plan.Kind == "command"
             ? (IReadOnlyList<FieldShape>)(plan.CommandOutputs ?? [])
             : (plan.QueryGroups ?? []).SelectMany(group => group.Fields).ToList();
+        if (fields.Count > MaxPositionalFields)
+        {
+            var assignments = string.Join(", ", fields.Select(field => $"{ScaffoldNaming.PropertyName(field.Name)} = result.{ScaffoldNaming.PropertyName(field.Name)}"));
+
+            return $"new {response} {{ {assignments} }}";
+        }
+
         var values = string.Join(", ", fields.Select(field => "result." + ScaffoldNaming.PropertyName(field.Name)));
 
         return $"new {response}({values})";
@@ -1147,6 +1259,12 @@ static class ScaffoldRender
         var body = BodyInputs(plan);
         var lines = new List<string>();
 
+        if (body.Any(InputNeedsValues))
+        {
+            lines.Add($"using {names.Domain}.Values;");
+            lines.Add("");
+        }
+
         lines.Add($"namespace {names.Requests};");
         lines.Add("");
         lines.Add($"/// <summary>{plan.Title} over HTTP.</summary>");
@@ -1157,22 +1275,8 @@ static class ScaffoldRender
         }
 
         lines.Add($"/// <implements>{plan.UseCaseId}</implements>");
-
-        if (body.Count == 0)
-        {
-            lines.Add($"internal sealed record {plan.Stem}Request;");
-        }
-        else
-        {
-            lines.Add($"internal sealed record {plan.Stem}Request(");
-
-            for (var index = 0; index < body.Count; index++)
-            {
-                var input = body[index];
-                var comma = index == body.Count - 1 ? ");" : ",";
-                lines.Add($"    {RequestType(input, plan.Stem + "Request")} {ScaffoldNaming.PropertyName(input.Name)}{comma}");
-            }
-        }
+        var fields = body.Select(input => (RequestType(input, plan.Stem + "Request"), ScaffoldNaming.PropertyName(input.Name))).ToList();
+        lines.AddRange(RecordLines(plan.Stem + "Request", fields));
 
         return string.Join('\n', lines) + "\n";
     }
@@ -1227,6 +1331,12 @@ static class ScaffoldRender
             : (plan.QueryGroups ?? []).SelectMany(group => group.Fields).ToList();
         var lines = new List<string>();
 
+        if ((plan.Kind == "command" && (plan.CommandOutputs is null || plan.CommandOutputs.Count == 0)) || NeedsValues(fields))
+        {
+            lines.Add($"using {names.Domain}.Values;");
+            lines.Add("");
+        }
+
         lines.Add($"namespace {names.Responses};");
         lines.Add("");
         lines.Add($"/// <summary>{plan.Title} answer over HTTP.</summary>");
@@ -1245,13 +1355,8 @@ static class ScaffoldRender
             }
 
             lines.Add($"/// <implements>{plan.UseCaseId}</implements>");
-            lines.Add($"internal sealed record {plan.Stem}Response(");
-
-            for (var index = 0; index < fields.Count; index++)
-            {
-                var comma = index == fields.Count - 1 ? ");" : ",";
-                lines.Add($"    {ResponseType(fields[index], plan.Stem + "Response")} {ScaffoldNaming.PropertyName(fields[index].Name)}{comma}");
-            }
+            var shapes = fields.Select(field => (ResponseType(field, plan.Stem + "Response"), ScaffoldNaming.PropertyName(field.Name))).ToList();
+            lines.AddRange(RecordLines(plan.Stem + "Response", shapes));
         }
 
         return string.Join('\n', lines) + "\n";

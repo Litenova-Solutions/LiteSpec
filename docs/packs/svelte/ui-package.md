@@ -158,10 +158,12 @@ Each item in `registry/registry.json` carries a usage contract in `meta` beside 
 | `minContainerWidth` | The narrowest container the item stays usable in | A width token or `none` |
 | `ownsChrome` | True when the item draws its own frame because it owns a scroll container or an overlay | `true` or `false` |
 | `headingPolicy` | Whether the item draws a heading | `none`, `section`, or `page` |
-| `states` | The states the item draws itself | Any of `ready`, `empty`, `loading`, `error`, `forbidden`, `first-use`, `no-results` |
+| `states` | The states the item draws itself | Any of `ready`, `empty`, `loading`, `error`, `forbidden`, `not-found`, `first-use`, `no-results`, `submitting`, or `refused` |
 | `archetypes` | The screen archetypes the item serves | Any of the twelve archetypes, `custom` included |
 | `extension` | The extension that owns the item, when one does | The name of an extension in `litespec.manifest.yaml` that lists the item in `registryItems`; absent for a core item. `litespec ui registry add` installs an extension item only after the project selects the extension |
 | `whenToUse` and `whenNotToUse` | One plain sentence each | Text |
+
+The nine screen tokens are `empty`, `loading`, `error`, `forbidden`, `not-found`, `first-use`, `no-results`, `submitting`, and `refused`, and `ready` names the drawn state with data, so `meta.states` holds those ten tokens. `PageFrame` alone also draws `signedOut` and `noBusiness`, the app states for a signed-out reader and a reader with no business selected, which no screen record names. A page template forwards its screen state to `PageFrame` as `error` for `error`, as `forbidden` for `forbidden` and for `not-found` where the template draws that state, and as `ready` for every other screen state it draws, while the template itself draws the remaining states and marks its root with the screen token.
 
 A helper module carries `whenToUse` and `whenNotToUse` beside its provenance, because it draws nothing. The `DataTable` contract says it owns its chrome, serves the `results` region of the `list`, `report`, and `workbench` archetypes, and is not for a few facts about one record.
 
@@ -212,18 +214,18 @@ export default [...litespec.configs.recommended];
 | Rule | Fails on | Scope |
 |:---|:---|:---|
 | `@litespec/no-raw-color` | A raw color literal outside the application stylesheet | `src/**/*.{svelte,ts}` except `app.css` |
-| `@litespec/route-imports` | A route import outside the boundary the provision below states and outside every `allow` entry, where an `allow` entry is an exact path or a wildcard prefix ending in `/*` or `*` | `src/routes/**` |
+| `@litespec/route-imports` | A route import outside the boundary the provision below states and outside every `allow` entry, where an `allow` entry is an exact path or a wildcard prefix ending in `/*` or `*`; `@sveltejs/kit` is allowed, a dynamic `import()` with a static source is checked the same way, and `#lib/app/api/` is refused in page files | `src/routes/**` |
 | `@litespec/no-non-const-assertions` | An `as` assertion other than `as const` | `src/routes/**`, `src/lib/modules/**`, and `src/lib/domain/**`, except `*.generated.ts` and `src/lib/app/api/**` |
-| `@litespec/no-style-element` | A `<style>` element in route or UI Registry item code | `src/routes/**` and `src/lib/components/blocks/**` |
-| `@litespec/no-unpaired-overflow-x` | `overflow-x-auto` without `overflow-y-hidden` | `src/lib/components/blocks/**`, except an element with `role="region"` and `tabindex` |
-| `@litespec/no-sm-container-in-blocks` | An `@sm:` container variant in a UI Registry item | `src/lib/components/blocks/**` |
+| `@litespec/no-style-element` | A `<style>` element in route, UI Registry item, or domain component code | `src/routes/**`, `src/lib/components/blocks/**`, and `src/lib/domain/**/*.svelte` |
+| `@litespec/no-unpaired-overflow-x` | `overflow-x-auto` or `overflow-x-scroll` without `overflow-y-hidden` on the same element and without `role="region"` with `tabindex="0"` | `src/lib/components/blocks/**` and `src/lib/domain/**/*.svelte` |
+| `@litespec/no-sm-container-in-blocks` | An `@sm:` container variant in a UI Registry item or domain component | `src/lib/components/blocks/**` and `src/lib/domain/**/*.svelte` |
 | `@litespec/no-iso-date-constructor` | A `new Date("YYYY-MM-DD")` literal call, which parses as UTC midnight and shifts the calendar day by timezone | `src/**/*.{svelte,ts}` |
 | `@litespec/block-imports` | A UI Registry item importing `#lib/modules/*` or `src/routes/*` | `src/lib/components/blocks/**` |
-| `@litespec/logical-direction` | A physical direction class, such as `pl-4` or `text-left`, where a logical class exists, such as `ps-4` or `text-start` | `src/lib/components/blocks/**` and `registry/blocks/**` |
+| `@litespec/logical-direction` | A physical direction class, such as `pl-4` or `text-left`, where a logical class exists, such as `ps-4` or `text-start` | `src/lib/components/blocks/**`, `src/lib/domain/**/*.svelte`, and `registry/blocks/**` |
 | `@litespec/route-layout-vocabulary` | A spacing, sizing, typography, color, border, radius, or shadow utility, an arbitrary value, or an inline style in route markup under `src/routes/**/*.svelte` only | `src/routes/**/*.svelte` |
 | `@litespec/no-block-outer-margin` | An outer margin, `mx-auto`, or a fixed width on the root of a UI Registry item | `src/lib/components/blocks/**` and `registry/blocks/**` |
 | `@litespec/block-chrome` | A frame on the root of an item whose usage contract says it owns no chrome | `src/lib/components/blocks/**` and `registry/blocks/**` |
-| `@litespec/route-template` | A route that does not render the template its screen's contract names in `template` | `src/routes/**/+page.svelte` |
+| `@litespec/route-template` | A route that does not render the template its screen's contract names in `template`, or a `+page.svelte` with no `litespec` screen mark or no contract entry for its screen when a generated screen contract file exists | `src/routes/**/+page.svelte` |
 
 The table above names each of the thirteen rules with what it fails on and the files it covers. The recommended config applies all thirteen with strict file scoping so installed primitives under `ui/**` and generated files never false-positive; `route-template` takes no options because it reads the route's `litespec` mark and the `template` line of that screen in `screen-contracts.generated.ts`. Upstream primitives use arbitrary CSS variables and data attribute selectors, so no rule bans those forms and review reads them as upstream code.
 
@@ -301,7 +303,7 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Example:** The Claimwick expense list renders `ListPage` with its columns, filters, rows and commands and reads `screen-contracts.generated.ts` for its route, offers, permissions and template, so a renamed use case fails the build at the route and a route that renders `DetailPage` instead fails lint.
 
-**Checked by:** `pnpm eslint` fails a route that renders another page template than the one its generated screen contract names (`@litespec/route-template`).
+**Checked by:** `pnpm eslint` fails a route that renders another page template than the one its generated screen contract names, and fails a `+page.svelte` with no `litespec` screen mark or no contract entry for its screen when a generated screen contract file exists, through `@litespec/route-template`.
 
 ### Refuse Thin Wrappers Around Upstream Primitives
 
@@ -343,13 +345,13 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Applies to:** artifact: route
 
-**Statement:** A route file MUST import only installed primitives, owned UI Registry items, domain components, module entry points, the query library, SvelteKit helpers, generated contracts and records and language files, and stylesheets, with app frame code allowed only in layout files that draw no screen.
+**Statement:** A route file MUST import only installed primitives, owned UI Registry items, domain components, module entry points, the query library, SvelteKit helpers including `@sveltejs/kit`, generated contracts and records and language files, and stylesheets, with app frame code allowed only in layout files that draw no screen and `#lib/app/api/` allowed in no page file.
 
 **Rationale:** A route that reaches past its boundary couples its address to files that move with another module, so the next module edit breaks the route while entry points keep each public surface in one place the route reads.
 
 **Example:** A Claimwick expense route imports its table and filter from owned UI Registry items, its query options from the spending entry point, its labels from the language dictionary, and its contract from the generated file, with nothing else crossing the boundary.
 
-**Checked by:** `pnpm eslint` fails on any route import outside the stated boundary.
+**Checked by:** `pnpm eslint` fails on any route import outside the stated boundary, including a dynamic `import()` with a static source, through `@litespec/route-imports`.
 
 ### Solve Layout with Stock Primitives Before Customizing
 
@@ -621,7 +623,7 @@ The template draws the state token it is given, and marks its root `data-state` 
 
 **Example:** The Claimwick expense table scroll container pairs its horizontal scrolling with hidden vertical overflow, and its filter chips wrap onto a second line instead of scrolling off the edge.
 
-**Checked by:** `pnpm eslint` fails on unpaired `overflow-x-auto` in a UI Registry item through `@litespec/no-unpaired-overflow-x`.
+**Checked by:** `pnpm eslint` fails on `overflow-x-auto` without `overflow-y-hidden` on the same element and without `role="region"` with `tabindex="0"` in a UI Registry item through `@litespec/no-unpaired-overflow-x`.
 
 ### Show Progress Through the Progress Primitive
 

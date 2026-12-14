@@ -94,8 +94,6 @@ public sealed class ProductionClockAnalyzerTests
                 }
 
                 public DateTimeOffset Stamp() => _clock.GetUtcNow();
-
-                public TimeProvider SystemClock() => TimeProvider.System;
             }
             """, path: "Claimwick.Spending/Application/SubmitExpense/SubmitExpenseCommandHandler.cs");
 
@@ -131,4 +129,58 @@ public sealed class ProductionClockAnalyzerTests
                 public DateTime Stamp() => DateTime.UtcNow;
             }
             """, path: "Claimwick.Spending/Domain/Expenses/ExpensePolicy.cs");
+
+/// <summary>LS2036 reports TimeProvider.System reads in Application.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#read-time-from-the-scoped-clock</proves>
+    [Fact(DisplayName = "LS2036 reports TimeProvider.System reads in Application")]
+    public Task ReportsTimeProviderSystemReadsInApplication() =>
+        Verify.AnalyzerAsync<ProductionClockAnalyzer>("""
+            using System;
+
+            namespace Claimwick.Spending.Application.SubmitExpense;
+
+            internal sealed class SubmitExpenseCommandHandler
+            {
+                public TimeProvider Clock() => TimeProvider.{|LS2036:System|};
+
+                public DateTimeOffset Stamp()
+                {
+                    var clock = TimeProvider.{|LS2036:System|};
+                    return clock.GetUtcNow();
+                }
+            }
+            """, path: "Claimwick.Spending/Application/SubmitExpense/SubmitExpenseCommandHandler.cs");
+
+    /// <summary>LS2036 accepts TimeProvider.System in a Composition folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#read-time-from-the-scoped-clock</proves>
+    [Fact(DisplayName = "LS2036 accepts TimeProvider.System in a Composition folder")]
+    public Task AcceptsTimeProviderSystemInComposition() =>
+        Verify.AnalyzerAsync<ProductionClockAnalyzer>("""
+            using System;
+
+            namespace Claimwick.Spending.Infrastructure.Composition;
+
+            internal static class ServiceRegistration
+            {
+                public static TimeProvider Clock() => TimeProvider.System;
+            }
+            """, path: "Claimwick.Spending/Infrastructure/Composition/ServiceRegistration.cs");
+
+    /// <summary>LS2036 accepts TimeProvider.System in Program.cs.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#read-time-from-the-scoped-clock</proves>
+    [Fact(DisplayName = "LS2036 accepts TimeProvider.System in Program.cs")]
+    public Task AcceptsTimeProviderSystemInProgram() =>
+        Verify.AnalyzerAsync<ProductionClockAnalyzer>("""
+            using System;
+
+            namespace Claimwick.WebApi;
+
+            internal static class Program
+            {
+                public static TimeProvider Clock() => TimeProvider.System;
+            }
+            """, path: "Claimwick.WebApi/Program.cs");
 }

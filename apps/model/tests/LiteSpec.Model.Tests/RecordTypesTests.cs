@@ -57,6 +57,24 @@ public sealed class RecordTypesTests
         Assert.DoesNotContain("automation", RecordTypes.All);
     }
 
+    /// <summary>The runbook is an Implementation record type: it states how the product is run or recovered.</summary>
+    /// <proves>litespec/core/model#write-every-record-in-its-home</proves>
+    [Fact]
+    public void RunbookIsAnImplementationRecordType()
+    {
+        Assert.Contains("runbook", RecordTypes.All);
+        Assert.Equal("implementation", RecordTypes.LayerByType["runbook"]);
+    }
+
+    /// <summary>A decision defaults to the Intent layer; a technical decision filed under an implementation decisions folder belongs to Implementation.</summary>
+    /// <proves>litespec/core/model#write-every-record-in-its-home</proves>
+    [Fact]
+    public void DecisionDefaultsToTheIntentLayer()
+    {
+        Assert.Contains("decision", RecordTypes.All);
+        Assert.Equal("intent", RecordTypes.LayerByType["decision"]);
+    }
+
     /// <summary>The waiver is a Governance record type, and deviation and known gap are gone.</summary>
     /// <proves>litespec/core/model#write-every-record-in-its-home</proves>
     [Fact]

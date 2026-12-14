@@ -33,6 +33,33 @@ $defs:
         enum:
         - client-prompt
         - product-review
+      tools:
+        description: 'The closed set of tools the model may call for this use case.'
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/nonEmptyString'
+      maxToolCalls:
+        description: 'The per-run bound on tool calls; a run stops before calling a tool beyond this bound.'
+        type: integer
+        minimum: 1
+      provenance:
+        description: 'The provenance each answer returns: the model, the tools called, and the sources read.'
+        type: object
+        additionalProperties: false
+        properties:
+          model:
+            $ref: '#/$defs/nonEmptyString'
+          tools:
+            type: array
+            uniqueItems: true
+            items:
+              $ref: '#/$defs/nonEmptyString'
+          sources:
+            type: array
+            items:
+              $ref: '#/$defs/nonEmptyString'
   mcpEntryPoint:
     description: 'The MCP server block of the entry point: the server name, its transport and the tools it mounts.'
     type: object

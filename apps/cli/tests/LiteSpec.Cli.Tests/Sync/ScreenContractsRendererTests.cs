@@ -176,6 +176,7 @@ public sealed class ScreenContractsRendererTests
             + "      filters: [\n"
             + "        { name: \"state\", choices: [\"Submitted\", \"Approved\"] as const },\n"
             + "      ] as const,\n"
+            + "      inputs: [] as const,\n"
             + "      identity: \"expenseId\",\n"
             + "      rowOpens: \"screen/claimwick-app.expense-record\",\n"
             + "      defaultLimit: 25,\n"
@@ -183,6 +184,7 @@ public sealed class ScreenContractsRendererTests
             text);
         Assert.Contains(
             "      filters: [] as const,\n"
+            + "      inputs: [] as const,\n"
             + "      identity: \"expenseId\",\n"
             + "      rowOpens: null,\n"
             + "      defaultLimit: 10,\n",
@@ -869,6 +871,179 @@ public sealed class ScreenContractsRendererTests
 
         Assert.Contains("export type ExpenseListRow = RowFor<(typeof screens)[\"screen/claimwick-app.expense-list\"]>;", text);
         Assert.Contains("export type ExpenseListRow2 = RowFor<(typeof screens)[\"screen/library-app.expense-list\"]>;", text);
+    }
+
+    /// <summary>A list screen renders every typed caller input of its query beside its choice filters, filters first.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ListScreenRendersItsTypedInputsBesideItsFilters()
+    {
+        var list = new ScreenContractsRenderer.ScreenList(
+            [new ScreenContractsRenderer.ScreenFilter("state", ["Submitted", "Approved"])],
+            "expenseId",
+            null,
+            25,
+            [
+                new ScreenContractsRenderer.ScreenFormField("search", "text", false),
+                new ScreenContractsRenderer.ScreenFormField("state", "choice", false, Choices: ["Submitted", "Approved"]),
+                new ScreenContractsRenderer.ScreenFormField("from", "date", false),
+            ]);
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new("screen/claimwick-app.expense-list", "/expenses", "list", "ListPage", [], [], [], ["first-use"], [], list),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+        var block = ScreenBlockOf(text, "screen/claimwick-app.expense-list");
+
+        Assert.Contains(
+            "      inputs: [\n"
+            + "        { name: \"search\", kind: \"text\", required: false },\n"
+            + "        { name: \"state\", kind: \"choice\", required: false, choices: [\"Submitted\", \"Approved\"] },\n"
+            + "        { name: \"from\", kind: \"date\", required: false },\n"
+            + "      ] as const,\n",
+            block);
+        Assert.True(
+            block.IndexOf("      filters: [", StringComparison.Ordinal)
+                < block.IndexOf("      inputs: [", StringComparison.Ordinal)
+                && block.IndexOf("      inputs: [", StringComparison.Ordinal)
+                    < block.IndexOf("      identity: \"expenseId\",", StringComparison.Ordinal),
+            "The inputs render beside the filters, before the row identity.");
+    }
+
+    /// <summary>A form screen renders every offered command in record order beside its first command as the form.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FormScreenRendersEveryFormBesideTheFirstFormInRecordOrder()
+    {
+        var first = new ScreenContractsRenderer.ScreenCommand(
+            "use-case/spending.submit-expense",
+            [new ScreenContractsRenderer.ScreenFormField("amount", "decimal", true)]);
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/claimwick-app.new-expense",
+                "/expenses/new",
+                "form",
+                "FormPage",
+                ["use-case/spending.attach-receipt", "use-case/spending.submit-expense"],
+                [],
+                [],
+                ["submitting"],
+                Form: first,
+                Forms:
+                [
+                    first,
+                    new ScreenContractsRenderer.ScreenCommand("use-case/spending.attach-receipt", []),
+                ]),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+        var block = ScreenBlockOf(text, "screen/claimwick-app.new-expense");
+        var formsAt = block.IndexOf("    forms: [", StringComparison.Ordinal);
+
+        Assert.Contains("    form: {\n      command: \"use-case/spending.submit-expense\",\n", block);
+        Assert.True(formsAt >= 0, "The forms array renders.");
+        Assert.Contains("        command: \"use-case/spending.attach-receipt\",\n        fields: [] as const,\n", block[formsAt..]);
+        Assert.True(
+            formsAt < block.IndexOf("use-case/spending.attach-receipt", formsAt, StringComparison.Ordinal),
+            "The forms array follows the form block.");
+        Assert.True(
+            block.IndexOf("use-case/spending.submit-expense", formsAt, StringComparison.Ordinal)
+                < block.IndexOf("use-case/spending.attach-receipt", formsAt, StringComparison.Ordinal),
+            "The forms render in record order.");
+    }
+
+    /// <summary>A report screen renders every qualifying report in record order beside its first report.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ReportScreenRendersEveryReportBesideTheFirstReportInRecordOrder()
+    {
+        var first = new ScreenContractsRenderer.ScreenReport(
+            "use-case/reporting.list-reimbursed-expenses",
+            [new ScreenContractsRenderer.ScreenFormField("from", "date", false)],
+            [new ScreenContractsRenderer.ScreenColumn("expenseId", "id")],
+            []);
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/claimwick-app.report",
+                "/reports",
+                "report",
+                "ReportPage",
+                [],
+                [],
+                [],
+                ["loading"],
+                Report: first,
+                Reports:
+                [
+                    first,
+                    new ScreenContractsRenderer.ScreenReport(
+                        "use-case/reporting.list-overdue-expenses",
+                        [],
+                        [new ScreenContractsRenderer.ScreenColumn("daysOverdue", "quantity")],
+                        ["use-case/spending.export-expenses"]),
+                ]),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+        var block = ScreenBlockOf(text, "screen/claimwick-app.report");
+        var reportsAt = block.IndexOf("    reports: [", StringComparison.Ordinal);
+
+        Assert.Contains("    report: {\n      query: \"use-case/reporting.list-reimbursed-expenses\",\n", block);
+        Assert.True(reportsAt >= 0, "The reports array renders.");
+        Assert.Contains("          { name: \"daysOverdue\", kind: \"quantity\" },\n", block[reportsAt..]);
+        Assert.True(
+            block.IndexOf("use-case/reporting.list-reimbursed-expenses", reportsAt, StringComparison.Ordinal)
+                < block.IndexOf("use-case/reporting.list-overdue-expenses", reportsAt, StringComparison.Ordinal),
+            "The reports render in record order.");
+    }
+
+    /// <summary>A workbench with no read renders its decisions and declared modes, and exports no detail type for its facts.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void WorkbenchWithoutAReadRendersDecisionsAndModesAndNoDetailType()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/claimwick-app.expense-decision",
+                "/expenses/{expenseId}/decision",
+                "workbench",
+                "WorkbenchPage",
+                ["use-case/spending.approve-expense", "use-case/spending.refuse-expense"],
+                [],
+                [],
+                ["loading"],
+                Workbench: new ScreenContractsRenderer.ScreenWorkbench(
+                    null,
+                    [
+                        new ScreenContractsRenderer.ScreenCommand(
+                            "use-case/spending.approve-expense",
+                            [new ScreenContractsRenderer.ScreenFormField("expense", "id", true, Identifies: "aggregate/spending.expense")]),
+                        new ScreenContractsRenderer.ScreenCommand("use-case/spending.refuse-expense", []),
+                    ],
+                    [
+                        new ScreenContractsRenderer.ScreenMode("match", "Match", ["use-case/spending.approve-expense"]),
+                        new ScreenContractsRenderer.ScreenMode("reject", "Reject", ["use-case/spending.refuse-expense"]),
+                    ])),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+        var block = ScreenBlockOf(text, "screen/claimwick-app.expense-decision");
+
+        Assert.Contains("    workbench: {\n      decisions: [\n", block);
+        Assert.Contains("          command: \"use-case/spending.approve-expense\",\n", block);
+        Assert.Contains(
+            "      modes: [\n"
+            + "        { name: \"match\", label: \"Match\", offers: [\"use-case/spending.approve-expense\"] as const },\n"
+            + "        { name: \"reject\", label: \"Reject\", offers: [\"use-case/spending.refuse-expense\"] as const },\n"
+            + "      ] as const,\n",
+            block);
+        Assert.DoesNotContain("read: \"use-case", block);
+        Assert.DoesNotContain("facts:", block);
+        Assert.DoesNotContain("ExpenseDecisionDetail", text);
     }
 
     /// <summary>The text of one screen's object in rendered contracts, from its key to its closing line.</summary>

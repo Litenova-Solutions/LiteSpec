@@ -614,21 +614,21 @@ public sealed class UiRegistryCommandTests
         Assert.False(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureExt.svelte")));
     }
 
-    /// <summary>Diff without a name checks only the items the project may install: core items, and extension items of selected extensions.</summary>
+    /// <summary>Diff with --all checks only the items the project may install: core items, and extension items of selected extensions.</summary>
     /// <proves>litespec/core/release#report-verification-exactly</proves>
-    [Fact(DisplayName = "diff without a name skips extension items the project does not select")]
-    public void DiffWithoutNameSkipsUnselectedExtensionItems()
+    [Fact(DisplayName = "diff --all skips extension items the project does not select")]
+    public void DiffAllSkipsUnselectedExtensionItems()
     {
         using var home = ExtensionRelease();
         using var consumer = TestCli.Temp("registry-extension-consumer");
 
-        var unselected = RunRegistry(home, "diff", "--root", consumer.Path);
+        var unselected = RunRegistry(home, "diff", "--all", "--root", consumer.Path);
 
         Assert.Contains("missing\tsrc/lib/components/blocks/FixtureCore.svelte", unselected.Stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("FixtureExt.svelte", unselected.Stdout, StringComparison.Ordinal);
 
         SelectExtension(consumer, "fixture-ext");
-        var selected = RunRegistry(home, "diff", "--root", consumer.Path);
+        var selected = RunRegistry(home, "diff", "--all", "--root", consumer.Path);
 
         Assert.Contains("missing\tsrc/lib/components/blocks/FixtureExt.svelte", selected.Stdout, StringComparison.Ordinal);
     }
@@ -866,5 +866,225 @@ public sealed class UiRegistryCommandTests
         Assert.True(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureBad.svelte")));
         Assert.True(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureExt.svelte")));
         Assert.True(File.Exists(At(consumer.Path, "src/lib/components/blocks/FixtureCore.svelte")));
+    }
+
+    /// <summary>Writes a consumer project file with the given text.</summary>
+    /// <param name="consumer">The consumer folder.</param>
+    /// <param name="project">The project file text.</param>
+    static void WriteProjectFile(TempFolder consumer, string project)
+    {
+        Directory.CreateDirectory(Path.Combine(consumer.Path, ".litespec"));
+        File.WriteAllText(Path.Combine(consumer.Path, ".litespec", "project.yaml"), project);
+    }
+
+    /// <summary>List accepts --root and prints the UI Registry items of this release.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "list accepts --root")]
+    public void ListAcceptsRoot()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+
+        var result = TestCli.Run("ui", "registry", "list", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("litespec-data-table", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Show accepts --root and prints one UI Registry item's usage contract and provenance.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "show accepts --root")]
+    public void ShowAcceptsRoot()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+
+        var result = TestCli.Run("ui", "registry", "show", "litespec-data-table", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("Regions: results", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>In a monorepo layout, add writes the copied files under the declared Svelte frontend folder and keeps the lock file at the consumer root.</summary>
+    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    [Fact(DisplayName = "add in a monorepo writes under the declared Svelte frontend and locks at the root")]
+    public void AddInMonorepoWritesUnderDeclaredFrontend()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+        WriteProjectFile(consumer, "frontends:\n- name: web\n  path: apps/web\n  platform: svelte\n");
+
+        var result = TestCli.Run("ui", "registry", "add", "litespec-status-badge", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.True(File.Exists(At(consumer.Path, "apps/web/src/lib/components/blocks/StatusBadge.svelte")));
+        Assert.False(File.Exists(At(consumer.Path, "src/lib/components/blocks/StatusBadge.svelte")));
+        Assert.True(File.Exists(LockPathOf(consumer.Path)));
+        Assert.Contains("litespec-status-badge:", File.ReadAllText(LockPathOf(consumer.Path)), StringComparison.Ordinal);
+    }
+
+    /// <summary>When the project file declares no Svelte frontend, add falls back to the consumer root.</summary>
+    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    [Fact(DisplayName = "add falls back to the consumer root when no Svelte frontend is declared")]
+    public void AddFallsBackToRootWhenNoFrontendDeclared()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+        WriteProjectFile(consumer, "selectedExtensions: []\n");
+
+        var result = TestCli.Run("ui", "registry", "add", "litespec-status-badge", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.True(File.Exists(At(consumer.Path, "src/lib/components/blocks/StatusBadge.svelte")));
+        Assert.True(File.Exists(LockPathOf(consumer.Path)));
+    }
+
+    /// <summary>With several Svelte frontends, --frontend selects the named frontend; without it, the first declared frontend receives the files.</summary>
+    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    [Fact(DisplayName = "--frontend selects the named Svelte frontend")]
+    public void FrontendFlagSelectsTheNamedFrontend()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+        WriteProjectFile(
+            consumer,
+            "frontends:\n- name: web\n  path: apps/web\n  platform: svelte\n- name: admin\n  path: apps/admin\n  platform: svelte\n");
+
+        var byDefault = TestCli.Run("ui", "registry", "add", "litespec-status-badge", "--root", consumer.Path);
+        Assert.Equal(0, byDefault.Status);
+        Assert.True(File.Exists(At(consumer.Path, "apps/web/src/lib/components/blocks/StatusBadge.svelte")));
+
+        var named = TestCli.Run("ui", "registry", "add", "litespec-status-badge", "--root", consumer.Path, "--frontend", "admin");
+        Assert.Equal(0, named.Status);
+        Assert.True(File.Exists(At(consumer.Path, "apps/admin/src/lib/components/blocks/StatusBadge.svelte")));
+    }
+
+    /// <summary>Naming a frontend the project does not declare is a usage error and writes nothing.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "an unknown --frontend name is a usage error")]
+    public void UnknownFrontendIsAUsageError()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+        WriteProjectFile(consumer, "frontends:\n- name: web\n  path: apps/web\n  platform: svelte\n");
+
+        var result = TestCli.Run("ui", "registry", "add", "litespec-status-badge", "--root", consumer.Path, "--frontend", "nope");
+
+        Assert.Equal(2, result.Status);
+        Assert.Contains("Unknown frontend 'nope'.", result.Stderr, StringComparison.Ordinal);
+        Assert.False(File.Exists(At(consumer.Path, "apps/web/src/lib/components/blocks/StatusBadge.svelte")));
+    }
+
+    /// <summary>In a monorepo layout, add reads package.json and the ui primitives folder from the declared Svelte frontend folder.</summary>
+    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    [Fact(DisplayName = "add in a monorepo reads package.json and primitives from the Svelte frontend")]
+    public void AddInMonorepoReadsFrontendPackageJsonAndPrimitives()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+        WriteProjectFile(consumer, "frontends:\n- name: web\n  path: apps/web\n  platform: svelte\n");
+        Directory.CreateDirectory(At(consumer.Path, "apps/web/src/lib/components/ui/button"));
+        File.WriteAllText(
+            At(consumer.Path, "apps/web/package.json"),
+            """{ "devDependencies": { "@lucide/svelte": "1.0.0" } }""");
+
+        var result = TestCli.Run("ui", "registry", "add", "litespec-date-input", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.True(File.Exists(At(consumer.Path, "apps/web/src/lib/components/blocks/DateInput.svelte")));
+        Assert.DoesNotContain("needs primitive button", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("needs primitive popover", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("needs package @lucide/svelte", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("needs package @internationalized/date", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>In a monorepo layout, diff compares the files under the declared Svelte frontend folder.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "diff in a monorepo compares files under the Svelte frontend")]
+    public void DiffInMonorepoComparesFrontendFiles()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+        WriteProjectFile(consumer, "frontends:\n- name: web\n  path: apps/web\n  platform: svelte\n");
+        Assert.Equal(0, TestCli.Run("ui", "registry", "add", "litespec-status-badge", "--root", consumer.Path).Status);
+        var target = At(consumer.Path, "apps/web/src/lib/components/blocks/StatusBadge.svelte");
+
+        var same = TestCli.Run("ui", "registry", "diff", "litespec-status-badge", "--root", consumer.Path);
+        Assert.Equal(0, same.Status);
+        Assert.Contains("same", same.Stdout, StringComparison.Ordinal);
+
+        File.AppendAllText(target, "<!-- local edit -->\n");
+        var different = TestCli.Run("ui", "registry", "diff", "litespec-status-badge", "--root", consumer.Path);
+        Assert.Equal(1, different.Status);
+        Assert.Contains("different", different.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>In a monorepo layout, upgrade restores a missing file under the declared Svelte frontend folder and keeps the lock file at the consumer root.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "upgrade in a monorepo restores a missing file under the Svelte frontend")]
+    public void UpgradeInMonorepoRestoresMissingFrontendFile()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+        WriteProjectFile(consumer, "frontends:\n- name: web\n  path: apps/web\n  platform: svelte\n");
+        Assert.Equal(0, TestCli.Run("ui", "registry", "add", "litespec-status-badge", "--root", consumer.Path).Status);
+        var target = At(consumer.Path, "apps/web/src/lib/components/blocks/StatusBadge.svelte");
+        File.Delete(target);
+
+        var result = TestCli.Run("ui", "registry", "upgrade", "litespec-status-badge", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("added\tsrc/lib/components/blocks/StatusBadge.svelte", result.Stdout, StringComparison.Ordinal);
+        Assert.True(File.Exists(target));
+        Assert.True(File.Exists(LockPathOf(consumer.Path)));
+    }
+
+    /// <summary>Diff without a name compares only the items the lock file records; diff with --all also compares items that were never added.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "diff without a name checks only recorded items; --all checks the full catalog")]
+    public void DiffWithoutNameChecksOnlyRecordedItems()
+    {
+        using var home = ExtensionRelease();
+        using var consumer = TestCli.Temp("registry-extension-consumer");
+        Assert.Equal(0, RunRegistry(home, "add", "litespec-fixture-core", "--root", consumer.Path).Status);
+
+        var recorded = RunRegistry(home, "diff", "--root", consumer.Path);
+        Assert.Equal(0, recorded.Status);
+        Assert.Contains("same\tsrc/lib/components/blocks/FixtureCore.svelte", recorded.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("FixtureBad.svelte", recorded.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("FixtureExt.svelte", recorded.Stdout, StringComparison.Ordinal);
+
+        var all = RunRegistry(home, "diff", "--all", "--root", consumer.Path);
+        Assert.Equal(1, all.Status);
+        Assert.Contains("same\tsrc/lib/components/blocks/FixtureCore.svelte", all.Stdout, StringComparison.Ordinal);
+        Assert.Contains("missing\tsrc/lib/components/blocks/FixtureBad.svelte", all.Stdout, StringComparison.Ordinal);
+
+        File.AppendAllText(At(consumer.Path, "src/lib/components/blocks/FixtureCore.svelte"), "<!-- local edit -->\n");
+        var drifted = RunRegistry(home, "diff", "--root", consumer.Path);
+        Assert.Equal(1, drifted.Status);
+        Assert.Contains("different\tsrc/lib/components/blocks/FixtureCore.svelte", drifted.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Diff without a name and with no lock file records nothing to compare and exits zero, matching upgrade.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "diff without a name and no lock file reports nothing to compare")]
+    public void DiffWithoutNameAndNoLockfileReportsNothingToCompare()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+
+        var result = TestCli.Run("ui", "registry", "diff", "--root", consumer.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("No UI Registry items are recorded", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("nothing to compare", result.Stdout, StringComparison.Ordinal);
+
+        var json = TestCli.Run("ui", "registry", "diff", "--root", consumer.Path, "--format", "json");
+
+        Assert.Equal(0, json.Status);
+        Assert.Equal("[]", json.Stdout.Trim());
+    }
+
+    /// <summary>Diff with both an item name and --all is a usage error.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "diff with a name and --all is a usage error")]
+    public void DiffWithNameAndAllIsAUsageError()
+    {
+        using var consumer = TestCli.Temp("registry-consumer");
+
+        var result = TestCli.Run("ui", "registry", "diff", "litespec-status-badge", "--all", "--root", consumer.Path);
+
+        Assert.Equal(2, result.Status);
+        Assert.Contains("takes either an item name or --all, not both", result.Stderr, StringComparison.Ordinal);
     }
 }

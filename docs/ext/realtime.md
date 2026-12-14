@@ -52,6 +52,6 @@ None.
 
 Packages: Selecting SignalR adds `@microsoft/signalr`. The project records a decision for the package and pins it in the manifest.
 
-Related extensions: `outbox`.
+Related extensions: None. See the core [Durable Delivery](../core/outbox.md) page for durable staged delivery.
 
 Guides: None.

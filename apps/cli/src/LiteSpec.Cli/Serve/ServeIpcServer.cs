@@ -434,6 +434,12 @@ sealed class ServeIpcServer : IDisposable
             }
 
             state.EnsureFresh();
+
+            if (state.ReloadError.Length > 0)
+            {
+                return Response(false, 2, $"Reload failed: {state.ReloadError}");
+            }
+
             var snapshot = state.CurrentSnapshot;
 
             var (exitCode, output) = op switch
@@ -765,28 +771,83 @@ sealed class ServeIpcServer : IDisposable
     /// <returns>The response line, or null when the endpoint closed without answering.</returns>
     static string? Exchange(string endpoint, string requestLine, int ioTimeoutMs)
     {
+        // The token bounds the whole exchange: connect time aside, a peer that never
+        // answers (a Windows named pipe read waits forever without one, because a
+        // pipe carries no socket receive timeout) times out here instead of hanging
+        // the caller. Tool calls pass ToolCallIoTimeoutMs; hook requests pass IoTimeoutMs.
+        using var timeout = new CancellationTokenSource(ioTimeoutMs);
+        return ExchangeAsync(endpoint, requestLine, ioTimeoutMs, timeout.Token).GetAwaiter().GetResult();
+    }
+
+    /// <summary>Writes one request line to an endpoint and reads the one-line response, bound by the stated cancellation token.</summary>
+    /// <param name="endpoint">The socket path, or the full named pipe path on Windows.</param>
+    /// <param name="requestLine">The request line.</param>
+    /// <param name="ioTimeoutMs">The send and receive timeout in milliseconds on a Unix socket.</param>
+    /// <param name="token">The token that ends the exchange when the response timeout elapses.</param>
+    /// <returns>The response line, or null when the endpoint closed without answering.</returns>
+    static async Task<string?> ExchangeAsync(string endpoint, string requestLine, int ioTimeoutMs, CancellationToken token)
+    {
         using var stream = Connect(endpoint, ioTimeoutMs);
 
-        using (var writer = new StreamWriter(stream, Encoding.UTF8, leaveOpen: true))
+        try
         {
-            writer.WriteLine(requestLine);
-            writer.Flush();
+            using (var writer = new StreamWriter(stream, Encoding.UTF8, leaveOpen: true))
+            {
+                await AwaitWithTimeoutAsync(writer.WriteLineAsync(requestLine, token), token).ConfigureAwait(false);
+                await AwaitWithTimeoutAsync(writer.FlushAsync(token), token).ConfigureAwait(false);
+            }
+
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+            return await AwaitWithTimeoutAsync(reader.ReadLineAsync(token).AsTask(), token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw new TimeoutException("The warm serve session did not answer in time.");
+        }
+    }
+
+    /// <summary>Awaits one exchange operation, ending at the token even when the underlying stream ignores cancellation.</summary>
+    /// <param name="operation">The write or read operation to await.</param>
+    /// <param name="token">The token that ends the wait when the response timeout elapses.</param>
+    /// <returns>The completed operation.</returns>
+    static async Task AwaitWithTimeoutAsync(Task operation, CancellationToken token)
+    {
+        var completed = await Task.WhenAny(operation, Task.Delay(Timeout.InfiniteTimeSpan, token)).ConfigureAwait(false);
+
+        if (completed != operation)
+        {
+            throw new OperationCanceledException(token);
         }
 
-        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-        return reader.ReadLine();
+        await operation.ConfigureAwait(false);
+    }
+
+    /// <summary>Awaits one exchange read, ending at the token even when the underlying stream ignores cancellation.</summary>
+    /// <param name="operation">The read operation to await.</param>
+    /// <param name="token">The token that ends the wait when the response timeout elapses.</param>
+    /// <returns>The line the read produced, or null when the endpoint closed without answering.</returns>
+    static async Task<string?> AwaitWithTimeoutAsync(Task<string?> operation, CancellationToken token)
+    {
+        var completed = await Task.WhenAny(operation, Task.Delay(Timeout.InfiniteTimeSpan, token)).ConfigureAwait(false);
+
+        if (completed != operation)
+        {
+            throw new OperationCanceledException(token);
+        }
+
+        return await operation.ConfigureAwait(false);
     }
 
     /// <summary>Connects to an endpoint with the warm connect timeout and the stated response timeout.</summary>
     /// <param name="endpoint">The socket path, or the full named pipe path on Windows.</param>
-    /// <param name="ioTimeoutMs">The send and receive timeout in milliseconds on a Unix socket; a named pipe read waits without a timeout.</param>
+    /// <param name="ioTimeoutMs">The send and receive timeout in milliseconds on a Unix socket; a named pipe carries no socket timeout, so the exchange token bounds its reads and writes.</param>
     /// <returns>The connected stream.</returns>
     static Stream Connect(string endpoint, int ioTimeoutMs)
     {
         if (OperatingSystem.IsWindows())
         {
             var name = endpoint[(endpoint.LastIndexOf('\\') + 1)..];
-            var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.None);
+            var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
 
             try
             {

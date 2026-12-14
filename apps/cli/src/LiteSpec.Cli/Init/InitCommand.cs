@@ -93,7 +93,8 @@ static class InitCommand
         .litespec/project.bootstrap.yaml is not copied: its top-level keys (such as verify
         and sync) are merged into the written project file after filling the tokens. The command
         refuses with exit 1 before writing anything when any bootstrap target file already
-        exists; --bootstrap with a preset with no starter is a usage error.
+        exists or a skill target holds a folder this tool did not write; --bootstrap with a
+        preset with no starter is a usage error.
 
           --preset   One of: dotnet-svelte, records.
           --size     The project size: small or large.
@@ -468,6 +469,105 @@ static class InitCommand
 
         var unfilled = Placeholders(project).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
 
+        // Every refusal that can be known before writing is checked here: the skill
+        // copies are rendered and their target folders checked, and each file the run
+        // will write is checked against a folder in its place or a file above it. A
+        // refusal exits 1 before the project file exists, so the run writes nothing
+        // partial and the same command can be retried once the refusal is cleared.
+        IReadOnlyList<(string RelativePath, string Text)> skillFiles = [];
+        IReadOnlyList<string> skillFolders = [];
+
+        if (wantsSkill)
+        {
+            if (PreflightSkills(root, home, version, skillAgents, skillGlobal) is not { } preflight)
+            {
+                return 1;
+            }
+
+            skillFiles = preflight.Files;
+            skillFolders = preflight.Folders;
+        }
+
+        var writeTargets = new List<string> { target };
+
+        foreach (var (file, relative) in Scaffold)
+        {
+            var destination = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
+
+            if (file == "project-agents.md" && File.Exists(destination))
+            {
+                try
+                {
+                    _ = File.ReadAllText(destination);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    CliHost.Error.WriteLine($"Failed to read '{destination}': {exception.Message}");
+                    return 1;
+                }
+
+                continue;
+            }
+
+            if (!File.Exists(destination))
+            {
+                writeTargets.Add(destination);
+            }
+        }
+
+        foreach (var (stem, _, md) in requirements)
+        {
+            var folder = Path.Combine(root, ".litespec", "intent", "requirements", stem);
+            writeTargets.Add(Path.Combine(folder, stem + ".yaml"));
+
+            if (md is not null)
+            {
+                writeTargets.Add(Path.Combine(folder, stem + ".md"));
+            }
+        }
+
+        var gitignoreTarget = Path.Combine(root, ".litespec", ".gitignore");
+
+        if (!File.Exists(gitignoreTarget))
+        {
+            writeTargets.Add(gitignoreTarget);
+        }
+
+        if (install == "tool")
+        {
+            var toolManifestTarget = Path.Combine(root, ".config", "dotnet-tools.json");
+
+            if (!File.Exists(toolManifestTarget))
+            {
+                writeTargets.Add(toolManifestTarget);
+            }
+        }
+
+        writeTargets.AddRange(bootstrapPlan.Select(entry => entry.Target));
+
+        foreach (var destination in writeTargets)
+        {
+            if (Directory.Exists(destination))
+            {
+                CliHost.Error.WriteLine($"'{destination}' is a folder; litespec init cannot write it as a file.");
+                return 1;
+            }
+
+            for (var folder = Path.GetDirectoryName(destination); folder is not null; folder = Path.GetDirectoryName(folder))
+            {
+                if (File.Exists(folder))
+                {
+                    CliHost.Error.WriteLine($"Cannot write '{destination}': '{folder}' is a file.");
+                    return 1;
+                }
+
+                if (Directory.Exists(folder))
+                {
+                    break;
+                }
+            }
+        }
+
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -640,7 +740,7 @@ static class InitCommand
 
         if (wantsSkill)
         {
-            var skillExit = InstallSkills(root, home, version, skillAgents, skillGlobal);
+            var skillExit = InstallSkills(skillFiles, skillFolders);
 
             if (skillExit != 0)
             {
@@ -698,14 +798,14 @@ static class InitCommand
         return 0;
     }
 
-    /// <summary>Installs the skill copies init requested, one generated copy per agent.</summary>
+    /// <summary>Renders the skill copies init requested and checks every target folder, before anything is written.</summary>
     /// <param name="root">The consumer root the project scope writes under.</param>
     /// <param name="home">The LiteSpec release root the skill templates are read from.</param>
     /// <param name="version">The carried release the project copies are stamped with.</param>
     /// <param name="agents">The selected agent names.</param>
     /// <param name="global">Whether the copies live under the home folder rather than the consumer.</param>
-    /// <returns>The process exit code: 0 when every copy is written, 1 when a target is refused or a file cannot be read or written.</returns>
-    static int InstallSkills(string root, string home, string version, IReadOnlyList<string> agents, bool global)
+    /// <returns>The rendered files and their target folders, or null after reporting why no copy can be installed.</returns>
+    static (IReadOnlyList<(string RelativePath, string Text)> Files, IReadOnlyList<string> Folders)? PreflightSkills(string root, string home, string version, IReadOnlyList<string> agents, bool global)
     {
         IReadOnlyList<(string RelativePath, string Text)> files;
 
@@ -716,12 +816,12 @@ static class InitCommand
         catch (IOException exception)
         {
             CliHost.Error.WriteLine(exception.Message);
-            return 1;
+            return null;
         }
         catch (UnauthorizedAccessException exception)
         {
             CliHost.Error.WriteLine($"Failed to read the LiteSpec release: {exception.Message}");
-            return 1;
+            return null;
         }
 
         var baseFolder = global ? SkillFiles.HomeFolder() : root;
@@ -737,9 +837,18 @@ static class InitCommand
                 CliHost.Error.WriteLine($"'{folder}' holds a skill this tool did not write; left alone.");
             }
 
-            return 1;
+            return null;
         }
 
+        return (files, folders);
+    }
+
+    /// <summary>Installs the skill copies init requested, one generated copy per agent.</summary>
+    /// <param name="files">Every file of one copy, as rendered by <see cref="PreflightSkills" />.</param>
+    /// <param name="folders">The target folder of each selected agent, in selection order.</param>
+    /// <returns>The process exit code: 0 when every copy is written, 1 when a file cannot be written.</returns>
+    static int InstallSkills(IReadOnlyList<(string RelativePath, string Text)> files, IReadOnlyList<string> folders)
+    {
         foreach (var folder in folders)
         {
             var update = Directory.Exists(folder);

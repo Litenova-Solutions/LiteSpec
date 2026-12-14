@@ -102,7 +102,7 @@ Placement is the choice of where a record lives. Ten principles place every reco
 - **The container is the parent.** An entry's parent is the record file that holds it. A record file's parent is its scope node: the product, a module, a rulebook, an aggregate, or an entry point. No record writes an up-link that its location already states.
 - **Five kinds of scope node, and only five.** Product, module, rulebook, aggregate, and entry point are the scope nodes a folder can stand for. Every other folder name is a fixed type folder from a closed set per layer and level.
 - **The lowest scope node that holds every user.** A record sits under the lowest scope node that holds every record linking to it within its layer. The author places it, and the tool validates it.
-- **Locality.** Within one layer, a record under a module is linked from another module only along a declared module dependency, through a module event, through an integration event, through a queries edge to a public query that lists the consuming module, or through a commands edge to a public command that lists the sending module. Links from one layer down to the next cross modules, because that is how one capability spans modules.
+- **Locality.** Within one layer, a record under a module is linked from another module only along a declared module dependency, through a module event, through an integration event, through a queries edge to a public query that lists the consuming module, or through a `runs` edge from a reaction or job to a public command that lists the sending module. Links from one layer down to the next cross modules, because that is how one capability spans modules.
 - **One identifier.** The identifier is short, unique in its record type, and what every link and citation uses. Placement shows as the folder path and the `module` field, with no second name beside it.
 - **One name per module in every layer and in code.** `behavior/modules/finance/`, the backend source trees, the test projects, and the frontend modules all use the declared module name.
 - **Code and tests follow the identifier.** The folder and namespace of code and tests that mark a record match that record's identifier and module.
@@ -194,7 +194,7 @@ The book groups a use case's scenarios by result, and it shows each feature unde
 
 The model carries no `fulfilledBy`: a use case keeps `fulfills` pointing up to the requirement, and the book computes the inverse. Every link points from the lower or later record to the higher or earlier one: each permission states the roles that grant it in `grantedTo`, each settled record states its decision in `basedOn`, and each external system states the actor it represents in `represents`. The reverse views are gathered for `model query` and the book, with no stored copy.
 
-Module dependencies form a directed acyclic graph over Contracts references, `queries` edges, `commands` edges, and reactions to facts, beside the `dependsOn` links; a `module-dependency-invalid` finding reports a cycle.
+Module dependencies form a directed acyclic graph over Contracts references, `queries` edges, `runs` edges to public commands, and reactions to facts, beside the `dependsOn` links; a `module-dependency-invalid` finding reports a cycle.
 
 Decision numbers come from one sequence across every home, allocated by `litespec new decision`, which takes the next free number. A repeated number is a `record-key-duplicate` finding.
 
@@ -250,7 +250,7 @@ A record with reasoning of its own gets its own folder and explanation: a ration
 
 Container pages (`permission-set`, `entry-point-set`, `refusal-set`) are record files: they hold entries.
 
-The decision type spans two layers: a product decision lives under Intent, and a technical decision lives under Implementation. Both share one number sequence, so a number still names one decision wherever it sits. A technical decision carries `kind`, one of the six kinds the [decision records page](../reference/decision-records.md) names; a product decision takes none.
+The decision type spans two layers: a product decision lives under Intent, and a technical decision lives under Implementation. Both share one number sequence, so a number still names one decision wherever it sits. A technical decision carries `kind`, one of the six kinds the [decision records page](../reference/decision-records.md) names; a product decision takes none. A `runbook` belongs to Implementation only, under `implementation/runbooks/` at product level or under a module's `implementation/modules/<m>/runbooks/` folder.
 
 ### The Cast
 
@@ -300,7 +300,7 @@ A `.md` file with no frontmatter and no record file beside it is an orphaned exp
 
 Anything a check reads is a field in the record file. Anything that only helps someone understand goes in the explanation file. The split keeps checked facts where the checks read them, and prose where people read it.
 
-Every record except a direction carries one `summary`, and a record that makes a testable claim also carries one `statement`. A direction states `statement` and takes `summary` only when the owner wants one. The opening paragraph and the fixed sections of each record type live in the explanation file, and so does any project-specific section under its own H2 heading.
+Whether a record carries `summary` and `statement` is fixed by its record type's required fields in the schema, not by one rule for every type: some types require `summary` and others do not, and the same holds for `statement`. A direction states `statement` and takes `summary` only when the owner wants one. The opening paragraph and the fixed sections of each record type live in the explanation file, and so does any project-specific section under its own H2 heading.
 
 ### Research and Decision Articles
 
@@ -399,7 +399,7 @@ Every written record carries the shared fields in this table, in its record file
 |:---|:---|:---|
 | `type` | always | The record type in kebab case |
 | `id` | always | The identifier |
-| `title` | always | The display title, free to change |
+| `title` | always | The display title; a change keeps the identifier name as a word subsequence of the title, or the identifier is renamed with `litespec rename` |
 | `terms` | when used | The term identifiers the record uses |
 | `records` | on a page with entries | The entries the page holds |
 
@@ -527,13 +527,13 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 
 Every link points up: from the lower or later record to the higher or earlier one. Intent links point up: `serves`, `solves`, `fulfills`, `basedOn`, `advances`, `grantedTo` and `represents` connect Behavior to Intent or Intent to the promise above it. A flow carries no use case name, and a requirement carries no rule name.
 
-Effect and structure links follow the effect graph within Behavior: `runs`, `sends`, `calls`, `queries`, `commands`, `triggeredBy`, `translates`, `raises`, `offers`, `host`, `refusal`, `movedBy` and the read-model sources.
+Effect and structure links follow the effect graph within Behavior: `runs`, `sends`, `calls`, `queries`, `triggeredBy`, `translates`, `raises`, `offers`, `host`, `refusal`, `movedBy` and the read-model sources.
 
 `holds` stays: actor and role are both Intent, so an actor stating its roles leaves the layering unchanged. The reverse views are gathered, with no stored copy: `model query` and the book read a role's permissions from the permissions stating it in `grantedTo`, a decision's settled records from the records stating it in `basedOn`, and a system actor's outside system from the external system stating it in `represents`.
 
 A read model carries no `fulfills`: the query that reads the read model fulfills the requirement. Each `servedContent` entry on a `browser` entry point carries `fulfills` naming the requirement its content meets.
 
-Containment needs no link field: it follows storage. The scope node holds the parent, so `serves` on a flow and `answers` on a flow remain connections that carry meaning without deciding placement. A feature answers the one problem whose folder holds it, so the table carries no feature-to-problem link: the folder states it.
+Containment needs no link field: it follows storage. The scope node holds the parent, so `serves`, `solves`, and `basedOn` on a flow remain connections that carry meaning without deciding placement. A feature answers the one problem whose folder holds it, so the table carries no feature-to-problem link: the folder states it.
 
 The builder computes the remaining links from code, routes, and tests:
 
@@ -661,8 +661,8 @@ Storage fixes where a record sits. Reachability fixes that it leads to software:
 Each Intent type reaches Behavior in its own way:
 
 - A goal reaches a flow or process serving it or a quality requirement.
-- A flow serves one goal or answers one problem or constraint, and each step carries the requirements it names.
-- A process serves one goal or answers one problem or constraint.
+- A flow serves one goal, solves one problem, or rests on one constraint in `basedOn`, and each step carries the requirements it names.
+- A process serves one goal, solves one problem, or is based on one constraint.
 - A problem reaches a feature, a requirement, a flow, or a process that answers it.
 - A feature or requirement reaches a use case, screen, flow, or quality scenario in Behavior.
 - A constraint is answered by a requirement, a flow, or a process.
@@ -1137,15 +1137,15 @@ Three findings cover the three gaps: `step-use-case-missing` names a step no use
 
 **Applies to:** artifact: any
 
-**Statement:** Within one layer, a record under a module MUST be linked from another module only along a declared module dependency, through a module event, through an integration event, through a queries edge to a public query that lists the consuming module in `via`, or through a commands edge to a public command that lists the sending module in `via`.
+**Statement:** Within one layer, a record under a module MUST be linked from another module only along a declared module dependency, through a module event, through an integration event, through a queries edge to a public query that lists the consuming module in `via`, or through a `runs` edge from a reaction or job to a public command that lists the sending module in `via`.
 
 **Rationale:** A record linked from another module with no declared tie is not local: it belongs at product level. The declared dependency, the module event, or the integration event names the tie, so the seam where a monolith would split stays visible.
 
-A queries edge to a public query that lists the consuming module names its own tie: the consuming module's `queries` edge names the query, and the query's `via` names the consuming module back. A commands edge to a public command that lists the sending module names its own tie the same way. Links from one layer down to the next cross modules, because that is how one capability spans modules. This provision is the one rule for links across modules.
+A queries edge to a public query that lists the consuming module names its own tie: the consuming module's `queries` edge names the query, and the query's `via` names the consuming module back. A `runs` edge from a reaction or job to a public command that lists the sending module names its own tie the same way. Links from one layer down to the next cross modules, because that is how one capability spans modules. This provision is the one rule for links across modules.
 
-**Example:** A spending rule resting on the finance module with no `dependsOn` tie and no module or integration event between them is reported; the rule moves to product level or the modules declare the tie. Reporting's reimbursement command declares a `queries` edge to spending's read-expense query, which lists `module/reporting` in `via`, so the edge passes with no `dependsOn` tie. Reporting's close-period command declares a `commands` edge to spending's close-expenses command, which lists `module/reporting` in `via`, so that edge passes the same way.
+**Example:** A spending rule resting on the finance module with no `dependsOn` tie and no module or integration event between them is reported; the rule moves to product level or the modules declare the tie. Reporting's reimbursement command declares a `queries` edge to spending's read-expense query, which lists `module/reporting` in `via`, so the edge passes with no `dependsOn` tie. Reporting's close-period job declares a `runs` edge in `effects.runs` to spending's close-expenses command, which lists `module/reporting` in `via`, so that edge passes the same way.
 
-**Checked by:** `litespec model check` reports `link-locality-invalid` for a record under a module that is linked from another module with no declared dependency, module event, or integration event. A queries edge to a public query that lists the consuming module passes, and so does a commands edge to a public command that lists the sending module; a queries edge to a query use case whose `via` does not name the consuming module is reported as `query-target-invalid`, and a commands edge to a command use case whose `via` does not name the sending module is reported as `command-target-invalid`.
+**Checked by:** `litespec model check` reports `link-locality-invalid` for a record under a module that is linked from another module with no declared dependency, module event, or integration event. A queries edge to a public query that lists the consuming module passes, and so does a `runs` edge from a reaction or job to a public command that lists the sending module; a queries edge to a query use case whose `via` does not name the consuming module is reported as `query-target-invalid`, and a `runs` edge to a command use case whose `via` does not name the sending module is reported as `command-target-invalid`.
 
 ### Declare Cross-Module References in DependsOn
 
@@ -1177,7 +1177,7 @@ The field states `held: opaque` to record the carrying, and it still states how 
 
 **Statement:** Module dependencies MUST NOT form a cycle.
 
-**Rationale:** A dependency cycle says each module builds on the other, so neither has a seam to split along. The graph runs over Contracts project references, `queries` edges, `commands` edges, and reactions to another module's facts, beside the `dependsOn` links. A cycle means a concept is split across two modules, and the fix moves the concept into one module, never through a shared identifier. Settled by [decision/0110-module-dependencies-form-a-dag](decision/0110-module-dependencies-form-a-dag).
+**Rationale:** A dependency cycle says each module builds on the other, so neither has a seam to split along. The graph runs over Contracts project references, `queries` edges, `runs` edges to public commands, and reactions to another module's facts, beside the `dependsOn` links. A cycle means a concept is split across two modules, and the fix moves the concept into one module, never through a shared identifier. Settled by [decision/0110-module-dependencies-form-a-dag](decision/0110-module-dependencies-form-a-dag).
 
 **Example:** Spending depends on finance and finance depends on spending, so the cycle is reported naming both modules and the edges that close it.
 

@@ -4,37 +4,41 @@
 
 **Concern:** tests
 
-Backend tests prove each boundary in its own suite: Domain logic with no dependencies, use-case coordination through the project's own handlers, persistence and HTTP behavior through the production host, and structural rules as checks over compiled code. This page states which suites each project size keeps and what each suite runs with. It is for developers placing tests, and for reviewers judging whether a boundary has proof. A failure points at the layer breaking, and fast suites stay fast by running no heavier harness than their boundary needs.
+Backend tests prove each boundary at its own tier of the Boundary-First Proof Pyramid: Domain rules with explicit inputs alone, use-case and reaction behavior through the real mediator and database, plumbing and persistence against the selected provider, HTTP contract through the real host, and live verification against the running product. This page states what each tier proves, what harness it runs with, and which project size keeps which tiers. It is for developers placing tests, and for reviewers judging whether a boundary carries proof, so a failure points at the tier that broke and fast tiers stay fast by running no heavier harness than their boundary needs.
 
 ## Concepts
 
 ### Test Boundaries
 
-A test belongs to the suite whose boundary it proves. Each suite pairs that boundary with one harness. The [cross-stack proof rules](../quality/testing.md) state how tests prove scenarios:
+A test belongs to the tier whose boundary it proves, and proof belongs at the narrowest tier that can show the behavior. Each tier pairs one boundary with one harness, and a higher tier repeats a lower proof only where the boundary itself is the claim. The [cross-stack proof rules](../quality/testing.md) state how tests prove scenarios at every tier:
 
-| Suite | Proves | Runs With |
+| Tier | Proves | Runs With |
 |:---|:---|:---|
-| Domain | Factories, lifecycles, invariants, and value behavior | Explicit inputs alone, with no database, host, container, clock, or mock |
-| Application | Handler coordination: what was loaded, called, staged, and returned | The project's own handlers, with outside providers and the clock alone substituted |
-| Integration | Real persistence and HTTP behavior through the production host | The selected PostgreSQL or SQLite provider and the real application host |
-| Architecture | Structural boundaries no analyzer or `model check` finding covers | Static checks over the compiled code |
-| Acceptance | End-to-end behavior for large projects | The executable BDD extension and its host |
+| Domain | Factories, lifecycles, invariants, value behavior, and domain rule and refusal outcomes | Explicit inputs alone, with no database, host, container, clock, or mock |
+| Module and Slice Integration | Use-case commands and queries, plus one-hop reaction and job effects | The real mediator and the real database provider, with background processors off and one synchronous outbox drain |
+| Outbox and Persistence Plumbing | Provider persistence, EF Core and Marten serialization, migration and schema parity, the audit chain, and duplicate-delivery idempotency | The selected PostgreSQL or SQLite provider with its migrations applied |
+| Thin HTTP Contract | Authentication, Problem Details, resource authorization, validation, and rate limiting | The real WebApi host with the real configuration |
+| Live Verification and Browser Proof | Scenario probes, adversarial replays, route health, and browser journeys against the running product | `litespec verify`, `litespec verify --adversarial`, `litespec ui audit`, and Playwright |
 
-A small codebase keeps the Architecture and Integration suites. The Acceptance suite joins at large, running on the executable BDD extension and its host. That host reuses the integration fixture's container and reset helper instead of starting another database. Unit suites stay optional at both sizes, and acceptance stays optional at small. An acceptance suite without the executable BDD extension is an unnamed baseline suite: the project either selects the extension or names the suite for what it actually is.
+A small project keeps the Domain and Module and Slice Integration tiers, and adds the plumbing and HTTP contract tiers for the boundaries it ships. A large project keeps every tier, and each use case carries at least one scenario with a passing proof at the narrowest fitting tier. At either size, each recorded scenario needs a passing proof at its tier.
 
-Domain behavior is deterministic: the same explicit inputs produce the same new state or the same refusal. A database, host, container, clock, or mock in a Domain test hides nondeterminism behind the call, so the same test passes and fails with no code change. The suite covers factories, every lifecycle state, allowed and rejected transitions, invariants, value equality, collections, money rules, exceptions, and raised events.
+Business-readable acceptance classes in the LightBDD style stay optional at both sizes: a project selects LightBDD only where shared business language earns its cost, and plain xUnit tests prove the same scenarios without it. Structural rules that no analyzer or `model check` finding covers stay as static checks over compiled code beside the pyramid, in flat files with no production folder counterpart.
 
-The real host is where routing, serialization, authentication, and authorization are wired together. A test bypassing the host proves the handler a second time and misses the boundary where status codes, Problem Details shapes, and policy denials actually come from. An HTTP integration test covers Problem Details, authentication, and resource authorization through the real host with the real configuration.
+Domain behavior is deterministic: the same explicit inputs produce the same new state or the same refusal. A database, host, container, clock, or mock in a Domain test hides nondeterminism behind the call, so the same test passes and fails with no code change. The tier covers factories, every lifecycle state, allowed and rejected transitions, invariants, value equality, collections, money rules, exceptions, and raised events.
 
-Two tests sharing mutable business state pass or fail depending on which runs first, and the failure disappears when either test runs alone. One documented reset strategy removes that coupling, so order stops mattering. The default strategy is one database per test class, cloned from a migrated template. The harness applies the schema once per run to a template database.
+Module and Slice Integration tests drive the real mediator against the real database provider. Background processors stay off in tests (`EnableBackgroundProcessors = false`, and `EnableRecurringJobs = false` where the project schedules jobs), so a reaction effect appears only when the test drains the outbox. One synchronous `IOutboxProcessor` drain primitive empties the outbox before the assertion, which replaces polling loops and `Task.Delay` waits: the test observes the same delivery every run, with no timing window in which it passes by luck.
 
-Each test class then receives its own database cloned from that template and drops it when the class finishes. A PostgreSQL clone takes milliseconds, so every class starts from an empty migrated schema without a second container. A SQLite project copies an isolated, migrated database file per test class and applies the same EF Core migrations a release uses. A project resetting tables between tests instead records that strategy in its testing documentation. Container and host fixtures stay shared for cost, since mutable business state alone leaks between tests.
+One `[AssemblyFixture]` migrated template database serves the whole run. The fixture applies the schema once to a template database, then clones it per test class, or per test where class isolation is not enough, and drops each clone when its owner finishes. A PostgreSQL clone takes milliseconds, so each test starts from an empty migrated schema with no second container. A SQLite project copies an isolated migrated database file per test class with `Pooling=False` in the connection string, so closing one test file never clears the pool the others share. A project that resets tables between tests instead records that strategy in its testing documentation.
+
+One fixture, one host factory, and one drain helper give every integration test the same database and configuration. A container per test group multiplies run time by the group count and buys no isolation a cloned database lacks, so the fixture starts the pinned PostgreSQL once per run, or builds one migrated SQLite template file, and supplies each test group its database before the host builds.
+
+The real host is where routing, serialization, authentication, and authorization are wired together, so HTTP contract tests run there and cover Problem Details, authentication, and resource authorization with the real configuration. A test bypassing the host proves the handler a second time and misses the boundary where status codes and policy denials actually come from.
 
 Result files name each test in full: its namespace, its containing types joined with dots, and its method, without data-row arguments. A renamed test then matches nothing instead of matching another test's same-named method, so the rename fails loudly instead of lingering as an awaited run. Matching by short name hides the rename behind a passing name the test no longer owns.
 
-One fixture, one host factory, and one reset helper give every integration test the same database and configuration. A container per test group multiplies run time by the group count and buys no isolation a cloned database lacks. The fixture starts the pinned PostgreSQL once per test run, or creates one migrated SQLite template file, and supplies each test group its database before the host builds.
+Persistence tests run against the selected provider rather than a substitute, in the Outbox and Persistence Plumbing tier. A Marten suite proves document serialization, typed-identifier mapping, concurrency, and schema application against PostgreSQL. An EF Core suite proves hybrid JSON and indexed-column mappings, value-converter round trips, migrations, uniqueness, and concurrency against its provider. Each suite also proves migration and schema parity with a smoke test that migrates a fresh database and compares the result with the model schema. An audit suite proves the append-only mechanism: PostgreSQL role privileges for a server database, or SQLite triggers for an embedded database.
 
-Persistence tests run against the selected provider rather than a substitute. A Marten suite proves document serialization, typed-identifier mapping, concurrency, and schema application against PostgreSQL. An EF Core 11 suite proves hybrid JSON and indexed-column mappings, value-converter round trips, migrations, uniqueness, and concurrency against SQLite. An audit suite also proves the append-only mechanism: PostgreSQL role privileges for a server database, or SQLite triggers for an embedded database.
+Duplicate delivery proves idempotency at the same tier: the handler receives one outbox message twice, and the effect lands once. A project declaring idempotency on a reaction or an integration event earns that proof with the duplicate-delivery test, beside the one-hop proof of the effect itself in the integration tier.
 
 ### Proving Rules and Aggregates
 
@@ -62,18 +66,18 @@ None.
 
 **Strength:** default
 
-**Default:** Mirror the production module, aggregate, and use case folder names inside each test suite, so acceptance tests mirror `{Module}/{Aggregates}/{UseCase}/` with no layer segment.
+**Default:** Mirror the production module, aggregate, and use case folder names inside each test suite, with no layer segment.
 
 **Replacement:** A project names its test tree shape in its testing documentation.
 
 **Rationale:** When test folders mirror production folders, a reader finds the tests for a module without searching.
 
-Harness and flat files stay exempt: a `Support` folder and flat Architecture test files need no production counterpart. Adapter tests sit under the adapter's `Infrastructure/` path and are exempt by kind, since they prove a scenario through an adapter owning no use case folder.
+Harness and flat files stay exempt: a `Support` folder and flat static-check files need no production counterpart. Adapter tests sit under the adapter's `Infrastructure/` path and are exempt by kind, since they prove a scenario through an adapter owning no use case folder.
 
 **Example:** Each test tree mirrors the production module folders, with no layer segment:
 
 ```text
-Unit tests/
+Domain tests/
   Posts/
     Posts/
       CreateDraft/
@@ -83,7 +87,7 @@ Integration tests/
     Posts/
       CreateDraft/
   Support/
-Architecture tests/
+Static checks/
 ```
 
 The same module names appear in every test tree, apart from the exempt harness files and adapter tests.
@@ -94,4 +98,4 @@ The same module names appear in every test tree, apart from the exempt harness f
 
 This informative example demonstrates `litespec/core/testing#mirror-production-module-names`.
 
-A publishing product mirrors its Posts module in every suite: `Posts/Posts/CreateDraft/` holds the unit, application, and integration tests for that use case, with no layer segment in the path. The Architecture suite holds flat files, and the `Support/` folder holds the shared fixtures, both exempt from mirroring.
+A publishing product mirrors its Posts module in every tier: `Posts/Posts/CreateDraft/` holds the domain and module integration tests for that use case, with no layer segment in the path. The static-check files stay flat, and the `Support/` folder holds the shared fixtures, both exempt from mirroring.

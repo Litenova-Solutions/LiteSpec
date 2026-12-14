@@ -88,4 +88,4 @@ Load that skill only when you edit documentation: it holds Copyedit versus Rewri
 
 This card states voice only; it adds no rule and changes no requirement.
 
-Mechanical paragraph and phrasing checks run in `litespec-maintain validate` and `litespec model review`, and the independent editorial pass runs in `litespec docs review`, which other work owns.
+Mechanical paragraph and phrasing checks run in `litespec-maintain validate` and `litespec model review`, and the independent editorial pass runs in `litespec docs review`.

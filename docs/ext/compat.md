@@ -12,7 +12,7 @@ Activation scope: `project`.
 
 Applicable specification kinds: None.
 
-Enable `compat` when any consumer deploys on its own schedule: a public API, a partner client, a mobile client, or a reader of published events. An API whose consumers release together with it stays under the [backend API rules](../core/backend-api.md). A project whose first deployment holds no customer data yet defers these rules through the stage extension.
+Enable `compat` when any consumer deploys on its own schedule: a public API, a partner client, a mobile client, or a reader of published events. An API whose consumers release together with it stays under the [backend API rules](../core/backend-api.md). A project whose first deployment holds no customer data yet defers these rules with a gap waiver recorded under [Waivers](../core/waivers.md), carrying its expiry date, its exit condition, and the records that close it.
 
 ## Baseline Relationship
 
@@ -48,7 +48,7 @@ Each first-party generated client compiles and exercises its changed operations 
 
 ### Where the Contract Lives
 
-The current source artifact lives at `apps/api/openapi/{ProjectName}.json`, giving source generation, contract review, and the baseline comparison one file to read. Each supported baseline stays beside its contract owner or under an immutable retained-release reference, keeping the comparison target fixed. Local verification and continuous integration share the same OpenAPI diff tool, giving each change one classification in both places. Problem Details error codes stay stable across compatible versions, letting consumer error handling survive routine releases.
+The current source artifact lives at `apps/api/openapi/{ProjectName}.json`, giving source generation, contract review, and the baseline comparison one file to read. The project file names that same document in `client.contract`, so client generation reads the file the comparison checks. Each supported baseline stays beside its contract owner or under an immutable retained-release reference, keeping the comparison target fixed. Local verification and continuous integration share the same OpenAPI diff tool, giving each change one classification in both places. Problem Details error codes stay stable across compatible versions, letting consumer error handling survive routine releases.
 
 ## Standards
 

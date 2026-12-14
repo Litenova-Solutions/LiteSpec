@@ -47,9 +47,9 @@ The Standard group holds the `core`, `packs`, `quality`, `workspace`, and `ext` 
 - [Data Lifecycle](core/lifecycle.md): retention, deletion, archival, and restore behavior for records with a lifetime duty.
 - [Localization](core/locale.md): locales, catalogs, and formatting for a product that ships in more than one locale.
 - [User Interface Information Architecture](core/ui-ia.md): the sitemap, the route decomposition table, the screen budgets, navigation, and the audience-scoped detail levels.
-- [User Interface Page Types](core/ui-page-types.md): the page type definitions, their regions and limits, the screen slots that fill them, and custom page types with their reason.
+- [User Interface Page Types](core/ui-page-types.md): the `archetype` values a screen record takes, and the screen contracts `litespec sync` writes from them.
 - [User Interface Content Rules](core/ui-content.md): task-critical facts on the page, each fact once, help beside its subject, one locale, one color per series, and consistent copy casing.
-- [User Interface Verification](core/ui-verification.md): the four-stage workflow, the golden page type screens, the browser sensors, and the visual critic.
+- [User Interface Verification](core/ui-verification.md): the three-tier verification pyramid, from instant static gates to a browser sweep and a deterministic filmstrip with end-to-end journeys.
 - [Agent Operating Protocol](core/agent.md): how agents select context, write below decided Intent, raise questions, and report completion.
 - [Authoring Standard](core/authoring.md): page styles, provision contracts, identifiers, and prose style; what `litespec-maintain validate` checks.
 - [Record Language](core/language.md): the grammar for everything a project writes: field names, values, record names, finding codes, and tool names.
@@ -109,7 +109,7 @@ The Reference group holds the `analyzers`, `reference`, `tools`, and `maintain` 
 - [Model Builder](tools/model.md): checks the project model, formats record files, renders generated regions, answers record queries, and reports module edges.
 - [Scaffold](tools/scaffold.md): writes the normal per-use-case code files for one use case record, and never overwrites an existing file.
 - [Sync](tools/sync.md): writes the pure data the records determine, from the `sync` targets and the frontend clients of the consumer declaration.
-- [Serve](tools/serve.md): keeps the project model warm and answers the four MCP tools an agent calls.
+- [Serve](tools/serve.md): keeps the project model warm and answers the five MCP tools an agent calls, including `litespec_plan_waves` for parallel slices.
 - [Agent Sync](tools/agent-sync.md): writes the thin root agent context, the path-scoped rule files and the hook settings.
 - [Hook](tools/hook.md): runs the agent harness hooks for one edit or the stop.
 - [Plan Waves](tools/plan-waves.md): lists conflict-free parallel slices with their exclusive paths from the module graph.
@@ -148,7 +148,7 @@ The Roslyn analyzers report LiteSpec rule breaks as compiler errors on .NET code
 - [Glossary](reference/glossary.md): the one term for each LiteSpec concept.
 - [Provisions](reference/provisions.md): every provision ID resolved to its heading, page, and mark.
 - [Finding Codes](reference/finding-codes.md): every finding code the tools emit, with its level, layer, trace, meaning, and fix.
-- [Audit Obligations](reference/audit-obligations.md): the external obligations the audit extension satisfies.
+- [Audit Obligations](reference/audit-obligations.md): the external obligations the Core audit trail satisfies.
 - [Decision Records](reference/decision-records.md): where a decision record lives, what it holds, and how it ends.
 - [Project File](reference/project-file.md): every field of `.litespec/project.yaml` and what reads it.
 - [Release Manifest](reference/manifest.md): every field of `litespec.manifest.yaml` and how to add a stack or extension.
@@ -190,7 +190,7 @@ Tutorials take you to a first working result; how-to guides solve one stated pro
 - [Write a Flow](guide/write-a-flow.md): write one actor's path toward one goal or one problem, from its start through its steps, blockers and branches.
 - [Write a Research Record](guide/write-a-research-record.md): write one question's findings, each tied to its source and marked as stated or inferred.
 - [Write Code for a Use Case](guide/write-code-for-a-use-case.md): where each element goes, the mark it carries, and what checks it.
-- [Build an Audit Trail](guide/audit-trail.md): the audit extension on the .NET LiteBus pipeline, step by step.
+- [Build an Audit Trail](guide/audit-trail.md): the Core audit trail on the .NET LiteBus pipeline, step by step.
 - [Agent Hooks and MCP](guide/agent-hooks-and-mcp.md): run `rules` on each file after it is edited, and check the change set before the agent stops.
 - [Add a Stack or an Extension](guide/add-a-stack-or-extension.md): add a stack folder or an extension page to the release manifest.
 

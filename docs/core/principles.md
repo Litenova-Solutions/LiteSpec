@@ -42,7 +42,7 @@ The effect graph holds no cycle except through domain events with a stated end c
 
 LiteSpec openly favors modules, aggregates, domain events, use cases, reactions, and jobs over other mechanisms. Those other mechanisms live in extensions, and each extension states how its mechanism composes with the core fields. A project that needs one selects the extension that holds it.
 
-Claimwick runs its nightly erasure as a job, and a project that needs durable dispatch selects the outbox extension. Favored mechanisms cover the core only, and block no selected extension.
+Claimwick runs its nightly erasure as a job, and a project that needs durable dispatch uses the core outbox capability. Favored mechanisms cover the core only, and block no selected extension.
 
 ### One Source for Each Fact
 

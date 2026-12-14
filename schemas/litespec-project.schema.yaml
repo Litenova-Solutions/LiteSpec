@@ -590,6 +590,43 @@ properties:
         description: Optional shell command run from the consumer root to render the cast-seeded visual filmstrip during full verification.
         type: string
         minLength: 1
+      ui:
+        description: How full verification renders the web UI. A project without UI verification omits the block.
+        type: object
+        additionalProperties: false
+        properties:
+          states:
+            description: The viewer states the UI sweep renders, such as anonymous or authenticated.
+            type: array
+            uniqueItems: true
+            items:
+              type: string
+              enum:
+              - anonymous
+              - authenticated
+              - no-workspace
+          storageState:
+            description: The Playwright storage state file holding one signed-in session, where the sweep needs one.
+            type: string
+            minLength: 1
+          widths:
+            description: The viewport widths in CSS pixels the UI sweep renders.
+            type: array
+            items:
+              type: integer
+          schemes:
+            description: The color schemes the UI sweep renders.
+            type: array
+            uniqueItems: true
+            items:
+              type: string
+              enum:
+              - light
+              - dark
+          routes:
+            description: The routes file the UI sweep visits, one route path per line.
+            type: string
+            minLength: 1
       signIn:
         description: The requests that sign one cast person in, run in order with one cookie jar per person. {person} is the cast person id without its person/ prefix.
         type: array

@@ -24,13 +24,13 @@ LiteSpec derives each sitemap and jobs table from flows, use cases, and work cad
 
 A browser entry point declares `detailLevels` in order with `detailLevelStorage`, and navigation with at most 3 groups and 10 items visible at the default level and at most 1 group added by higher levels, with 4 groups allowed in the schema. A screen reached above the default level stays a full screen record with a direct deep link. Claimwick employees see their daily and periodic work first, while a finance auditor opens the audit group at the finance level by link. Library patrons see borrowing first, while a cataloguer opens specialist tools the same way.
 
-A route file holds at most 350 lines. Page type mechanics follow `decision/0133-page-types-and-screen-slots`: the page type definitions state the modes, the section counts, and the surfaces each type holds, so a cohesive workbench does not split into artificial sub-routes. The app shell may offer a global command palette on `Ctrl+K` or `Cmd+K` for navigation, live record search, and primary actions without adding commands to a screen.
+Page type mechanics follow `decision/0133-page-types-and-screen-slots`: the page type definitions state the modes, the section counts, and the surfaces each type holds, so a cohesive workbench does not split into artificial sub-routes. The app shell may offer a global command palette on `Ctrl+K` or `Cmd+K` for navigation, live record search, and primary actions without adding commands to a screen.
 
 An overview or report screen joins bounded summary queries from their owning modules in parallel. Claimwick's HomePage joins spending's monthly-summary query with payouts' pending-count query, and its spending report joins the same owner queries for a chosen period. Neither route pages through every historical expense list in the browser. The rule holds in a single-user app with no organization and in a client-only app with no hosted sign-in: each still has jobs, occasional specialist work, and bounded overviews, so each gains the same structure without a new domain rule.
 
 ## Consequences
 
-`litespec model check` reports `screen-command-limit` at level G for a screen or mode above the command limit and `route-line-limit` at level S for a route file above the line limit. The mode model bounds each branch without counting the branches together, and the line count pushes oversized routes back into isolated parts or facets in their own bounded area.
+`litespec model check` reports `screen-command-limit` at level G for a screen or mode above the command limit. The mode model bounds each branch without counting the branches together.
 
 The optional Stage 1.5 visual mockup gate sits between sitemap approval and golden calibration. A team may approve one offline interactive HTML reference covering palette, typography, radii, light and dark modes, and key page type layouts, then promote its CSS variables into `packages/ui/src/tokens.json` before calibrating the five live golden screens. The tokens keep the mockup and the rendered screens on one visual contract.
 

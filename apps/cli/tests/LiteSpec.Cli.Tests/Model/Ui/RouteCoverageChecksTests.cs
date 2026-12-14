@@ -117,6 +117,49 @@ public sealed class RouteCoverageChecksTests
         Assert.Contains("failing run", finding.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A route-suite.json whose runs[] entries passed covers every screen, by screen id and by route.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "route-suite.json runs entries cover every non-waived screen")]
+    public void RunsCoveringAllScreensPass()
+    {
+        using var root = CreateConsumerWithScreens();
+        WriteFile(root.Path, ".litespec/proof/checks/route-suite.json", """
+            {
+              "passed": true,
+              "runs": [
+                { "screen": "screen/library-app.loan-list", "route": "/loans", "passed": true },
+                { "route": "/loans/loan-101", "passed": true }
+              ]
+            }
+            """);
+
+        var report = UiValidator.Validate(root.Path);
+
+        Assert.DoesNotContain(report.Problems, problem => problem.Code == "ui-route-suite-missing");
+    }
+
+    /// <summary>A failed runs[] entry covers nothing, so its screen stays uncovered.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "a failed route-suite run does not cover its screen")]
+    public void FailedRunDoesNotCover()
+    {
+        using var root = CreateConsumerWithScreens();
+        WriteFile(root.Path, ".litespec/proof/checks/route-suite.json", """
+            {
+              "passed": true,
+              "runs": [
+                { "screen": "screen/library-app.loan-list", "route": "/loans", "passed": true },
+                { "screen": "screen/library-app.loan-detail", "route": "/loans/loan-101", "passed": false }
+              ]
+            }
+            """);
+
+        var report = UiValidator.Validate(root.Path);
+
+        var finding = Assert.Single(report.Problems, problem => problem.Code == "ui-route-suite-missing");
+        Assert.Equal("screen/library-app.loan-detail", finding.Subject);
+    }
+
     /// <summary>Creates a temporary consumer with a Svelte frontend and two screen records.</summary>
     /// <returns>The temporary consumer folder.</returns>
     static TempFolder CreateConsumerWithScreens()

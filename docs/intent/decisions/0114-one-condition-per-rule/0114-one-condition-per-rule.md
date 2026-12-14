@@ -22,7 +22,7 @@ LiteSpec compared 3 options. The table sets each against what it gains and what 
 
 The required provision `litespec/core/domain-model#state-one-condition-per-rule` asks for one condition per rule: the first sentence states it, and any further sentence only narrows its scope, its unit, or an exception without a refusal of its own. A case with its own refusal, derived value, dates, or scenario is a rule of its own. Review reads each sentence after the first.
 
-The advisory provision `litespec/core/domain-model#keep-each-rule-statement-short` keeps a statement within 600 characters. The model check reports `rule-statement-wide` at level A past that length, which never blocks. The advisory provision `litespec/core/domain-model#cite-varying-values-from-rule-tables` asks a rule to cite the rule table holding a rate, threshold, or deadline rather than write the value into its statement.
+The advisory provision `litespec/core/domain-model#keep-each-rule-statement-short` keeps a statement within 600 characters. The model check reports `rule-statement-wide` at level R past that length, which never blocks. The advisory provision `litespec/core/domain-model#cite-varying-values-from-rule-tables` asks a rule to cite the rule table holding a rate, threshold, or deadline rather than write the value into its statement.
 
 ## Consequences
 

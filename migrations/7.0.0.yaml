@@ -1,4 +1,3 @@
-# yaml-language-server: $schema=./schemas/litespec-migration.schema.yaml
 version: 7.0.0
 summary: LiteSpec 7.0.0 reshapes the record model around explicit records held by checks.
   Field names read in the context of their record type, one concept keeps one name,
@@ -258,7 +257,6 @@ findingCodes:
   - screen-basis-missing
   - archetype-width-drift
   added:
-  - sync-drift
   - read-model-erasure-missing
   - read-model-unused
   - read-model-key-invalid
@@ -268,7 +266,6 @@ findingCodes:
   - outbox-decision-drift
   - compensation-target-invalid
   - compensation-trigger-invalid
-  - event-field-uncarried
   - audit-missing
   - tenant-reason-missing
   - refusal-catalog-drift
@@ -277,7 +274,6 @@ findingCodes:
   - frontend-permission-unknown
   - openapi-contract-drift
   - screen-command-limit
-  - route-line-limit
   - mcp-tool-unmounted
   - probe-failed
   - probe-unreachable
@@ -309,8 +305,8 @@ packChanges:
 - The Blazor and React stacks are removed; select the dotnet or svelte stack.
 - Every module holds Domain, Application, Ports, Infrastructure and WebApi at its top; the slice layout and the layer-projects extension are removed.
 - The knowledge-area record type is now rulebook with id rulebook/<name>, and reference-data is now rule-table with id rule-table/<rulebook>.<table>; the behavior folder knowledge/ is now rulebooks/ and the typed folder reference-data/ is now rule-tables/.
-- Each aggregate holds its root file, its repository interface, and States/, Entities/, Values/, Snapshots/, Policies/, Events/, Exceptions/ and UseCases/{UseCase}/ folders under its Domain/ folder; Parts/ and Facts/ are removed, and an aggregate of 10 or fewer files may omit UseCases/.
-- An Application use case folder may hold Models/ and Definitions/ subfolders, and a Contracts/ or WebApi/ use case folder may hold a Models/ subfolder; their namespaces end in .Models and .Definitions.
+- Each aggregate holds its root file, its repository interface, and States/, Entities/, Values/, Events/, Exceptions/ and UseCases/{UseCase}/ folders under its Domain/ folder; Parts/, Facts/, Snapshots/ and Policies/ are not allowed under a Domain/ aggregate, and an aggregate of 10 or fewer files may omit UseCases/ and any empty grouping folder.
+- An Application use case folder holds the message, result and handler, with complex sub-types in Inputs/ and Outputs/ subfolders (namespaces ending in .Inputs and .Outputs) and pipeline definition classes in an optional Definitions/ subfolder (namespaces ending in .Definitions); a Contracts/ use case folder holds Inputs/ and Outputs/ subfolders when it holds their parts, and a WebApi/ use case folder holds Requests/ and Responses/ subfolders when it holds their parts.
 - Non-HTTP agent and MCP tool adapters live in Mcp/{Aggregate}/{UseCase}/ beside WebApi/ in a module, with shared plumbing in Platform/Mcp/.
 - Rulebooks replace Knowledge and CountryPacks: universal structural primitives stay in Kernel, rules edited while the product runs live on the owning aggregate root, tables read by one module live in Modules/<Owner>/Domain/Rulebooks/, and compiled rules read by two or more modules live in src/Rulebooks/ with variant sets, wired in Platform/Rulebooks/ and Hosts/.
 - Typed idempotency definitions cover keyed and exempt commands: IdempotencyDeclaration.Exempt carries the rationale, and no definition implements the raw message definition interface for idempotency.

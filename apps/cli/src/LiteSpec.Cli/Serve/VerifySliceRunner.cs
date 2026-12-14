@@ -230,6 +230,7 @@ static partial class ServeTools
 
         return string.Equals(parent, "Application", StringComparison.OrdinalIgnoreCase)
             || string.Equals(parent, "WebApi", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(parent, "Module", StringComparison.OrdinalIgnoreCase)
             || string.Equals(parent, "use-cases", StringComparison.OrdinalIgnoreCase);
     }
 

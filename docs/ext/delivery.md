@@ -24,7 +24,7 @@ You select `delivery` when any of the following holds:
 
 The baseline keeps the boundary-selected checks, contract regeneration, and the release record. This extension adds the production regime around them, and replaces no baseline provision. Its schema, rollback, and secret rules cite the baseline provisions that own those obligations instead of restating them.
 
-Selecting `delivery` switches on two record types: `setting` and `runbook`. Resource bounds are setting records, and the rollback procedure is a runbook record.
+A project that selects `delivery` documents operational configuration and recovery in `setting` and `runbook` records. Resource bounds are setting records, and the rollback procedure is a runbook record.
 
 ### Release Gates and Evidence
 
@@ -34,7 +34,7 @@ Before the first production release, the team keeps a readiness record with date
 
 ### Supply Chain and Promotion
 
-The supply-chain gate runs in CI on every pull request. The build writes its inventory from the frozen lockfile beside the artifact under the release version, OSV-Scanner matches dependencies against OSV.dev advisories, and Gitleaks scans for leaked secrets, with each unhandled high-severity advisory covered by a waiver.
+For a project that selects `delivery`, the supply-chain gate runs in CI on every pull request. The build writes its inventory from the frozen lockfile beside the artifact under the release version, OSV-Scanner matches dependencies against OSV.dev advisories, and Gitleaks scans for leaked secrets, with each unhandled high-severity advisory covered by a waiver.
 
 Each change publishes a book preview linked from the pull request, pairing the intent diff with the rendered page. CI builds one immutable artifact and promotes that same artifact through staging and production, so staging tests the bytes production ships. The default branch takes only reviewed pull requests with the jobs-table entries for the project size and a clean merge state. A direct push or bypassed check leaves a record stating actor, reason, and admitted change, either as a recovery decision or a dated operations-log entry. Consumer CI uses the job names and responsibilities from the jobs table, keeping release and branch-protection references pointed at jobs that exist.
 

@@ -14,11 +14,11 @@ Each row of the jobs table is one CI job, and each job gates the pull request: w
 | Job | Checks | Selected by | Command | Small | Large |
 |:---|:---|:---|:---|:---|:---|
 | build | Solution and frontends compile. | Any source change. | `dotnet build <solution>` and `pnpm build` per frontend. | Runs. | Runs. |
-| test-backend | Architecture, integration, and acceptance suites pass. | Backend or contract change. | `dotnet test <solution>`. | Architecture and integration only. | Runs all suites. |
+| test-backend | Domain, integration, plumbing, and HTTP contract suites pass. | Backend or contract change. | `dotnet test <solution>`. | Runs the tiers the project keeps. | Runs all tiers. |
 | test-frontend | Lint, type-check, and route suite pass. | Frontend change. | `pnpm lint`, `pnpm type-check`, and the route suite. | Runs. | Runs. |
 | measure | Each measured check the change names passes. | Backend, frontend, or measured-requirement change. | k6 thresholds, Lighthouse CI assert, and the ZAP baseline; results feed the model. | Runs. | Runs. |
 | model | Model check and each check reading the in-memory model. | Record, code, or test change. | `litespec model check --record-proof`. | Runs. | Runs. |
-| docs | Page contract, configuration, prose. | Documentation change. | `litespec model check`. | Runs. | Runs. |
+| docs | Page contract, configuration, prose. | Every pull request. | `litespec model check`. | Runs. | Runs. |
 | contract | Published document and clients unchanged. | API or contract change. | Regenerate, then `git diff --exit-code`. | Runs. | Runs. |
 
 Projects that select the [Delivery extension](../ext/delivery.md) add its mutation, supply-chain, and release jobs, selected and promoted the same way.
@@ -37,7 +37,7 @@ Availability and latency objectives show verified from production only; a projec
 | Frontend performance and weight | Lighthouse CI assert on largest contentful paint, cumulative layout shift, total blocking time, and resource weight | Assert results under `TestResults/`. |
 | Accessibility | axe in the route suite | The route suite report with zero violations. |
 | Availability and latency objectives | OpenTelemetry signals | Production dashboards linked in the book, with OpenSLO files where the Delivery extension applies. |
-| Security | An ASVS 5.0 level with the ZAP baseline, free static analysis, OSV-Scanner, and Gitleaks | ZAP results under `TestResults/` with scan reports showing no unaccepted finding. |
+| Security | An ASVS 5.0 level with the ZAP baseline, free static analysis, OSV-Scanner over the locked dependency set, and Gitleaks over tracked content | ZAP results under `TestResults/` with scan reports showing no unaccepted finding. |
 
 The [Security](security.md) page states the ASVS target and the security scans, the [Operations](operations.md) page states the availability objectives and dashboards, and the route suite runs the geometry sensors.
 
@@ -79,7 +79,7 @@ The committed OpenAPI document and the API types mirror the source: regeneration
 
 **Statement:** The measure job MUST run the check each measured requirement names for its kind.
 
-**Rationale:** Each kind of measure has one tool, and the measured-checks table maps them: k6 for API latency and errors, Lighthouse CI assert for frontend performance and weight, axe in the route suite for accessibility, OpenTelemetry signals for availability and latency objectives, and an ASVS 5.0 level with the ZAP baseline, free static analysis, OSV-Scanner, and Gitleaks for security. The tools write their result files under `TestResults/`, the builder reads them the way it reads test runs, and the check reports each measured requirement with no check or no passing run.
+**Rationale:** Each kind of measure has one tool, and the measured-checks table maps them: k6 for API latency and errors, Lighthouse CI assert for frontend performance and weight, axe in the route suite for accessibility, OpenTelemetry signals for availability and latency objectives, and an ASVS 5.0 level with the ZAP baseline, free static analysis, OSV-Scanner matching the locked dependencies against OSV.dev advisories, and Gitleaks scanning tracked content for leaked secrets, for security. The tools write their result files under `TestResults/`, the builder reads them the way it reads test runs, and the check reports each measured requirement with no check or no passing run.
 
 **Checked by:** `litespec model check` reports `requirement-measure-missing` for a measured requirement with no check or no passing run.
 

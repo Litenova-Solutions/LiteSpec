@@ -31,7 +31,7 @@ A submit on the record invalidates the list key, so the list shows the new state
 
 ### How the Slice Is Proved
 
-Static gates run first with strict types, model checks, contract drift checks, dead export reports, and the three lint rules, so broken identifiers and boundaries fail before a browser opens. A structural sweep then loads key routes with seeded data and a frozen clock, checking for page errors, failed requests, serious accessibility violations, and six invariants covering headings, overflow, nested cards, leaked raw text, locale, and overlay dismissal.
+Static gates run first with strict types, model checks, contract drift checks, dead export reports, and the thirteen lint rules, so broken identifiers and boundaries fail before a browser opens. A structural sweep then loads key routes with seeded data and a frozen clock, checking for page errors, failed requests, serious accessibility violations, the seven DOM invariants covering headings, overflow, nested cards, leaked raw text, locale, overlay dismissal, and unintended inner vertical scrollbar, and the eleven route-health codes.
 
 A filmstrip renders changed routes for rapid human review while flow journeys drive complete tasks such as submitting an expense and updating settings, so people judge the look and the suite proves the work.
 

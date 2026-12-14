@@ -160,7 +160,7 @@ LiteSpec is not the right answer everywhere. The points below favor another appr
 LiteSpec acts as the product standard, and the others work inside it.
 
 - With AGENTS.md. A short `AGENTS.md` block points agents at the selection index and raw pages: instruction files carry the pointer, and LiteSpec carries the rules. [Work with Agents](working-with-agents.md) shows the block.
-- With BDD. The manifest pins Reqnroll and LightBDD, and the [testing page](../packs/dotnet/testing.md) states how executable acceptance tests prove LiteSpec scenarios.
+- With BDD. The manifest pins LightBDD, which stays an optional style beside plain xUnit tests, and the [testing page](../packs/dotnet/testing.md) states how executable acceptance tests prove LiteSpec scenarios.
 - With ADRs, arc42, and C4. Your team can keep ADRs as its decision log and cite them from LiteSpec decision records, and draw arc42 or C4 views to present the architecture LiteSpec states. One side records for humans, and the other checks for machines.
 - With a per-feature workflow. Your team can shape a change with Spec Kit, OpenSpec, Kiro, BMAD, or the Tessl tile, then carry the result into LiteSpec use-case and result records. The workflow handles one change, and LiteSpec holds the product around it.
 

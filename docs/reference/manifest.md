@@ -66,9 +66,9 @@ What the field drives:
 | Shape | Backend stacks | Backend pages |
 |:---|:---|:---|
 | `server` | `1` | none |
-| `client-only` | `0` | `docs/core/backend-architecture.md`, `docs/core/backend-domain.md`, `docs/core/backend-application.md` |
+| `client-only` | `0` | `docs/core/backend-architecture.md`, `docs/core/backend-domain.md`, `docs/core/backend-application.md`, `docs/core/backend-persistence.md`, `docs/core/outbox.md`, `docs/core/testing.md` |
 
-Each entry holds `backendStacks` with the optional `backendPages` list. The `server` shape names exactly one backend stack. The `client-only` shape carries no backend stack and still applies the three backend pages in the table, since a client-only product keeps a domain model.
+Each entry holds `backendStacks` with the optional `backendPages` list. The `server` shape names exactly one backend stack. The `client-only` shape carries no backend stack and still applies the six backend pages in the table, since a client-only product keeps a domain model.
 
 What the field drives:
 
@@ -80,7 +80,7 @@ What the field drives:
 
 | Extension | Path | Scope | Switches on |
 |:---|:---|:---|:---|
-| `delivery` | `docs/ext/delivery.md` | `project` | `setting`, `runbook` |
+| `delivery` | `docs/ext/delivery.md` | `project` | none |
 | `ai-mcp` | `docs/ext/ai-mcp.md` | `project` | none |
 | `compat` | `docs/ext/compat.md` | `project` | none |
 | `realtime` | `docs/ext/realtime.md` | `local` | none |
@@ -88,7 +88,7 @@ What the field drives:
 | `public-surfaces` | `docs/packs/svelte/ext/public-surfaces.md` | `project` | none |
 | `check-in` | `docs/packs/svelte/ext/check-in.md` | `project` | none |
 
-Each entry holds `path` with the optional `activationScope`, `applicableKinds`, and `switchesOn`. The path is the extension page: `docs/ext/<id>.md` for `delivery`, `ai-mcp`, `compat`, `realtime`, and `plans`, and `docs/packs/svelte/ext/<id>.md` for `public-surfaces` and `check-in`, with the file name as the extension id. The scope is `project` for a selection covering the whole project, or `local` for one covering the named records. The kinds name the record types a local extension applies to, such as `use-case` and `flow` for `realtime`. `switchesOn` names the record types a selection turns on, such as `setting` and `runbook` for `delivery`. The [extensions index](../ext/README.md) lists each extension with its activation criterion.
+Each entry holds `path` with the optional `activationScope`, `applicableKinds`, and `switchesOn`. The path is the extension page: `docs/ext/<id>.md` for `delivery`, `ai-mcp`, `compat`, `realtime`, and `plans`, and `docs/packs/svelte/ext/<id>.md` for `public-surfaces` and `check-in`, with the file name as the extension id. The scope is `project` for a selection covering the whole project, or `local` for one covering the named records. The kinds name the record types a local extension applies to, such as `use-case` and `flow` for `realtime`. `switchesOn` names the record types a selection turns on. No shipped extension lists one: the `setting` and `runbook` record types belong to the base record schema, so the `delivery` extension switches on none. The [extensions index](../ext/README.md) lists each extension with its activation criterion.
 
 What the field drives:
 
@@ -115,49 +115,56 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | nuget | `EFCore.NamingConventions` | `10.x` |
 | nuget | `FsCheck` | `3.x` |
 | nuget | `LightBDD.XUnit3` | `3.x` |
-| nuget | `LiteBus.Analyzers` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Auditing` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Auditing.Abstractions` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Auditing.Storage.Marten` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Auditing.Storage.Sqlite` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Commands` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Commands.Abstractions` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Commands.Recurring` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Commands.Recurring.Storage.EntityFrameworkCore` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Commands.Recurring.Storage.Sqlite` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Commands.Storage.EntityFrameworkCore` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Commands.Storage.Sqlite` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Events` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Events.Abstractions` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Extensions.AspNetCore` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Extensions.Microsoft.DependencyInjection` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Inbox` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Inbox.Abstractions` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Inbox.Dispatch.InProcess` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Inbox.Storage.Sqlite` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Messaging` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Messaging.Abstractions` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Outbox` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Outbox.Abstractions` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Outbox.Dispatch.Amqp` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Outbox.Dispatch.InProcess` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Outbox.Dispatch.Kafka` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Outbox.Extensions.OpenTelemetry` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Outbox.Storage.EntityFrameworkCore` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Outbox.Storage.Marten` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Outbox.Storage.PostgreSql` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Outbox.Storage.Sqlite` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Queries` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Queries.Abstractions` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Saga` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Saga.Abstractions` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Saga.Storage.EntityFrameworkCore` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Saga.Storage.Sqlite` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Storage.EntityFrameworkCore` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Storage.PostgreSql` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Storage.Sqlite` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Testing.DurableMessaging` | `8.0.0-preview.19` |
-| nuget | `LiteBus.Testing.Mediation` | `8.0.0-preview.19` |
+| nuget | `LiteBus.Analyzers` | `8.x` |
+| nuget | `LiteBus.Auditing` | `8.x` |
+| nuget | `LiteBus.Auditing.Abstractions` | `8.x` |
+| nuget | `LiteBus.Auditing.Storage.Marten` | `8.x` |
+| nuget | `LiteBus.Auditing.Storage.Sqlite` | `8.x` |
+| nuget | `LiteBus.Commands` | `8.x` |
+| nuget | `LiteBus.Commands.Abstractions` | `8.x` |
+| nuget | `LiteBus.Commands.Recurring` | `8.x` |
+| nuget | `LiteBus.Commands.Recurring.Storage.EntityFrameworkCore` | `8.x` |
+| nuget | `LiteBus.Commands.Recurring.Storage.Sqlite` | `8.x` |
+| nuget | `LiteBus.Commands.Storage.EntityFrameworkCore` | `8.x` |
+| nuget | `LiteBus.Commands.Storage.Marten` | `8.x` |
+| nuget | `LiteBus.Commands.Storage.Sqlite` | `8.x` |
+| nuget | `LiteBus.Events` | `8.x` |
+| nuget | `LiteBus.Events.Abstractions` | `8.x` |
+| nuget | `LiteBus.Extensions.AspNetCore` | `8.x` |
+| nuget | `LiteBus.Extensions.Microsoft.DependencyInjection` | `8.x` |
+| nuget | `LiteBus.Inbox` | `8.x` |
+| nuget | `LiteBus.Inbox.Abstractions` | `8.x` |
+| nuget | `LiteBus.Inbox.Dispatch.InProcess` | `8.x` |
+| nuget | `LiteBus.Inbox.Storage.Sqlite` | `8.x` |
+| nuget | `LiteBus.Messaging` | `8.x` |
+| nuget | `LiteBus.Messaging.Abstractions` | `8.x` |
+| nuget | `LiteBus.Outbox` | `8.x` |
+| nuget | `LiteBus.Outbox.Abstractions` | `8.x` |
+| nuget | `LiteBus.Outbox.Dispatch.Amqp` | `8.x` |
+| nuget | `LiteBus.Outbox.Dispatch.InProcess` | `8.x` |
+| nuget | `LiteBus.Outbox.Dispatch.Kafka` | `8.x` |
+| nuget | `LiteBus.Outbox.Extensions.OpenTelemetry` | `8.x` |
+| nuget | `LiteBus.Outbox.Storage.EntityFrameworkCore` | `8.x` |
+| nuget | `LiteBus.Outbox.Storage.Marten` | `8.x` |
+| nuget | `LiteBus.Outbox.Storage.PostgreSql` | `8.x` |
+| nuget | `LiteBus.Outbox.Storage.Sqlite` | `8.x` |
+| nuget | `LiteBus.Projections` | `8.x` |
+| nuget | `LiteBus.Projections.Storage.EntityFrameworkCore` | `8.x` |
+| nuget | `LiteBus.Queries` | `8.x` |
+| nuget | `LiteBus.Queries.Abstractions` | `8.x` |
+| nuget | `LiteBus.Runtime` | `8.x` |
+| nuget | `LiteBus.Runtime.Extensions.Microsoft.Hosting` | `8.x` |
+| nuget | `LiteBus.Saga` | `8.x` |
+| nuget | `LiteBus.Saga.Abstractions` | `8.x` |
+| nuget | `LiteBus.Saga.OutboxIntegration` | `8.x` |
+| nuget | `LiteBus.Saga.Storage.EntityFrameworkCore` | `8.x` |
+| nuget | `LiteBus.Saga.Storage.Sqlite` | `8.x` |
+| nuget | `LiteBus.Storage.EntityFrameworkCore` | `8.x` |
+| nuget | `LiteBus.Storage.EntityFrameworkCore.Sqlite` | `8.x` |
+| nuget | `LiteBus.Storage.PostgreSql` | `8.x` |
+| nuget | `LiteBus.Storage.Sqlite` | `8.x` |
+| nuget | `LiteBus.Testing.DurableMessaging` | `8.x` |
+| nuget | `LiteBus.Testing.Mediation` | `8.x` |
 | nuget | `LiteSpec.Analyzers` | `7.0.0` |
 | nuget | `Marten` | `9.x` |
 | nuget | `Microsoft.AspNetCore.Authentication.JwtBearer` | `11.x` |
@@ -179,10 +186,10 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | nuget | `Microsoft.Extensions.Http.Resilience` | `11.x` |
 | nuget | `Microsoft.Extensions.Logging.Abstractions` | `11.x` |
 | nuget | `Microsoft.Extensions.ServiceDiscovery` | `11.x` |
-| nuget | `Microsoft.NET.Test.Sdk` | `18.x` |
 | nuget | `Microsoft.OpenApi` | `2.x` |
 | nuget | `Microsoft.Testing.Extensions.CodeCoverage` | `18.x` |
 | nuget | `Microsoft.Testing.Extensions.TrxReport` | `2.x` |
+| nuget | `ModelContextProtocol.AspNetCore` | `1.x` |
 | nuget | `NSubstitute` | `6.x` |
 | nuget | `Npgsql` | `10.x` |
 | nuget | `Npgsql.EntityFrameworkCore.PostgreSQL` | `11.x` |
@@ -195,9 +202,7 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | nuget | `Testcontainers.PostgreSql` | `4.x` |
 | nuget | `WireMock.Net` | `2.x` |
 | nuget | `YamlDotNet` | `18.x` |
-| nuget | `xunit.runner.visualstudio` | `4.x` |
 | nuget | `xunit.v3` | `4.x` |
-| nuget | `xunit.v3.mtp-v2` | `3.x` |
 | npm | `@astrojs/svelte` | `9.x` |
 | npm | `@axe-core/playwright` | `4.x` |
 | npm | `@eslint/js` | `10.x` |
@@ -234,6 +239,7 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | npm | `date-fns` | `4.x` |
 | npm | `eslint` | `10.x` |
 | npm | `eslint-plugin-svelte` | `3.x` |
+| npm | `fast-check` | `4.x` |
 | npm | `globals` | `17.x` |
 | npm | `jsdom` | `30.x` |
 | npm | `jsqr` | `1.x` |
@@ -245,6 +251,7 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | npm | `svelte-check` | `4.x` |
 | npm | `svelte-eslint-parser` | `1.x` |
 | npm | `svelte-i18n` | `4.x` |
+| npm | `svelte-sonner` | `1.x` |
 | npm | `tailwind-merge` | `3.x` |
 | npm | `tailwind-variants` | `4.x` |
 | npm | `tailwindcss` | `4.x` |
@@ -261,7 +268,7 @@ What the pins drive:
 
 - Resolution: every SDK, framework, and package version resolves from the manifest. `litespec/core/principles#locate-package-versions-in-the-manifest` points to the pins over prose, examples, and agent memory.
 - UI validation: `litespec model check` reads the pinned npm packages and the registry below when it checks each frontend boundary.
-- Floor: the outbox, auditing and problem details provisions need the LiteBus packages pinned at `8.0.0-preview.19`.
+- Floor: the outbox, auditing and problem details provisions need the LiteBus packages pinned at `8.x`.
 
 ### UI Baselines
 

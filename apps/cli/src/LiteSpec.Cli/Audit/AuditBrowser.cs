@@ -13,8 +13,20 @@ static class AuditBrowser
     /// <summary>Gets or sets the runner for one browser run: the options, routes, script and output folder to the run, or null to run the installed browser. Tests set it to a canned run.</summary>
     internal static Func<AuditOptions, IReadOnlyList<AuditRoute>, string, string, Task<Run?>>? Runner { get; set; }
 
-    /// <summary>The viewport height for every audited width.</summary>
+    /// <summary>The viewport height for audited widths above phone width.</summary>
     const int ViewportHeight = 900;
+
+    /// <summary>The viewport height for a phone width: the standard mobile height.</summary>
+    const int PhoneViewportHeight = 844;
+
+    /// <summary>The widest phone width, in pixels.</summary>
+    const int PhoneWidthMax = 480;
+
+    /// <summary>The viewport height for one audited width: 844 at phone widths, 900 above them.</summary>
+    /// <param name="width">The viewport width.</param>
+    /// <returns>The viewport height.</returns>
+    internal static int ViewportHeightForWidth(int width) =>
+        width <= PhoneWidthMax ? PhoneViewportHeight : ViewportHeight;
 
     /// <summary>Maximum number of dialog triggers exercised per page during the interactive overlay check.</summary>
     const int MaxOverlayTriggersPerPage = 5;
@@ -277,7 +289,7 @@ static class AuditBrowser
                 await cdp.SendAsync("Runtime.enable", null, sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
                 await cdp.SendAsync(
                     "Emulation.setDeviceMetricsOverride",
-                    new JsonObject { ["width"] = width, ["height"] = ViewportHeight, ["deviceScaleFactor"] = 1, ["mobile"] = width < 600 },
+                    new JsonObject { ["width"] = width, ["height"] = ViewportHeightForWidth(width), ["deviceScaleFactor"] = 1, ["mobile"] = width < 600 },
                     sessionId,
                     CommandTimeout,
                     CancellationToken.None).ConfigureAwait(false);
@@ -628,22 +640,107 @@ static class AuditBrowser
 
         for (var node = current; node is not null; node = node.Parent)
         {
-            var minified = Path.Combine(node.FullName, "node_modules", "axe-core", "axe.min.js");
+            var candidates = new List<string>();
 
-            if (File.Exists(minified))
+            void AddAxe(string folder)
             {
-                return minified;
+                candidates.Add(Path.Combine(folder, "axe.min.js"));
+                candidates.Add(Path.Combine(folder, "axe.js"));
             }
 
-            var plain = Path.Combine(node.FullName, "node_modules", "axe-core", "axe.js");
+            AddAxe(Path.Combine(node.FullName, "node_modules", "axe-core"));
+            AddAxe(Path.Combine(node.FullName, "node_modules", "@axe-core", "playwright", "node_modules", "axe-core"));
 
-            if (File.Exists(plain))
+            var playwrightFolder = Path.Combine(node.FullName, "node_modules", "@axe-core", "playwright");
+            var resolved = ResolvedLinkTarget(playwrightFolder);
+
+            if (resolved is not null)
             {
-                return plain;
+                AddAxe(Path.Combine(resolved, "node_modules", "axe-core"));
+                AddAxe(Path.Combine(resolved, "..", "..", "axe-core"));
+            }
+
+            var pnpmStore = Path.Combine(node.FullName, "node_modules", ".pnpm");
+
+            try
+            {
+                if (Directory.Exists(pnpmStore))
+                {
+                    foreach (var storeFolder in Directory.EnumerateDirectories(pnpmStore, "axe-core@*").OrderBy(folder => folder, StringComparer.Ordinal))
+                    {
+                        AddAxe(Path.Combine(storeFolder, "node_modules", "axe-core"));
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // An unreadable store folder holds no readable axe-core copy.
+            }
+
+            foreach (var candidate in candidates)
+            {
+                var full = Path.GetFullPath(candidate);
+
+                if (File.Exists(full))
+                {
+                    return full;
+                }
             }
         }
 
         return null;
+    }
+
+    /// <summary>The final target a folder link points to, resolving a link in any path component, or null when no component is a link or the path cannot be read.</summary>
+    /// <param name="folder">The folder to resolve.</param>
+    /// <returns>The resolved folder path, or null.</returns>
+    static string? ResolvedLinkTarget(string folder)
+    {
+        try
+        {
+            var current = Path.GetFullPath(folder);
+            var foundLink = false;
+
+            for (var iteration = 0; iteration < 40; iteration++)
+            {
+                var root = Path.GetPathRoot(current) ?? string.Empty;
+                var parts = current[root.Length..].Split(
+                    [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                    StringSplitOptions.RemoveEmptyEntries);
+                var prefix = root;
+                var substituted = false;
+
+                for (var index = 0; index < parts.Length; index++)
+                {
+                    prefix = Path.Combine(prefix, parts[index]);
+
+                    if (new DirectoryInfo(prefix).LinkTarget is not { } linkTarget)
+                    {
+                        continue;
+                    }
+
+                    foundLink = true;
+                    var target = Path.IsPathFullyQualified(linkTarget)
+                        ? linkTarget
+                        : Path.Combine(Path.GetDirectoryName(prefix) ?? root, linkTarget);
+                    var rest = parts[(index + 1)..];
+                    current = Path.GetFullPath(rest.Length == 0 ? target : Path.Combine([target, .. rest]));
+                    substituted = true;
+                    break;
+                }
+
+                if (!substituted)
+                {
+                    return foundLink ? current : null;
+                }
+            }
+
+            return foundLink ? current : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The axe-core script text, or a failure naming the package to install when the consumer has none.</summary>

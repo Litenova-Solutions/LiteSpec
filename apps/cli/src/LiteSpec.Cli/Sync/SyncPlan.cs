@@ -454,18 +454,32 @@ static partial class SyncPlan
                     listFacts.Filters,
                     identity,
                     RowOpensOf(model, leadsTo, identity),
-                    listFacts.DefaultLimit);
+                    listFacts.DefaultLimit,
+                    listFacts.Inputs);
             }
 
             var recordOffers = screen.Ids(RecordFields.Offers).Distinct(StringComparer.Ordinal).ToList();
             var commands = CommandsOf(model, recordOffers, route);
-            var read = archetype is DetailArchetype or WorkbenchArchetype ? DetailOf(model, offers, route) : null;
+            var read = archetype is DetailArchetype or WorkbenchArchetype ? DetailOf(model, recordOffers, route) : null;
             var form = archetype is FormArchetype or WizardArchetype ? commands.FirstOrDefault() : null;
+            var forms = archetype is FormArchetype or WizardArchetype ? commands : null;
             var settings = archetype == SettingsArchetype ? new ScreenContractsRenderer.ScreenSettings(commands) : null;
-            var report = archetype == ReportArchetype ? ReportOf(model, offers, commands) : null;
-            var workbench = archetype == WorkbenchArchetype && read is not null
-                ? new ScreenContractsRenderer.ScreenWorkbench(read, commands)
-                : null;
+            var reports = archetype == ReportArchetype ? ReportsOf(model, recordOffers, commands) : null;
+            var report = reports?.FirstOrDefault();
+            ScreenContractsRenderer.ScreenWorkbench? workbench = null;
+
+            if (archetype == WorkbenchArchetype)
+            {
+                var modes = ModesOf(screen);
+
+                if (commands.Count > 0 || read is not null || modes.Count > 0)
+                {
+                    workbench = new ScreenContractsRenderer.ScreenWorkbench(
+                        read,
+                        commands,
+                        modes.Count > 0 ? modes : null);
+                }
+            }
 
             contracts.Add(new ScreenContractsRenderer.ScreenContract(
                 screen.Id,
@@ -482,7 +496,9 @@ static partial class SyncPlan
                 form,
                 settings,
                 report,
-                workbench));
+                workbench,
+                forms,
+                reports));
         }
 
         return contracts;
@@ -510,32 +526,34 @@ static partial class SyncPlan
     private const string WorkbenchArchetype = "workbench";
 
     /// <summary>
-    ///     The detail facts of a detail screen. The route names one parameter, which names the record; the read query
-    ///     is the first offered query that is not paged and takes a caller identity; the facts are its scalar output
-    ///     fields in record order, with object and list fields left out. Null when the route names no single
+    ///     The detail facts of a detail screen. The read query is the first offered query in record order whose
+    ///     caller input matches a route parameter and whose output holds at least one scalar fact and neither a
+    ///     list nor a file; the matched parameter names the record as the identity, and the facts are its scalar
+    ///     output fields in record order, with object and list fields left out. Null when the route names no
     ///     parameter or no offered query reads one record.
     /// </summary>
     /// <param name="model">The built project model holding the use case records.</param>
-    /// <param name="offers">The offered use-case ids in identifier order.</param>
+    /// <param name="recordOffers">The offered use-case ids in record order.</param>
     /// <param name="route">The screen route.</param>
     /// <returns>The detail facts, or null.</returns>
-    private static ScreenContractsRenderer.ScreenDetail? DetailOf(ProjectModel model, IReadOnlyList<string> offers, string route)
+    private static ScreenContractsRenderer.ScreenDetail? DetailOf(ProjectModel model, IReadOnlyList<string> recordOffers, string route)
     {
         var parameters = ScreenContractsRenderer.RouteParameters(route);
 
-        if (parameters.Count != 1)
+        if (parameters.Count == 0)
         {
             return null;
         }
 
-        foreach (var offered in offers)
+        foreach (var offered in recordOffers)
         {
-            if (!model.ById.TryGetValue(offered, out var query) || !ReadsOneRecord(query))
+            if (!model.ById.TryGetValue(offered, out var query) || !IsQuery(query) || ListItemsOf(query) is not null)
             {
                 continue;
             }
 
             var facts = new List<ScreenContractsRenderer.ScreenFact>();
+            var hasFile = false;
 
             if (query.Raw.TryGetProperty(RecordFields.Outputs, out var outputs)
                 && outputs.TryGetProperty(RecordFields.Include, out var include)
@@ -546,6 +564,12 @@ static partial class SyncPlan
                     foreach (var field in ObjectsIn(group.Value, RecordFields.Fields))
                     {
                         var type = JsonString(field, RecordFields.Type) ?? "";
+
+                        if (type == "file")
+                        {
+                            hasFile = true;
+                            continue;
+                        }
 
                         if (type is "object" or "list")
                         {
@@ -559,10 +583,59 @@ static partial class SyncPlan
                 }
             }
 
-            return new ScreenContractsRenderer.ScreenDetail(offered, parameters[0], facts);
+            if (hasFile || facts.Count == 0)
+            {
+                continue;
+            }
+
+            var callerInputs = ObjectsIn(query.Raw, RecordFields.Inputs)
+                .Where(input => JsonString(input, RecordFields.Origin) == "caller")
+                .ToList();
+            string? identity = null;
+
+            foreach (var parameter in parameters)
+            {
+                if (callerInputs.Any(input => MatchesParameter(input, parameter)))
+                {
+                    identity = parameter;
+                    break;
+                }
+            }
+
+            if (identity is null)
+            {
+                continue;
+            }
+
+            return new ScreenContractsRenderer.ScreenDetail(offered, identity, facts);
         }
 
         return null;
+    }
+
+    /// <summary>
+    ///     Whether one caller input matches one route parameter: by exact name, or because the parameter names the
+    ///     aggregate the input identifies, either as the aggregate's own name or with the Id suffix its route
+    ///     parameter carries.
+    /// </summary>
+    /// <param name="input">The caller input record node.</param>
+    /// <param name="parameter">The route parameter name.</param>
+    /// <returns>True when the input reads its value from that parameter.</returns>
+    private static bool MatchesParameter(JsonElement input, string parameter)
+    {
+        if (JsonString(input, RecordFields.Name) == parameter)
+        {
+            return true;
+        }
+
+        if (JsonString(input, RecordFields.Identifies) is not { } identifies)
+        {
+            return false;
+        }
+
+        var aggregate = identifies.Split('/')[^1].Split('.')[^1];
+
+        return aggregate.Length > 0 && (parameter == aggregate || parameter == RouteParameterOf(identifies));
     }
 
     /// <summary>
@@ -588,14 +661,16 @@ static partial class SyncPlan
         record.Type == RecordTypes.UseCase && record.Field(RecordFields.Kind) == "query";
 
     /// <summary>
-    ///     Whether a query reads one record: an unpaged query that takes a caller identifier. The detail read and the
-    ///     report exclusion both use this one rule, so a query counts as a read in one place only.
+    ///     Whether a query reads one record: an unpaged query that takes a caller identifier and returns no list.
+    ///     A query that returns a list reads many records, so it never counts here even when it takes a caller
+    ///     scope identifier. The report exclusion uses this one rule, so a query counts as a read in one place only.
     /// </summary>
     /// <param name="query">The use-case record.</param>
     /// <returns>True when the query reads one record by identity.</returns>
     private static bool ReadsOneRecord(Record query) =>
         IsQuery(query)
         && IsUnpaged(query)
+        && ListItemsOf(query) is null
         && ObjectsIn(query.Raw, RecordFields.Inputs).Any(input => JsonString(input, RecordFields.Origin) == "caller"
             && JsonString(input, RecordFields.Type) == RecordFields.Id);
 
@@ -674,20 +749,22 @@ static partial class SyncPlan
     }
 
     /// <summary>
-    ///     The report of a report screen: the first offered query that is not a read of one record and that either
-    ///     pages its result or returns a list, its caller inputs as parameters, the columns of its list output, and
-    ///     the offered commands as exports. Null when no offered query qualifies.
+    ///     Every report of a report screen, in record order: each offered query that is not a read of one record
+    ///     and that either pages its result or returns a list, with its caller inputs as parameters, the columns
+    ///     of its list output, and the offered commands as exports. Empty when no offered query qualifies.
     /// </summary>
     /// <param name="model">The built project model holding the use case records.</param>
-    /// <param name="offers">The offered use-case ids in identifier order.</param>
+    /// <param name="recordOffers">The offered use-case ids in record order.</param>
     /// <param name="commands">The offered commands in record order.</param>
-    /// <returns>The report, or null.</returns>
-    private static ScreenContractsRenderer.ScreenReport? ReportOf(
+    /// <returns>The qualifying reports in record order.</returns>
+    private static List<ScreenContractsRenderer.ScreenReport> ReportsOf(
         ProjectModel model,
-        IReadOnlyList<string> offers,
+        IReadOnlyList<string> recordOffers,
         IReadOnlyList<ScreenContractsRenderer.ScreenCommand> commands)
     {
-        foreach (var offered in offers)
+        var reports = new List<ScreenContractsRenderer.ScreenReport>();
+
+        foreach (var offered in recordOffers)
         {
             if (!model.ById.TryGetValue(offered, out var query) || !IsQuery(query) || ReadsOneRecord(query))
             {
@@ -709,15 +786,27 @@ static partial class SyncPlan
                 ? ColumnsOf(rows, StatesOfReads(model, query))
                 : new List<ScreenContractsRenderer.ScreenColumn>();
 
-            return new ScreenContractsRenderer.ScreenReport(
+            reports.Add(new ScreenContractsRenderer.ScreenReport(
                 offered,
                 parameters,
                 columns,
-                commands.Select(command => command.Command).ToList());
+                commands.Select(command => command.Command).ToList()));
         }
 
-        return null;
+        return reports;
     }
+
+    /// <summary>The decision branches a screen declares in its modes field, in record order, each with its name, label and offered use cases.</summary>
+    /// <param name="screen">The screen record whose modes are read.</param>
+    /// <returns>The declared modes; empty when the screen declares none.</returns>
+    private static List<ScreenContractsRenderer.ScreenMode> ModesOf(Record screen) =>
+        ObjectsIn(screen.Raw, RecordFields.Modes)
+            .Select(mode => new ScreenContractsRenderer.ScreenMode(
+                JsonString(mode, RecordFields.Name) ?? "",
+                JsonString(mode, "label") ?? "",
+                JsonStrings(mode, RecordFields.Offers)))
+            .Where(mode => mode.Name.Length > 0)
+            .ToList();
 
     /// <summary>The route parameters of the created-resource route a command answers with, or none.</summary>
     /// <param name="command">The command use-case record.</param>
@@ -766,11 +855,13 @@ static partial class SyncPlan
     /// <summary>The list facts a list screen reads from its first offered list query.</summary>
     /// <param name="Columns">The columns in output order, each with the kind its record type gives.</param>
     /// <param name="Filters">The choice inputs the caller sets, in record order.</param>
+    /// <param name="Inputs">All caller inputs of the query as form fields, in record order.</param>
     /// <param name="Identity">The row identity field, or null when the rows name none.</param>
     /// <param name="DefaultLimit">The default page size, or null when the query is not paged.</param>
     private sealed record ListFacts(
         IReadOnlyList<ScreenContractsRenderer.ScreenColumn> Columns,
         IReadOnlyList<ScreenContractsRenderer.ScreenFilter> Filters,
+        IReadOnlyList<ScreenContractsRenderer.ScreenFormField> Inputs,
         string? Identity,
         int? DefaultLimit);
 
@@ -798,6 +889,7 @@ static partial class SyncPlan
             return new ListFacts(
                 ColumnsOf(items, StatesOfReads(model, query)),
                 FiltersOf(query),
+                InputsOf(query),
                 IdentityOf(items, fields),
                 PageSizeOf(query));
         }
@@ -861,9 +953,18 @@ static partial class SyncPlan
                 JsonStrings(input, RecordFields.Choices)))
             .ToList();
 
+    /// <summary>All caller inputs of a query as form fields, in record order.</summary>
+    /// <param name="query">The query use-case record.</param>
+    /// <returns>One form field per caller input.</returns>
+    private static List<ScreenContractsRenderer.ScreenFormField> InputsOf(Record query) =>
+        ObjectsIn(query.Raw, RecordFields.Inputs)
+            .Where(input => JsonString(input, RecordFields.Origin) == "caller")
+            .Select(input => FormFieldOf(input, ""))
+            .ToList();
+
     /// <summary>
-    ///     The row identity: the id field the rows list as unique, else the first id field that names the aggregate
-    ///     it identifies. Null when the rows carry no such field.
+    ///     The row identity: the field of any type the rows list as unique, else the first id field that names the
+    ///     aggregate it identifies. Null when the rows carry no such field.
     /// </summary>
     /// <param name="items">The row item node of the list output.</param>
     /// <param name="fields">The row fields in output order.</param>
@@ -871,11 +972,11 @@ static partial class SyncPlan
     private static string? IdentityOf(JsonElement items, IReadOnlyList<JsonElement> fields)
     {
         var unique = JsonStrings(items, RecordFields.Unique);
-        var ids = fields.Where(field => JsonString(field, RecordFields.Type) == RecordFields.Id).ToList();
 
-        return ids.Select(field => JsonString(field, RecordFields.Name))
-                .FirstOrDefault(name => name is not null && unique.Contains(name))
-            ?? ids.Where(field => field.TryGetProperty(RecordFields.Identifies, out _))
+        return fields.Select(field => JsonString(field, RecordFields.Name))
+                .FirstOrDefault(name => name is { Length: > 0 } && unique.Contains(name))
+            ?? fields.Where(field => JsonString(field, RecordFields.Type) == RecordFields.Id
+                    && field.TryGetProperty(RecordFields.Identifies, out _))
                 .Select(field => JsonString(field, RecordFields.Name))
                 .FirstOrDefault(name => name is { Length: > 0 });
     }

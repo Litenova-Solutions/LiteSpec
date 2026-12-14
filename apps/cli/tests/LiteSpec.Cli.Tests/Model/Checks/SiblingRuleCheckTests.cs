@@ -23,7 +23,7 @@ public sealed class SiblingRuleCheckTests
         var finding = Assert.Single(Checker.Check(model).Findings, found => found.Code == "rule-sibling-uncited");
         Assert.Equal("Command 'use-case/spending.refuse-expense' writes 'aggregate/spending.expense' without citing invariant 'rule/expense.reimbursed-once', which 2 of 3 commands writing 'aggregate/spending.expense' cite.", finding.Message);
         Assert.Equal("use-case/spending.refuse-expense", finding.Subject);
-        Assert.Equal("G", finding.Tier);
+        Assert.Equal("R", finding.Tier);
     }
 
     /// <summary>Commands Citing The Invariant Pass.</summary>

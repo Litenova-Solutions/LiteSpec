@@ -630,7 +630,7 @@ The `responsibilities` state the acts the product holds the actor to. The `knowl
 
 **Example:** A library phrase naming its first lending partners, used across goals and problems, takes a glossary term stating who those partners are, or the records stop using the phrase.
 
-**Checked by:** `litespec model check` reports `term-missing` for a capitalized phrase of two to four words named in three or more product records that no glossary term defines; research, constraints and decisions quote outside sources by their own names and are not read, and a phrase holding an acronym, a month, a currency code, a cast name or a sentence opener is no term. A phrase built from the words of a reaction title is not read, because a reaction title is assembled from its trigger and use case names.
+**Checked by:** `litespec model check` reports `term-missing` (level R) for a capitalized phrase of two to four words named in three or more product records that no glossary term defines; research, constraints and decisions quote outside sources by their own names and are not read, and a phrase holding an acronym, a month, a currency code, a cast name or a sentence opener is no term. A phrase built from the words of a reaction title is not read, because a reaction title is assembled from its trigger and use case names.
 
 ### Answer Every Constraint
 
@@ -902,15 +902,15 @@ A flow names the requirements it shows in its steps `carries`, but it fulfills n
 
 **Applies to:** artifact: record:flow
 
-**Statement:** A flow MUST lead one actor toward the record it exists for through ordered steps, naming exactly one reason, one goal in `serves` or one problem or constraint in `answers`, and stating each path off that order in the `branches` of the step it leaves.
+**Statement:** A flow MUST lead one actor toward the record it exists for through ordered steps, naming exactly one reason, one goal in `serves`, one problem in `solves`, or one constraint in `basedOn`, and stating each path off that order in the `branches` of the step it leaves.
 
-**Rationale:** A flow with several actors or several reasons is several flows tangled together: no reader tells where one task ends and the next starts. One actor means a step names another actor only at a handoff; one reason means a flow with several reasons splits into several flows. Both reason fields hold a list of exactly one identifier, because the field grammar gives each name one shape.
+**Rationale:** A flow with several actors or several reasons is several flows tangled together: no reader tells where one task ends and the next starts. One actor means a step names another actor only at a handoff; one reason means a flow with several reasons splits into several flows. Each reason field holds a list of exactly one identifier, because the field grammar gives each name one shape.
 
 The order shows how the steps join toward the reason, so a step fitting nowhere is visible. Each step names in `carries` the requirements it carries, and the use cases, reactions, and jobs serving each step point up with `serves`. Each step holds the paths leaving it in its own `branches`, each stating its condition and where the path continues or ends. Settled by [decision/0005-flows-serve-a-goal](decision/0005-flows-serve-a-goal), [decision/0048-state-the-start-and-branches-of-each-flow](decision/0048-state-the-start-and-branches-of-each-flow), [decision/0066-name-the-record-a-flow-exists-for](decision/0066-name-the-record-a-flow-exists-for), and [decision/0111-name-flow-steps-and-keep-branches-on-them](decision/0111-name-flow-steps-and-keep-branches-on-them).
 
 **Example:** Claimwick held a 21-step flow with five actors, from filing an expense to closing the month. Split by reason, it is four flows: file an expense; approve an expense; reimburse the employee; close the month.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a flow record file missing its `actor`, `summary`, `startedWhen`, `finishedWhen`, or `steps`, for a flow with neither `serves` nor `answers`, and for a flow with both.
+**Checked by:** `litespec model check` reports `record-invalid` for a flow record file missing its `actor`, `summary`, `startedWhen`, `finishedWhen`, or `steps`, for a flow with none of `serves`, `solves`, or `basedOn`, and for a flow with more than one of them.
 
 ### Summarize Every Flow Before Its Steps
 

@@ -20,8 +20,11 @@ public static partial class ServeCommand
     public const string Usage = """
         Usage:
           litespec serve [--root <consumer>]
-          litespec serve call <tool-name> [--root <consumer>] [--args <json>]
+          litespec serve call <tool-name> [--root <consumer>] [--args <json>] [--verbose]
           litespec serve --help
+
+          --verbose (serve call only) prints a note to standard error when no warm
+          session answers and the call runs against a one-shot local model.
 
         Exit codes: 0 the session or tool call succeeded, 1 the tool call reported an error, 2 usage error or an unreadable consumer or carried release.
         """;
@@ -31,10 +34,15 @@ public static partial class ServeCommand
     /// <returns>The exit code: 0 on success, 1 on tool error, 2 on usage error or unreadable input.</returns>
     public static int Run(string[] args)
     {
-        if (args.Length == 0 || args is ["--help"] or ["-h"] or ["help"])
+        if (args is ["--help"] or ["-h"] or ["help"])
         {
             CliHost.Out.WriteLine(Usage);
-            return args.Length == 0 ? 2 : 0;
+            return 0;
+        }
+
+        if (args.Length == 0)
+        {
+            return CommandFailure.UsageError("Serve needs --root or a subcommand: start the session with --root, or call one tool with 'serve call <tool-name>'.", Usage, json: false);
         }
 
         if (args[0] == "call")
@@ -183,6 +191,10 @@ public static partial class ServeCommand
 
             return Compact(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id.DeepClone(), ["result"] = result });
         }
+        catch (InvalidParamsException exception)
+        {
+            return Compact(Error(id, -32602, exception.Message));
+        }
         catch (InvalidOperationException exception) when (exception.Message.StartsWith("Unknown tool ", StringComparison.Ordinal))
         {
             return Compact(Error(id, -32601, exception.Message));
@@ -225,9 +237,9 @@ public static partial class ServeCommand
                 var name = args is not null ? JsonValues.AsString(args["name"]) : null;
                 var callArgs = args?["arguments"] as JsonObject;
 
-                if (name is null)
+                if (string.IsNullOrWhiteSpace(name))
                 {
-                    throw new InvalidOperationException("tools/call needs a string name.");
+                    throw new InvalidParamsException("tools/call needs a non-empty string name.");
                 }
 
                 return ServeTools.Call(state, name, callArgs)
@@ -255,6 +267,11 @@ public static partial class ServeCommand
     /// <param name="message">The message to write.</param>
     /// <returns>The message as compact JSON with no line breaks.</returns>
     private static string Compact(JsonNode message) => message.ToJsonString();
+
+    /// <summary>Carries a request whose parameters are invalid, answered with JSON-RPC error code -32602.</summary>
+    sealed class InvalidParamsException(string message) : Exception(message)
+    {
+    }
 
     /// <summary>Runs the <c>litespec serve call</c> subcommand when linked.</summary>
     /// <param name="args">The arguments after <c>call</c>.</param>

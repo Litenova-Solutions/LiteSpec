@@ -84,6 +84,14 @@ public sealed class ParameterBudgetAnalyzer : LayerAnalyzer
             return;
         }
 
+        // A private constructor only rehydrates an aggregate or entity from stored state,
+        // so it is not a construction surface the budget governs.
+        if (method.MethodKind == MethodKind.Constructor &&
+            method.DeclaredAccessibility == Accessibility.Private)
+        {
+            return;
+        }
+
         if (method.MethodKind == MethodKind.Constructor && IsDependencyConstructor(method, cancellationToken))
         {
             return;
@@ -139,7 +147,7 @@ public sealed class ParameterBudgetAnalyzer : LayerAnalyzer
     private static string DisplayName(IMethodSymbol method) =>
         method.MethodKind == MethodKind.Constructor ? method.ContainingType.Name : method.Name;
 
-    /// <summary>Counts the business parameters: framework-injected parameters never count, and DI services count only outside endpoint and middleware methods.</summary>
+    /// <summary>Counts the business parameters: framework-injected parameters and an extension method this receiver never count, and DI services count only outside endpoint and middleware methods.</summary>
     /// <param name="method">The method under inspection.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
     /// <param name="cancellationToken">The cancellation token type supplied for the check, or null when the compilation does not provide it.</param>
@@ -148,8 +156,15 @@ public sealed class ParameterBudgetAnalyzer : LayerAnalyzer
     {
         var count = 0;
         var hosted = IsEndpointHandler(method, scope) || IsMiddlewareInvoke(method);
-        foreach (var parameter in method.Parameters)
+        for (var index = 0; index < method.Parameters.Length; index++)
         {
+            // The this receiver is the value the method extends, not an argument it takes.
+            if (index == 0 && method.IsExtensionMethod)
+            {
+                continue;
+            }
+
+            var parameter = method.Parameters[index];
             if (IsCancellationToken(parameter.Type, cancellationToken) || IsFrameworkParameter(parameter.Type))
             {
                 continue;

@@ -144,7 +144,7 @@ public sealed class FindingCodesTests
     [InlineData("job-unimplemented", "S")]
     [InlineData("atomicity-drift", "G")]
     [InlineData("atomicity-invalid", "G")]
-    [InlineData("rule-sibling-uncited", "G")]
+    [InlineData("rule-sibling-uncited", "R")]
     [InlineData("exercises-uncited", "G")]
     [InlineData("refusal-next-step-unknown", "G")]
     [InlineData("guard-module-foreign", "G")]
@@ -157,6 +157,19 @@ public sealed class FindingCodesTests
     [InlineData("enforcement-job-unreached", "G")]
     [InlineData("scenario-result-unknown", "G")]
     public void NewBehaviorCodesHaveTiers(string code, string tier)
+    {
+        Assert.Equal(tier, FindingCodes.Of(code).Level);
+    }
+
+    /// <summary>Each heuristic prose or naming finding code reports at review level, so it never blocks the check.</summary>
+    /// <param name="code">The finding code under test.</param>
+    /// <param name="tier">The tier the code must carry.</param>
+    /// <proves>litespec/core/model#mark-every-check-with-its-level</proves>
+    [Theory]
+    [InlineData("term-missing", "R")]
+    [InlineData("rule-sibling-uncited", "R")]
+    [InlineData("rule-name-invalid", "R")]
+    public void HeuristicCodesHaveReviewTiers(string code, string tier)
     {
         Assert.Equal(tier, FindingCodes.Of(code).Level);
     }

@@ -21,6 +21,21 @@ describe("no-unpaired-overflow-x", () => {
           languageOptions: svelte,
         },
         {
+          code: `<div class={cn("overflow-x-auto overflow-y-hidden")}><slot /></div>`,
+          filename: "src/lib/components/blocks/data-table.svelte",
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="overflow-x-auto overflow-y-hidden"><table><caption>Expenses</caption></table></div>`,
+          filename: "src/lib/components/blocks/data-table.svelte",
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class="overflow-x-scroll overflow-y-hidden"><slot /></div>`,
+          filename: "src/lib/components/blocks/scroll-region.svelte",
+          languageOptions: svelte,
+        },
+        {
           code: `<div class="overflow-y-auto"><slot /></div>`,
           filename: "src/lib/components/blocks/nav-list.svelte",
           languageOptions: svelte,
@@ -74,6 +89,30 @@ describe("no-unpaired-overflow-x", () => {
         },
         {
           code: `<div class={"overflow-x-auto"}><slot /></div>`,
+          filename: "src/lib/components/blocks/scroll-region.svelte",
+          languageOptions: svelte,
+          errors: [
+            { messageId: "unpairedOverflowX", data: { token: "overflow-x-auto", tag: "div" } },
+          ],
+        },
+        {
+          code: `<div class="overflow-x-auto" role="region" tabindex="-1"><slot /></div>`,
+          filename: "src/lib/components/blocks/scroll-region.svelte",
+          languageOptions: svelte,
+          errors: [
+            { messageId: "unpairedOverflowX", data: { token: "overflow-x-auto", tag: "div" } },
+          ],
+        },
+        {
+          code: `<div class="overflow-x-auto" role="region" tabindex={-1}><slot /></div>`,
+          filename: "src/lib/components/blocks/scroll-region.svelte",
+          languageOptions: svelte,
+          errors: [
+            { messageId: "unpairedOverflowX", data: { token: "overflow-x-auto", tag: "div" } },
+          ],
+        },
+        {
+          code: `<div class={cn("overflow-x-auto")}><slot /></div>`,
           filename: "src/lib/components/blocks/scroll-region.svelte",
           languageOptions: svelte,
           errors: [

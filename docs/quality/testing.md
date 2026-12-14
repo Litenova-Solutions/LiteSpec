@@ -3,7 +3,7 @@
 **Stack:** any
 **Concern:** tests
 
-Each stack proves its Behavior records the same way: each scenario through the public boundary, each rule through its scenarios, with expected values from the scenario Then. These are the cross-stack Proof rules, with the one mock rule and the mutation gate. Each stack testing page states how that stack runs them. The page applies to a project that claims the `proof` layer; a project that claims `proof` as `own` keeps its own test practice.
+Each stack proves its Behavior records the same way: each scenario through its narrowest fitting boundary tier, each rule through its scenarios, with expected values from the scenario Then. These are the cross-stack Proof rules, with the one mock rule and the mutation gate. Each stack testing page states how that stack runs them. The page applies to a project that claims the `proof` layer; a project that claims `proof` as `own` keeps its own test practice.
 
 ## Concepts
 
@@ -11,9 +11,9 @@ Each stack proves its Behavior records the same way: each scenario through the p
 
 A scenario states one behavior the product shows. It is written in `given`, `when`, `then`: the situation, the action, and the expected ending. A result names one way a use case ends: success, or a refusal carrying a stable code.
 
-A test proves a scenario in three parts: it carries a proves mark naming the scenario, it calls the use case through the public boundary, and it asserts the result the scenario names. A scenario points at a derived generic result where one fits. A library scenario for borrowing a book carries its proves mark, drives the borrow use case through its message, and asserts the loan it names.
+A test proves a scenario in three parts: it carries a proves mark naming the scenario, it drives the use case at the boundary its tier names, and it asserts the result the scenario names. A scenario points at a derived generic result where one fits.
 
-A reaction or job scenario gets proved the same way: the test fires the trigger and asserts what the effects declare, the use case result, the sent notification, or the outside call. A frontend test proves a scenario the same way: it carries the proves mark, drives the scenario through the boundary it calls, and asserts the result the scenario names.
+The builder confirms the claim from the test body at that tier: a Domain unit test confirms a domain rule or refusal from explicit inputs alone, a one-hop integration test confirms a reaction or job from its trigger and its asserted effect, an HTTP contract test confirms the response through the real host, and a browser test confirms a screen scenario when its navigation reaches the route offering the use case and its assertion matches the refusal code or the result text the scenario names.
 
 A rule claim confirms only through a scenario the same test proves. The model builder confirms each claim from the test body, and the latest test run marks it passing or failing. Test runs match results to tests by fully qualified name, so a renamed test matches nothing.
 
@@ -21,7 +21,7 @@ A test takes its expected values only from the Then of the scenario it proves. E
 
 ### Protected Proofs
 
-Proofs stay protected from casual edits: an agent that changes code leaves each proving test unchanged unless its scenario changed in the same change. A scenario with no proving test is recorded as a gap waiver with its reason, exit, closing records, and expiry date. The size a project declares decides which test projects prove the records: a large backend holds the architecture, integration, and acceptance projects its backend testing page names, while a small backend holds the first two.
+Proofs stay protected from casual edits: an agent that changes code leaves each proving test unchanged unless its scenario changed in the same change. A scenario with no proving test is recorded as a gap waiver with its reason, exit, closing records, and expiry date. Project size decides how much scenario coverage the project owes: at large, each use case carries at least one scenario, and at either size each recorded scenario carries a passing proof at the narrowest fitting tier, from Domain inputs for a rule or refusal to a played browser journey for a screen. LightBDD-style acceptance classes stay optional at both sizes, and each stack testing page names the test projects its tiers run in.
 
 Line and branch numbers serve as review input, with no value treated as sufficient. Mutation results on changed lines form the gate instead, as the convention below states.
 
@@ -33,13 +33,13 @@ Line and branch numbers serve as review input, with no value treated as sufficie
 
 **Strength:** required
 
-**Statement:** Each scenario MUST be proved by a test carrying its proves mark, calling its use case through the public boundary, and asserting the result the scenario names.
+**Statement:** Each scenario MUST be proved by a test carrying its proves mark, driving its use case at the narrowest fitting boundary tier, and asserting the result the scenario names.
 
-**Rationale:** A scenario states one behavior the product shows, and the proves mark is the test claim that it shows it. A test that drives the use case through its steps, its message, or its endpoint exercises the public boundary, while a test that constructs a handler, an aggregate, or a repository reaches past it and proves nothing. The assertion names the result: the success fields for a success, the refusal code inside an assertion for a refusal. A reaction or job scenario gets proved the same way: its test fires the trigger and asserts what the effects declare, the use case result, the sent notification, or the outside call.
+**Rationale:** A scenario states one behavior the product shows, and the proves mark is the test claim that it shows it. The tier decides what driving the use case means: explicit inputs for a domain rule or refusal, the mediator message against the real database for a command or query, the trigger plus one outbox drain for a reaction or job, the endpoint through the real host for an HTTP contract, and the offered route for a screen. A test reaching past its tier boundary proves nothing at any tier. The assertion names the result: the success fields for a success, the refusal code for a refusal.
 
-**Example:** An acceptance test for submitting an expense carries the mark for `scenario/submit-expense.submitting-with-a-receipt-succeeds`, drives the submit-expense steps, and asserts the submitted expense. An integration test for the same scenario builds the submit-expense message, sends it through the host, and asserts the same result. In both, the mark names the scenario, the call crosses the public boundary, and the model builder confirms the claim from the test body.
+**Example:** A Domain test for submitting an expense without a receipt carries the mark for `scenario/submit-expense.submitting-without-a-receipt-is-refused` and asserts `spending.receipt-missing` from explicit inputs alone. An integration test for submitting with a receipt builds the submit-expense message, sends it through the mediator against the real database, drains the outbox, and asserts the submitted expense. A browser test for the same scenario opens the submit route and asserts the refusal the scenario names. In each case the mark names the scenario, and the model builder confirms the claim from the test body at its tier.
 
-**Reviewed for:** Does every scenario have a proving test with its mark, boundary call, and passing run? Look at the book beside the test bodies.
+**Reviewed for:** Does every scenario have a proving test with its mark, a call at its fitting tier, and a passing run? Look at the book beside the test bodies.
 
 ### Use One Mock Rule for Every Stack
 

@@ -611,9 +611,9 @@ Work over many records runs as a job that selects the records and sends one comm
           ExportPosts/                    query, handler, definitions, result
       Reactions/
         OnPostReported/
-          ArchiveStalePostOnPostReportedHandler   a reaction that runs the archive use case
+          ArchiveStalePostOnPostReportedEventHandler   a reaction that runs the archive use case
         OnPostPublished/
-          NotifySubscribersOnPostPublishedHandler   a reaction that only sends the new-post notification
+          NotifySubscribersOnPostPublishedEventHandler   a reaction that only sends the new-post notification
       Jobs/
         ArchiveStalePosts/
           ArchiveStalePostsJob.cs            the job that runs the archive use case once per stale post

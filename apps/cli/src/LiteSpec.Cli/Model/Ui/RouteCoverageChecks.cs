@@ -392,7 +392,85 @@ sealed class RouteCoverageChecks
             }
         }
 
+        // Playwright suites write one run per visited route instead of a routes
+        // list. A run that failed visited nothing the screen can claim, so it
+        // adds no coverage and the screen stays uncovered.
+        if (obj["runs"] is JsonArray runArray)
+        {
+            foreach (var entry in runArray)
+            {
+                if (entry is JsonValue runValue && runValue.TryGetValue<string>(out var runText) && runText.Length > 0)
+                {
+                    if (runText.StartsWith("screen/", StringComparison.Ordinal))
+                    {
+                        screens.Add(runText);
+                    }
+                    else
+                    {
+                        routes.Add(NormalizeRoute(runText));
+                    }
+                }
+                else if (entry is JsonObject run)
+                {
+                    if (IsFailedRun(run))
+                    {
+                        continue;
+                    }
+
+                    var path = StringOf(run, "route") ?? StringOf(run, "path") ?? StringOf(run, "url");
+
+                    if (path is { Length: > 0 })
+                    {
+                        if (path.StartsWith("screen/", StringComparison.Ordinal))
+                        {
+                            screens.Add(path);
+                        }
+                        else
+                        {
+                            routes.Add(NormalizeRoute(path));
+                        }
+                    }
+
+                    var screen = StringOf(run, "screen")
+                        ?? StringOf(run, "subject")
+                        ?? StringOf(run, "screenId")
+                        ?? StringOf(run, "id");
+
+                    if (screen is { Length: > 0 } && screen.StartsWith("screen/", StringComparison.Ordinal))
+                    {
+                        screens.Add(screen);
+                    }
+                }
+            }
+        }
+
         return (routes, screens);
+    }
+
+    /// <summary>Whether one <c>runs[]</c> entry records a failed visit.</summary>
+    /// <param name="run">The run entry.</param>
+    /// <returns>True when <c>passed</c> is false or the status names a failure.</returns>
+    static bool IsFailedRun(JsonObject run)
+    {
+        if (run["passed"] is JsonValue passedValue)
+        {
+            if (passedValue.TryGetValue<bool>(out var passed))
+            {
+                return !passed;
+            }
+
+            if (passedValue.TryGetValue<string>(out var passedText)
+                && string.Equals(passedText, "false", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        var status = StringOf(run, "status") ?? StringOf(run, "result");
+        return status is not null
+            && (string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(status, "fail", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(status, "error", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Reads an optional non-empty string property from a JSON object.</summary>

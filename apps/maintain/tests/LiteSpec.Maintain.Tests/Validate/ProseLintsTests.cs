@@ -213,4 +213,45 @@ public sealed partial class StandardsValidatorTests
             StandardsFixture.RebuildIndex(root);
         },
         []);
+
+    /// <summary>The agent protocol file is a prose target.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "the agent protocol file is a prose target")]
+    public void AgentsFileIsProseTarget() => Assert.True(ProseLints.IsProseTarget("AGENTS.md"));
+
+    /// <summary>A banned phrase in the agent protocol file fails.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a banned phrase in the agent protocol file fails")]
+    public void AgentsFileBannedPhraseFails()
+    {
+        using var temp = Cli.Temp("standards");
+        StandardsFixture.Base(temp.Path);
+        StandardsFixture.Write(temp.Path, "AGENTS.md", "# Agent Protocol\n\nThis page moves one topic seamlessly.\n");
+        var result = StandardsValidator.Validate(temp.Path);
+        Assert.Contains(result.Diagnostics, item => item.Relative == "AGENTS.md" && item.Code == MaintainerDiagnostics.Codes.ProseBannedPhrase);
+    }
+
+    /// <summary>A banned phrase inside the Fuse-generated region of the agent protocol file passes: the region is tool output, not authored prose.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a banned phrase in the agent protocol file Fuse region passes")]
+    public void AgentsFileFuseRegionBannedPhrasePasses()
+    {
+        using var temp = Cli.Temp("standards");
+        StandardsFixture.Base(temp.Path);
+        StandardsFixture.Write(temp.Path, "AGENTS.md", "# Agent Protocol\n\nThe protocol states one topic.\n\n<!-- fuse:begin -->\nThis page moves one topic seamlessly.\n<!-- fuse:end -->\n");
+        var result = StandardsValidator.Validate(temp.Path);
+        Assert.DoesNotContain(result.Diagnostics, item => item.Relative == "AGENTS.md" && item.Code == MaintainerDiagnostics.Codes.ProseBannedPhrase);
+    }
+
+    /// <summary>A long paragraph in the agent protocol file fails.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a long paragraph in the agent protocol file fails")]
+    public void AgentsFileLongParagraphFails()
+    {
+        using var temp = Cli.Temp("standards");
+        StandardsFixture.Base(temp.Path);
+        StandardsFixture.Write(temp.Path, "AGENTS.md", "# Agent Protocol\n\n" + LongWords(121) + "\n");
+        var result = StandardsValidator.Validate(temp.Path);
+        Assert.Contains(result.Diagnostics, item => item.Relative == "AGENTS.md" && item.Code == MaintainerDiagnostics.Codes.ProseParagraphLength);
+    }
 }

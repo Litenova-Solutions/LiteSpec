@@ -28,7 +28,7 @@ The scenario finding reports an `exercises` entry naming a rule the use case app
 
 ## Consequences
 
-The new provisions are `litespec/core/use-cases#cite-the-invariants-most-writers-cite` and the extended `litespec/core/use-cases#exercise-rules-from-scenarios`, checked by `rule-sibling-uncited` at level G and `exercises-uncited` at level A.
+The new provisions are `litespec/core/use-cases#cite-the-invariants-most-writers-cite` and the extended `litespec/core/use-cases#exercise-rules-from-scenarios`, checked by `rule-sibling-uncited` at level R and `exercises-uncited` at level G.
 
 The scenario code reads `exercises-uncited` rather than `exercises-unrelated`, since unrelated is no word of the finding-code grammar: the entry names a rule the use case does not cite back.
 

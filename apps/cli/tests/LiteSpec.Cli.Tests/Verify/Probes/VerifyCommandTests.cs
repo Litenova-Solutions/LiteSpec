@@ -191,7 +191,7 @@ public sealed class VerifyCommandTests
         Assert.Equal($"/api/loans/{new Uri(server.BaseUrl).Port}", seenPath);
     }
 
-    /// <summary>A values command that fails reports the probe as unreachable and sends nothing.</summary>
+    /// <summary>A values command that fails reports one unreachable finding naming verify.valuesFrom and sends nothing.</summary>
     [Fact]
     public void FailingValuesCommandReportsUnreachable()
     {
@@ -203,8 +203,89 @@ public sealed class VerifyCommandTests
         var result = RunVerify(temp.Path, server.BaseUrl);
 
         Assert.Equal(1, result.Status);
-        Assert.Contains("[probe-unreachable]", result.Stdout, StringComparison.Ordinal);
+        Assert.Equal(1, CountOccurrences(result.Stdout, "[probe-unreachable]"));
+        Assert.Contains("verify.valuesFrom", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("could not sign", result.Stdout, StringComparison.Ordinal);
         Assert.Empty(server.Paths);
+        var report = JsonNode.Parse(File.ReadAllText(ReportPath(temp.Path)))!.AsObject();
+        Assert.Single(report["findings"]!.AsArray());
+        Assert.All(
+            report["probes"]!.AsArray(),
+            probe => Assert.Equal("unreachable", probe!["result"]!.GetValue<string>()));
+    }
+
+    /// <summary>A values command that fails for several probes still reports the shared failure once.</summary>
+    [Fact]
+    public void FailingValuesCommandForManyProbesReportsOnce()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AddValuesBlock(temp.Path, "    loan: l1", ValuesCommand("process.stderr.write('values seed exploded'); process.exit(3)"));
+        AddValuesProbe(temp.Path);
+        AddAnonymousProbe(temp.Path, "extend-loan", "scenario/extend-loan.extending-succeeds", 200, "/state", "lent");
+
+        using var server = TestProbeServer.Start((request, body) => (200, """{"state":"lent"}"""));
+        var result = RunVerify(temp.Path, server.BaseUrl);
+
+        Assert.Equal(1, result.Status);
+        Assert.Equal(1, CountOccurrences(result.Stdout, "[probe-unreachable]"));
+        Assert.Equal(1, CountOccurrences(result.Stdout, "values seed exploded"));
+        Assert.Contains("verify.valuesFrom", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("could not sign", result.Stdout, StringComparison.Ordinal);
+        Assert.Empty(server.Paths);
+    }
+
+    /// <summary>Collecting 0 probes exits 1 by default and passes with --allow-empty.</summary>
+    [Fact]
+    public void ZeroProbesExitsOneUnlessAllowEmpty()
+    {
+        using var temp = ModelFixture.Prepare("small");
+
+        using var server = TestProbeServer.Start((request, body) => (200, """{"state":"lent"}"""));
+        var none = RunVerify(temp.Path, server.BaseUrl);
+
+        Assert.Equal(1, none.Status);
+        Assert.Contains("0 probes", none.Stdout, StringComparison.Ordinal);
+        Assert.Empty(server.Paths);
+
+        var allowed = TestCli.Run(["verify", "--root", temp.Path, "--base-url", server.BaseUrl, "--allow-empty"]);
+
+        Assert.Equal(0, allowed.Status);
+        Assert.Contains("All 0 probes passed.", allowed.Stdout, StringComparison.Ordinal);
+        Assert.Empty(server.Paths);
+    }
+
+    /// <summary>A use-case filter that selects no probes exits 1 by default.</summary>
+    [Fact]
+    public void UseCaseWithZeroProbesExitsOne()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AddAnonymousProbe(temp.Path, "borrow-copy", "scenario/borrow-copy.borrowing-succeeds", 200, "/state", "lent");
+
+        using var server = TestProbeServer.Start((request, body) => (200, """{"state":"lent"}"""));
+        var result = RunVerify(temp.Path, server.BaseUrl, "use-case/lending.extend-loan");
+
+        Assert.Equal(1, result.Status);
+        Assert.Contains("0 probes", result.Stdout, StringComparison.Ordinal);
+        Assert.Empty(server.Paths);
+    }
+
+    /// <summary>Counts the occurrences of one value in a text.</summary>
+    /// <param name="text">The text to search.</param>
+    /// <param name="value">The value to count.</param>
+    /// <returns>The occurrence count.</returns>
+    static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        var index = 0;
+        int found;
+
+        while ((found = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index = found + value.Length;
+        }
+
+        return count;
     }
 
     /// <summary>A values command that prints no JSON object reports the probe as unreachable.</summary>

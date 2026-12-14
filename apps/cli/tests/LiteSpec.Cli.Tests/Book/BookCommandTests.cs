@@ -336,6 +336,27 @@ public sealed class BookCommandTests
         Assert.Contains("Cannot find the carried LiteSpec release", result.Output, StringComparison.Ordinal);
     }
 
+    /// <summary>A --links template without {line}, or without {path}, is a usage error with exit 2.</summary>
+    /// <proves>litespec/core/model#point-every-book-entry-to-its-source</proves>
+    [Fact]
+    public void LinksTemplateNeedsPathAndLine()
+    {
+        using var consumer = ModelFixture.Prepare("small");
+        using var temp = TestCli.Temp("book-links");
+
+        var noLine = TestCli.Run(
+            "book", "--root", consumer.Path, "--out", temp.Path,
+            "--links", "editor://open/{path}");
+        Assert.Equal(2, noLine.Status);
+        Assert.Contains("Option --links needs a template with {path} and {line}", noLine.Output, StringComparison.Ordinal);
+
+        var noPath = TestCli.Run(
+            "book", "--root", consumer.Path, "--out", temp.Path,
+            "--links", "editor://open?line={line}");
+        Assert.Equal(2, noPath.Status);
+        Assert.Contains("Option --links needs a template with {path} and {line}", noPath.Output, StringComparison.Ordinal);
+    }
+
     static JsonObject ReadShard(string path, string key)
     {
         var text = File.ReadAllText(path);

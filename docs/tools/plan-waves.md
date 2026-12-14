@@ -16,11 +16,11 @@ The command reads the module and aggregate graph and prints one slice per aggreg
 
 Each slice lists its exclusive path globs: the record folder of the aggregate, its `Application`, `WebApi`, and `Infrastructure` folders in the module project, and its module folder in each declared frontend. No glob prints on two slices, so two slices never write the same file.
 
-The waves hold the slices in dependency order: a slice prints on the first wave after every slice it depends on. A slice depends on another when its records cite it: a use case that reads, writes, runs, or is triggered by a record of another aggregate, an input that identifies another aggregate, or a module that depends on another module. The slices of one wave share no dependency, so they run beside each other.
+The waves hold the slices in dependency order: a slice prints on the first wave after every slice it depends on. Wave numbers are 1-based in text and in JSON: the first wave is wave 1. A slice depends on another when its records cite it: a use case that reads, writes, runs, or is triggered by a record of another aggregate, an input that identifies another aggregate, or a module that depends on another module. The slices of one wave share no dependency, so they run beside each other.
 
 Shared paths print once as frozen: the Kernel project, the Platform project, and the Contracts projects that exist. Every wave leaves them alone.
 
-With `--format json`, the command prints one JSON object with the slices, the waves, and the frozen paths, for callers that schedule the waves instead of reading the text.
+With `--format json`, the command prints one JSON object with the slices, the waves, and the frozen paths, for callers that schedule the waves instead of reading the text. Each slice carries its 1-based `wave` number, matching its position in the waves array.
 
 When a record file does not parse, the command prints nothing, names each invalid file, and exits 1, so a printed slice is never quietly short.
 

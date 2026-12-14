@@ -238,7 +238,7 @@ describe("route-template", () => {
     });
   });
 
-  it("allows a route whose screen names no template, and a route with no screen to check", () => {
+  it("allows a route whose screen names no template, and any route when no contract file exists", () => {
     ruleTester.run("route-template", routeTemplate, {
       valid: [
         {
@@ -248,12 +248,7 @@ describe("route-template", () => {
         },
         {
           code: `<p>Expenses</p>`,
-          filename: expenses,
-          languageOptions: svelte,
-        },
-        {
-          code: `${markOf("screen/claimwick-app.unknown")}<p>Unknown</p>`,
-          filename: pageOf(withContract, "unknown"),
+          filename: pageOf(withoutContract, "expenses"),
           languageOptions: svelte,
         },
         {
@@ -261,8 +256,44 @@ describe("route-template", () => {
           filename: pageOf(withoutContract, "expenses"),
           languageOptions: svelte,
         },
+        {
+          code: `${markOf("screen/claimwick-app.unknown")}<p>Unknown</p>`,
+          filename: pageOf(withoutContract, "unknown"),
+          languageOptions: svelte,
+        },
       ],
       invalid: [],
+    });
+  });
+
+  it("reports a missing screen mark and a missing contract entry when a contract file exists", () => {
+    ruleTester.run("route-template", routeTemplate, {
+      valid: [],
+      invalid: [
+        {
+          code: `<p>Expenses</p>`,
+          filename: expenses,
+          languageOptions: svelte,
+          errors: [{ messageId: "missingScreenMark", data: { route: "expenses" } }],
+        },
+        {
+          code: `<p>Home</p>`,
+          filename: pageOf(withContract, ""),
+          languageOptions: svelte,
+          errors: [{ messageId: "missingScreenMark", data: { route: "/" } }],
+        },
+        {
+          code: `${markOf("screen/claimwick-app.unknown")}<p>Unknown</p>`,
+          filename: pageOf(withContract, "unknown"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingScreenEntry",
+              data: { route: "unknown", screen: "screen/claimwick-app.unknown" },
+            },
+          ],
+        },
+      ],
     });
   });
 

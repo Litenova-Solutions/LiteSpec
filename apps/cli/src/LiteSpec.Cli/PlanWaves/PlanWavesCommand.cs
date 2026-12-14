@@ -26,7 +26,8 @@ static class PlanWavesCommand
         use-case set, each with its exclusive path globs: its record folder, its
         Application, WebApi and Infrastructure folders, and its frontend module
         folders. The waves hold the slices in dependency order, so the slices of
-        one wave run beside each other. Shared Kernel, Platform and Contracts paths
+        one wave run beside each other. Wave numbers are 1-based: the first wave
+        is wave 1, in text and in JSON. Shared Kernel, Platform and Contracts paths
         print once as frozen: every wave leaves them alone.
 
           --root      The consumer repository to read. Defaults to the working directory.
@@ -174,9 +175,20 @@ static class PlanWavesCommand
     /// <returns>The JSON object the command prints.</returns>
     static JsonObject JsonOf(PlanWavesPlan.Plan plan)
     {
+        var waveBySlice = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        for (var wave = 0; wave < plan.Waves.Count; wave++)
+        {
+            foreach (var id in plan.Waves[wave])
+            {
+                waveBySlice[id] = wave + 1;
+            }
+        }
+
         var slices = new JsonArray([.. plan.Slices.Select(slice => (JsonNode?)new JsonObject
         {
             ["id"] = slice.Id,
+            ["wave"] = waveBySlice.GetValueOrDefault(slice.Id),
             ["module"] = slice.Module,
             ["records"] = CliJson.Strings(slice.Records),
             ["paths"] = CliJson.Strings(slice.Paths),

@@ -33,6 +33,46 @@ Machine-read record text, domain types, and API contracts use the canonical glos
 
 Claimwick states `reimbursement voucher` in a finance audit record and shows `Travel claim` on the employee screen. The library product states `loan ledger` in its records and shows `Borrowed books` to patrons. The plain label and the canonical term name one concept, so the same rule backs both wordings.
 
+### Explanation File Sections
+
+An explanation file beside a record carries the H2 sections its record type lists in this table, in this order. A section marked optional may be left out when it has nothing to say; a direction has no fixed sections.
+
+| Record type | H2 sections in order |
+|:---|:---|
+| `product` | Scope, Users, Out of Scope |
+| `actor` | Responsibilities, Rulebooks, Example (optional) |
+| `role` | Access, Excludes |
+| `goal` | Target, Measurement |
+| `direction` | No fixed sections |
+| `problem` | Affected Users, Failure Cases, Example (optional), Current Workaround, Cost, Evidence, Resolution Criteria |
+| `constraint` | Scope, Rules, Effect on the Product, Open Questions (optional) |
+| `research` | Findings, Open Questions (optional), Source Notes (optional) |
+| `decision` | Context, Options, Decision, Consequences, Evidence (optional), Revisit Conditions |
+| `feature` | Capabilities, Success Criteria, Boundaries, Example (optional) |
+| `requirement` | Example (optional) |
+| `flow` | Example, Branches (optional) |
+| `module` | Covers, Boundaries, Example (optional) |
+| `process` | Trigger, Participants, Steps, Erasure (optional), Example (optional) |
+| `rulebook` | Variants, Example (optional) |
+| `aggregate` | Lifecycle, Data and Retention, Example (optional), Excludes (optional) |
+| `use-case` | Flow, Example (optional), Edge Cases (optional) |
+| `rule` | Rationale, Example (optional), Limits (optional) |
+| `domain-event` | Example (optional) |
+| `reaction` | Trigger and Effect, Failure Handling, Example (optional) |
+| `job` | Invocation, Failure Handling, Example (optional) |
+| `notification` | Content, Delivery, Example |
+| `module-event` | Consumers, Compatibility, Example (optional) |
+| `integration-event` | Consumers, Compatibility, Example |
+| `read-model` | Sources, Freshness, Example (optional) |
+| `rule-table` | Values, Example (optional) |
+| `external-system` | Use, Data Shared, Failure Handling |
+| `entry-point` | Audience, Authentication, Excludes (optional) |
+| `screen` | Job, States, Example |
+| `permission-set` | Risk, Boundaries (optional) |
+| `setting` | Defaults, Changes (optional) |
+| `runbook` | Prerequisites, Steps, Verification, Recovery |
+| `waiver` | Provision, Reason, Risk, Expiry |
+
 ## Standards
 
 ### Write Machine-Read Fields in Present Tense

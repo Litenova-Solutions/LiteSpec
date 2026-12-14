@@ -186,7 +186,8 @@ static class BookCommand
         var links = parsed.Value("--links");
         var portText = parsed.Value("--port");
 
-        if (links is not null && links != "none" && !links.Contains("{path}", StringComparison.Ordinal))
+        if (links is not null && links != "none"
+            && (!links.Contains("{path}", StringComparison.Ordinal) || !links.Contains("{line}", StringComparison.Ordinal)))
         {
             return new Parsed(false, "Option --links needs a template with {path} and {line}, or none.", null, null, null, null);
         }

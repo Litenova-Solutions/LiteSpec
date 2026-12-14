@@ -493,4 +493,91 @@ public sealed class ParameterBudgetAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+/// <summary>LS3006 excludes the this receiver from the extension method count.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 excludes the this receiver from the extension method count")]
+    public Task AcceptsAnExtensionMethodWithFiveParametersBesideItsThisReceiver() =>
+        Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/ExpenseText.cs", """
+                    using System;
+
+                    namespace Claimwick.Spending.Domain;
+
+                    internal static class ExpenseTextExtensions
+                    {
+                        public static string Format(this string employee, string department, string project, string currency, decimal amount, string note) =>
+                            string.Join(" ", employee, department, project, currency);
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3006 reports an extension method with six parameters beside its this receiver.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 reports an extension method with six parameters beside its this receiver")]
+    public Task ReportsAnExtensionMethodWithSixParametersBesideItsThisReceiver() =>
+        Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/ExpenseText.cs", """
+                    using System;
+
+                    namespace Claimwick.Spending.Domain;
+
+                    internal static class ExpenseTextExtensions
+                    {
+                        public static string {|LS3006:Format|}(this string employee, string department, string project, string currency, decimal amount, string note, string reviewer) =>
+                            string.Join(" ", employee, department, project, currency);
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3006 ignores a private reconstruction constructor with seven parameters.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 ignores a private reconstruction constructor with seven parameters")]
+    public Task IgnoresAPrivateReconstructionConstructorWithSevenParameters() =>
+        Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Expense.cs", """
+                    namespace Claimwick.Spending.Domain;
+
+                    internal sealed record ExpenseDraftData(string Employee, string Department, string Project, string Currency, decimal Amount, string Note);
+
+                    internal sealed class Expense
+                    {
+                        private Expense(string employee, string department, string project, string currency, decimal amount, string note, string reviewer)
+                        {
+                        }
+
+                        public static Expense Restore(ExpenseDraftData draft) =>
+                            new(draft.Employee, draft.Department, draft.Project, draft.Currency, draft.Amount, draft.Note, "audit");
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3006 still reports a private method with six parameters.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 still reports a private method with six parameters")]
+    public Task ReportsAPrivateMethodWithSixParameters() =>
+        Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/ExpensePolicies.cs", """
+                    namespace Claimwick.Spending.Domain;
+
+                    internal sealed class ExpensePolicies
+                    {
+                        private void {|LS3006:ApproveExpense|}(string employee, string department, string project, string currency, decimal amount, string note)
+                        {
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
 }

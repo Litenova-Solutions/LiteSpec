@@ -7,9 +7,10 @@
 ## Synopsis
 
 ```bash
-litespec verify [--root <consumer>] [--base-url <url>] [--use-case <id>]
-litespec verify --adversarial [--root <consumer>] [--base-url <url>] [--use-case <id>]
-litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--skip-ui] [--skip-filmstrip] [--format json]
+litespec verify [--root <consumer>] [--base-url <url>] [--use-case <id>] [--allow-empty]
+litespec verify --adversarial [--root <consumer>] [--base-url <url>] [--use-case <id>] [--allow-empty]
+litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--skip-ui] [--skip-filmstrip] [--format json]
+litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--skip-ui] [--skip-filmstrip] [--format json]
 ```
 
 ## Description
@@ -20,7 +21,9 @@ Each probe names the caller in `as`, the request in `request`, and the expected 
 
 The command follows no redirect. A sign-in step that answers a redirect has set its session cookie and counts as signed in, and a probe compares the answer the host gave, not the page a redirect leads to. Against a loopback address the command sends a secure session cookie back over plain http, as a browser does for localhost, so a host that marks its session cookie secure still signs in. Every sign-in and probe request carries the `verify.headers`, such as the marker header a cookie-authenticated write needs.
 
-A `{name}` placeholder reads `verify.values`. When `verify.valuesFrom` names a command, the command runs it once from the consumer root before the first probe, and the JSON object it prints overlays the fixed values, so a probe can name the expense a fresh seed created. The command reads the base address the probes run against in the `LITESPEC_BASE_URL` environment variable, so it can create that expense through the same host. A values command that fails or prints no JSON object is a `probe-unreachable` finding for every probe, and no request is sent.
+A `{name}` placeholder reads `verify.values`. When `verify.valuesFrom` names a command, the command runs it once from the consumer root before the first probe, and the JSON object it prints overlays the fixed values, so a probe can name the expense a fresh seed created. The command reads the base address the probes run against in the `LITESPEC_BASE_URL` environment variable, so it can create that expense through the same host. A values command that fails or prints no JSON object is one `probe-unreachable` finding that names `verify.valuesFrom` and carries the command error, every probe is unreachable, and no request is sent.
+
+When the command collects 0 probes, including a `--use-case` filter that selects none, it exits 1 and reports that the run proves nothing. Pass `--allow-empty` to pass with no probes.
 
 The command signs the cast person in fresh for each probe through the `verify.signIn` requests, in order, with an isolated cookie container per probe so session changes in one probe do not affect later probes. A sign-in path names the person as `{person}` without the `person/` prefix, such as `ava` for `person/ava`. An anonymous probe sends with no session. The request goes to `--base-url` when it is passed, else to `verify.baseUrl` of the project file. When `verify.cleanup` is configured, it runs after all probes complete (whether probes pass or fail) with `LITESPEC_BASE_URL` set in the environment, and a non-zero exit records `probe-cleanup-failed`.
 
@@ -40,11 +43,11 @@ Access replays every probe with `as` that expects 2xx with no session. A 2xx rep
 
 Input replays every probe with a JSON object body once per top-level property with that value's JSON type swapped, and once with a 10,000-character string. Text swaps to `12345`, a number swaps to `"x"`, a true or false value swaps to `"x"`, and an object or array swaps to `"x"`. A 5xx is an `input-handling-failed` finding; a 2xx to a swapped type is an `input-validation-failed` finding.
 
-The command prints each finding as `path:line [S] [code] message`, the same shape `litespec verify` uses, writes `.litespec/verify/adversarial.json` with the base address, the probes replayed, and the findings, and exits 0 when no replay exposed a weakness, 1 when one did or the host could not be reached, and 2 on the same usage errors as `litespec verify`.
+When the command collects 0 probes it exits 1 for the same reason the plain form does, unless `--allow-empty` is passed. The command prints each finding as `path:line [S] [code] message`, the same shape `litespec verify` uses, writes `.litespec/verify/adversarial.json` with the base address, the probes replayed, and the findings, and exits 0 when no replay exposed a weakness, 1 when one did, the host could not be reached, or no probes were collected without `--allow-empty`, and 2 on the same usage errors as `litespec verify`.
 
 In Claimwick, the submit-expense probe files a train fare as `person/ava` and expects `201`. The adversarial run replays it with no session: a `201` reply is `access-limit-failed`, because an anonymous caller files the fare. The reimburse-expense command carries `key` idempotency that returns the first result, so five parallel replays must answer one shared body, and two different success bodies are `idempotency-failed`. An `amount` of `42.5` replayed as `"x"` must be refused: a `500` answer is `input-handling-failed` and a `200` answer is `input-validation-failed`.
 
-`litespec verify --full` runs the six verification stages in a fixed order against the consumer and continues through every configured stage, so one run returns the complete failure list instead of stopping at the first failed stage. Writing `full` as the first argument after `verify` runs the same stages. A stage the project has not configured, or that `--skip-ui` or `--skip-filmstrip` turns off, records `skipped` and states the reason in its `detail`.
+`litespec verify --full` runs the six verification stages in a fixed order against the consumer and continues through every configured stage, so one run returns the complete failure list instead of stopping at the first failed stage. Writing `full` as the first argument after `verify` runs the same stages. `--adversarial` may accompany `--full` or `full`: the full run already includes the adversarial stage, so the flag records that stage explicitly and changes nothing else. `--allow-empty` may also accompany `--full`; a stage with nothing to run still records `skipped`, so the flag changes no stage result. A stage the project has not configured, or that `--skip-ui` or `--skip-filmstrip` turns off, records `skipped` and states the reason in its `detail`.
 
 1. `model-check`: builds the project model and collects the model findings; any open blocking finding fails the stage.
 2. `sync-check`: builds the sync plan and checks the synced files; any `sync-drift` finding fails the stage.
@@ -55,7 +58,11 @@ In Claimwick, the submit-expense probe files a train fare as `person/ava` and ex
 
 The command writes `.litespec/verify/full-report.json` with the overall `status` (`pass` or `fail`) and one entry per stage holding `name`, `status` (`pass`, `fail`, or `skipped`), `durationMs`, `blockingCount`, and `detail`. With `--format json` the command prints that report object on standard output instead of the text lines.
 
-The project file sets the two full-verification keys beside the probe address: `verify.uiBaseUrl` names the web UI host the `ui-audit` stage opens, and `--ui-url` overrides it for one run. `verify.filmstrip` names the shell command the `filmstrip` stage runs from the consumer root to render the cast-seeded filmstrip. Both keys are optional, and a stage whose key is absent records `skipped`.
+The project file sets the two full-verification keys beside the probe address: `verify.uiBaseUrl` names the web UI host the `ui-audit` stage opens, and `--ui-url` overrides it for one run. `verify.filmstrip` names the shell command the `filmstrip` stage runs from the consumer root to render the cast-seeded filmstrip.
+
+Both keys are optional, and a stage whose key is absent records `skipped`. The optional `verify.ui` block names the UI audit options for the `ui-audit` stage: `states` lists the session states to audit in, `storageState` names the Playwright storage state file, `widths` lists the viewport widths in pixels, `schemes` lists the color schemes, and `routes` names a routes file. The stage forwards each set field to `litespec ui audit` as `--states`, `--storage-state`, `--widths`, `--schemes`, and `--routes`.
+
+A relative `storageState` or `routes` path resolves against the consumer root. A parameterized screen route that no cast entry resolves is not audited: the stage prints a warning for it and records the warning count in its `detail`, instead of dropping the route silently.
 
 In Claimwick, `verify.baseUrl` names the API host, `verify.uiBaseUrl` names the web host at `http://localhost:5173`, and `verify.filmstrip` names the command that renders the seeded expense screens, so one `--full` run checks the model, the synced files, the submit-expense probes, the adversarial replays, the expense routes in a browser, and the filmstrip, and writes every stage result to `.litespec/verify/full-report.json`.
 
@@ -74,7 +81,9 @@ None.
 | `--root <consumer>` | the working directory | The folder to start from. The command uses the first folder at or above it that holds `.litespec/project.yaml`. |
 | `--base-url <url>` | `verify.baseUrl` | The API host address the probes run against. With `--full` it sets the address for the `scenario-probes` and `adversarial-probes` stages. |
 | `--use-case <id>` | every probe | Run only the probes of this use case, such as `use-case/spending.submit-expense`. |
-| `--full` | off | Runs the six stages described above in order and writes `.litespec/verify/full-report.json`, continuing through every configured stage after a failed one. |
+| `--adversarial` | off | Replays the probes through the access, race, and input matrices. Beside `--full` or `full` it is accepted and records the adversarial stage the full run already runs. |
+| `--allow-empty` | off | Passes when no probes are collected. Without it, collecting 0 probes exits 1. Beside `--full` it is accepted; stages with nothing to run record `skipped`. |
+| `--full` | off | Runs the six stages described above in order and writes `.litespec/verify/full-report.json`, continuing through every configured stage after a failed one. The `full` form runs the same stages. |
 | `--ui-url <url>` | `verify.uiBaseUrl` | Only `--full` reads it. The web UI host address the `ui-audit` stage opens, overriding `verify.uiBaseUrl` for one run. |
 | `--concurrency <n>` | the processor count clamped to the range 1 to 8 | Only `--full` reads it. The number of browser routes the `ui-audit` stage audits at one time. |
 | `--skip-ui` | off | Only `--full` reads it. Records the `ui-audit` stage `skipped` for this run. |
@@ -87,7 +96,7 @@ None.
 | Code | Meaning |
 |:--|:--|
 | `0` | Every probe passed, or with `--full` every non-skipped stage passed. |
-| `1` | A probe failed or the host could not be reached, or with `--full` any stage failed. |
+| `1` | A probe failed, the host could not be reached, or 0 probes were collected without `--allow-empty`, or with `--full` any stage failed. |
 | `2` | The arguments are wrong, the root holds no project file, a record file does not parse, a probe names no cast person, no base address is set, or a `--full` run holds an invalid configuration value. |
 
 ## Examples
@@ -128,6 +137,12 @@ Set the full-verification keys in `.litespec/project.yaml`:
 verify:
   baseUrl: http://localhost:5005
   uiBaseUrl: http://localhost:5173
+  ui:
+    states: [anonymous, authenticated]
+    storageState: .litespec/proof/storage-state.json
+    widths: [390, 1440]
+    schemes: [light, dark]
+    routes: routes.yaml
   filmstrip: pnpm --filter web filmstrip
 ```
 

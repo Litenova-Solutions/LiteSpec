@@ -19,15 +19,16 @@ shapes:
     - docs/core/backend-architecture.md
     - docs/core/backend-domain.md
     - docs/core/backend-application.md
+    - docs/core/backend-persistence.md
+    - docs/core/outbox.md
+    - docs/core/testing.md
 # An extension with activationScope project may list registryItems: the UI Registry items it owns, which registry add installs only when a project selects it.
 extensions:
   delivery:
     path: docs/ext/delivery.md
     activationScope: project
     replaces: []
-    switchesOn:
-    - setting
-    - runbook
+    switchesOn: []
   ai-mcp:
     path: docs/ext/ai-mcp.md
     activationScope: project
@@ -87,50 +88,57 @@ packages:
     EFCore.NamingConventions: 10.x
     FsCheck: 3.x
     LightBDD.XUnit3: 3.x
-    LiteBus.Analyzers: 8.0.0-preview.19
-    LiteBus.Auditing: 8.0.0-preview.19
-    LiteBus.Auditing.Abstractions: 8.0.0-preview.19
-    LiteBus.Auditing.Storage.Marten: 8.0.0-preview.19
-    LiteBus.Auditing.Storage.Sqlite: 8.0.0-preview.19
-    LiteBus.Commands: 8.0.0-preview.19
-    LiteBus.Commands.Abstractions: 8.0.0-preview.19
-    LiteBus.Commands.Recurring: 8.0.0-preview.19
-    LiteBus.Commands.Recurring.Storage.EntityFrameworkCore: 8.0.0-preview.19
-    LiteBus.Commands.Recurring.Storage.Sqlite: 8.0.0-preview.19
-    LiteBus.Commands.Storage.EntityFrameworkCore: 8.0.0-preview.19
-    LiteBus.Commands.Storage.Sqlite: 8.0.0-preview.19
-    LiteBus.Events: 8.0.0-preview.19
-    LiteBus.Events.Abstractions: 8.0.0-preview.19
-    LiteBus.Extensions.AspNetCore: 8.0.0-preview.19
-    LiteBus.Extensions.Microsoft.DependencyInjection: 8.0.0-preview.19
-    LiteBus.Inbox: 8.0.0-preview.19
-    LiteBus.Inbox.Abstractions: 8.0.0-preview.19
-    LiteBus.Inbox.Dispatch.InProcess: 8.0.0-preview.19
-    LiteBus.Inbox.Storage.Sqlite: 8.0.0-preview.19
-    LiteBus.Messaging: 8.0.0-preview.19
-    LiteBus.Messaging.Abstractions: 8.0.0-preview.19
-    # The pinned pipeline binding needs the LiteBus 8.0.0-preview.19 APIs, including the auditing, dispatch, storage, extensions, ASP.NET Core problem details, and durable-messaging test pins.
-    LiteBus.Outbox: 8.0.0-preview.19
-    LiteBus.Outbox.Abstractions: 8.0.0-preview.19
-    LiteBus.Outbox.Dispatch.Amqp: 8.0.0-preview.19
-    LiteBus.Outbox.Dispatch.InProcess: 8.0.0-preview.19
-    LiteBus.Outbox.Dispatch.Kafka: 8.0.0-preview.19
-    LiteBus.Outbox.Extensions.OpenTelemetry: 8.0.0-preview.19
-    LiteBus.Outbox.Storage.EntityFrameworkCore: 8.0.0-preview.19
-    LiteBus.Outbox.Storage.Marten: 8.0.0-preview.19
-    LiteBus.Outbox.Storage.PostgreSql: 8.0.0-preview.19
-    LiteBus.Outbox.Storage.Sqlite: 8.0.0-preview.19
-    LiteBus.Queries: 8.0.0-preview.19
-    LiteBus.Queries.Abstractions: 8.0.0-preview.19
-    LiteBus.Saga: 8.0.0-preview.19
-    LiteBus.Saga.Abstractions: 8.0.0-preview.19
-    LiteBus.Saga.Storage.EntityFrameworkCore: 8.0.0-preview.19
-    LiteBus.Saga.Storage.Sqlite: 8.0.0-preview.19
-    LiteBus.Storage.EntityFrameworkCore: 8.0.0-preview.19
-    LiteBus.Storage.PostgreSql: 8.0.0-preview.19
-    LiteBus.Storage.Sqlite: 8.0.0-preview.19
-    LiteBus.Testing.DurableMessaging: 8.0.0-preview.19
-    LiteBus.Testing.Mediation: 8.0.0-preview.19
+    LiteBus.Analyzers: 8.x
+    LiteBus.Auditing: 8.x
+    LiteBus.Auditing.Abstractions: 8.x
+    LiteBus.Auditing.Storage.Marten: 8.x
+    LiteBus.Auditing.Storage.Sqlite: 8.x
+    LiteBus.Commands: 8.x
+    LiteBus.Commands.Abstractions: 8.x
+    LiteBus.Commands.Recurring: 8.x
+    LiteBus.Commands.Recurring.Storage.EntityFrameworkCore: 8.x
+    LiteBus.Commands.Recurring.Storage.Sqlite: 8.x
+    LiteBus.Commands.Storage.EntityFrameworkCore: 8.x
+    LiteBus.Commands.Storage.Marten: 8.x
+    LiteBus.Commands.Storage.Sqlite: 8.x
+    LiteBus.Events: 8.x
+    LiteBus.Events.Abstractions: 8.x
+    LiteBus.Extensions.AspNetCore: 8.x
+    LiteBus.Extensions.Microsoft.DependencyInjection: 8.x
+    LiteBus.Inbox: 8.x
+    LiteBus.Inbox.Abstractions: 8.x
+    LiteBus.Inbox.Dispatch.InProcess: 8.x
+    LiteBus.Inbox.Storage.Sqlite: 8.x
+    LiteBus.Messaging: 8.x
+    LiteBus.Messaging.Abstractions: 8.x
+    # The pinned pipeline binding needs the LiteBus 8.x APIs, including the auditing, dispatch, storage, extensions, ASP.NET Core problem details, and durable-messaging test pins.
+    LiteBus.Outbox: 8.x
+    LiteBus.Outbox.Abstractions: 8.x
+    LiteBus.Outbox.Dispatch.Amqp: 8.x
+    LiteBus.Outbox.Dispatch.InProcess: 8.x
+    LiteBus.Outbox.Dispatch.Kafka: 8.x
+    LiteBus.Outbox.Extensions.OpenTelemetry: 8.x
+    LiteBus.Outbox.Storage.EntityFrameworkCore: 8.x
+    LiteBus.Outbox.Storage.Marten: 8.x
+    LiteBus.Outbox.Storage.PostgreSql: 8.x
+    LiteBus.Outbox.Storage.Sqlite: 8.x
+    LiteBus.Projections: 8.x
+    LiteBus.Projections.Storage.EntityFrameworkCore: 8.x
+    LiteBus.Queries: 8.x
+    LiteBus.Queries.Abstractions: 8.x
+    LiteBus.Runtime: 8.x
+    LiteBus.Runtime.Extensions.Microsoft.Hosting: 8.x
+    LiteBus.Saga: 8.x
+    LiteBus.Saga.Abstractions: 8.x
+    LiteBus.Saga.OutboxIntegration: 8.x
+    LiteBus.Saga.Storage.EntityFrameworkCore: 8.x
+    LiteBus.Saga.Storage.Sqlite: 8.x
+    LiteBus.Storage.EntityFrameworkCore: 8.x
+    LiteBus.Storage.EntityFrameworkCore.Sqlite: 8.x
+    LiteBus.Storage.PostgreSql: 8.x
+    LiteBus.Storage.Sqlite: 8.x
+    LiteBus.Testing.DurableMessaging: 8.x
+    LiteBus.Testing.Mediation: 8.x
     LiteSpec.Analyzers: 7.0.0
     Marten: 9.x
     Microsoft.AspNetCore.Authentication.JwtBearer: 11.x
@@ -152,10 +160,10 @@ packages:
     Microsoft.Extensions.Http.Resilience: 11.x
     Microsoft.Extensions.Logging.Abstractions: 11.x
     Microsoft.Extensions.ServiceDiscovery: 11.x
-    Microsoft.NET.Test.Sdk: 18.x
     Microsoft.OpenApi: 2.x
     Microsoft.Testing.Extensions.CodeCoverage: 18.x
     Microsoft.Testing.Extensions.TrxReport: 2.x
+    ModelContextProtocol.AspNetCore: 1.x
     NSubstitute: 6.x
     Npgsql: 10.x
     Npgsql.EntityFrameworkCore.PostgreSQL: 11.x
@@ -168,9 +176,7 @@ packages:
     Testcontainers.PostgreSql: 4.x
     WireMock.Net: 2.x
     YamlDotNet: 18.x
-    xunit.runner.visualstudio: 4.x
     xunit.v3: 4.x
-    xunit.v3.mtp-v2: 3.x
   npm:
     "@astrojs/svelte": 9.x
     "@axe-core/playwright": 4.x
@@ -208,6 +214,7 @@ packages:
     date-fns: 4.x
     eslint: 10.x
     eslint-plugin-svelte: 3.x
+    fast-check: 4.x
     globals: 17.x
     jsdom: 30.x
     jsqr: 1.x
@@ -219,6 +226,7 @@ packages:
     svelte-check: 4.x
     svelte-eslint-parser: 1.x
     svelte-i18n: 4.x
+    svelte-sonner: 1.x
     tailwind-merge: 3.x
     tailwind-variants: 4.x
     tailwindcss: 4.x

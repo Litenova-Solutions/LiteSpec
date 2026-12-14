@@ -361,7 +361,6 @@ static class NewCommand
             node["kind"] = parsed.Value("--kind") == "query" ? "query" : "command";
         }
 
-        var filled = RecordScaffold.LineFor(templateFile) + "\n" + RecordFile.Write(node);
         string? explanation = null;
 
         // An article type gets the explanation template for its own type, with the title filled in, so the
@@ -377,57 +376,125 @@ static class NewCommand
         }
 
         var scopedFolder = ScopedFolder(config, records, type, homeName);
-        var target = scopedFolder is not null
-            ? RecordPages.PlaceIn(scopedFolder, name, RecordFiles.Extension)
-            : type == RecordTypes.Requirement && homeName is null
-                ? Path.Combine(RecordPages.DocsRoot(config), "intent", "requirements", name, name + RecordFiles.Extension)
-                : requirementFolder is null
-                    ? RecordPages.PagePath(config, type, homeName, name)
-                    : RecordPages.PlaceIn(requirementFolder, name, RecordFiles.Extension);
-
-        if (File.Exists(target))
-        {
-            CliHost.Error.WriteLine($"'{PathText.Relative(config.Root, target)}' already exists; pick another name.");
-            return 2;
-        }
-
-        var explanationTarget = explanation is null ? null : RecordFile.ExplanationPathOf(target);
-
-        if (explanationTarget is not null && File.Exists(explanationTarget))
-        {
-            CliHost.Error.WriteLine($"'{PathText.Relative(config.Root, explanationTarget)}' already exists; pick another name.");
-            return 2;
-        }
 
         if (isDecision)
         {
             PrintMatchingProvisions(id);
         }
 
-        try
+        // The record file is created with FileMode.CreateNew, so a parallel run that
+        // writes the same target first wins and this run reports the identifier as
+        // taken instead of overwriting it. A decision first claims its number with
+        // an exclusive claim file, so parallel decision runs take distinct numbers
+        // even when their names differ; the claim is released once the files stand.
+        string? decisionClaim = null;
+
+        for (var attempt = 1; ; attempt++)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.WriteAllText(target, filled);
+            if (isDecision)
+            {
+                var number = NextDecisionNumber(records) + attempt - 1;
+
+                while (DecisionNumberTaken(config, number)
+                    || !TryClaimDecisionNumber(config, number, out decisionClaim))
+                {
+                    number++;
+                }
+
+                name = $"{number:D4}-{id}";
+                full = $"decision/{name}";
+                node["id"] = full;
+            }
+
+            var filled = RecordScaffold.LineFor(templateFile) + "\n" + RecordFile.Write(node);
+            var target = scopedFolder is not null
+                ? RecordPages.PlaceIn(scopedFolder, name, RecordFiles.Extension)
+                : type == RecordTypes.Requirement && homeName is null
+                    ? Path.Combine(RecordPages.DocsRoot(config), "intent", "requirements", name, name + RecordFiles.Extension)
+                    : requirementFolder is null
+                        ? RecordPages.PagePath(config, type, homeName, name)
+                        : RecordPages.PlaceIn(requirementFolder, name, RecordFiles.Extension);
+            var explanationTarget = explanation is null ? null : RecordFile.ExplanationPathOf(target);
+
+            if (File.Exists(target) || explanationTarget is not null && File.Exists(explanationTarget))
+            {
+                ReleaseDecisionClaim(decisionClaim);
+                decisionClaim = null;
+
+                if (isDecision && attempt < 100)
+                {
+                    continue;
+                }
+
+                var taken = File.Exists(target) ? target : explanationTarget!;
+                CliHost.Error.WriteLine($"'{PathText.Relative(config.Root, taken)}' already exists; pick another name.");
+                return 2;
+            }
+
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                WriteNewFile(target, filled);
+            }
+            catch (IOException) when (File.Exists(target))
+            {
+                ReleaseDecisionClaim(decisionClaim);
+                decisionClaim = null;
+
+                if (isDecision && attempt < 100)
+                {
+                    continue;
+                }
+
+                CliHost.Error.WriteLine($"Identifier '{full}' is already taken by '{PathText.Relative(config.Root, target)}'.");
+                return 2;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                ReleaseDecisionClaim(decisionClaim);
+                CliHost.Error.WriteLine($"Failed to write '{PathText.Relative(config.Root, target)}': {exception.Message}");
+                return 1;
+            }
 
             if (explanation is not null)
             {
-                File.WriteAllText(explanationTarget!, explanation);
+                try
+                {
+                    WriteNewFile(explanationTarget!, explanation);
+                }
+                catch (IOException) when (File.Exists(explanationTarget!))
+                {
+                    DeleteQuietly(target);
+                    ReleaseDecisionClaim(decisionClaim);
+                    decisionClaim = null;
+
+                    if (isDecision && attempt < 100)
+                    {
+                        continue;
+                    }
+
+                    CliHost.Error.WriteLine($"'{PathText.Relative(config.Root, explanationTarget!)}' already exists; pick another name.");
+                    return 2;
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    DeleteQuietly(target);
+                    ReleaseDecisionClaim(decisionClaim);
+                    CliHost.Error.WriteLine($"Failed to write '{PathText.Relative(config.Root, explanationTarget!)}': {exception.Message}");
+                    return 1;
+                }
             }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            CliHost.Error.WriteLine($"Failed to write '{PathText.Relative(config.Root, target)}': {exception.Message}");
-            return 1;
-        }
 
-        CliHost.Out.WriteLine($"Wrote {PathText.Relative(config.Root, target)} with {full}.");
+            ReleaseDecisionClaim(decisionClaim);
+            CliHost.Out.WriteLine($"Wrote {PathText.Relative(config.Root, target)} with {full}.");
 
-        if (explanationTarget is not null)
-        {
-            CliHost.Out.WriteLine($"Wrote {PathText.Relative(config.Root, explanationTarget)}.");
+            if (explanationTarget is not null)
+            {
+                CliHost.Out.WriteLine($"Wrote {PathText.Relative(config.Root, explanationTarget)}.");
+            }
+
+            return 0;
         }
-
-        return 0;
     }
 
     /// <summary>
@@ -504,16 +571,15 @@ static class NewCommand
         var filled = FillTitle(template, AppendEntry.TitleFrom(name));
         var target = RecordPages.DocumentPath(config, style, name);
 
-        if (File.Exists(target))
-        {
-            CliHost.Error.WriteLine($"'{PathText.Relative(config.Root, target)}' already exists; pick another name.");
-            return 2;
-        }
-
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.WriteAllText(target, filled);
+            WriteNewFile(target, filled);
+        }
+        catch (IOException) when (File.Exists(target))
+        {
+            CliHost.Error.WriteLine($"'{PathText.Relative(config.Root, target)}' already exists; pick another name.");
+            return 2;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -689,6 +755,101 @@ static class NewCommand
         statement.Contains(word, StringComparison.OrdinalIgnoreCase)
         || (word.Length > 3 && word.EndsWith('s') && !word.EndsWith("ss", StringComparison.Ordinal)
             && statement.Contains(word[..^1], StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Writes one new file atomically: the file is created only when no file stands at the path, so a parallel run cannot overwrite the winner.</summary>
+    /// <param name="path">The absolute path to create.</param>
+    /// <param name="contents">The full file text.</param>
+    /// <exception cref="IOException">A file already stands at the path, or the file cannot be written.</exception>
+    static void WriteNewFile(string path, string contents)
+    {
+        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        using var writer = new StreamWriter(stream);
+        writer.Write(contents);
+    }
+
+    /// <summary>Deletes a file this run just wrote, best effort, so a failed companion file leaves no orphan record.</summary>
+    /// <param name="path">The absolute path to delete.</param>
+    static void DeleteQuietly(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>The folder a new decision is written under.</summary>
+    /// <param name="config">The consumer configuration that holds the documentation root.</param>
+    /// <returns>The absolute product decisions folder.</returns>
+    static string DecisionsFolder(ConsumerConfig config) =>
+        Path.Combine(RecordPages.DocsRoot(config), "intent", "decisions");
+
+    /// <summary>Whether a decision already carries the number: a folder or file of either decision home opens with the number prefix. The claim files a parallel run holds open with a dot, so they never match.</summary>
+    /// <param name="config">The consumer configuration that holds the documentation root.</param>
+    /// <param name="number">The candidate decision number.</param>
+    /// <returns>True when either decision home holds an entry for the number.</returns>
+    static bool DecisionNumberTaken(ConsumerConfig config, int number)
+    {
+        var prefix = $"{number:D4}-";
+        var docs = RecordPages.DocsRoot(config);
+
+        foreach (var folder in new[]
+        {
+            Path.Combine(docs, "intent", "decisions"),
+            Path.Combine(docs, "implementation", "decisions"),
+        })
+        {
+            if (!Directory.Exists(folder))
+            {
+                continue;
+            }
+
+            foreach (var entry in Directory.GetFileSystemEntries(folder))
+            {
+                if (Path.GetFileName(entry).StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Claims one decision number by creating its claim file exclusively; a parallel run that loses the claim takes the next number. A claim a crashed run left behind skips its number for good, which the sequence tolerates as a gap.</summary>
+    /// <param name="config">The consumer configuration that holds the documentation root.</param>
+    /// <param name="number">The decision number to claim.</param>
+    /// <param name="claimPath">The claim file path, set when the claim is taken.</param>
+    /// <returns>True when this run holds the claim; otherwise false when a parallel run holds it.</returns>
+    /// <exception cref="IOException">The decisions folder cannot be created, or the claim file cannot be written for another reason.</exception>
+    static bool TryClaimDecisionNumber(ConsumerConfig config, int number, out string? claimPath)
+    {
+        Directory.CreateDirectory(DecisionsFolder(config));
+        claimPath = Path.Combine(DecisionsFolder(config), $".{number:D4}.lock");
+
+        try
+        {
+            using var stream = new FileStream(claimPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            return true;
+        }
+        catch (IOException) when (File.Exists(claimPath))
+        {
+            claimPath = null;
+            return false;
+        }
+    }
+
+    /// <summary>Releases a decision number claim once its record and explanation files stand, or when the attempt fails.</summary>
+    /// <param name="claimPath">The claim file path, or null when this run holds no claim.</param>
+    static void ReleaseDecisionClaim(string? claimPath)
+    {
+        if (claimPath is not null)
+        {
+            DeleteQuietly(claimPath);
+        }
+    }
 
     /// <summary>Fills the document template's frontmatter title and opening heading with the new title.</summary>
     /// <param name="template">The document template text.</param>

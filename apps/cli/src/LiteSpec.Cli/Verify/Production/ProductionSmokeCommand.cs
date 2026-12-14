@@ -17,10 +17,12 @@ static class ProductionSmokeCommand
 
         Boots the production containers from the verify block, waits for the readiness path,
         requests each smoke path behind a forwarded https scheme, and reports an unhealthy host,
-        a failing path, or a stub adapter serving production traffic. The down command always runs.
+        a failing path, or a stub adapter serving production traffic. The down command always runs
+        after a boot. With --base-url the smoke probes the already-running host at that address and
+        runs no compose command: no up, no migrate, and no down.
 
           --root        The consumer repository to read. Defaults to the working directory.
-          --base-url    The production address to probe. Defaults to the verify block address.
+          --base-url    The production address to probe. Defaults to the verify block address. Passing it probes the already-running host without compose up or down.
           --help        Print this text and exit.
 
         Exit codes: 0 the smoke raised no finding, 1 the smoke raised a finding or could not run, 2 the options are invalid or the verify block names no production.
@@ -92,7 +94,8 @@ static class ProductionSmokeCommand
             return 2;
         }
 
-        var baseUrl = parsed.Value("--base-url") ?? production.BaseUrl;
+        var explicitBaseUrl = parsed.Value("--base-url");
+        var baseUrl = explicitBaseUrl ?? production.BaseUrl;
         var optionalExternalSystems = OptionalExternalSystems(config);
         IReadOnlyList<ProductionSmokeFinding> findings;
 
@@ -106,7 +109,8 @@ static class ProductionSmokeCommand
                 healthTimeout ?? TimeSpan.FromSeconds(120),
                 pollInterval ?? TimeSpan.FromSeconds(2),
                 requestTimeout ?? TimeSpan.FromSeconds(10),
-                optionalExternalSystems);
+                optionalExternalSystems,
+                bootCompose: explicitBaseUrl is null);
         }
         catch (Exception exception) when (exception is UriFormatException or InvalidOperationException or HttpRequestException)
         {

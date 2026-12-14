@@ -12,11 +12,11 @@ static class UiRegistryCommand
 {
     /// <summary>The usage text for the registry command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec ui registry list [--format json|text] [--help]
-               litespec ui registry show <name> [--help]
-               litespec ui registry add <name> [--root <folder>] [--force] [--format json|text] [--help]
-               litespec ui registry diff [<name>] [--root <folder>] [--format json|text] [--help]
-               litespec ui registry upgrade [<name>] [--root <folder>] [--format json|text] [--help]
+        Usage: litespec ui registry list [--root <folder>] [--format json|text] [--help]
+               litespec ui registry show <name> [--root <folder>] [--help]
+               litespec ui registry add <name> [--root <folder>] [--frontend <name>] [--force] [--format json|text] [--help]
+               litespec ui registry diff [<name>] [--all] [--root <folder>] [--frontend <name>] [--format json|text] [--help]
+               litespec ui registry upgrade [<name>] [--root <folder>] [--frontend <name>] [--format json|text] [--help]
                litespec ui registry --help
 
         Reads the UI Registry this LiteSpec release carries, with no network access:
@@ -35,10 +35,13 @@ static class UiRegistryCommand
         add and upgrade record the files they write in .litespec/ui-registry.lock.yaml with the SHA-256 hash of
         this release's copy of each file. upgrade overwrites a file only when its on-disk hash equals the hash
         the lock file recorded, so a file with local edits stays unchanged and upgrade prints how to compare
-        and merge it. upgrade without a name upgrades every item the lock file records.
+        and merge it. upgrade without a name upgrades every item the lock file records. diff without a name
+        compares only the items the lock file records; diff --all compares every applicable UI Registry item.
 
-          <name>            A UI Registry item name, such as litespec-data-table. show and add require it; diff and upgrade without a name act on every recorded UI Registry item.
-          --root            The consumer folder add writes to and diff and upgrade read from. Defaults to the working directory.
+          <name>            A UI Registry item name, such as litespec-data-table. show and add require it; diff and upgrade without a name act on the items the lock file records.
+          --root            The consumer folder that holds .litespec/project.yaml and .litespec/ui-registry.lock.yaml. Defaults to the working directory. list and show accept it and otherwise ignore it.
+          --frontend        add, diff and upgrade only: the Svelte frontend, by the name .litespec/project.yaml declares, whose folder receives the copied files. Defaults to the first Svelte frontend the project declares, or to --root when it declares none.
+          --all             diff only: compare every applicable UI Registry item instead of only the recorded items. It cannot combine with an item name.
           --force           add only: overwrite a dependency file with local edits instead of skipping it.
           --format          text (the default) or json. add in json lists added, unchanged, updated, skippedLocallyModified, needsPrimitives and needsPackages.
           --help            Print this text and exit.
@@ -74,6 +77,12 @@ static class UiRegistryCommand
         JsonObject? Meta,
         string Extension);
 
+    /// <summary>One frontend a consumer project declares in its project file.</summary>
+    /// <param name="Name">The declared frontend name.</param>
+    /// <param name="Path">The full frontend folder.</param>
+    /// <param name="Platform">The declared platform, or empty when the declaration names none.</param>
+    internal sealed record DeclaredFrontend(string Name, string Path, string Platform);
+
     /// <summary>Runs the registry subcommand its first argument names.</summary>
     /// <param name="args">The command arguments after registry, the operation first.</param>
     /// <returns>The exit code: 0 on success, 1 on drift or a refused copy, 2 for a usage error.</returns>
@@ -106,7 +115,7 @@ static class UiRegistryCommand
     /// <returns>Exit code 0, or 1 when this release carries no readable UI Registry, or 2 for a usage error.</returns>
     static int List(string[] args)
     {
-        var parsed = CliArgs.Parse(args, [], ["--format"], maxPositionals: 0);
+        var parsed = CliArgs.Parse(args, [], ["--format", "--root"], maxPositionals: 0);
         if (parsed.Help)
         {
             CliHost.Out.WriteLine(Usage);
@@ -166,7 +175,7 @@ static class UiRegistryCommand
     /// <returns>Exit code 0, or 2 for a usage error or an unknown item.</returns>
     static int Show(string[] args)
     {
-        var parsed = CliArgs.Parse(args, [], [], maxPositionals: 1);
+        var parsed = CliArgs.Parse(args, [], ["--root"], maxPositionals: 1);
         if (parsed.Help)
         {
             CliHost.Out.WriteLine(Usage);
@@ -274,7 +283,7 @@ static class UiRegistryCommand
     /// <returns>Exit code 0 when the closure is in place, with locally edited dependency files skipped and named, 1 when a file of the named item would lose different content, or 2 for a usage error.</returns>
     static int Add(string[] args)
     {
-        var parsed = CliArgs.Parse(args, ["--force"], ["--root", "--format"], maxPositionals: 1);
+        var parsed = CliArgs.Parse(args, ["--force"], ["--root", "--frontend", "--format"], maxPositionals: 1);
         if (parsed.Help)
         {
             CliHost.Out.WriteLine(Usage);
@@ -310,6 +319,12 @@ static class UiRegistryCommand
         }
 
         var root = RootOf(parsed);
+        var frontendRoot = FrontendRootOf(root, parsed.Value("--frontend"), out var frontendError);
+        if (frontendError is not null)
+        {
+            return CommandFailure.UsageError(frontendError, Usage, json: parsed.Json);
+        }
+
         var force = parsed.Has("--force");
         var lockData = ReadLock(root, out var lockError);
         if (lockError is not null)
@@ -335,7 +350,7 @@ static class UiRegistryCommand
             foreach (var file in member.Files)
             {
                 var source = ReleasePath(file.Path);
-                var target = ConsumerPath(root, file.Target);
+                var target = ConsumerPath(frontendRoot, file.Target);
                 if (target is null)
                 {
                     return CommandFailure.Fail($"UI Registry item '{member.Name}' names target '{file.Target}', which leaves the consumer folder.", parsed.Json, 1);
@@ -375,7 +390,7 @@ static class UiRegistryCommand
                 1);
         }
 
-        var listed = ListedPackages(root, out var packageError);
+        var listed = ListedPackages(frontendRoot, out var packageError);
         if (packageError is not null)
         {
             return CommandFailure.Fail(packageError, parsed.Json, 1);
@@ -416,7 +431,7 @@ static class UiRegistryCommand
             return CommandFailure.Fail(lockWriteError, parsed.Json, 1);
         }
 
-        var needsPrimitives = primitives.Where(primitive => !Directory.Exists(Path.Combine(root, "src", "lib", "components", "ui", primitive))).ToList();
+        var needsPrimitives = primitives.Where(primitive => !Directory.Exists(Path.Combine(frontendRoot, "src", "lib", "components", "ui", primitive))).ToList();
         var needsPackages = packages.Where(package => !listed.Contains(package)).ToList();
         if (parsed.Json)
         {
@@ -559,7 +574,7 @@ static class UiRegistryCommand
     /// <returns>Exit code 0 when every compared file matches, 1 on any difference or absence, or 2 for a usage error.</returns>
     static int Diff(string[] args)
     {
-        var parsed = CliArgs.Parse(args, [], ["--root", "--format"], maxPositionals: 1);
+        var parsed = CliArgs.Parse(args, ["--all"], ["--root", "--frontend", "--format"], maxPositionals: 1);
         if (parsed.Help)
         {
             CliHost.Out.WriteLine(Usage);
@@ -588,21 +603,67 @@ static class UiRegistryCommand
             return CommandFailure.UsageError($"Unknown UI Registry item '{only}'.", Usage, json: parsed.Json);
         }
 
+        if (only is not null && parsed.Has("--all"))
+        {
+            return CommandFailure.UsageError("The diff operation takes either an item name or --all, not both.", Usage, json: parsed.Json);
+        }
+
         var root = RootOf(parsed);
+        var frontendRoot = FrontendRootOf(root, parsed.Value("--frontend"), out var frontendError);
+        if (frontendError is not null)
+        {
+            return CommandFailure.UsageError(frontendError, Usage, json: parsed.Json);
+        }
+
         var selected = SelectedExtensions(root);
         if (only is not null && Find(items, only) is { } named && !MayInstall(named, selected))
         {
             return CommandFailure.Fail(UnselectedMessage(named), parsed.Json, 1);
         }
 
+        List<RegistryItem> scope;
+        if (only is not null)
+        {
+            scope = Items(items, only).Where(item => MayInstall(item, selected)).ToList();
+        }
+        else if (parsed.Has("--all"))
+        {
+            scope = Items(items, null).Where(item => MayInstall(item, selected)).ToList();
+        }
+        else
+        {
+            var lockData = ReadLock(root, out var lockError);
+            if (lockError is not null)
+            {
+                return CommandFailure.Fail(lockError, parsed.Json, 1);
+            }
+
+            scope = Items(items, null)
+                .Where(item => lockData.ContainsKey(item.Name) && MayInstall(item, selected))
+                .ToList();
+            if (scope.Count == 0)
+            {
+                if (parsed.Json)
+                {
+                    CliHost.Out.WriteLine(CliJson.Serialize(new JsonArray()));
+                }
+                else
+                {
+                    CliHost.Out.WriteLine($"No UI Registry items are recorded in '{LockPath(root)}'; nothing to compare.");
+                }
+
+                return 0;
+            }
+        }
+
         var drift = false;
         var results = new JsonArray();
-        foreach (var item in Items(items, only).Where(item => MayInstall(item, selected)))
+        foreach (var item in scope)
         {
             foreach (var file in item.Files)
             {
                 var source = ReleasePath(file.Path);
-                var target = ConsumerPath(root, file.Target);
+                var target = ConsumerPath(frontendRoot, file.Target);
                 string status;
                 if (target is null)
                 {
@@ -650,7 +711,7 @@ static class UiRegistryCommand
     /// <returns>Exit code 0 when every unmodified file is current, with locally edited files preserved and named, 1 when this release lacks a file or the lock file cannot be read or written, or 2 for a usage error.</returns>
     static int Upgrade(string[] args)
     {
-        var parsed = CliArgs.Parse(args, [], ["--root", "--format"], maxPositionals: 1);
+        var parsed = CliArgs.Parse(args, [], ["--root", "--frontend", "--format"], maxPositionals: 1);
         if (parsed.Help)
         {
             CliHost.Out.WriteLine(Usage);
@@ -685,6 +746,12 @@ static class UiRegistryCommand
         }
 
         var root = RootOf(parsed);
+        var frontendRoot = FrontendRootOf(root, parsed.Value("--frontend"), out var frontendError);
+        if (frontendError is not null)
+        {
+            return CommandFailure.UsageError(frontendError, Usage, json: parsed.Json);
+        }
+
         var lockData = ReadLock(root, out var lockError);
         if (lockError is not null)
         {
@@ -724,7 +791,7 @@ static class UiRegistryCommand
             foreach (var file in member.Files)
             {
                 var source = ReleasePath(file.Path);
-                var target = ConsumerPath(root, file.Target);
+                var target = ConsumerPath(frontendRoot, file.Target);
                 if (target is null)
                 {
                     return CommandFailure.Fail($"UI Registry item '{member.Name}' names target '{file.Target}', which leaves the consumer folder.", parsed.Json, 1);
@@ -970,29 +1037,96 @@ static class UiRegistryCommand
         $"UI Registry item '{item.Name}' belongs to extension '{item.Extension}', which this project does not select. "
         + $"Its page is {Or(ExtensionPage(item.Extension))}. Add '{item.Extension}' to selectedExtensions in {ConsumerRoot.ProjectFileDisplay}, then run the command again.";
 
+    /// <summary>
+    ///     The Svelte frontend folder an operation writes to and reads from: the frontend <c>--frontend</c> names, else
+    ///     the first Svelte frontend the project declares, else the consumer root itself. The project file and the lock
+    ///     file stay at the consumer root either way.
+    /// </summary>
+    /// <param name="root">The full consumer root.</param>
+    /// <param name="frontendName">The frontend name <c>--frontend</c> gave, or null.</param>
+    /// <param name="error">The reason the named frontend cannot be resolved, or null.</param>
+    /// <returns>The full frontend folder.</returns>
+    static string FrontendRootOf(string root, string? frontendName, out string? error)
+    {
+        error = null;
+        var frontends = DeclaredFrontends(root);
+        if (frontendName is not null)
+        {
+            var match = frontends.FirstOrDefault(frontend => string.Equals(frontend.Name, frontendName, StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+            {
+                var declared = frontends.Count > 0 ? string.Join(", ", frontends.Select(frontend => frontend.Name)) : "none";
+                error = $"Unknown frontend '{frontendName}'. The project at '{root}' declares these frontends: {declared}.";
+                return root;
+            }
+
+            return match.Path;
+        }
+
+        var svelte = frontends.FirstOrDefault(frontend =>
+            frontend.Platform.Length == 0 || string.Equals(frontend.Platform, "svelte", StringComparison.OrdinalIgnoreCase));
+        return svelte?.Path ?? root;
+    }
+
+    /// <summary>The frontends the project file declares, in declaration order; none when the file is missing or unreadable.</summary>
+    /// <param name="root">The full consumer root.</param>
+    /// <returns>The declared frontends.</returns>
+    static List<DeclaredFrontend> DeclaredFrontends(string root)
+    {
+        var found = new List<DeclaredFrontend>();
+        var document = ReadProjectDocument(root);
+        if (document?["frontends"] is not JsonArray entries)
+        {
+            return found;
+        }
+
+        foreach (var entry in entries.OfType<JsonObject>())
+        {
+            var name = JsonValues.PropString(entry, "name");
+            var path = JsonValues.PropString(entry, "path");
+            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(path))
+            {
+                continue;
+            }
+
+            var full = Path.IsPathRooted(path)
+                ? Path.GetFullPath(path)
+                : Path.GetFullPath(Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar)));
+            found.Add(new DeclaredFrontend(name, full, JsonValues.PropString(entry, "platform") ?? ""));
+        }
+
+        return found;
+    }
+
+    /// <summary>The consumer project file as an object, or null when it is missing or unreadable.</summary>
+    /// <param name="root">The full consumer root.</param>
+    /// <returns>The project file object, or null.</returns>
+    static JsonObject? ReadProjectDocument(string root)
+    {
+        var file = ConsumerRoot.ProjectFile(root);
+        if (!File.Exists(file))
+        {
+            return null;
+        }
+
+        try
+        {
+            return RecordText.Parse(File.ReadAllText(file), RecordText.IsYaml(file)) as JsonObject;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonTextException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The extension ids the project at the consumer root selects in selectedExtensions; none when the project file is missing or unreadable.</summary>
     /// <param name="root">The full consumer root.</param>
     /// <returns>The selected extension ids.</returns>
     static HashSet<string> SelectedExtensions(string root)
     {
         var selected = new HashSet<string>(StringComparer.Ordinal);
-        var file = ConsumerRoot.ProjectFile(root);
-        if (!File.Exists(file))
-        {
-            return selected;
-        }
-
-        JsonNode? project;
-        try
-        {
-            project = RecordText.Parse(File.ReadAllText(file), RecordText.IsYaml(file));
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonTextException)
-        {
-            return selected;
-        }
-
-        if (project is JsonObject document && document["selectedExtensions"] is JsonArray entries)
+        var document = ReadProjectDocument(root);
+        if (document?["selectedExtensions"] is JsonArray entries)
         {
             foreach (var entry in entries)
             {

@@ -652,6 +652,47 @@ public sealed class InitCommandTests
         Assert.Contains("Usage: litespec init", result.Stdout);
     }
 
+    /// <summary>Init refused by a skill folder this tool did not write exits 1 before writing anything, and the same command succeeds once the folder is gone.</summary>
+    /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
+    [Fact(DisplayName = "init refused by a skill folder writes no project file and retries cleanly")]
+    public void RefusedSkillFolderLeavesNoProjectFile()
+    {
+        using var consumer = TestCli.Temp("init-refused-skill");
+        var folder = Path.Combine(consumer.Path, ".agents", "skills", "litespec");
+        Directory.CreateDirectory(folder);
+        var mine = "---\nname: litespec\ndescription: Mine.\n---\n\n# Mine\n";
+        File.WriteAllText(Path.Combine(folder, "SKILL.md"), mine);
+
+        var refused = TestCli.Run("init", "--preset", "records", "--size", "small", "--root", consumer.Path, "--skill", "agents");
+
+        Assert.Equal(1, refused.Status);
+        Assert.Contains("holds a skill this tool did not write", refused.Stderr, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(consumer.Path, ".litespec", "project.yaml")), "a refused init writes no project file");
+        Assert.False(File.Exists(Path.Combine(consumer.Path, "AGENTS.md")), "a refused init writes no scaffold file");
+        Assert.Equal(mine, File.ReadAllText(Path.Combine(folder, "SKILL.md")));
+
+        Directory.Delete(folder, recursive: true);
+        var retried = TestCli.Run("init", "--preset", "records", "--size", "small", "--root", consumer.Path, "--skill", "agents");
+
+        Assert.Equal(0, retried.Status);
+        Assert.True(File.Exists(Path.Combine(consumer.Path, ".litespec", "project.yaml")), "the retried init writes the project file");
+    }
+
+    /// <summary>Init whose scaffold target is a folder exits 1 before writing the project file.</summary>
+    /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
+    [Fact(DisplayName = "init with a folder at a scaffold target writes no project file")]
+    public void FolderAtScaffoldTargetLeavesNoProjectFile()
+    {
+        using var consumer = TestCli.Temp("init-folder-target");
+        Directory.CreateDirectory(Path.Combine(consumer.Path, ".litespec", "glossary.yaml"));
+
+        var result = TestCli.Run("init", "--preset", "records", "--size", "small", "--root", consumer.Path);
+
+        Assert.Equal(1, result.Status);
+        Assert.Contains("is a folder", result.Stderr, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(consumer.Path, ".litespec", "project.yaml")), "a refused init writes no project file");
+    }
+
     /// <summary>Loads the project schema the preset outputs validate against.</summary>
     /// <returns>The parsed project schema.</returns>
     static JsonNode? LoadProjectSchema()

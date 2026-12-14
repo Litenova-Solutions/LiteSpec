@@ -36,12 +36,15 @@ internal sealed partial class RepositoryValidator
     /// <summary>The research records, which are dated evidence and may name finding codes that were weighed and never adopted.</summary>
     private const string ResearchPages = "docs/intent/research/";
 
-    /// <summary>Checks that every finding code a docs page cites exists in the finding code table; research records are evidence and are not checked.</summary>
+    /// <summary>The agent protocol file at the repository root, whose authored lines carry the same citations as the documentation pages. Its Fuse-generated region is tool output and stays exempt.</summary>
+    private const string AgentsFile = "AGENTS.md";
+
+    /// <summary>Checks that every finding code a docs page or the agent protocol file cites exists in the finding code table or ships from the <c>litespec ui audit</c> browser pass, and that a level claim beside a table code states the level the table holds for it; research records are evidence and are not checked.</summary>
     /// <param name="parsedPages">The parsed pages.</param>
     internal void CheckFindingCitations(List<ParsedPage> parsedPages)
     {
         var add = Context.Add;
-        foreach (var page in parsedPages.Where(page => page.Relative.StartsWith("docs/", StringComparison.Ordinal) && !page.Relative.StartsWith(ResearchPages, StringComparison.Ordinal)))
+        foreach (var page in parsedPages.Where(page => (page.Relative.StartsWith("docs/", StringComparison.Ordinal) || page.Relative == AgentsFile) && !page.Relative.StartsWith(ResearchPages, StringComparison.Ordinal)))
         {
             foreach (var (number, line) in ProseLines(page.Reader))
             {
@@ -53,9 +56,19 @@ internal sealed partial class RepositoryValidator
 
                 foreach (var span in InlineCodes(line).Distinct(StringComparer.Ordinal))
                 {
-                    if (ProvisionValidator.FindingCodePattern().IsMatch(span) && !FindingCodes.IsKnown(span))
+                    if (ProvisionValidator.FindingCodePattern().IsMatch(span) && !ProvisionValidator.IsRecognizedFindingCode(span))
                     {
                         add(page.Relative, number, MaintainerDiagnostics.Codes.FindingCodeUnknown, $"'{span}' is not a finding code in the finding code table");
+                    }
+                }
+
+                foreach (Match claim in ProvisionValidator.LevelClaimPattern().Matches(line))
+                {
+                    var code = claim.Groups[1].Value;
+                    var claimed = claim.Groups[2].Success ? claim.Groups[2].Value : claim.Groups[3].Value;
+                    if (FindingCodes.IsKnown(code) && !string.Equals(claimed, FindingCodes.Of(code).Level, StringComparison.Ordinal))
+                    {
+                        add(page.Relative, number, MaintainerDiagnostics.Codes.FindingCodeUnknown, $"'{code}' is stated at level {claimed}, but the finding code table puts it at level {FindingCodes.Of(code).Level}");
                     }
                 }
             }
@@ -68,7 +81,7 @@ internal sealed partial class RepositoryValidator
     {
         var root = Context.Root;
         var add = Context.Add;
-        foreach (var page in parsedPages.Where(page => page.Relative.StartsWith("docs/", StringComparison.Ordinal)))
+        foreach (var page in parsedPages.Where(page => page.Relative.StartsWith("docs/", StringComparison.Ordinal) || page.Relative == AgentsFile))
         {
             foreach (var (number, line) in ProseLines(page.Reader))
             {
@@ -88,13 +101,6 @@ internal sealed partial class RepositoryValidator
                 }
             }
         }
-    }
-
-    /// <summary>Checks that every example record ID an example page cites exists in the example's records. No example pages remain in the repository, so no example record citations are checked.</summary>
-    /// <param name="parsedPages">The parsed pages.</param>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "No example pages remain in the repository, so the check reads no instance data; the one call site stays unchanged.")]
-    internal void CheckExampleCitations(List<ParsedPage> parsedPages)
-    {
     }
 
     /// <summary>
@@ -230,15 +236,16 @@ internal sealed partial class RepositoryValidator
         }
     }
 
-    /// <summary>The prose lines of a page: each line with its number, skipping fenced code and generated regions.</summary>
+    /// <summary>The prose lines of a page: each line with its number, skipping fenced code, generated regions and Fuse-generated regions.</summary>
     /// <param name="reader">The page reader.</param>
     /// <returns>Each prose line's 1-based number and text.</returns>
     private static IEnumerable<(int Number, string Line)> ProseLines(PageReader reader)
     {
+        var fuseLines = ProseLints.FuseLines(reader);
         for (var index = 0; index < reader.Lines.Length; index++)
         {
             var number = index + 1;
-            if (!reader.FencedLines.Contains(number) && !reader.GeneratedLines.Contains(number))
+            if (!reader.FencedLines.Contains(number) && !reader.GeneratedLines.Contains(number) && !fuseLines.Contains(number))
             {
                 yield return (number, reader.Lines[index]);
             }

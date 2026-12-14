@@ -76,6 +76,9 @@ function stringsInExpression(node) {
   if (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression") {
     return stringsInExpression(node.expression);
   }
+  if (node.type === "CallExpression") {
+    return (node.arguments ?? []).flatMap((argument) => stringsInExpression(argument));
+  }
   return [];
 }
 

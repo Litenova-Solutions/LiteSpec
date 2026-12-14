@@ -62,6 +62,25 @@ public sealed class AdversarialCommandTests
         Assert.Contains("person/unknown", result.Stderr, StringComparison.Ordinal);
     }
 
+    /// <summary>Collecting 0 adversarial cases exits 1 by default and passes with --allow-empty.</summary>
+    [Fact]
+    public void ZeroProbesExitsOneUnlessAllowEmpty()
+    {
+        using var temp = ModelFixture.Prepare("small");
+
+        using var server = TestProbeServer.Start((request, body) => (200, """{"state":"lent"}"""));
+        var none = TestCli.Run(["verify", "--adversarial", "--root", temp.Path, "--base-url", server.BaseUrl]);
+
+        Assert.Equal(1, none.Status);
+        Assert.Contains("0 probes", none.Stdout, StringComparison.Ordinal);
+        Assert.Empty(server.Paths);
+
+        var allowed = TestCli.Run(["verify", "--adversarial", "--root", temp.Path, "--base-url", server.BaseUrl, "--allow-empty"]);
+
+        Assert.Equal(0, allowed.Status);
+        Assert.Empty(server.Paths);
+    }
+
     /// <summary>No base address is a usage error reported before anything is sent.</summary>
     [Fact]
     public void MissingBaseAddressIsAUsageError()

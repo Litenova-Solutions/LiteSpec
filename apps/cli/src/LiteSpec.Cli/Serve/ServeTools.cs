@@ -194,6 +194,11 @@ static partial class ServeTools
     {
         state.EnsureFresh();
 
+        if (state.ReloadError.Length > 0)
+        {
+            return ErrorResult($"Reload failed: {state.ReloadError}");
+        }
+
         var (text, isError) = name switch
         {
             TaskPacketName => TaskPacketText(state, Required(args, "target"), OptionalString(args, "format", "text")),
@@ -221,6 +226,15 @@ static partial class ServeTools
 
         return result;
     }
+
+    /// <summary>One MCP tool result that carries only an error text, flagged as an error.</summary>
+    /// <param name="text">The error text.</param>
+    /// <returns>The MCP result object with the error flag set.</returns>
+    static JsonObject ErrorResult(string text) => new()
+    {
+        ["content"] = new JsonArray((JsonNode)new JsonObject { ["type"] = "text", ["text"] = text }),
+        ["isError"] = true,
+    };
 
     /// <summary>One tool descriptor: its name, description and object input schema.</summary>
     /// <param name="name">The tool name.</param>
@@ -291,6 +305,18 @@ static partial class ServeTools
     /// <returns>The packet text and whether the target named nothing.</returns>
     internal static (string Text, bool IsError) TaskPacketText(ServeModel state, string target, string format)
     {
+        var normalized = format.Trim().ToLowerInvariant();
+
+        if (normalized.Length == 0)
+        {
+            normalized = "text";
+        }
+
+        if (normalized is not ("text" or "json"))
+        {
+            return ($"Unknown format '{format}': {TaskPacketName} supports text and json.", true);
+        }
+
         if (target.Length == 0)
         {
             return ($"No target: {TaskPacketName} needs a file path or record id.", true);
@@ -367,11 +393,13 @@ static partial class ServeTools
         }
 
         string? jsonOverride = null;
-        AppendSwarmPacketContext(state, records, target, format, lines, ref jsonOverride);
+        AppendSwarmPacketContext(state, records, target, normalized, lines, ref jsonOverride);
 
         if (jsonOverride is not null)
         {
-            return (Cap(jsonOverride), false);
+            // The JSON packet renders inside the cap by dropping sections, never by
+            // slicing the serialized text, so it stays valid JSON as returned.
+            return (jsonOverride, false);
         }
 
         lines.AppendLine("Record fields:");
@@ -571,7 +599,7 @@ static partial class ServeTools
             return ("Plan waves tool is not linked.", true);
         }
 
-        return string.Equals(format, "json", StringComparison.OrdinalIgnoreCase)
+        return format.Trim().Equals("json", StringComparison.OrdinalIgnoreCase)
             ? (text, isError)
             : (Cap(text), isError);
     }

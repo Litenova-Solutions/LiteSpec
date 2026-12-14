@@ -218,8 +218,12 @@ static class ProofConfirmation
     ///     from the HTTP status the project's refusal table maps to its code, or from a
     ///     client code the project's refusal map translates to it. An integration test
     ///     proves by constructing the message it sends or requesting the use case's own
-    ///     endpoint, plus an assertion. No test constructs a handler, an aggregate, or a
-    ///     repository directly. A rule claim confirms through a scenario the same test
+    ///     endpoint, plus an assertion. No test constructs a handler or a repository
+    ///     directly, at any boundary. A Domain unit test instead proves a pure domain rule
+    ///     or refusal through the aggregate act itself, asserting the expected state,
+    ///     refusal code, or domain event. A background scenario proves one hop out when
+    ///     the test sets its trigger off through a mediator or host boundary and asserts
+    ///     the observable effect, with no steps in between. A rule claim confirms through a scenario the same test
     ///     proves, or through an integration fact that resolves a service from the host
     ///     and calls the message type of a governed use case or the governed aggregate.
     ///     A requirement, decision, external-system, or integration-event claim
@@ -266,7 +270,16 @@ static class ProofConfirmation
             return false;
         }
 
-        if (ConstructsInside(test, model))
+        // No test constructs a handler or a repository directly, at any boundary.
+        if (ConstructsHandlerOrRepository(test))
+        {
+            return false;
+        }
+
+        // Constructing the aggregate itself reaches inside every boundary except the
+        // Domain unit boundary, where the aggregate act is the public boundary a pure
+        // domain rule or refusal is proved through.
+        if (ConstructsAggregate(test, model) && (test.Steps.Count > 0 || !IsDomainBoundary(test)))
         {
             return false;
         }
@@ -302,6 +315,20 @@ static class ProofConfirmation
             }
 
             return refusal is null || Asserts(model, test, refusal);
+        }
+
+        // A Domain unit test proves a pure domain rule or refusal through the aggregate
+        // act itself, with no steps, message, or endpoint in between.
+        if (IsDomainBoundary(test) && DomainProof(model, test, useCase, refusal))
+        {
+            return true;
+        }
+
+        // A background scenario proves one hop out: the test sets the trigger off through
+        // a mediator or host boundary and asserts the observable effect.
+        if (UseCaseQueries.BackgroundOnly(model, useCase) && BackgroundProof(model, test, useCase))
+        {
+            return true;
         }
 
         var pascal = Naming.Pascal(home);
@@ -346,18 +373,34 @@ static class ProofConfirmation
     /// <param name="test">The scenario test.</param>
     /// <param name="model">The project model.</param>
     /// <returns>True when the test constructs a handler, an aggregate, or a repository directly.</returns>
-    private static bool ConstructsInside(CodeScenarioTest test, ProjectModel model)
+    private static bool ConstructsInside(CodeScenarioTest test, ProjectModel model) =>
+        ConstructsHandlerOrRepository(test) || ConstructsAggregate(test, model);
+
+    /// <summary>
+    ///     Whether the test constructs a handler or a repository directly. No boundary
+    ///     allows it: a handler or repository is never the public boundary a test drives,
+    ///     not even in a Domain unit test.
+    /// </summary>
+    /// <param name="test">The scenario test.</param>
+    /// <returns>True when the test constructs a handler or a repository directly.</returns>
+    private static bool ConstructsHandlerOrRepository(CodeScenarioTest test) =>
+        test.CreatedTypes.Any(type =>
+            type.EndsWith("Handler", StringComparison.Ordinal)
+            || type.EndsWith("Repository", StringComparison.Ordinal));
+
+    /// <summary>
+    ///     Whether the test constructs an aggregate root directly, by its plain type
+    ///     name. A namespace-qualified or nested type that merely ends with the
+    ///     aggregate's name does not count.
+    /// </summary>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="model">The project model.</param>
+    /// <returns>True when the test constructs an aggregate root directly.</returns>
+    private static bool ConstructsAggregate(CodeScenarioTest test, ProjectModel model)
     {
         if (test.CreatedTypes.Count == 0)
         {
             return false;
-        }
-
-        if (test.CreatedTypes.Any(type =>
-            type.EndsWith("Handler", StringComparison.Ordinal)
-            || type.EndsWith("Repository", StringComparison.Ordinal)))
-        {
-            return true;
         }
 
         return model.Records.Any(record =>
@@ -365,6 +408,245 @@ static class ProofConfirmation
             && Identifiers.TrySplit(record.Id, out _, out _, out var aggregate)
             && aggregate is not null
             && test.CreatedTypes.Contains(Naming.Pascal(aggregate), StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    ///     Whether the test sits at the Domain unit boundary: its folder or namespace
+    ///     carries a Domain segment, or it is a host-free unit test in a class that
+    ///     names the Domain boundary. At this boundary the aggregate act is the public
+    ///     boundary; everywhere else the message, the endpoint, or the steps are.
+    /// </summary>
+    /// <param name="test">The scenario test.</param>
+    /// <returns>True when the test sits at the Domain unit boundary.</returns>
+    private static bool IsDomainBoundary(CodeScenarioTest test)
+    {
+        static bool HasDomainSegment(string value) =>
+            value.Split('/', '\\', '.').Any(part => string.Equals(part, "Domain", StringComparison.OrdinalIgnoreCase));
+
+        if (HasDomainSegment(test.File) || HasDomainSegment(test.Name))
+        {
+            return true;
+        }
+
+        return test.Steps.Count == 0
+            && test.ResolvedServices.Count == 0
+            && test.Class.Contains("Domain", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    ///     Whether a Domain unit test confirms the scenario through the aggregate act:
+    ///     no steps, a call onto the scenario use case's aggregate or construction of it,
+    ///     an assertion, and the refusal code asserted when the scenario ends in a refusal.
+    /// </summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="useCase">The use case the scenario belongs to.</param>
+    /// <param name="refusal">The refusal result the scenario ends in, or null for a success.</param>
+    /// <returns>True when the Domain unit test confirms the scenario.</returns>
+    private static bool DomainProof(ProjectModel model, CodeScenarioTest test, Record useCase, Record? refusal)
+    {
+        if (test.Steps.Count > 0
+            || !test.HasAssertion
+            || !InvokesAggregate(model, test, UseCaseQueries.AggregateOf(model, useCase)))
+        {
+            return false;
+        }
+
+        return refusal is null || Asserts(model, test, refusal);
+    }
+
+    /// <summary>
+    ///     Whether the test invokes the aggregate act: a static call on the aggregate
+    ///     type, or construction of the aggregate itself. With no aggregate named, any
+    ///     aggregate of the model counts.
+    /// </summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="aggregate">The aggregate whose act the test must invoke, or null for any aggregate.</param>
+    /// <returns>True when the test calls onto or constructs the aggregate.</returns>
+    private static bool InvokesAggregate(ProjectModel model, CodeScenarioTest test, Record? aggregate)
+    {
+        var candidates = new List<string>();
+
+        if (aggregate is not null
+            && Identifiers.TrySplit(aggregate.Id, out _, out _, out var leaf)
+            && leaf is not null)
+        {
+            candidates.Add(Naming.Pascal(leaf));
+        }
+        else
+        {
+            foreach (var record in model.Records.Where(record => record.Type == RecordTypes.Aggregate))
+            {
+                if (Identifiers.TrySplit(record.Id, out _, out _, out var name) && name is not null)
+                {
+                    candidates.Add(Naming.Pascal(name));
+                }
+            }
+        }
+
+        return candidates.Any(pascal =>
+            test.StaticCalls.Any(call => call.StartsWith(pascal + ".", StringComparison.Ordinal))
+            || test.CreatedTypes.Contains(pascal, StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    ///     Whether a background scenario confirms one hop out, with no steps: the test
+    ///     sets the trigger off and asserts the observable effect, which is the assertion
+    ///     the steps path reads from its then step.
+    /// </summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="useCase">The background use case the scenario belongs to.</param>
+    /// <returns>True when the test sets the background use case off and asserts its effect.</returns>
+    private static bool BackgroundProof(ProjectModel model, CodeScenarioTest test, Record useCase) =>
+        test.HasAssertion && SetsOffBackground(model, test, useCase);
+
+    /// <summary>
+    ///     Whether the test sets a background use case off one hop upstream: it dispatches
+    ///     a trigger event through a mediator or host boundary, sends a producer message
+    ///     whose event or effect runs the use case, or executes the job that runs it
+    ///     through its host.
+    /// </summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="useCase">The background use case the scenario belongs to.</param>
+    /// <returns>True when the test sets the background use case off.</returns>
+    private static bool SetsOffBackground(ProjectModel model, CodeScenarioTest test, Record useCase)
+    {
+        var triggerNames = TriggerEvents(model, useCase)
+            .Select(id => Identifiers.TrySplit(id, out _, out _, out var leaf) && leaf is not null ? Naming.Pascal(leaf) : null)
+            .OfType<string>()
+            .ToList();
+
+        // The test dispatches the trigger event itself: it constructs or calls onto the
+        // event type, or it names the event while resolving a mediator or host boundary.
+        if (triggerNames.Any(name =>
+            test.CreatedTypes.Any(type => TypeNameMatches(type, name))
+            || test.StaticCalls.Any(call => call.StartsWith(name + ".", StringComparison.Ordinal))
+            || (MentionsType(test, name) && ResolvesBoundary(test))))
+        {
+            return true;
+        }
+
+        // The test sends a producer message one hop upstream, whose event or effect runs
+        // the use case, as an integration test sends the message it proves through.
+        foreach (var producer in ProducersOf(model, useCase))
+        {
+            if (Identifiers.TrySplit(producer.Id, out _, out _, out var name)
+                && name is not null
+                && (Builds(test, Naming.Pascal(name) + "Command") || Builds(test, Naming.Pascal(name) + "Query")))
+            {
+                return true;
+            }
+        }
+
+        // The test executes the job that runs the use case through its host.
+        foreach (var job in model.Records.Where(record => record.Type == RecordTypes.Job
+                     && record.EdgeIds(RecordFields.Runs).Contains(useCase.Id, StringComparer.Ordinal)))
+        {
+            if (Identifiers.TrySplit(job.Id, out _, out _, out var name)
+                && name is not null
+                && (MentionsType(test, Naming.Pascal(name)) || ResolvesJob(test, Naming.Pascal(name))))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The producer use cases that set a background use case off one hop upstream.</summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="useCase">The background use case the producers run.</param>
+    /// <returns>The use cases that raise a trigger event of a running reaction or run the use case themselves.</returns>
+    private static List<Record> ProducersOf(ProjectModel model, Record useCase)
+    {
+        var trigger = TriggerEvents(model, useCase);
+
+        return model.Records
+            .Where(record => record.Type == RecordTypes.UseCase
+                && record.Id != useCase.Id
+                && (record.Ids(RecordFields.Raises).Any(trigger.Contains)
+                    || record.EdgeIds(RecordFields.Runs).Contains(useCase.Id, StringComparer.Ordinal)))
+            .ToList();
+    }
+
+    /// <summary>Whether the test names a type or calls onto it anywhere it was read.</summary>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="pascal">The PascalCase type name the test must name.</param>
+    /// <returns>True when the test names the type or calls onto it.</returns>
+    private static bool MentionsType(CodeScenarioTest test, string pascal) =>
+        test.CreatedTypes.Any(type => TypeNameMatches(type, pascal))
+        || test.Identifiers.Any(identifier => TypeNameMatches(identifier, pascal))
+        || test.StaticCalls.Any(call => call.StartsWith(pascal + ".", StringComparison.Ordinal));
+
+    /// <summary>
+    ///     Whether a type name as read is the named type: the same name, namespace-free,
+    ///     or the named event carrying its event suffix, such as a domain event type.
+    /// </summary>
+    /// <param name="type">The type name as read.</param>
+    /// <param name="pascal">The PascalCase name the type must carry.</param>
+    /// <returns>True when the type name carries the named type.</returns>
+    private static bool TypeNameMatches(string type, string pascal)
+    {
+        var leaf = type[(type.LastIndexOf('.') + 1)..];
+
+        return leaf == pascal
+            || leaf == pascal + "DomainEvent"
+            || leaf == pascal + "ModuleEvent"
+            || leaf == pascal + "IntegrationEvent"
+            || leaf == pascal + "Event";
+    }
+
+    /// <summary>Whether the test resolves a mediator, publisher, dispatcher, bus, or host service from the host.</summary>
+    /// <param name="test">The scenario test.</param>
+    /// <returns>True when the test resolves a boundary service.</returns>
+    private static bool ResolvesBoundary(CodeScenarioTest test) =>
+        test.ResolvedServices.Any(IsBoundaryService);
+
+    /// <summary>Whether a resolved service type is a mediator, publisher, dispatcher, bus, or host.</summary>
+    /// <param name="service">The resolved service type name.</param>
+    /// <returns>True when the service carries a trigger across the boundary.</returns>
+    private static bool IsBoundaryService(string service)
+    {
+        var leaf = service[(service.LastIndexOf('.') + 1)..];
+
+        return leaf.Contains("Mediator", StringComparison.OrdinalIgnoreCase)
+            || leaf.Contains("Publisher", StringComparison.OrdinalIgnoreCase)
+            || leaf.Contains("Dispatcher", StringComparison.OrdinalIgnoreCase)
+            || leaf.Contains("Host", StringComparison.OrdinalIgnoreCase)
+            || leaf.EndsWith("Bus", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Whether the test resolves the host service of the named job.</summary>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="pascal">The PascalCase name of the job.</param>
+    /// <returns>True when a resolved service's stem names the job.</returns>
+    private static bool ResolvesJob(CodeScenarioTest test, string pascal) =>
+        test.ResolvedServices.Any(service => JobStem(service) == pascal);
+
+    /// <summary>The job a host service type serves: without its interface prefix and host suffixes.</summary>
+    /// <param name="service">The service type name.</param>
+    /// <returns>The job name the service serves.</returns>
+    private static string JobStem(string service)
+    {
+        var stem = service[(service.LastIndexOf('.') + 1)..];
+
+        if (stem.StartsWith('I') && stem.Length > 1 && char.IsUpper(stem[1]))
+        {
+            stem = stem[1..];
+        }
+
+        foreach (var suffix in new[] { "JobHost", "Host", "Runner", "Job" })
+        {
+            if (stem.EndsWith(suffix, StringComparison.Ordinal) && stem.Length > suffix.Length)
+            {
+                return stem[..^suffix.Length];
+            }
+        }
+
+        return stem;
     }
 
     /// <summary>
@@ -478,9 +760,20 @@ static class ProofConfirmation
     private static bool ConfirmRuleFact(ProjectModel model, CodeScenarioTest test, Record rule)
     {
         if (test.Steps.Count > 0
-            || test.ResolvedServices.Count == 0
             || !test.HasAssertion
-            || ConstructsInside(test, model))
+            || ConstructsHandlerOrRepository(test))
+        {
+            return false;
+        }
+
+        // A Domain unit fact proves a pure domain rule through the governed aggregate's
+        // act, with no host service resolved.
+        if (IsDomainBoundary(test) && ConfirmDomainRuleFact(model, test, rule))
+        {
+            return true;
+        }
+
+        if (test.ResolvedServices.Count == 0 || ConstructsInside(test, model))
         {
             return false;
         }
@@ -505,6 +798,50 @@ static class ProofConfirmation
                 && Identifiers.TrySplit(governed, out _, out _, out var aggregate)
                 && aggregate is not null
                 && CallsAggregate(test, Naming.Pascal(aggregate)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Confirms a rule claim from a Domain unit fact: the test invokes the act of the
+    ///     governed aggregate (or of the aggregate holding a governed use case, or of any
+    ///     aggregate for a governed module) and asserts afterwards, claiming the rule's
+    ///     refusal code when the rule names one. Handler and repository construction
+    ///     already refused the test before this path.
+    /// </summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="rule">The rule record.</param>
+    /// <returns>True when a Domain unit fact confirms the rule claim.</returns>
+    private static bool ConfirmDomainRuleFact(ProjectModel model, CodeScenarioTest test, Record rule)
+    {
+        if (RefusalCode.Of(rule) is { } code && !AssertsCode(model, test, code))
+        {
+            return false;
+        }
+
+        foreach (var governed in rule.Ids(RecordFields.Governs))
+        {
+            if (!model.ById.TryGetValue(governed, out var target))
+            {
+                continue;
+            }
+
+            if (target.Type == RecordTypes.Aggregate && InvokesAggregate(model, test, target))
+            {
+                return true;
+            }
+
+            if (target.Type == RecordTypes.UseCase && InvokesAggregate(model, test, UseCaseQueries.AggregateOf(model, target)))
+            {
+                return true;
+            }
+
+            if (target.Type == RecordTypes.Module && InvokesAggregate(model, test, null))
             {
                 return true;
             }
@@ -704,15 +1041,7 @@ static class ProofConfirmation
     /// <returns>True when a when step sets the use case off from upstream.</returns>
     private static bool Triggers(ProjectModel model, CodeScenarioTest test, Record useCase)
     {
-        var trigger = TriggerEvents(model, useCase);
-        var producers = model.Records
-            .Where(record => record.Type == RecordTypes.UseCase
-                && record.Id != useCase.Id
-                && (record.Ids(RecordFields.Raises).Any(trigger.Contains)
-                    || record.EdgeIds(RecordFields.Runs).Contains(useCase.Id, StringComparer.Ordinal)))
-            .ToList();
-
-        foreach (var producer in producers)
+        foreach (var producer in ProducersOf(model, useCase))
         {
             if (Identifiers.TrySplit(producer.Id, out _, out _, out var name)
                 && name is not null
@@ -746,6 +1075,33 @@ static class ProofConfirmation
             && !model.Config.OutcomeOnlySteps.Any(only =>
                 string.Equals(step.ReceiverType, only, StringComparison.Ordinal)
                 || string.Equals(step.Receiver, only.EndsWith("Steps", StringComparison.Ordinal) ? only[..^"Steps".Length] : only, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>
+    ///     Whether the test asserts a refusal code directly: the exact code, a client
+    ///     code the project's refusal map translates to it, or the HTTP status the
+    ///     project's refusal table maps to it, written in an assertion of the test.
+    /// </summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="code">The refusal code the test must assert.</param>
+    /// <returns>True when the test asserts the refusal code.</returns>
+    private static bool AssertsCode(ProjectModel model, CodeScenarioTest test, string code)
+    {
+        if (test.AssertedCodes.Contains(code, StringComparer.Ordinal))
+        {
+            return true;
+        }
+
+        if (test.AssertedCodes.Any(asserted =>
+            model.Config.RefusalAliases.TryGetValue(asserted, out var declared)
+            && declared == code))
+        {
+            return true;
+        }
+
+        return model.Config.RefusalStatuses.TryGetValue(code, out var status)
+            && test.Statuses.Contains(status);
+    }
 
     /// <summary>
     ///     Whether the test asserts the refusal: the exact code, a client code the

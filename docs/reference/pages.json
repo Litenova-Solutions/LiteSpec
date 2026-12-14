@@ -5502,7 +5502,7 @@
       "style": "command",
       "area": "tools",
       "title": "Verify Production Smoke",
-      "intent": "\u0060litespec verify production-smoke\u0060 boots the production containers and probes them.",
+      "intent": "\u0060litespec verify production-smoke\u0060 boots the production containers and probes them. With \u0060--base-url\u0060 it probes an already-running host and boots nothing.",
       "sections": [
         "Name",
         "Synopsis",

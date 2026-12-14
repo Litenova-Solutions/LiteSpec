@@ -76,7 +76,7 @@ public sealed class AuditPolicyTests
     {
         var config = Load(string.Empty);
 
-        foreach (var code in new[] { "frame-left-edge-drift", "text-too-small", "target-too-small", "command-missing" })
+        foreach (var code in new[] { "frame-left-edge-drift", "text-too-small", "target-too-small", "command-missing", "inner-vertical-scrollbar" })
         {
             Assert.Equal("block", AuditPolicy.LevelOf(config, code));
         }
@@ -96,6 +96,57 @@ public sealed class AuditPolicyTests
 
         Assert.Equal("block", AuditPolicy.LevelOf(config, "not-a-route-health-code"));
         Assert.Equal("block", AuditPolicy.LevelOf(config, null));
+    }
+
+    /// <summary>A project cannot lower a route-health code below its floor, in the policy levels or in blocking.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "a project cannot lower a route-health code below its floor")]
+    public void ProjectCannotLowerRouteHealthCodeBelowItsFloor()
+    {
+        var config = Load("ui:\n  verification:\n    checks:\n      text-too-small: off\n      inner-vertical-scrollbar: warn\n      spacing-off-scale: off\n");
+        var policy = AuditPolicy.Build(config);
+
+        Assert.Equal("block", AuditPolicy.LevelOf(config, "text-too-small"));
+        Assert.Equal("block", AuditPolicy.LevelOf(config, "inner-vertical-scrollbar"));
+        Assert.Equal("warn", AuditPolicy.LevelOf(config, "spacing-off-scale"));
+        Assert.True(AuditCheckResult.IsBlocking(config, "text-too-small"));
+        Assert.True(AuditCheckResult.IsBlocking(config, "inner-vertical-scrollbar"));
+        Assert.False(AuditCheckResult.IsBlocking(config, "spacing-off-scale"));
+        Assert.Equal("block", policy["levels"]!["text-too-small"]!.GetValue<string>());
+        Assert.Equal("block", policy["levels"]!["inner-vertical-scrollbar"]!.GetValue<string>());
+        Assert.Equal("warn", policy["levels"]!["spacing-off-scale"]!.GetValue<string>());
+    }
+
+    /// <summary>A warn route-health code the project raises to block passes through to the policy.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "a warn route-health code raised to block passes through")]
+    public void ProjectCanRaiseWarnRouteHealthCodeToBlock()
+    {
+        var config = Load("ui:\n  verification:\n    checks:\n      spacing-off-scale: block\n");
+
+        Assert.Equal("block", AuditPolicy.LevelOf(config, "spacing-off-scale"));
+        Assert.Equal("block", AuditPolicy.Build(config)["levels"]!["spacing-off-scale"]!.GetValue<string>());
+    }
+
+    /// <summary>Stated visible-focus and axe-core levels pass through to the policy instead of being dropped.</summary>
+    /// <proves>litespec/core/ui-verification#read-ui-settings-from-the-project-file</proves>
+    [Fact(DisplayName = "visible-focus and axe-core levels pass through to the policy")]
+    public void VisibleFocusAndAxeCoreLevelsPassThrough()
+    {
+        var config = Load("ui:\n  verification:\n    checks:\n      visibleFocus: off\n      axeCore: warn\n");
+        var policy = AuditPolicy.Build(config);
+
+        Assert.Equal("off", policy["levels"]!["visibleFocus"]!.GetValue<string>());
+        Assert.Equal("warn", policy["levels"]!["axeCore"]!.GetValue<string>());
+        Assert.Equal("off", AuditPolicy.LevelOf(config, "visibleFocus"));
+        Assert.Equal("warn", AuditPolicy.LevelOf(config, "axeCore"));
+        Assert.False(AuditCheckResult.IsBlocking(config, "visibleFocus"));
+        Assert.False(AuditCheckResult.IsBlocking(config, "axeCore"));
+
+        var defaults = Load(string.Empty);
+
+        Assert.Equal("block", AuditPolicy.LevelOf(defaults, "visibleFocus"));
+        Assert.Equal("block", AuditPolicy.LevelOf(defaults, "axeCore"));
     }
 
     /// <summary>Builds the policy for a consumer declaration holding the given top-level YAML.</summary>

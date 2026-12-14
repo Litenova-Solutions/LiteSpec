@@ -12,7 +12,7 @@ static class WorkbenchRoute
     /// <exception cref="ScreenRouteException">The screen offers no read of one record, so the workbench has no facts to draw.</exception>
     internal static string Render(RouteContext context)
     {
-        if (context.Contract.Workbench is not { } workbench)
+        if (context.Contract.Workbench is not { Detail: { } detail } workbench)
         {
             throw new ScreenRouteException($"Screen '{context.Screen.Id}' offers no read of one record, so its workbench has no facts to draw.");
         }
@@ -21,7 +21,7 @@ static class WorkbenchRoute
         parts.TemplateTypes.AddRange(["WorkbenchPageLabels", "WorkbenchRecord"]);
         parts.HelperTypes.AddRange(["FormValues", "TemplateState"]);
 
-        parts.Body.Add($"// Fill from the read query for {workbench.Detail.Read}.");
+        parts.Body.Add($"// Fill from the read query for {detail.Read}.");
         parts.Body.Add("const record: WorkbenchRecord | null = null;");
         parts.Body.Add("const pageState: TemplateState = record === null ? \"loading\" : \"ready\";");
         parts.Body.Add("");
@@ -44,7 +44,7 @@ static class WorkbenchRoute
         parts.Body.Add("  factsLabel: \"Facts\",");
         parts.Body.Add("  decisionLabel: \"Decision\",");
         parts.Body.Add("  facts: {");
-        parts.Body.AddRange(workbench.Detail.Facts.Select(fact => $"    {TemplateRoute.Key(fact.Name)}: {TemplateRoute.Str(TemplateRoute.Words(fact.Name))},"));
+        parts.Body.AddRange(detail.Facts.Select(fact => $"    {TemplateRoute.Key(fact.Name)}: {TemplateRoute.Str(TemplateRoute.Words(fact.Name))},"));
         parts.Body.Add("  },");
         parts.Body.Add("  choices: {},");
         parts.Body.Add("  fields: {");

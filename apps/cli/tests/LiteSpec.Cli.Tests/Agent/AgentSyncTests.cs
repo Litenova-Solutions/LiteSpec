@@ -1,4 +1,5 @@
 using LiteSpec.Cli.Agent;
+using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Tests.Model;
 
 namespace LiteSpec.Cli.Tests.Agent;
@@ -264,6 +265,92 @@ public sealed class AgentSyncTests
 
         Assert.Equal(2, RunSync("bogus", "--root", temp.Path).Status);
         Assert.Equal(2, RunSync("sync", "--root", temp.Path, "--bogus").Status);
+    }
+
+    /// <summary>Bare <c>litespec agent</c> with no subcommand, or with only options, is a usage error that writes nothing.</summary>
+    /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
+    [Fact]
+    public void BareAgentIsAUsageError()
+    {
+        using var temp = ModelFixture.Prepare("small");
+
+        var bare = RunSync();
+        Assert.Equal(2, bare.Status);
+        Assert.Contains("Use sync.", bare.Stdout + bare.Stderr, StringComparison.Ordinal);
+
+        Assert.Equal(2, RunSync("--root", temp.Path).Status);
+        Assert.Equal(2, RunSync("--check").Status);
+        Assert.False(File.Exists(Path.Combine(temp.Path, "AGENTS.md")), "bare agent writes nothing");
+    }
+
+    /// <summary>A malformed <c>.claude/settings.json</c> stops the sync with exit 1 and keeps the file byte for byte, writing nothing else.</summary>
+    /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
+    [Fact]
+    public void MalformedSettingsArePreservedAndSyncFails()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var folder = Path.Combine(temp.Path, ".claude");
+        Directory.CreateDirectory(folder);
+        var settings = Path.Combine(folder, "settings.json");
+        var malformed = "{ \"hooks\": [ broken";
+        File.WriteAllText(settings, malformed);
+
+        var (status, stdout, stderr) = RunSync("sync", "--root", temp.Path);
+
+        Assert.Equal(1, status);
+        Assert.Contains("settings.json", stdout + stderr, StringComparison.Ordinal);
+        Assert.Contains("left unchanged", stdout + stderr, StringComparison.Ordinal);
+        Assert.Equal(
+            System.Text.Encoding.UTF8.GetBytes(malformed),
+            File.ReadAllBytes(settings));
+        Assert.False(File.Exists(Path.Combine(temp.Path, "AGENTS.md")), "a refused sync writes nothing");
+
+        var (check, checkOut, checkErr) = RunSync("sync", "--root", temp.Path, "--check");
+        Assert.Equal(1, check);
+        Assert.Contains("left unchanged", checkOut + checkErr, StringComparison.Ordinal);
+        Assert.Equal(malformed, File.ReadAllText(settings));
+    }
+
+    /// <summary>Settings whose hooks already match are left byte for byte, formatting included, and <c>--check</c> finds them current.</summary>
+    /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
+    [Fact]
+    public void SettingsWithMatchingHooksAreLeftUnchanged()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var folder = Path.Combine(temp.Path, ".claude");
+        Directory.CreateDirectory(folder);
+        var settings = Path.Combine(folder, "settings.json");
+        var text = "{\"theme\":\"dark\",\"hooks\":{\"PostToolUse\":[{\"matcher\":\"Edit|Write\",\"hooks\":[{\"type\":\"command\",\"command\":\"litespec hook post-edit\"}]}],\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"litespec hook pre-stop\"}]}]}}";
+        File.WriteAllText(settings, text);
+
+        Assert.Equal(0, RunSync("sync", "--root", temp.Path).Status);
+        Assert.Equal(text, File.ReadAllText(settings));
+        Assert.Equal(0, RunSync("sync", "--root", temp.Path, "--check").Status);
+    }
+
+    /// <summary>A frontend area with no declared frontend of its platform falls back to its conventional glob, never to frontends of other platforms.</summary>
+    /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
+    [Fact]
+    public void GlobsForFallsBackWithoutOtherPlatformFrontends()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var project = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        var text = File.ReadAllText(project).Replace(
+            "frontends: []",
+            "frontends:\n- name: reader\n  path: apps/reader-web\n  platform: react\n- name: writer\n  path: apps/writer-web\n  platform: blazor",
+            StringComparison.Ordinal);
+        File.WriteAllText(project, text);
+        Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "reader-web"));
+        Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "writer-web"));
+
+        var config = ConsumerRoot.Open(temp.Path, json: false, out _);
+        Assert.NotNull(config);
+
+        var svelte = new AgentSyncCommand.Area("svelte", "docs/packs/svelte", "frontend");
+        Assert.Equal(["apps/web/src/**/*"], AgentSyncCommand.GlobsFor(svelte, config));
+
+        var react = new AgentSyncCommand.Area("react", "docs/packs/react", "frontend");
+        Assert.Equal(["apps/reader-web/**/*"], AgentSyncCommand.GlobsFor(react, config));
     }
 
     /// <summary>Every rule file the sync wrote: the area, cursor, instruction and shared rule files.</summary>

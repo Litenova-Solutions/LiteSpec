@@ -17,6 +17,7 @@ namespace LiteSpec.Cli.Model.Configuration;
 /// <param name="Production">The production smoke settings, or null when the declaration names none.</param>
 /// <param name="UiBaseUrl">The web UI host address for full verification, or null when omitted.</param>
 /// <param name="Filmstrip">The optional shell command that renders the cast-seeded filmstrip during full verification, or null when omitted.</param>
+/// <param name="Ui">The UI audit options of the <c>verify.ui</c> block, or null when the declaration names none.</param>
 sealed record VerifyConfig(
     string? BaseUrl,
     IReadOnlyList<VerifyRequest> SignIn,
@@ -27,7 +28,8 @@ sealed record VerifyConfig(
     VerifyPersistence? Persistence,
     VerifyProduction? Production,
     string? UiBaseUrl = null,
-    string? Filmstrip = null)
+    string? Filmstrip = null,
+    VerifyUi? Ui = null)
 {
     /// <summary>Gets the settings of a declaration with no <c>verify</c> block.</summary>
     public static VerifyConfig Empty { get; } = new(null, [], new Dictionary<string, string>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), null, null, null, null, null, null);
@@ -99,6 +101,18 @@ sealed record VerifyConfig(
             production = new VerifyProduction(compose, envFile, smokeUrl, Text(smoke, "migrate"), health, paths);
         }
 
+        VerifyUi? ui = null;
+
+        if (block["ui"] is JsonObject uiBlock)
+        {
+            ui = new VerifyUi(
+                StringList(uiBlock, "states"),
+                Text(uiBlock, "storageState"),
+                IntList(uiBlock, "widths"),
+                StringList(uiBlock, "schemes"),
+                Text(uiBlock, "routes"));
+        }
+
         return new VerifyConfig(
             Text(block, "baseUrl"),
             signIn,
@@ -109,7 +123,8 @@ sealed record VerifyConfig(
             persistence,
             production,
             Text(block, "uiBaseUrl"),
-            Text(block, "filmstrip"));
+            Text(block, "filmstrip"),
+            ui);
     }
 
     /// <summary>The non-empty string a property holds, or null.</summary>
@@ -118,4 +133,54 @@ sealed record VerifyConfig(
     /// <returns>The string, or null when the property is absent, not a string, or empty.</returns>
     private static string? Text(JsonObject node, string name) =>
         node[name] is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0 ? text : null;
+
+    /// <summary>The non-empty strings a list property holds, in declaration order.</summary>
+    /// <param name="node">The object to read.</param>
+    /// <param name="name">The property name.</param>
+    /// <returns>The string entries, or an empty list when the property is absent or not a list.</returns>
+    private static List<string> StringList(JsonObject node, string name) =>
+        node[name] is JsonArray entries
+            ? entries.OfType<JsonValue>().Select(entry => entry.ToString()).Where(entry => entry.Length > 0).ToList()
+            : [];
+
+    /// <summary>The integers a list property holds, in declaration order.</summary>
+    /// <param name="node">The object to read.</param>
+    /// <param name="name">The property name.</param>
+    /// <returns>The integer entries, or an empty list when the property is absent or not a list.</returns>
+    private static List<int> IntList(JsonObject node, string name)
+    {
+        var widths = new List<int>();
+
+        if (node[name] is JsonArray entries)
+        {
+            foreach (var entry in entries.OfType<JsonValue>())
+            {
+                if (entry.TryGetValue<int>(out var width))
+                {
+                    widths.Add(width);
+                }
+                else if (int.TryParse(entry.ToString(), out var parsed))
+                {
+                    widths.Add(parsed);
+                }
+            }
+        }
+
+        return widths;
+    }
 }
+
+#pragma warning disable SA1402 // The verify.ui settings live beside VerifyConfig in this file by the slice contract.
+/// <summary>The UI audit options of the <c>verify.ui</c> block, forwarded to the UI audit during full verification.</summary>
+/// <param name="States">The session states to audit in, in declaration order.</param>
+/// <param name="StorageState">The Playwright storage state path, resolved relative to the consumer root when forwarded, or null for none.</param>
+/// <param name="Widths">The viewport widths to audit at, in pixels, in declaration order.</param>
+/// <param name="Schemes">The color schemes to audit in, in declaration order.</param>
+/// <param name="Routes">The routes file path, resolved relative to the consumer root when forwarded, or null to collect routes from the screen records.</param>
+sealed record VerifyUi(
+    IReadOnlyList<string> States,
+    string? StorageState,
+    IReadOnlyList<int> Widths,
+    IReadOnlyList<string> Schemes,
+    string? Routes);
+#pragma warning restore SA1402

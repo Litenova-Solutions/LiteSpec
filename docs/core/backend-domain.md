@@ -47,9 +47,9 @@ A business-named method checks the current state and protects its invariants, re
 
 Not every business concept is an aggregate. A value object is an immutable value in `Values/` that compares by its complete contents: a post title, a money amount, a set of tags. It validates each value at creation, so an invalid value has no form the code holds. Related primitives and paired nullable fields group into one value object, and single-value checks become methods or factories on that object. A collection value compares element by element with a matching hash, creation copies incoming mutable collections, and members return read-only views. An aggregate constructor takes 6 to 8 cohesive domain concepts at most, and a root method takes 3 to 4 parameters at most.
 
-Money gets one shared value object carrying an exact decimal amount and an ISO 4217 currency code, serialized as `{ "amount": "12.50", "currency": "EUR" }`. Binary floating point represents most decimal fractions only approximately, so totals drift by fractions of a cent; exact decimal types keep equality and arithmetic exact. A measured latency in a diagnostic log is no Domain quantity and sits outside that shape.
+Money gets one shared value object carrying an exact decimal amount and an ISO 4217 currency code, serialized as `{ "amount": "12.50", "currency": "EUR" }`. Binary floating point represents most decimal fractions only approximately, so totals drift by fractions of a cent; exact decimal types keep equality and arithmetic exact. Domain holds no `float` or `double` value for any quantity, and `dotnet build` reports `LS1008` for each one in Domain, so a measured duration uses integer ticks or `TimeSpan` instead of binary floating point.
 
-Some rules span concepts with no natural owning aggregate, such as pricing an order from its lines. A domain service in the module's `Domain/Services/` folder holds that calculation: a stateless type that accepts and returns Domain values and calls no persistence, messaging, logging, clock, authorization, or provider. The root calls the service inside its own method, or Application passes the service's plain result into a root method as an input. A result carrying part of an aggregate's state crosses no such boundary: the aggregate's parts are built inside the root. Domain reads rulebook model lookups directly, and cross-aggregate reporting lives in Application read models instead of Domain.
+Some rules span concepts with no natural owning aggregate, such as pricing an order from its lines. A domain service in the module's `Domain/Services/` folder holds that calculation: a stateless type that accepts and returns Domain values and calls no persistence, messaging, logging, clock, authorization, or provider. Application calls the service and passes its plain result into a root method as an input; the root does not construct the service or call it inside its own method. A result carrying part of an aggregate's state crosses no such boundary: the aggregate's parts are built inside the root. Domain reads rulebook model lookups directly, and cross-aggregate reporting lives in Application read models instead of Domain.
 
 A child entity lives in `Entities/`, and a value object or closed set lives in `Values/`, while the aggregate's events and refusals stay in its `Events/` and `Exceptions/` folders. Empty groupings are omitted. A part serves no record of its own: it belongs to its aggregate, whose record states the states, transitions, and data the part holds. The folder shows which aggregate a part belongs to, so the builder derives the link from it. One shared declaration in the product `Domain/` folder serves every module for the root, event, identity, and refusal contracts. One identifier reads as the same value across Domain, persistence, transport, and generated clients.
 
@@ -185,13 +185,13 @@ The amount serializes as a string, so no reader parses it as binary floating poi
 
 **Applies to:** artifact: value-object
 
-**Statement:** A Domain value MUST NOT use binary floating point for a monetary amount, a rate applied to one, or a quantity compared for exact equality.
+**Statement:** Domain code MUST NOT use binary floating point (`float` or `double`) for any value.
 
-**Rationale:** Binary floating point represents most decimal fractions only approximately, so two amounts a person reads as equal compare as different, and totals drift by fractions of a cent. Exact decimal types keep equality and arithmetic exact.
+**Rationale:** Binary floating point represents most decimal fractions only approximately, so two amounts a person reads as equal compare as different, and totals drift by fractions of a cent. Exact decimal types keep equality and arithmetic exact. `dotnet build` reports `LS1008` for a `float` or `double` type in Domain, so Domain holds no binary floating point value for any quantity, monetary or measured.
 
-**Example:** A tax rate multiplied into a `Money` amount uses an exact decimal type. A measured latency in a diagnostic log is no Domain quantity and sits outside this rule.
+**Example:** A tax rate multiplied into a `Money` amount uses an exact decimal type. A measured duration uses integer ticks or `TimeSpan` rather than `double` seconds.
 
-**Reviewed for:** Is any monetary amount, rate applied to one, or exactly-compared quantity held in a binary floating-point type? Look at the field, parameter, and return types in Domain.
+**Checked by:** `dotnet build` reports `LS1008` for a `float` or `double` type in Domain.
 
 ### Use Stateless Domain Services for Ownerless Rules
 
@@ -203,13 +203,13 @@ The amount serializes as a string, so no reader parses it as binary floating poi
 
 **Statement:** A domain service MUST be stateless, hold only a calculation that spans aggregates with no owning aggregate, accept and return Domain values, and perform no persistence, messaging, logging, clock, authorization, or provider call.
 
-**Rationale:** Some calculations span concepts with no natural aggregate owner. Forcing one into an aggregate couples that aggregate to another's data. A stateless service holds the calculation instead, accepting and returning Domain values with no outside call. A calculation one aggregate owns stays in that aggregate's root. A service spanning aggregates has no aggregate folder to live in, so it sits in the module's `Domain/Services/` folder, where any aggregate root of the module and Application may construct it. The root calls the service inside its own method, or Application passes the service's plain result into a root method as an input.
+**Rationale:** Some calculations span concepts with no natural aggregate owner. Forcing one into an aggregate couples that aggregate to another's data. A stateless service holds the calculation instead, accepting and returning Domain values with no outside call. A calculation one aggregate owns stays in that aggregate's root. A service spanning aggregates has no aggregate folder to live in, so it sits in the module's `Domain/Services/` folder. Application calls the service and passes its plain result into a root method as an input; the root does not construct the service or call it inside its own method, and `dotnet build` reports `LS1020` for a `new` of a stateless class in Domain or Application.
 
 A domain service takes no port and holds no state, so its tests are Domain tests: they sit beside the aggregate tests in the unit tests mirroring the module tree, with no harness, no substitute, and no fixture. Settled by [decision/0104-reach-each-aggregate-only-through-its-root](decision/0104-reach-each-aggregate-only-through-its-root).
 
-**Example:** In the library product, a loan-fee service in the Lending module's `Domain/Services/` takes a loan period and a hold count and returns the fee as `Money`, with no domain repository, clock, logger, or provider client. The loan root and the hold root both call it inside their own methods, or Application passes the returned fee into a root method as an input. The service returns no loan or hold part.
+**Example:** In the library product, a loan-fee service in the Lending module's `Domain/Services/` takes a loan period and a hold count and returns the fee as `Money`, with no domain repository, clock, logger, or provider client. Application calls the service and passes the returned fee into a root method as a plain input. The service returns no loan or hold part.
 
-**Reviewed for:** Is any domain service stateful, taking or returning non-Domain values, calling persistence, messaging, logging, clock, authorization, or a provider, or living outside the module's `Domain/Services/`? Look at each domain service and its calls.
+**Reviewed for:** Is any domain service stateful, taking or returning non-Domain values, calling persistence, messaging, logging, clock, authorization, or a provider, constructed or called inside a root method, or living outside the module's `Domain/Services/`? Look at each domain service and its calls.
 
 ### Place Every Part Type in Its Aggregate's Folder
 
@@ -301,8 +301,8 @@ A part is a data group the aggregate record declares with dotted field names, su
           PostCreatedDomainEvent
           PostPublishedDomainEvent
         Exceptions/
-          PostIdentityRequired
-          PostAlreadyPublished
+          PostIdentityRequiredDomainException
+          PostAlreadyPublishedDomainException
         UseCases/
           CreateDraft/            the act's partial file, inputs, and private rules
           Publish/

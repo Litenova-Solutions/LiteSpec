@@ -61,6 +61,8 @@ public sealed class NullableParameterBudgetAnalyzer : LayerAnalyzer
             return;
         }
 
+        // A record primary constructor arrives as a constructor symbol declared by the
+        // record declaration, so it counts like any other constructor.
         var count = CountNullableParameters(method);
         if (count <= MaxNullableParameters)
         {

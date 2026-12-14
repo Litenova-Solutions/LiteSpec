@@ -1,3 +1,5 @@
+using System.Text;
+using LiteSpec.Cli.Audit;
 using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Audit;
@@ -244,6 +246,133 @@ public sealed class UiAuditCommandTests
 
         Assert.Equal(0, result.Status);
         Assert.Contains("No routes to audit.", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Phone widths use the 844px viewport height; wider widths keep 900px.</summary>
+    /// <param name="width">The viewport width.</param>
+    /// <param name="height">The viewport height the width reads.</param>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Theory(DisplayName = "phone widths use the 844px viewport height")]
+    [InlineData(390, 844)]
+    [InlineData(480, 844)]
+    [InlineData(481, 900)]
+    [InlineData(1440, 900)]
+    public void PhoneWidthsUse844ViewportHeight(int width, int height)
+    {
+        Assert.Equal(height, AuditBrowser.ViewportHeightForWidth(width));
+    }
+
+    /// <summary>Axe-core inside the playwright package folder resolves.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "axe-core inside the playwright package folder resolves")]
+    public void AxeCoreInsidePlaywrightPackageResolves()
+    {
+        using var consumer = TestCli.Temp("audit-axe-nested");
+        var dir = Path.Combine(consumer.Path, "node_modules", "@axe-core", "playwright", "node_modules", "axe-core");
+        Directory.CreateDirectory(dir);
+        var minified = Path.Combine(dir, "axe.min.js");
+        File.WriteAllText(minified, "/* axe */");
+
+        Assert.Equal(Path.GetFullPath(minified), AuditBrowser.FindAxeSource(consumer.Path));
+    }
+
+    /// <summary>Axe-core beside a linked playwright package in the pnpm store resolves.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "axe-core beside a linked playwright package in the pnpm store resolves")]
+    public void AxeCoreBesideLinkedPlaywrightInPnpmStoreResolves()
+    {
+        using var consumer = TestCli.Temp("audit-axe-pnpm");
+        var storeNodeModules = Path.Combine(
+            consumer.Path, "node_modules", ".pnpm", "@axe-core+playwright@1.0.0", "node_modules");
+        var storePlaywright = Path.Combine(storeNodeModules, "@axe-core", "playwright");
+        Directory.CreateDirectory(storePlaywright);
+        var sibling = Path.Combine(storeNodeModules, "axe-core");
+        Directory.CreateDirectory(sibling);
+        var expected = Path.Combine(sibling, "axe.min.js");
+        File.WriteAllText(expected, "/* axe */");
+        var linkParent = Path.Combine(consumer.Path, "node_modules", "@axe-core");
+        Directory.CreateDirectory(linkParent);
+        Directory.CreateSymbolicLink(Path.Combine(linkParent, "playwright"), storePlaywright);
+
+        Assert.Equal(Path.GetFullPath(expected), AuditBrowser.FindAxeSource(consumer.Path));
+    }
+
+    /// <summary>Axe-core beside a relatively linked playwright package in the pnpm store resolves.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "axe-core beside a relatively linked playwright package in the pnpm store resolves")]
+    public void AxeCoreBesideRelativelyLinkedPlaywrightInPnpmStoreResolves()
+    {
+        using var consumer = TestCli.Temp("audit-axe-pnpm-relative");
+        var storeNodeModules = Path.Combine(
+            consumer.Path, "node_modules", ".pnpm", "@axe-core+playwright@1.0.0", "node_modules");
+        var storePlaywright = Path.Combine(storeNodeModules, "@axe-core", "playwright");
+        Directory.CreateDirectory(storePlaywright);
+        var sibling = Path.Combine(storeNodeModules, "axe-core");
+        Directory.CreateDirectory(sibling);
+        var expected = Path.Combine(sibling, "axe.min.js");
+        File.WriteAllText(expected, "/* axe */");
+        var linkParent = Path.Combine(consumer.Path, "node_modules", "@axe-core");
+        Directory.CreateDirectory(linkParent);
+        Directory.CreateSymbolicLink(
+            Path.Combine(linkParent, "playwright"),
+            Path.Combine("..", ".pnpm", "@axe-core+playwright@1.0.0", "node_modules", "@axe-core", "playwright"));
+
+        Assert.Equal(Path.GetFullPath(expected), AuditBrowser.FindAxeSource(consumer.Path));
+    }
+
+    /// <summary>Axe-core in the pnpm store folder resolves, preferring the minified script when both stand.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "axe-core in the pnpm store folder resolves")]
+    public void AxeCoreInPnpmStoreResolves()
+    {
+        using var consumer = TestCli.Temp("audit-axe-store");
+        var dir = Path.Combine(consumer.Path, "node_modules", ".pnpm", "axe-core@4.11.1", "node_modules", "axe-core");
+        Directory.CreateDirectory(dir);
+        var plain = Path.Combine(dir, "axe.js");
+        File.WriteAllText(plain, "/* axe */");
+
+        Assert.Equal(Path.GetFullPath(plain), AuditBrowser.FindAxeSource(consumer.Path));
+    }
+
+    /// <summary>The embedded audit script reports the inner vertical scrollbar invariant with its intentional-region exemptions.</summary>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Fact(DisplayName = "embedded audit script reports the inner vertical scrollbar invariant")]
+    public void EmbeddedAuditScriptReportsInnerVerticalScrollbar()
+    {
+        var script = ReadScript();
+
+        Assert.Contains("inner-vertical-scrollbar", script, StringComparison.Ordinal);
+        Assert.Contains("scrollHeight > element.clientHeight + 2", script, StringComparison.Ordinal);
+        Assert.Contains("overflowY", script, StringComparison.Ordinal);
+        Assert.Contains("data-scroll-region", script, StringComparison.Ordinal);
+        Assert.Contains("data-intentional-scroll", script, StringComparison.Ordinal);
+        Assert.Contains("dialog-content", script, StringComparison.Ordinal);
+        Assert.Contains("sheet-content", script, StringComparison.Ordinal);
+        Assert.Contains("sidebar", script, StringComparison.Ordinal);
+        Assert.Contains("'list' + 'box'", script, StringComparison.Ordinal);
+    }
+
+    /// <summary>The ui usage text names the registry root, frontend, and diff --all options as shipped.</summary>
+    /// <proves>litespec/core/release#report-verification-exactly</proves>
+    [Fact(DisplayName = "ui usage names the registry root frontend and diff --all options")]
+    public void UiUsageNamesRegistryOptions()
+    {
+        var result = TestCli.Run("ui", "--help");
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("litespec ui registry diff [<name>] [--all]", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("[--frontend <name>]", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("[--root <folder>]", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Reads the embedded audit script text.</summary>
+    /// <returns>The script text.</returns>
+    static string ReadScript()
+    {
+        using var stream = typeof(AuditCommand).Assembly.GetManifestResourceStream("LiteSpec.Audit.audit.js");
+        Assert.NotNull(stream);
+        using var reader = new StreamReader(stream!, Encoding.UTF8);
+        return reader.ReadToEnd();
     }
 
     /// <summary>The removed --sensors option is a usage error: the slimmed audit always runs every check.</summary>

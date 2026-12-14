@@ -49,6 +49,47 @@ public sealed class VerifyConfigTests
         Assert.Equal(["/api", "/auth"], verify.Production.Paths);
     }
 
+    /// <summary>A verify.ui block reads its states, storage state, widths, schemes, and routes file.</summary>
+    [Fact]
+    public void UiBlockReadsEveryField()
+    {
+        var config = Load("""
+            verify:
+              ui:
+                states:
+                - anonymous
+                - authenticated
+                storageState: .litespec/proof/storage-state.json
+                widths:
+                - 390
+                - 1440
+                schemes:
+                - light
+                - dark
+                routes: routes.yaml
+            """);
+
+        var ui = config.Verify.Ui;
+        Assert.NotNull(ui);
+        Assert.Equal(["anonymous", "authenticated"], ui!.States);
+        Assert.Equal(".litespec/proof/storage-state.json", ui.StorageState);
+        Assert.Equal([390, 1440], ui.Widths);
+        Assert.Equal(["light", "dark"], ui.Schemes);
+        Assert.Equal("routes.yaml", ui.Routes);
+    }
+
+    /// <summary>A verify block without a ui block reads no UI audit options.</summary>
+    [Fact]
+    public void AbsentUiBlockReadsAsNull()
+    {
+        var config = Load("""
+            verify:
+              baseUrl: http://localhost:5000
+            """);
+
+        Assert.Null(config.Verify.Ui);
+    }
+
     /// <summary>A declaration with no verify block reads as the empty settings.</summary>
     [Fact]
     public void AbsentBlockReadsAsEmpty()

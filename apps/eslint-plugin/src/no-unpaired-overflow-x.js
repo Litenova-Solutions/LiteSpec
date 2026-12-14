@@ -1,6 +1,9 @@
-// The unpaired overflow-x refusal. A block that scrolls sideways carries
-// role="region" and a tabindex, so a keyboard user can focus the region and
-// scroll it. Horizontal scrolling without that pair strands keyboard users.
+// The unpaired overflow-x refusal. A block that scrolls sideways either
+// pairs `overflow-x-auto` with `overflow-y-hidden` on the same element, so
+// vertical overflow clips inside the item, or it is an intentional
+// keyboard-focusable scroll container carrying role="region" and
+// tabindex="0", so a keyboard user can focus the region and scroll it.
+// Horizontal scrolling with neither strands keyboard users.
 
 /**
  * The file name the rule runs on, with separators normalized.
@@ -49,6 +52,9 @@ function stringsInExpression(node) {
   }
   if (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression") {
     return stringsInExpression(node.expression);
+  }
+  if (node.type === "CallExpression") {
+    return (node.arguments ?? []).flatMap((argument) => stringsInExpression(argument));
   }
   return [];
 }
@@ -139,14 +145,90 @@ function hasRegionRole(startTag) {
 }
 
 /**
- * Whether an element start tag carries a tabindex attribute.
- * @param {object} startTag the Svelte start tag node.
- * @returns {boolean} true when a tabindex attribute is present.
+ * Whether a class token list pairs horizontal scrolling with hidden
+ * vertical overflow on the same element, ignoring variant prefixes such as
+ * `md:` or `@md:`.
+ * @param {string[]} tokens the class tokens as written.
+ * @returns {boolean} true when `overflow-y-hidden` is present.
  */
-function hasTabindex(startTag) {
-  return (startTag?.attributes ?? []).some(
-    (attribute) => attribute.type === "SvelteAttribute" && attribute.key?.name === "tabindex",
+function hasOverflowYHidden(tokens) {
+  return tokens.some(
+    (token) => token === "overflow-y-hidden" || token.endsWith(":overflow-y-hidden"),
   );
+}
+
+/**
+ * The literal string and number values an expression can produce, as written.
+ * @param {object} node the expression node.
+ * @returns {(string | number)[]} the static values in the expression.
+ */
+function literalValuesInExpression(node) {
+  if (!node || typeof node !== "object") {
+    return [];
+  }
+  if (node.type === "Literal" && (typeof node.value === "string" || typeof node.value === "number")) {
+    return [node.value];
+  }
+  if (node.type === "TemplateLiteral" && (node.expressions ?? []).length === 0) {
+    const quasi = node.quasis?.[0];
+    const cooked = quasi?.value?.cooked ?? quasi?.value?.raw;
+    return typeof cooked === "string" ? [cooked] : [];
+  }
+  if (node.type === "ConditionalExpression") {
+    return [...literalValuesInExpression(node.consequent), ...literalValuesInExpression(node.alternate)];
+  }
+  if (node.type === "LogicalExpression" || node.type === "BinaryExpression") {
+    return [...literalValuesInExpression(node.left), ...literalValuesInExpression(node.right)];
+  }
+  if (node.type === "ArrayExpression") {
+    return (node.elements ?? []).flatMap((element) => literalValuesInExpression(element));
+  }
+  if (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression") {
+    return literalValuesInExpression(node.expression);
+  }
+  if (
+    node.type === "UnaryExpression" &&
+    (node.operator === "-" || node.operator === "+") &&
+    node.argument?.type === "Literal" &&
+    typeof node.argument.value === "number"
+  ) {
+    return [node.operator === "-" ? -node.argument.value : node.argument.value];
+  }
+  return [];
+}
+
+/**
+ * Whether an element start tag carries a tabindex that puts it in the Tab
+ * order: a static non-negative value such as `"0"` or `{0}`. A negative
+ * value such as `tabindex="-1"` is reachable only by script, so it does not
+ * count, and neither does a value the rule cannot read as written.
+ * @param {object} startTag the Svelte start tag node.
+ * @returns {boolean} true when a tabindex value is statically non-negative.
+ */
+function hasFocusableTabindex(startTag) {
+  for (const attribute of startTag?.attributes ?? []) {
+    if (attribute.type !== "SvelteAttribute" || attribute.key?.name !== "tabindex") {
+      continue;
+    }
+    for (const part of attribute.value ?? []) {
+      const values =
+        part.type === "SvelteLiteral"
+          ? [String(part.value ?? "")]
+          : part.type === "SvelteMustacheTag"
+            ? literalValuesInExpression(part.expression)
+            : [];
+      for (const value of values) {
+        if (typeof value === "string" && value.trim() === "") {
+          continue;
+        }
+        const numeric = Number(value);
+        if (Number.isFinite(numeric) && numeric >= 0) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 /** @type {import("eslint").Rule.RuleModule} */
@@ -155,11 +237,11 @@ const noUnpairedOverflowX = {
     type: "problem",
     docs: {
       description:
-        'Refuse `overflow-x-auto` and `overflow-x-scroll` in blocks without role="region" and tabindex.',
+        'Refuse `overflow-x-auto` and `overflow-x-scroll` in blocks without `overflow-y-hidden` on the same element and without role="region" and tabindex="0".',
     },
     messages: {
       unpairedOverflowX:
-        '"{{token}}" on a <{{tag}}> element needs role="region" and tabindex so keyboard users can scroll it. Add the pair, or stop the sideways scroll.',
+        '"{{token}}" on a <{{tag}}> element needs overflow-y-hidden on the same element, or role="region" and tabindex="0" so keyboard users can scroll it. Add one of those, or stop the sideways scroll.',
     },
     schema: [],
   },
@@ -173,11 +255,12 @@ const noUnpairedOverflowX = {
        */
       SvelteElement(node) {
         const startTag = node.startTag;
-        const token = overflowXTokenOf(classTokensOf(startTag));
+        const tokens = classTokensOf(startTag);
+        const token = overflowXTokenOf(tokens);
         if (token === null) {
           return;
         }
-        if (hasRegionRole(startTag) && hasTabindex(startTag)) {
+        if (hasOverflowYHidden(tokens) || (hasRegionRole(startTag) && hasFocusableTabindex(startTag))) {
           return;
         }
         const tag = node.name && typeof node.name.name === "string" ? node.name.name : "element";

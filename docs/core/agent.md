@@ -70,7 +70,7 @@ Work in progress leaving a record unreached carries a gap waiver with `expiresOn
 A running project takes new Intent through one sequence. Other pages link to this sequence instead of stating their own order.
 
 1. Scaffold Intent. Load the records the change touches with `dotnet litespec model query <id>`. Add or confirm the problem and the feature, then the requirement and the flow step. Raise every undecided figure, such as a price, a term, a retention period, or a date-dependent default, to the owner with a recommendation, or place it on the backlog board, as `litespec/core/layers#raise-open-needs-as-owner-questions-or-backlog-items` states.
-2. Specify Behavior. Scaffold the use case, its results, and its scenarios with `dotnet litespec new <type> <id>`, `dotnet litespec new result <use-case-id> <name>`, and `dotnet litespec new scenario <use-case-id> <name>`. Name the rules, access, aggregates, consistency, and effects the use case carries.
+2. Specify Behavior. Scaffold the use case, its results, and its scenarios with `dotnet litespec new <type> <id>`, `dotnet litespec new result <use-case-id> <name> --outcome success` (or `--outcome refusal --code <module>.<reason>`), and `dotnet litespec new scenario <use-case-id> <name> --result <result-id>`. Name the rules, access, aggregates, consistency, and effects the use case carries.
 3. Validate the records. Run `dotnet litespec model check`. Fix every finding before code moves.
 4. Load provisions and choose patterns. Run `dotnet litespec rules <path>` for each path the change touches before editing it. Build the pattern Default and record it with `source: recommended`. Wait for an owner only where the route departs from the Default or no Default exists. Scaffold each screen with `dotnet litespec new screen <entry-point>.<name>`, naming one advisory archetype that matches its job, as `litespec/core/ui-page-types#select-one-screen-archetype` states.
 5. Implement. Build the Domain change, the handler, the endpoint, the persistence, and the frontend, in that default layer order. Use `dotnet build` for the backend code. Approval gate: an explicit task instruction naming the action and its bounds approves before this step adds a package, a schema migration, an authentication change, a public API change, production data work, a release, spending, or an outside call changing state.
@@ -151,7 +151,7 @@ A prose-only correction of an existing record needs no joined links: the record 
 
 **Example:** Claimwick upgrades its LiteSpec release and runs `litespec model render`. The region in its `AGENTS.md` and its project-scope skill copies match what the new release generates.
 
-**Checked by:** `litespec model check` reports `agent-protocol-drift` (level S) when the region differs from what `render` would write, `agent-protocol-missing` (level S) when `AGENTS.md` holds no region, and `skill-drift` (level S) when a project-scope skill copy differs from what the carried release generates.
+**Checked by:** `litespec model check` reports `agent-protocol-drift` (level G) when the region differs from what `render` would write, `agent-protocol-missing` (level G) when `AGENTS.md` holds no region, and `skill-drift` (level G) when a project-scope skill copy differs from what the carried release generates.
 
 ### Write Only Rules You Have Seen Hold
 

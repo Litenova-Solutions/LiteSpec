@@ -72,13 +72,13 @@ The `stack.node` key in `litespec.manifest.yaml` pins Node and `stack.pnpm` pins
 
 **Applies to:** artifact: any
 
-**Statement:** Each import MUST name its module file extension.
+**Statement:** Each `#lib` and relative import MUST name its module file extension, while a package import such as `@lucide/svelte/icons/...` or `@sveltejs/kit` names its package subpath with no file extension.
 
-**Rationale:** SvelteKit 3 resolves each import to its exact file. The extension removes the guess between a source file and its neighbor.
+**Rationale:** SvelteKit 3 resolves each import to its exact file. The extension removes the guess between a source file and its neighbor. A package subpath resolves through the package export map, so an extension there does not name a file the package exposes.
 
-**Example:** The Claimwick console imports `#lib/app/words.ts`, extension included. The path resolves to one file with no second guess.
+**Example:** The Claimwick console imports `#lib/app/words.ts`, extension included, so the path resolves to one file with no second guess, and imports Lucide icons by package subpath with no extension.
 
-**Reviewed for:** Does every import name its module file extension? Check the import lines in the `src` tree of each Svelte frontend.
+**Reviewed for:** Does every `#lib` and relative import name its module file extension, with package subpaths carrying none? Check the import lines in the `src` tree of each Svelte frontend.
 
 ### Keep Route Group Names in Router Syntax
 

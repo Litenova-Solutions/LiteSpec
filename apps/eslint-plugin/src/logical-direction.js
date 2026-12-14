@@ -2,8 +2,10 @@
 // properties, so a class that names a physical side (`pl-4`, `text-right`,
 // `rounded-tl-md`) is refused where a logical class exists (`ps-4`,
 // `text-end`, `rounded-ss-md`). The rule reads class tokens in Svelte `class`
-// attributes and `class:` directives, and string literals passed to `cn()`
-// and `clsx()`. A token is refused only when its base class, after any
+// attributes and `class:` directives, string literals passed to `cn()` and
+// `clsx()`, and the strings same-file `const` bindings stand for where a
+// class value reads such a name (`const c = "pl-4"` used as `class={c}`).
+// A token is refused only when its base class, after any
 // variant prefix and the leading `!` or `-`, starts with a physical class
 // name, so `text-leftover`, `scroll-mt-4` and classes inside an arbitrary
 // value are left alone. Only a plain string class attribute gets an autofix,
@@ -166,6 +168,265 @@ function isPlainLiteral(node, sourceCode) {
   return typeof sourceCode.getText === "function" && sourceCode.getText(node) === node.value;
 }
 
+/**
+ * Unwrap the `as const` and `satisfies` wrappers around an expression.
+ * @param {object | null | undefined} node the expression node.
+ * @returns {object | null | undefined} the expression under the wrappers.
+ */
+function unwrapExpression(node) {
+  let current = node;
+  while (
+    current &&
+    (current.type === "TSAsExpression" ||
+      current.type === "TSSatisfiesExpression" ||
+      current.type === "TSNonNullExpression")
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+/**
+ * The simple const bindings a file declares, keyed by name. Each value holds
+ * the initializer of a top-level `const` with that name in a module or
+ * instance script of a Svelte file, or at the top level of a TypeScript
+ * module, in written order. Only a `const` is held: a `let` or `var` value
+ * can change after its declaration, and a prop or an import is not declared
+ * as a string here, so none of those state the classes in use.
+ * @param {object} program the Program node of the file.
+ * @returns {Map<string, object[]>} the initializer of each const name.
+ */
+function stringBindingsOf(program) {
+  const bindings = new Map();
+  /**
+   * @param {object} statement a top-level statement.
+   */
+  function collect(statement) {
+    const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
+    if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "const") {
+      return;
+    }
+    for (const declarator of declaration.declarations ?? []) {
+      if (declarator.id?.type !== "Identifier" || !declarator.init) {
+        continue;
+      }
+      const initializers = bindings.get(declarator.id.name) ?? [];
+      initializers.push(declarator.init);
+      bindings.set(declarator.id.name, initializers);
+    }
+  }
+  for (const element of program.body ?? []) {
+    if (element.type === "SvelteScriptElement") {
+      for (const statement of element.body ?? []) {
+        collect(statement);
+      }
+    } else {
+      collect(element);
+    }
+  }
+  return bindings;
+}
+
+/**
+ * The static strings the const bindings of a name can produce, following
+ * names that stand for other bound consts. A cycle of names produces no
+ * strings.
+ * @param {string} name the bound const name.
+ * @param {Map<string, object[]>} bindings the const initializers by name.
+ * @param {Set<string>} seen the names already followed on this path.
+ * @returns {string[]} the static strings, in written order.
+ */
+function stringsOfBinding(name, bindings, seen) {
+  if (seen.has(name)) {
+    return [];
+  }
+  const initializers = bindings.get(name);
+  if (!initializers) {
+    return [];
+  }
+  const followed = new Set(seen);
+  followed.add(name);
+  return initializers.flatMap((initializer) => stringsInInitializer(initializer, bindings, followed));
+}
+
+/**
+ * The static strings of an object property key in a class object: a string
+ * literal key, or the strings a computed key stands for. Object values are
+ * conditions, not classes, and are not read.
+ * @param {object} property the object property node.
+ * @param {Map<string, object[]>} bindings the const initializers by name.
+ * @param {Set<string>} seen the names already followed on this path.
+ * @returns {string[]} the static strings of the key.
+ */
+function stringsOfPropertyKey(property, bindings, seen) {
+  if (property.computed) {
+    return stringsInInitializer(property.key, bindings, seen);
+  }
+  return property.key?.type === "Literal" && typeof property.key.value === "string"
+    ? [property.key.value]
+    : [];
+}
+
+/**
+ * The static strings a const initializer can produce: a string literal, the
+ * text of a template, both branches of a conditional, both sides of a
+ * logical or concatenation expression, every element of an array, the keys
+ * of a class object, the arguments of `cn(...)` and `clsx(...)`, and the
+ * strings a bound name nested in any of those stands for.
+ * @param {object} node the initializer expression node.
+ * @param {Map<string, object[]>} bindings the const initializers by name.
+ * @param {Set<string>} seen the names already followed on this path.
+ * @returns {string[]} the static strings, in written order.
+ */
+function stringsInInitializer(node, bindings, seen) {
+  const expression = unwrapExpression(node);
+  if (!expression || typeof expression !== "object") {
+    return [];
+  }
+  switch (expression.type) {
+    case "Literal":
+      return typeof expression.value === "string" ? [expression.value] : [];
+    case "TemplateLiteral":
+      return [
+        ...(expression.quasis ?? []).map((quasi) => quasi.value?.cooked ?? quasi.value?.raw ?? ""),
+        ...(expression.expressions ?? []).flatMap((part) =>
+          stringsInInitializer(part, bindings, seen),
+        ),
+      ];
+    case "Identifier":
+      return stringsOfBinding(expression.name, bindings, seen);
+    case "ConditionalExpression":
+      return [
+        ...stringsInInitializer(expression.consequent, bindings, seen),
+        ...stringsInInitializer(expression.alternate, bindings, seen),
+      ];
+    case "LogicalExpression":
+    case "BinaryExpression":
+      return [
+        ...stringsInInitializer(expression.left, bindings, seen),
+        ...stringsInInitializer(expression.right, bindings, seen),
+      ];
+    case "ArrayExpression":
+      return (expression.elements ?? []).flatMap((element) =>
+        element ? stringsInInitializer(element, bindings, seen) : [],
+      );
+    case "ObjectExpression":
+      return (expression.properties ?? []).flatMap((property) =>
+        property.type === "SpreadElement"
+          ? stringsInInitializer(property.argument, bindings, seen)
+          : stringsOfPropertyKey(property, bindings, seen),
+      );
+    case "CallExpression":
+      return isClassCall(expression)
+        ? (expression.arguments ?? []).flatMap((argument) =>
+            stringsInInitializer(argument, bindings, seen),
+          )
+        : [];
+    case "SpreadElement":
+      return stringsInInitializer(expression.argument, bindings, seen);
+    default:
+      return [];
+  }
+}
+
+/**
+ * The strings bound const names in an expression stand for. A name is read
+ * where it stands for a class string: as the whole `class` value, inside a
+ * template, a conditional branch, an array, a class object value, or an
+ * argument of `cn(...)` and `clsx(...)`. A member property name and a
+ * non-computed object key name are not reads of a binding. String literals
+ * in the expression are read elsewhere, so only bound names are collected
+ * here.
+ * @param {object} node the expression node.
+ * @param {Map<string, object[]>} bindings the const initializers by name.
+ * @param {Set<string>} [seen] the names already followed on this path.
+ * @returns {string[]} the static strings, in written order.
+ */
+function boundStringsInExpression(node, bindings, seen = new Set()) {
+  const expression = unwrapExpression(node);
+  if (!expression || typeof expression !== "object") {
+    return [];
+  }
+  switch (expression.type) {
+    case "Identifier":
+      return stringsOfBinding(expression.name, bindings, seen);
+    case "MemberExpression":
+      return [
+        ...boundStringsInExpression(expression.object, bindings, seen),
+        ...(expression.computed
+          ? boundStringsInExpression(expression.property, bindings, seen)
+          : []),
+      ];
+    case "TemplateLiteral":
+      return (expression.expressions ?? []).flatMap((part) =>
+        boundStringsInExpression(part, bindings, seen),
+      );
+    case "ConditionalExpression":
+      return [
+        ...boundStringsInExpression(expression.consequent, bindings, seen),
+        ...boundStringsInExpression(expression.alternate, bindings, seen),
+      ];
+    case "LogicalExpression":
+    case "BinaryExpression":
+      return [
+        ...boundStringsInExpression(expression.left, bindings, seen),
+        ...boundStringsInExpression(expression.right, bindings, seen),
+      ];
+    case "ArrayExpression":
+      return (expression.elements ?? []).flatMap((element) =>
+        element ? boundStringsInExpression(element, bindings, seen) : [],
+      );
+    case "ObjectExpression":
+      return (expression.properties ?? []).flatMap((property) => {
+        if (property.type === "SpreadElement") {
+          return boundStringsInExpression(property.argument, bindings, seen);
+        }
+        return [
+          ...(property.computed
+            ? boundStringsInExpression(property.key, bindings, seen)
+            : []),
+          ...boundStringsInExpression(property.value, bindings, seen),
+        ];
+      });
+    case "CallExpression":
+      return isClassCall(expression)
+        ? (expression.arguments ?? []).flatMap((argument) =>
+            boundStringsInExpression(argument, bindings, seen),
+          )
+        : [];
+    case "SpreadElement":
+      return boundStringsInExpression(expression.argument, bindings, seen);
+    default:
+      return [];
+  }
+}
+
+/**
+ * Whether an identifier reads a binding's value, rather than naming the
+ * binding, a member, a key, or the callee of a call.
+ * @param {object} node the identifier node.
+ * @returns {boolean} true when the identifier stands for a value.
+ */
+function isValueIdentifier(node) {
+  const parent = node.parent;
+  if (!parent) {
+    return true;
+  }
+  if (parent.type === "VariableDeclarator" && parent.id === node) {
+    return false;
+  }
+  if (parent.type === "MemberExpression" && parent.property === node && !parent.computed) {
+    return false;
+  }
+  if (parent.type === "Property" && parent.key === node && !parent.computed) {
+    return false;
+  }
+  if (parent.type === "CallExpression" && parent.callee === node) {
+    return false;
+  }
+  return true;
+}
+
 /** @type {import("eslint").Rule.RuleModule} */
 const logicalDirection = {
   meta: {
@@ -183,6 +444,7 @@ const logicalDirection = {
   },
   create(context) {
     const sourceCode = context.sourceCode ?? context.getSourceCode();
+    let bindings = new Map();
 
     /**
      * @param {object} reportNode the node to report on.
@@ -210,6 +472,27 @@ const logicalDirection = {
     }
 
     return {
+      /**
+       * @param {object} node the Program node, whose scripts declare the
+       * simple const bindings the class values can read.
+       */
+      Program(node) {
+        bindings = stringBindingsOf(node);
+      },
+      /**
+       * @param {object} node the identifier node.
+       */
+      Identifier(node) {
+        if (isInClassAttribute(node, sourceCode) || !isInClassCall(node, sourceCode)) {
+          return;
+        }
+        if (!isValueIdentifier(node)) {
+          return;
+        }
+        for (const text of stringsOfBinding(node.name, bindings, new Set())) {
+          reportString(node, text);
+        }
+      },
       /**
        * @param {object} node the string literal node.
        */
@@ -246,6 +529,9 @@ const logicalDirection = {
             reportString(value, value.value ?? "", fixedValue);
           } else if (value.type === "SvelteMustacheTag") {
             for (const text of stringsInExpression(value.expression)) {
+              reportString(value, text);
+            }
+            for (const text of boundStringsInExpression(value.expression, bindings)) {
               reportString(value, text);
             }
           }

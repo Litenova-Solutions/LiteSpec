@@ -22,7 +22,7 @@ Pure logic sits beside its module in Vitest. Navigation and integration run agai
 
 ### How Suites Stay Honest
 
-Suites that touch HTTP answer through `msw` handlers generated from the published OpenAPI document, in the browser worker and the Node server alike. The workspace keeps one mock-generation command and regenerates the handlers from the contract. The module mirror check runs as a Vitest structure test over the backend module tree.
+Suites that touch HTTP answer through `msw` handlers generated from the published OpenAPI document, in the browser worker and the Node server alike. The workspace keeps one mock-generation command and regenerates the handlers from the contract. The module mirror check runs as a Vitest structure test over the backend module tree. The assertion lint comes from `@vitest/eslint-plugin`: a consumer enables its `vitest/expect-expect` rule on test files beside the recommended `@litespec/eslint-plugin` spread, since the LiteSpec plugin itself defines no expectation rule.
 
 ```text
 pnpm --filter @claimwick/web exec playwright test --project=routes --grep "expenses list keeps the route contract"
@@ -54,9 +54,9 @@ Changed TypeScript lines run under StrykerJS in incremental mode. Calculation pr
 
 **Statement:** Lint MUST fail a Vitest or Playwright test that contains no `expect` assertion, through the `expect-expect` rule.
 
-**Rationale:** A test without an assertion passes unless something throws. It raises coverage while proving nothing about the code under test. The `expect-expect` rule of the Vitest ESLint plugin reports each such test in the lint output.
+**Rationale:** A test without an assertion passes unless something throws. It raises coverage while proving nothing about the code under test. The consumer enables the `expect-expect` rule of `@vitest/eslint-plugin` on test files beside the recommended `@litespec/eslint-plugin` spread, and that rule reports each such test in the lint output.
 
-**Checked by:** `pnpm eslint` reports `vitest/expect-expect` for each test that contains no assertion.
+**Checked by:** `pnpm eslint` reports `vitest/expect-expect` for each test that contains no assertion, in test files the consumer configures with `@vitest/eslint-plugin` beside the recommended `@litespec/eslint-plugin` spread.
 
 ### Keep Web Test Mocks to the Stack Libraries
 

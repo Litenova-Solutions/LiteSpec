@@ -1,13 +1,18 @@
 // The route import refusal. A route composes upstream primitives, shared
 // blocks, domain components, and app glue with data it reads through a
 // module entry point, so a file under src/routes imports only those
-// sources, the query cache library, the SvelteKit app helpers and
-// generated route types, the generated contract files, the i18n
-// dictionary, and stylesheets. A project may name further import sources in
-// the `allow` option when its own route depends on a module the rule cannot
-// classify by path. An entry without a wildcard matches one source exactly.
-// An entry that ends in `/*` or `*` matches by prefix: each `*` stands for
-// any text, so `@acme/ui/*` allows every source under `@acme/ui/`.
+// sources, the query cache library, the SvelteKit app helpers including
+// `@sveltejs/kit` and generated route types, the generated contract files,
+// the i18n dictionary, and stylesheets. A dynamic `import()` with a static
+// string source is checked the same way. App glue under `#lib/app/` is
+// allowed in route files, except `#lib/app/api/`, which no page file
+// (`+page.*`) may import; page data comes through a module entry point
+// instead, and layout files may still read `#lib/app/api/`. A project may
+// name further import sources in the `allow` option when its own route
+// depends on a module the rule cannot classify by path. An entry without a
+// wildcard matches one source exactly. An entry that ends in `/*` or `*`
+// matches by prefix: each `*` stands for any text, so `@acme/ui/*` allows
+// every source under `@acme/ui/`.
 
 /**
  * The file name the rule runs on, with separators normalized.
@@ -33,14 +38,40 @@ function isI18nSource(source) {
 }
 
 /**
+ * Whether an import source names the app API client area.
+ * @param {string} source the import source as written.
+ * @returns {boolean} true for `#lib/app/api` and everything under it.
+ */
+function isAppApiSource(source) {
+  return source === "#lib/app/api" || source.startsWith("#lib/app/api/");
+}
+
+/**
+ * Whether a generated contract source ends with a `.generated` suffix: the
+ * specifier itself ends in `.generated`, optionally followed by one file
+ * extension such as `.generated.ts`, so a `.generated` segment in the
+ * middle of a path does not count.
+ * @param {string} source the import source as written.
+ * @returns {boolean} true for a generated contract file.
+ */
+function isGeneratedSource(source) {
+  return /\.generated(\.[^/]+)?$/.test(source);
+}
+
+/**
  * Whether a route file may import an import source.
  * @param {string} source the import source as written.
+ * @param {string} fileName the normalized name of the route file.
  * @returns {boolean} true for a component, block, domain, or app module, a
  * module entry point (#lib/modules/<module>/index, with .ts or .js or no extension), the query cache
- * library, a SvelteKit app helper or the route's generated types, a
- * generated contract file, the i18n dictionary, or a stylesheet.
+ * library, a SvelteKit app helper including `@sveltejs/kit` or the route's
+ * generated types, a generated contract file, the i18n dictionary, or a
+ * stylesheet. `#lib/app/api/` counts only outside page files.
  */
-function isAllowedRouteImport(source) {
+function isAllowedRouteImport(source, fileName) {
+  if (isAppApiSource(source)) {
+    return !isPageFile(fileName);
+  }
   if (
     source.startsWith("#lib/components/ui/") ||
     source.startsWith("#lib/components/blocks/") ||
@@ -54,6 +85,7 @@ function isAllowedRouteImport(source) {
   }
   if (
     source === "@tanstack/svelte-query" ||
+    source === "@sveltejs/kit" ||
     source === "svelte" ||
     source === "mode-watcher" ||
     source.startsWith("@lucide/svelte/")
@@ -66,10 +98,20 @@ function isAllowedRouteImport(source) {
   if (source.endsWith(".css")) {
     return true;
   }
-  if (source.includes(".generated")) {
+  if (isGeneratedSource(source)) {
     return true;
   }
   return isI18nSource(source);
+}
+
+/**
+ * Whether the file is a page file: a `+page.*` file under `src/routes`.
+ * @param {string} fileName the normalized file name.
+ * @returns {boolean} true for a page file.
+ */
+function isPageFile(fileName) {
+  const base = fileName.slice(fileName.lastIndexOf("/") + 1);
+  return base.startsWith("+page.");
 }
 
 /**
@@ -117,11 +159,11 @@ const routeImports = {
     type: "problem",
     docs: {
       description:
-        "Refuse route imports outside components, blocks, domain, app glue, module entry points, the query cache, SvelteKit helpers and route types, generated contracts, i18n and stylesheets.",
+        "Refuse route imports and static dynamic imports outside components, blocks, domain, app glue, module entry points, the query cache, SvelteKit helpers including @sveltejs/kit and route types, generated contracts, i18n and stylesheets; #lib/app/api/ is refused in page files.",
     },
     messages: {
       disallowedImport:
-        'Move "{{source}}" out of this route file. Routes import components from #lib/components/ui/ and #lib/components/blocks/, domain components from #lib/domain/, app glue from #lib/app/, data from a #lib/modules/<module>/index.ts entry point, the query cache from @tanstack/svelte-query, helpers from $app/* and types from ./$types, labels from the generated contract files and the i18n dictionary, and stylesheets.',
+        'Move "{{source}}" out of this route file. Routes import components from #lib/components/ui/ and #lib/components/blocks/, domain components from #lib/domain/, app glue from #lib/app/ (never #lib/app/api/ in a page file), data from a #lib/modules/<module>/index.ts entry point, the query cache from @tanstack/svelte-query, helpers from $app/* and @sveltejs/kit and types from ./$types, labels from the generated contract files and the i18n dictionary, and stylesheets.',
     },
     schema: [
       {
@@ -140,18 +182,26 @@ const routeImports = {
     }
     const allowed = context.options[0]?.allow ?? [];
     /**
-     * @param {object} node the import or export node carrying a source.
+     * @param {object} sourceNode the node carrying the source.
+     * @param {string} [sourceOverride] the static source text, for a
+     * template literal source that carries no single value.
      */
-    function checkSource(node) {
-      const source = node.source && node.source.value;
+    function checkSourceValue(sourceNode, sourceOverride) {
+      const source = sourceOverride ?? (sourceNode && sourceNode.value);
       if (
         typeof source !== "string" ||
         isAllowedByOption(source, allowed) ||
-        isAllowedRouteImport(source)
+        isAllowedRouteImport(source, fileName)
       ) {
         return;
       }
-      context.report({ node: node.source, messageId: "disallowedImport", data: { source } });
+      context.report({ node: sourceNode, messageId: "disallowedImport", data: { source } });
+    }
+    /**
+     * @param {object} node the import or export node carrying a source.
+     */
+    function checkSource(node) {
+      checkSourceValue(node.source);
     }
     return {
       ImportDeclaration: checkSource,
@@ -161,6 +211,20 @@ const routeImports = {
         }
       },
       ExportAllDeclaration: checkSource,
+      ImportExpression(node) {
+        if (node.source?.type === "Literal") {
+          checkSourceValue(node.source);
+        } else if (
+          node.source?.type === "TemplateLiteral" &&
+          (node.source.expressions ?? []).length === 0
+        ) {
+          const quasi = node.source.quasis?.[0];
+          const value = quasi?.value?.cooked ?? quasi?.value?.raw;
+          if (typeof value === "string") {
+            checkSourceValue(node.source, value);
+          }
+        }
+      },
     };
   },
 };

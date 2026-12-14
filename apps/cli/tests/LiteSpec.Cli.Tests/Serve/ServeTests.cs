@@ -177,6 +177,98 @@ public sealed class ServeTests
         Assert.Contains("Unknown tool", error["message"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
+    /// <summary>A tools/call with a missing or empty tool name returns JSON-RPC error -32602.</summary>
+    [Fact]
+    public void MissingToolNameReturnsInvalidParams()
+    {
+        foreach (var paramsJson in new[] { """{"arguments":{}}""", """{"name":"","arguments":{}}""" })
+        {
+            var response = Assert.Single(Serve(Request(1, "tools/call", paramsJson)));
+            var error = Assert.IsType<JsonObject>(JsonNode.Parse(response)!["error"]);
+
+            Assert.Equal(-32602, error["code"]!.GetValue<int>());
+        }
+    }
+
+    /// <summary>Bare serve prints its usage error to standard error, not standard output, and exits 2.</summary>
+    [Fact]
+    public void BareServeWritesUsageErrorToStderr()
+    {
+        var result = TestCli.Run("serve");
+
+        Assert.Equal(2, result.Status);
+        Assert.Contains("litespec serve", result.Stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain("Usage:", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>A reload that cannot read the rebuilt model surfaces in the tool result as an error instead of stale answers.</summary>
+    [Fact]
+    public void ReloadFailureSurfacesInToolCall()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        using var state = OpenState(prepared);
+        File.WriteAllText(Path.Combine(prepared.Path, ".litespec", "project.yaml"), "stacks: [unclosed\n");
+        state.MarkDirtyAt(DateTime.UtcNow.AddMinutes(-10));
+        state.EnsureFresh();
+
+        Assert.True(state.ReloadError.Length > 0);
+        var result = ServeTools.Call(state, ServeTools.CheckName, new JsonObject());
+        var toolResult = Assert.IsType<JsonObject>(result);
+        Assert.True(toolResult["isError"]!.GetValue<bool>());
+        var content = Assert.IsType<JsonArray>(toolResult["content"]);
+        var text = Assert.IsType<JsonObject>(Assert.Single(content))["text"]!.GetValue<string>();
+        Assert.Contains("Reload failed:", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>A rebuild reloads the consumer configuration, so a project edit takes effect without a restart.</summary>
+    [Fact]
+    public void RebuildReloadsConsumerConfig()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        using var state = OpenState(prepared);
+        Assert.Null(state.Config.Verify.BaseUrl);
+        File.AppendAllText(Path.Combine(prepared.Path, ".litespec", "project.yaml"), "\nverify:\n  baseUrl: http://127.0.0.1:9\n");
+        state.MarkDirtyAt(DateTime.UtcNow.AddMinutes(-10));
+
+        state.EnsureFresh();
+
+        Assert.Equal("http://127.0.0.1:9", state.Config.Verify.BaseUrl);
+    }
+
+    /// <summary>A rebuild refreshes the watched roots, so a test root the reloaded configuration adds is watched.</summary>
+    [Fact]
+    public void RebuildRefreshesWatchedRoots()
+    {
+        using var prepared = Model.ModelFixture.Prepare("small");
+        using var state = OpenState(prepared);
+        var project = Path.Combine(prepared.Path, ".litespec", "project.yaml");
+        var text = File.ReadAllText(project);
+        Assert.Contains("- apps/api/tests", text, StringComparison.Ordinal);
+        File.WriteAllText(project, text.Replace("- apps/api/tests", "- apps/api/tests\n  - apps/api/tests-second", StringComparison.Ordinal));
+        var added = Path.Combine(prepared.Path, "apps", "api", "tests-second");
+        Directory.CreateDirectory(added);
+        state.MarkDirtyAt(DateTime.UtcNow.AddMinutes(-10));
+
+        state.EnsureFresh();
+
+        Assert.Contains(Path.GetFullPath(added), state.WatchedRoots());
+    }
+
+    /// <summary>Build and dependency artifact folders are ignored paths; ordinary source folders are not.</summary>
+    [Fact]
+    public void BuildArtifactFoldersAreIgnoredPaths()
+    {
+        Assert.True(ServeModel.IsIgnoredArtifactPath("/repo/apps/api/bin/Debug/app.dll"));
+        Assert.True(ServeModel.IsIgnoredArtifactPath("/repo/apps/api/obj/project.assets.json"));
+        Assert.True(ServeModel.IsIgnoredArtifactPath("/repo/apps/web/node_modules/react/index.js"));
+        Assert.True(ServeModel.IsIgnoredArtifactPath("/repo/apps/web/.svelte-kit/output/index.html"));
+        Assert.True(ServeModel.IsIgnoredArtifactPath("/repo/apps/web/.vite/deps/chunk.js"));
+        Assert.True(ServeModel.IsIgnoredArtifactPath("/repo/.git/config"));
+        Assert.False(ServeModel.IsIgnoredArtifactPath("/repo/apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/BorrowCopyHandler.cs"));
+        Assert.False(ServeModel.IsIgnoredArtifactPath("/repo/binary/notes.txt"));
+        Assert.False(ServeModel.IsIgnoredArtifactPath(null));
+    }
+
     /// <summary>A notification answers nothing.</summary>
     [Fact]
     public void InitializedNotificationAnswersNothing()

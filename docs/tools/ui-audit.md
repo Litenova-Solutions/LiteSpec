@@ -7,18 +7,20 @@
 ## Synopsis
 
 ```bash
-litespec ui audit --base-url <url> [--root <folder>] [--routes <file>] [--widths <list>] [--schemes <list>] [--states <list>] [--storage-state <file>] [--out <dir>] [--fail-on blocking|none] [--browser <path>]
+litespec ui audit --base-url <url> [--root <folder>] [--routes <file>] [--widths <list>] [--schemes <list>] [--states <list>] [--storage-state <file>] [--out <dir>] [--fail-on blocking|none] [--browser <path>] [--concurrency <count>]
 ```
 
 ## Description
 
 The model check reads records and code, but some defects only show in the running page: an uncaught exception, a failed request, an accessibility violation, two headings where one belongs, or a dialog that keeps focus after it closes. The audit visits each route at each width in each scheme, runs one health script after the page loads and settles, and writes a screenshot per page with a JSON report of the findings. Run it against a running build of the application before reporting a screen done.
 
-The audit checks three groups with no pixel comparison. The browser channel reports uncaught page exceptions, console errors, and failed same-origin requests. The `axe-core` ruleset reports critical and serious violations. Six structural invariants hold on every route state: exactly one visible `h1`, zero horizontal overflow, zero card-in-card nesting, zero leaked raw text, a document language matching the expected locale, and `Escape` closing open dialogs and sheets with scroll unlock and focus restore.
+The audit checks three groups with no pixel comparison. The browser channel reports uncaught page exceptions, console errors, and failed same-origin requests. The `axe-core` ruleset reports critical and serious violations. Seven structural invariants hold on every route state: exactly one visible `h1`, zero horizontal overflow, zero card-in-card nesting, zero leaked raw text, a document language matching the expected locale, `Escape` closing open dialogs and sheets with scroll unlock and focus restore, and no unintended inner vertical scrollbar. The level of a route-health code, the visible-focus sensor (`visibleFocus`), and the axe-core sensor (`axeCore`) reads from `ui.verification.checks` in the project file; a project cannot lower a blocking code below the level the table states.
 
 A fourth group measures the rendered layout against the composition contract with eleven route health codes. Regions and layout primitives carry `data-region`, an offered command carries `data-command` with its use case identifier, and the root of each page state carries `data-state` on an element that is not a UI primitive. The audit visits each state a screen record declares at the first width and scheme with `litespec-state=<state>` added to the address, so a page draws the requested state from that parameter. A check that cannot read a page, because it marks no command or no state, is written as a note in `route-suite.json` and is never counted as passed.
 
-Without `--routes`, the routes come from the screen records: the `route` of every screen, skipping routes with parameters (a path holding `{`, `}`, `[`, `]`, `:`, or `*`, which the audit cannot fill). With `--routes`, the routes come from the named file instead, a YAML or JSON list of entries with a `path` and an optional `name`:
+Without `--routes`, the routes come from the screen records: the `route` of every screen, with each route parameter (a name in braces, brackets, or double brackets, after a colon, or a star) filled in this order: the screen record `routeParams`, the cast page `routeParams`, a cast entry whose id matches the parameter name or its stem without the `Id` suffix, a cast entry whose id starts with the stem of an aggregate the project records, a cast entry whose id starts with the stem, and a cast entry whose type matches the stem.
+
+A route whose parameter no value fills is skipped, and the audit warns on stderr naming the screen, the route, and the parameter. With `--routes`, the routes come from the named file instead, a YAML or JSON list of entries with a `path` and an optional `name`:
 
 ```yaml
 - path: /expenses
@@ -26,7 +28,7 @@ Without `--routes`, the routes come from the screen records: the `route` of ever
 - path: /expenses/new
 ```
 
-Each route loads at each width with each scheme emulated, so the defaults visit every route four times. Widths default to 390 and 1440 pixels (phone and laptop) at a viewport height of 900 pixels; schemes default to light and dark through color-scheme emulation. `--states` repeats the sweep once per application state: `anonymous`, `authenticated`, and `no-workspace`. `--storage-state` takes a Playwright storage state file, so signed-in pages audit in their signed-in state.
+Each route loads at each width with each scheme emulated, so the defaults visit every route four times. Widths default to 390 and 1440 pixels (phone and laptop) at a viewport height of 844 pixels at phone widths (480 pixels or less) and 900 pixels above them; schemes default to light and dark through color-scheme emulation. `--states` repeats the sweep once per application state: `anonymous`, `authenticated`, and `no-workspace`. `--storage-state` takes a Playwright storage state file, so signed-in pages audit in their signed-in state.
 
 Each finding carries a code, the subject (the screen id, or the routes file name), and one present-tense fact. One finding per code, route, scheme, selector, and message prints, with the widths that showed it merged into one entry:
 
@@ -52,6 +54,7 @@ The audit codes are:
 | `overlay-scroll-locked` | The body scroll stays locked after the dialog or sheet closes. | Unlock the body scroll when the dialog or sheet closes. |
 | `overlay-focus-lost` | Focus does not return to the invoking control after the dialog or sheet closes. | Restore focus to the invoking control on close. |
 | `focus-visible-missing` | A keyboard-focusable element shows no visible focus indicator while focused. | Show a visible focus indicator on every focusable element while it is focused. |
+| `inner-vertical-scrollbar` | An element inside the page scrolls vertically (overflow-y auto or scroll, with content more than 2 px taller than its box) outside an intentional scroll region such as a dialog, sheet, list, menu, region scroll container, text or choice control, marked scroll region, or sidebar. | Let the page scroll instead: remove the inner vertical scroll, or mark a deliberate scroll region as one. |
 | `frame-left-edge-drift` | A top-level region starts more than 1 px from the content edge of its frame, the nearest element above it that the shell or the page marks with `data-frame`. | Place the region directly in the page template with no margin or width of its own. |
 | `text-too-small` | Visible text is under 12 px. | Draw the text through a type role, the smallest of which is 12 px. |
 | `target-too-small` | An interactive element is under 24 px, or under 44 px below 40 rem. | Draw the control through a UI Registry item, which takes its size from the touch rule of the token block. |
@@ -90,6 +93,7 @@ None.
 | `--out <dir>` | `ui-audit` in the working directory | The folder receiving the screenshots and `audit.json`. |
 | `--fail-on <mode>` | `blocking` | One of `blocking` or `none`: exit 1 on any finding, or always pass. |
 | `--browser <path>` | the installed browser | The browser executable to audit with. Without it, the audit uses the installed Chrome, then Edge, then Chromium. |
+| `--concurrency <count>` | min(processor count, 8) | Concurrent browser targets to audit in parallel, from 1 to 32. |
 | `--help` | off | Prints the usage text and exits 0. |
 
 ## Exit Codes

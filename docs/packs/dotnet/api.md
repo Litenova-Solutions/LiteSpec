@@ -126,7 +126,7 @@ internal sealed class MoneyJsonConverter : JsonConverter<Money>
 
 **Example:** The global handler answers an unknown expense with 404 and its problem detail, a malformed expense identifier with 400, and a fault no refusal covers with 500. That 500 carries the exception type and message when the host runs in Development, and the stable `internal_error` code with no exception detail in any other environment.
 
-**Checked by:** `dotnet build` reports `LS2035` for an exception type the global handler leaves outside the status map.
+**Checked by:** `dotnet build` reports `LS2035` for a generic exception thrown after a `Load*`, `Find*`, or `*Lookup*` call returns an absent record, instead of the domain refusal exception for that record. Whether the global handler status map covers every exception type is reviewed: look at the handler map beside the declared refusals and their codes.
 
 ### Bind Typed Identifiers with Parsable Routes
 

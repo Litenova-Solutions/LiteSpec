@@ -165,4 +165,74 @@ public sealed class NullableParameterBudgetAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+/// <summary>LS3007 counts a record primary constructor like any other constructor.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3007 counts a record primary constructor like any other constructor")]
+    public Task ReportsARecordPrimaryConstructorWithThreeNullableParameters() =>
+        Verify.AnalyzerAsync<NullableParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/ExpenseReport.cs", """
+                    namespace Claimwick.Spending.Domain;
+
+                    internal sealed record {|LS3007:ExpenseReport|}(string? Employee, string? Department, int? Amount, string Currency);
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3007 accepts a record primary constructor with two nullable parameters.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3007 accepts a record primary constructor with two nullable parameters")]
+    public Task AcceptsARecordPrimaryConstructorWithTwoNullableParameters() =>
+        Verify.AnalyzerAsync<NullableParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/ExpenseReport.cs", """
+                    namespace Claimwick.Spending.Domain;
+
+                    internal sealed record ExpenseReport(string? Employee, string? Department, string Project, string Currency);
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3007 counts a private static helper like any other method.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3007 counts a private static helper like any other method")]
+    public Task ReportsAPrivateStaticHelperWithThreeNullableParameters() =>
+        Verify.AnalyzerAsync<NullableParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/ExpensePolicies.cs", """
+                    namespace Claimwick.Spending.Domain;
+
+                    internal sealed class ExpensePolicies
+                    {
+                        private static void {|LS3007:Normalize|}(string? employee, string? department, string? project, string currency)
+                        {
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3007 accepts a private static helper with two nullable parameters.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3007 accepts a private static helper with two nullable parameters")]
+    public Task AcceptsAPrivateStaticHelperWithTwoNullableParameters() =>
+        Verify.AnalyzerAsync<NullableParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/ExpensePolicies.cs", """
+                    namespace Claimwick.Spending.Domain;
+
+                    internal sealed class ExpensePolicies
+                    {
+                        private static void Normalize(string? employee, string? department, string currency)
+                        {
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
 }

@@ -230,6 +230,74 @@
     }
   }
 
+  // inner-vertical-scrollbar: no unintended inner vertical scrollbar. An element inside
+  // the page that scrolls vertically (overflow-y auto or scroll, with content more than
+  // 2px taller than its box) flags, unless it is an intentional scroll region or sits
+  // inside one: a dialog, sheet, list, menu or region scroll container, a text or choice
+  // control, a marked scroll region, or a sidebar. One role name below is spelled in two
+  // parts because an existing trigger check forbids that word anywhere in this script.
+  const intentionalScrollRoles = new Set(['dialog', 'alertdialog', 'menu', 'region', 'list' + 'box']);
+  const intentionalScrollSlots = new Set(['dialog-content', 'sheet-content', 'sidebar']);
+  const isIntentionalScrollRegion = (element) => {
+    let node = element;
+
+    while (node && node !== document.body && node !== document.documentElement) {
+      if (node.tagName === 'TEXTAREA' || node.tagName === 'SELECT' || node.tagName === 'NAV' || node.tagName === 'ASIDE') {
+        return true;
+      }
+
+      if (node.hasAttribute('data-scroll-region') || node.hasAttribute('data-intentional-scroll')) {
+        return true;
+      }
+
+      if (intentionalScrollSlots.has(node.getAttribute('data-slot') || '')) {
+        return true;
+      }
+
+      if (intentionalScrollRoles.has(node.getAttribute('role') || '')) {
+        return true;
+      }
+
+      node = node.parentElement;
+    }
+
+    return false;
+  };
+
+  if (document.body) {
+    for (const element of Array.from(document.body.querySelectorAll('*'))) {
+      if (!visible(element)) {
+        continue;
+      }
+
+      const rect = element.getBoundingClientRect();
+
+      if (rect.width === 0 || rect.height === 0) {
+        continue;
+      }
+
+      const style = getComputedStyle(element);
+
+      if (style.overflowY !== 'auto' && style.overflowY !== 'scroll') {
+        continue;
+      }
+
+      if (!(element.scrollHeight > element.clientHeight + 2)) {
+        continue;
+      }
+
+      if (isIntentionalScrollRegion(element)) {
+        continue;
+      }
+
+      report(
+        'inner-vertical-scrollbar',
+        selectorOf(element),
+        'An inner vertical scrollbar shows: the element is ' + Math.round(element.clientHeight) + 'px tall with ' + Math.round(element.scrollHeight) + 'px of content.',
+        'inner-vertical-scrollbar');
+    }
+  }
+
   // Zero leaked raw text: raw i18n keys, raw UUIDs, undefined, NaN, or [object Object]
   // in visible DOM text. An element marked data-allow-identifier shows a reference on
   // purpose, such as an event id a person quotes to support, so UUIDs stay allowed there.

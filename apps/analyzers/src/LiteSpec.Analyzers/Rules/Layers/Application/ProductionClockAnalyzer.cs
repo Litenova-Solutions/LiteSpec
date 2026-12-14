@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
-/// <summary>LS2036: production code outside Domain reads time from the pipeline timestamp or an injected clock, never from the static clock.</summary>
+/// <summary>LS2036: production code outside Domain reads time from the pipeline timestamp or an injected clock, never from the static clock or TimeProvider.System outside a composition root.</summary>
 /// <follows>litespec/core/backend-application#read-time-from-the-scoped-clock</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ProductionClockAnalyzer : LayerAnalyzer
@@ -44,6 +44,8 @@ public sealed class ProductionClockAnalyzer : LayerAnalyzer
         private readonly INamedTypeSymbol? _dateTime;
         /// <summary>Holds the date time offset used by the well known types code.</summary>
         private readonly INamedTypeSymbol? _dateTimeOffset;
+        /// <summary>Holds the time provider type used by the well known types code.</summary>
+        private readonly INamedTypeSymbol? _timeProvider;
         /// <summary>Holds the scope used by the well known types code.</summary>
         private readonly FileScope _scope;
 
@@ -55,6 +57,7 @@ public sealed class ProductionClockAnalyzer : LayerAnalyzer
             _scope = scope;
             _dateTime = compilation.GetTypeByMetadataName("System.DateTime");
             _dateTimeOffset = compilation.GetTypeByMetadataName("System.DateTimeOffset");
+            _timeProvider = compilation.GetTypeByMetadataName("System.TimeProvider");
         }
 
         /// <summary>Analyzes the property.</summary>
@@ -68,6 +71,11 @@ public sealed class ProductionClockAnalyzer : LayerAnalyzer
 
             var reference = (IPropertyReferenceOperation)context.Operation;
             if (!IsClockRead(reference.Property))
+            {
+                return;
+            }
+
+            if (IsSystemClockRead(reference.Property) && IsInCompositionRoot(context))
             {
                 return;
             }
@@ -100,6 +108,42 @@ public sealed class ProductionClockAnalyzer : LayerAnalyzer
             if (IsType(containing, _dateTimeOffset))
             {
                 return name == "Now" || name == "UtcNow";
+            }
+
+            if (IsType(containing, _timeProvider))
+            {
+                return name == "System";
+            }
+
+            return false;
+        }
+
+        /// <summary>Returns true when the property is the ambient system clock read; otherwise false.</summary>
+        /// <param name="property">The property declaration under inspection.</param>
+        /// <returns>True when the property is TimeProvider.System; otherwise false.</returns>
+        private bool IsSystemClockRead(IPropertySymbol property) =>
+            IsType(property.ContainingType, _timeProvider) && property.Name == "System";
+
+        /// <summary>Returns true when the read sits in a composition root: a Composition or Startup folder or namespace segment, or Program.cs; otherwise false.</summary>
+        /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+        /// <returns>True when the read sits in a composition root; otherwise false.</returns>
+        private static bool IsInCompositionRoot(OperationAnalysisContext context)
+        {
+            var path = context.Operation.Syntax?.SyntaxTree.FilePath ?? string.Empty;
+            foreach (var segment in path.Split('/', '\\'))
+            {
+                if (segment is "Composition" or "Startup" or "Program.cs")
+                {
+                    return true;
+                }
+            }
+
+            for (var current = context.ContainingSymbol?.ContainingNamespace; current is not null && !current.IsGlobalNamespace; current = current.ContainingNamespace)
+            {
+                if (current.Name is "Composition" or "Startup")
+                {
+                    return true;
+                }
             }
 
             return false;

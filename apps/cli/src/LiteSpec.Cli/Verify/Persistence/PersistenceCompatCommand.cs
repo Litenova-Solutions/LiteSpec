@@ -16,20 +16,22 @@ internal static class PersistenceCompatCommand
 {
     /// <summary>The usage text for the persistence compatibility command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec verify persistence-compat [--root <consumer>] [--record --release <name>] [--help]
+        Usage: litespec verify persistence-compat [--root <consumer>] [--record --release <name>] [--allow-empty] [--help]
 
         Runs the persistence harness the project file names and reports the stored
         snapshots that no longer read through the current serializer. Without
         --record it checks every release folder under
         .litespec/proof/persistence-snapshots/; with --record --release it records
-        the snapshots of one release.
+        the snapshots of one release. A check with no release folder at all
+        reports snapshot-missing and exits 1 unless --allow-empty is passed.
 
-          --root       The consumer repository to read. Defaults to the working directory.
-          --record     Record the snapshots of one release instead of checking them.
-          --release    The release folder the record writes, under .litespec/proof/persistence-snapshots/.
-          --help       Print this text and exit.
+          --root        The consumer repository to read. Defaults to the working directory.
+          --record      Record the snapshots of one release instead of checking them.
+          --release     The release folder the record writes, under .litespec/proof/persistence-snapshots/.
+          --allow-empty Pass a check that holds no release folder. Without it, 0 snapshot folders exit 1.
+          --help        Print this text and exit.
 
-        Exit codes: 0 every snapshot reads, 1 a snapshot is incompatible or a release folder holds no snapshot, 2 the options are invalid or the project file names no persistence harness.
+        Exit codes: 0 every snapshot reads, 1 a snapshot is incompatible, a release folder holds no snapshot, or no release folder exists without --allow-empty, 2 the options are invalid or the project file names no persistence harness.
         """;
 
     /// <summary>Runs the persistence compatibility check.</summary>
@@ -45,7 +47,7 @@ internal static class PersistenceCompatCommand
 
         var parsed = CliArgs.Parse(
             args,
-            ["--record"],
+            ["--record", "--allow-empty"],
             ["--root", "--release"],
             maxPositionals: 0);
 
@@ -130,6 +132,16 @@ internal static class PersistenceCompatCommand
             if (ReleaseFolders(snapshots, config, out var releases) is { } foldersExit)
             {
                 return foldersExit;
+            }
+
+            if (releases.Count == 0 && !parsed.Has("--allow-empty"))
+            {
+                findings.Add(new Finding(
+                    "snapshot-missing",
+                    $"No snapshot release folders exist under '{PathText.Relative(config.Root, snapshots)}', so the check proves nothing. Record a release first or pass --allow-empty to pass with no snapshots.",
+                    snapshots,
+                    1,
+                    null));
             }
 
             foreach (var folder in releases)

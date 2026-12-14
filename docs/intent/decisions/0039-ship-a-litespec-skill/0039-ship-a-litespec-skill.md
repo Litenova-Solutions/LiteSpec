@@ -33,7 +33,7 @@ Each target gets its own generated copy. `claude`, `opencode` and `agents` write
 
 Every copy carries `generated-by: litespec` in its frontmatter `metadata`. A project copy adds the release as `litespec-release`. `litespec skill add` writes every selected copy, and it replaces a copy that the tool wrote. It refuses a folder without the marker. With no `--agent`, it selects `agents` and `claude`. `litespec skill remove` deletes only a folder that carries the marker. Tests point the global scope at a temporary home with `LITESPEC_SKILL_HOME`.
 
-`init --skill` installs the skill at project scope during setup, and `init --skill-global` installs it at global scope. Without a flag, `init` prints the `skill add` command as its last line. `model check` reports `skill-drift` at level S when a project copy differs from what `render` writes. Global copies live outside the project and stay outside the check. `skill add` writes Markdown files only, and it installs no hooks.
+`init --skill` installs the skill at project scope during setup, and `init --skill-global` installs it at global scope. Without a flag, `init` prints the `skill add` command as its last line. `model check` reports `skill-drift` at level G when a project copy differs from what `render` writes. Global copies live outside the project and stay outside the check. `skill add` writes Markdown files only, and it installs no hooks.
 
 The top 20 judged provisions across the Claimwick code hold none that a cheap and sure check covers. So no provision gains a check.
 

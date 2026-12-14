@@ -32,7 +32,7 @@ Each key scopes to tenant, authenticated actor, and operation, so one caller's k
 
 The fingerprint, state, response status, response body, and expiry commit with the business change in one provider transaction, leaving neither a completed record without its change nor a change without its replay record. The unique constraint on tenant, actor, operation, and client key admits one winner among concurrent same-key requests. A losing request with a matching fingerprint reloads the winning record and replays it, while a reuse of one key with a different fingerprint meets the documented rejection. A failed pre-commit request leaves neither the business change nor a completed replay record, so a later retry performs the operation for the first time.
 
-A completed retry returns the original response status and body, so the caller sees one execution however often the network retries. Each use case states whether a concurrent request waits, learns the work is in progress, or receives a stable conflict. A provider call with no undo runs after the business transaction commits, and each outside effect travels through the outbox extension or a documented provider idempotency contract. Idempotency persistence and transaction handling live in Infrastructure with the provider mechanics, and replay response mapping lives at the API boundary with the transport shapes.
+A completed retry returns the original response status and body, so the caller sees one execution however often the network retries. Each use case states whether a concurrent request waits, learns the work is in progress, or receives a stable conflict. A provider call with no undo runs after the business transaction commits, and each outside effect travels through the core outbox capability or a documented provider idempotency contract. Idempotency persistence and transaction handling live in Infrastructure with the provider mechanics, and replay response mapping lives at the API boundary with the transport shapes.
 
 ### How Keys Expire and What Replays Hold
 
@@ -77,7 +77,7 @@ Three patterns cover the coordination cases that recur across products:
 
 **Example:** Claimwick's approve-expense command states `conflicts` with `subject` naming a second approval of the same expense, `winner: first-write`, and `refusal` naming the refusal id the late approval gets.
 
-**Checked by:** `litespec model check` reports `field-extension-unselected` for a `conflicts` entry written when `concurrency` is not selected, and `record-invalid` for a `conflicts` entry that names no `subject`, no `winner`, or no `refusal`, or a `winner` outside `first-write`, `last-write`, and `merge`.
+**Checked by:** `litespec model check` reports `record-invalid` for a `conflicts` entry that names no `subject`, no `winner`, or no `refusal`, or a `winner` outside `first-write`, `last-write`, and `merge`.
 
 ### Compare Caller and Stored Versions in One Transaction
 

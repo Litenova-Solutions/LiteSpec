@@ -1,8 +1,9 @@
 // The @litespec/eslint-plugin package. Raw colors live only in app.css,
 // route files import only components, domain pieces, app glue, module entry
 // points, and generated contracts, assertions stay const, blocks and domain
-// components carry no style element, scroll sideways only as keyboard
-// regions, switch layout at the medium or large container width, set no
+// components carry no style element, pair sideways scroll with hidden
+// vertical overflow or a keyboard region, switch layout at the medium or
+// large container width, set no
 // spacing, sizing, typography, color, border, radius, shadow, arbitrary
 // value or inline style in a route, render the page
 // template a screen names, keep direction classes logical, never take dates

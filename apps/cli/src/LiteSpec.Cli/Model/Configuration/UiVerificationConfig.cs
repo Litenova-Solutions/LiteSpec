@@ -38,6 +38,15 @@ sealed record UiVerificationConfig(
         "navigationFocusContinuity", "textWrapsPerCharacter", "repeatedStatusText", "sideBySideTopEdge",
     ];
 
+    /// <summary>Gets the audit check names beyond the geometry sensors: the visible-focus and axe-core sensors and the route-health codes, including the inner vertical scrollbar invariant. A project states a level for one only when it overrides it; an unstated name reads the floor the audit policy holds.</summary>
+    public static IReadOnlyList<string> AuditCheckNames { get; } =
+    [
+        "visibleFocus", "axeCore",
+        "frame-left-edge-drift", "text-too-small", "target-too-small", "command-missing", "state-missing",
+        "spacing-off-scale", "chrome-doubled", "fact-repeated", "primary-action-count", "command-zone", "card-row-height",
+        "inner-vertical-scrollbar",
+    ];
+
 
     /// <summary>Gets the verification of a project without <c>ui.verification</c>: the standard profile with no overrides and no waived routes.</summary>
     public static UiVerificationConfig Defaults { get; } = new(
@@ -73,6 +82,19 @@ sealed record UiVerificationConfig(
                 "routeStability" => RouteStabilityLevel(statedChecks, defaultLevel),
                 _ => LevelOf(statedChecks, sensor, defaultLevel),
             };
+        }
+
+        if (statedChecks is not null)
+        {
+            foreach (var name in AuditCheckNames)
+            {
+                if (statedChecks[name] is JsonValue value
+                    && value.TryGetValue<string>(out var level)
+                    && level is "block" or "warn" or "off")
+                {
+                    resolvedChecks[name] = level;
+                }
+            }
         }
 
         return new UiVerificationConfig(

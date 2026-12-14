@@ -11,7 +11,7 @@ The selection is four choices, plus any extensions your project selects:
 | Size | `small` or `large` | Which record types the project keeps. A large project adds goals, problems, features, flows, and scenarios. |
 | Shape | `server` or `client-only` | Whether the project has its own backend. A client-only project lists no backend stack: the architecture, domain, and application pages still apply to its domain model, while the persistence, HTTP API, and API testing pages have no target. |
 | Stacks | One backend stack for a server project, and one stack per frontend | Which technology pages apply: `dotnet` for the backend, and `svelte` for a frontend. |
-| Extensions | Any of the listed extensions, or none | Extra capabilities with their own rules, such as audit, multitenancy, an outbox, or realtime updates. |
+| Extensions | Any of the listed extensions, or none | Extra capabilities with their own rules, such as realtime updates, delivery, or plans. |
 | Layers | `intent`, `behavior`, `implementation`, `proof` | Which record layers the project claims, as [Supported Scope](../core/scope.md#layer-claims) states. |
 
 `litespec init --preset dotnet-svelte --size small` writes a first project file with a common selection. The [selection page](https://litespec.dev/select/) on the site fills in the same choices in a form and shows which pages apply.
@@ -71,7 +71,7 @@ Projects depart from the standard in expected ways, and each way has a home:
 - **A waiver record** sets a provision, a page, or a finding code aside for named records or paths, with its kind and its reason. A covered finding reports as covered instead of blocking, and an agent follows the waiver over the standard.
 - **A project convention** is a standing rule every change follows, written in the provision shape under `.litespec/governance/conventions/`.
 - **A departure from advice** needs no record. An advisory provision binds no project, so your team follows it with judgment. A `SHOULD` or `SHOULD NOT` provision states its exit in its `**Deviation:**` part.
-- **An extension** can replace a baseline rule when your project selects it. The outbox extension, for example, replaces the baseline rule for collecting events with its own.
+- **An extension** can replace a baseline rule when your project selects it. The `realtime` extension, for example, states the rules for live updates that a project with no extension selected does not carry.
 
 Every waiver states its kind and what it covers; [Waivers](../core/waivers.md) states the kinds and the fields each carries.
 

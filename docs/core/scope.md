@@ -173,9 +173,9 @@ The diagram below shows what each choice decides.
 
 **Statement:** A consumer MUST select every extension whose activation criteria apply, and no extension whose criteria do not.
 
-**Rationale:** Conditional capabilities stay inactive until a documented product or engineering condition applies, so each project carries machinery a recorded condition justifies. Selecting exactly the extensions whose criteria hold keeps the active rule set minimal and reviewable. The manifest's extension list is the closed set to select from, so no informal extension slips in. See also decision/0030-limit-the-jobs-extension and decision/0126-consolidate-everyday-capabilities-into-core.
+**Rationale:** Conditional capabilities stay inactive until a documented product or engineering condition applies, so each project carries machinery a recorded condition justifies. Selecting exactly the extensions whose criteria hold keeps the active rule set minimal and reviewable. The manifest's extension list is the closed set to select from, so no informal extension slips in. Audit, concurrency, tenancy, and outbox are core capabilities, not extensions to select. See also decision/0030-limit-the-jobs-extension and decision/0126-consolidate-everyday-capabilities-into-core.
 
-**Example:** Caching, durable messaging, and multitenancy are extensions. The extension index lists each with its activation criteria.
+**Example:** A project selects the `realtime` extension when approval updates miss its latency target. The extension index lists each manifest extension with its activation criteria.
 
 **Reviewed for:** Does `selectedExtensions` list exactly the extensions whose criteria hold? Check each entry against the extension catalog.
 

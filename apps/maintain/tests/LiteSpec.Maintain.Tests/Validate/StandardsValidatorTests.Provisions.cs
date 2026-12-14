@@ -288,4 +288,59 @@ public sealed partial class StandardsValidatorTests
     public void ReplacementNamingAWaiver() => Check(
         root => StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "A consumer can name another location through an explicit local convention.", "A consumer replaces this default by recording a waiver with its reason.")),
         [MaintainerDiagnostics.Codes.ConventionReplacementWaiver]);
+
+    /// <summary>A Checked by line states a finding code at a level the table does not hold for it.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a Checked by line states a finding code at the wrong level")]
+    public void CheckedByWrongLevel() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec model check` reports `record-invalid` (level S) for a topic outside its boundary."));
+            StandardsFixture.RebuildIndex(root);
+        },
+        [MaintainerDiagnostics.Codes.CheckedByUnknown]);
+
+    /// <summary>A Checked by line states a finding code at the level the table holds for it.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a Checked by line states a finding code at its table level")]
+    public void CheckedByRightLevel() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec model check` reports `record-invalid` (level G) for a topic outside its boundary."));
+            StandardsFixture.RebuildIndex(root);
+        },
+        []);
+
+    /// <summary>A Checked by line for the model check names a limit-suffix code the table lacks.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a Checked by line names a limit-suffix code the table lacks")]
+    public void CheckedByGhostSuffixCode() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec model check` reports `route-line-limit` for a long route."));
+            StandardsFixture.RebuildIndex(root);
+        },
+        [MaintainerDiagnostics.Codes.CheckedByUnknown, MaintainerDiagnostics.Codes.CheckedByFindingMissing]);
+
+    /// <summary>A Checked by line for the ui audit names a finding code the finding code table lacks.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a Checked by line for the ui audit names a code the table lacks")]
+    public void CheckedByUiAuditCodeKnown() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec ui audit` reports `default-locale-mismatch` when a fresh anonymous load names another locale."));
+            StandardsFixture.RebuildIndex(root);
+        },
+        []);
+
+    /// <summary>A Checked by line names an overlay ui audit finding code the finding code table lacks.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a Checked by line names an overlay code the table lacks")]
+    public void CheckedByUiAuditOverlayCodeKnown() => Check(
+        root =>
+        {
+            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`route-health.spec.ts` reports `overlay-escape-failed` when Escape leaves a dialog open."));
+            StandardsFixture.RebuildIndex(root);
+        },
+        []);
 }

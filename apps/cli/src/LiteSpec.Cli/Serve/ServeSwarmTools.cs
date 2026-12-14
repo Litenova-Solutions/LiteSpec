@@ -100,9 +100,9 @@ static partial class ServeTools
         }
     }
 
-    /// <summary>The wave depth of every slice: its index in the waves list, so the first wave is 0.</summary>
+    /// <summary>The wave number of every slice: its index in the waves list plus one, so the first wave is 1.</summary>
     /// <param name="plan">The planned slices, waves and frozen paths.</param>
-    /// <returns>The slice ids by their wave depth.</returns>
+    /// <returns>The slice ids by their 1-based wave number.</returns>
     static Dictionary<string, int> WaveBySlice(PlanWavesPlan.Plan plan)
     {
         var waveBySlice = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -111,7 +111,7 @@ static partial class ServeTools
         {
             foreach (var id in plan.Waves[wave])
             {
-                waveBySlice[id] = wave;
+                waveBySlice[id] = wave + 1;
             }
         }
 
@@ -268,7 +268,7 @@ static partial class ServeTools
 
     /// <summary>The JSON object of a wave plan: each slice with its wave, dependencies and owned globs, the waves, and the frozen paths.</summary>
     /// <param name="plan">The planned slices, waves and frozen paths.</param>
-    /// <param name="waveBySlice">The wave depth of every slice.</param>
+    /// <param name="waveBySlice">The 1-based wave number of every slice.</param>
     /// <param name="dependsBySlice">The dependency edges of every slice.</param>
     /// <returns>The JSON text the tool returns.</returns>
     static string RenderPlanWavesJson(
@@ -304,7 +304,7 @@ static partial class ServeTools
 
     /// <summary>The text form of a wave plan: each slice with its wave, dependencies and owned globs, then the waves and frozen paths.</summary>
     /// <param name="plan">The planned slices, waves and frozen paths.</param>
-    /// <param name="waveBySlice">The wave depth of every slice.</param>
+    /// <param name="waveBySlice">The 1-based wave number of every slice.</param>
     /// <param name="dependsBySlice">The dependency edges of every slice.</param>
     /// <returns>The text the tool returns.</returns>
     static string RenderPlanWavesText(
@@ -338,7 +338,7 @@ static partial class ServeTools
 
             for (var wave = 0; wave < plan.Waves.Count; wave++)
             {
-                builder.AppendLine($"- wave {wave}: {string.Join(", ", plan.Waves[wave])}");
+                builder.AppendLine($"- wave {wave + 1}: {string.Join(", ", plan.Waves[wave])}");
             }
         }
 
@@ -515,6 +515,8 @@ static partial class ServeTools
         var syncedKept = synced.ToList();
         var includeFields = true;
         var includeNeighbours = true;
+        var includeDetails = true;
+        var truncated = false;
         var titleLimit = int.MaxValue;
 
         string Render()
@@ -527,23 +529,24 @@ static partial class ServeTools
             return CliJson.Serialize(new JsonObject
             {
                 ["target"] = target,
+                ["truncated"] = truncated,
                 ["records"] = new JsonArray([.. records.Select(record => (JsonNode?)new JsonObject
                 {
                     ["id"] = record.Id,
                     ["type"] = record.Type,
                     ["title"] = record.Title.Length <= titleLimit ? record.Title : record.Title[..titleLimit],
                     ["file"] = record.File.Length > 0 ? PathText.Relative(state.Config.Root, record.File) : "",
-                    ["status"] = record.Field(RecordFields.Status),
-                    ["summary"] = record.Field(RecordFields.Summary),
+                    ["status"] = includeDetails ? record.Field(RecordFields.Status) : null,
+                    ["summary"] = includeDetails ? record.Field(RecordFields.Summary) : null,
                 })]),
                 ["upstreamIntent"] = new JsonArray([.. upstreamKept.Select(entry => (JsonNode?)new JsonObject
                 {
                     ["field"] = entry.Field,
                     ["id"] = entry.Id,
                     ["type"] = entry.Linked?.Type,
-                    ["title"] = entry.Linked?.Title,
-                    ["status"] = entry.Linked?.Field(RecordFields.Status),
-                    ["summary"] = entry.Linked?.Field(RecordFields.Summary),
+                    ["title"] = entry.Linked is { } linked && linked.Title.Length > titleLimit ? linked.Title[..titleLimit] : entry.Linked?.Title,
+                    ["status"] = includeDetails ? entry.Linked?.Field(RecordFields.Status) : null,
+                    ["summary"] = includeDetails ? entry.Linked?.Field(RecordFields.Summary) : null,
                 })]),
                 ["ownedImplementationAndTests"] = new JsonObject
                 {
@@ -579,6 +582,7 @@ static partial class ServeTools
             return rendered;
         }
 
+        truncated = true;
         includeFields = false;
         rendered = Render();
 
@@ -650,6 +654,14 @@ static partial class ServeTools
             }
         }
 
+        includeDetails = false;
+        rendered = Render();
+
+        if (rendered.Length <= PacketCap)
+        {
+            return rendered;
+        }
+
         while (titleLimit > 0)
         {
             titleLimit /= 2;
@@ -661,7 +673,33 @@ static partial class ServeTools
             }
         }
 
-        return rendered;
+        // The packet still overflows with every section dropped, so only the record
+        // identities remain: serialize that minimal object, trimming the target
+        // string and then the records themselves until it fits. Serializing a
+        // shortened string stays valid JSON, unlike slicing the serialized text.
+        var minimalTarget = target.Length <= 1024 ? target : target[..1024];
+        var keptRecords = records.ToList();
+
+        while (true)
+        {
+            var minimal = CliJson.Serialize(new JsonObject
+            {
+                ["target"] = minimalTarget,
+                ["truncated"] = true,
+                ["records"] = new JsonArray([.. keptRecords.Select(record => (JsonNode?)new JsonObject
+                {
+                    ["id"] = record.Id,
+                    ["type"] = record.Type,
+                })]),
+            });
+
+            if (minimal.Length <= PacketCap || keptRecords.Count == 0)
+            {
+                return minimal;
+            }
+
+            keptRecords.RemoveAt(keptRecords.Count - 1);
+        }
     }
 
     /// <summary>The bracketed status, summary or statement suffix of one upstream entry, or empty when the linked record states none.</summary>

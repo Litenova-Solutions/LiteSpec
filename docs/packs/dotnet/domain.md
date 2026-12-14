@@ -23,16 +23,16 @@ The Expense aggregate shows the shape: the root file beside its repository inter
 An aggregate is one unit of business state that stays consistent and changes in one step. Its root is the single type through which outside code changes it, and every aggregate exposes its lifecycle through one `State` property.
 
 ```csharp
-public abstract record PostState;
+internal abstract record PostState;
 
-public sealed record PostDraftState : PostState;
+internal sealed record PostDraftState : PostState;
 
-public sealed record PostPublishedState(DateTimeOffset PublishedAt) : PostState;
+internal sealed record PostPublishedState(DateTimeOffset PublishedAt) : PostState;
 ```
 
 The `State` property rests on an abstract state record with one sealed record per state. The hierarchy lives in `States/` as `{Root}State` with one sealed file per state. Each state record carries that state's own data, such as the publication time above, and kind-specific facts sit on sealed closed-set cases instead of parallel nullable fields on the root. The aggregate methods own the transitions between states. A profile with one current state still defines its hierarchy, so later states have a home.
 
-The root is a sealed class on the project-owned `AggregateRoot<TId>` base. The base supplies typed identity with a pending event collection plus protected recording and clearing, and nothing else: no timestamps, audit, tenancy, lifecycle, or persistence. The aggregate version exists as persistence metadata, outside what Domain reads or sets, and the root carries a mark naming its aggregate record for the builder link.
+The root is a sealed class on the project-owned `AggregateRoot<TId>` base. The base supplies typed identity with a staged event collection plus protected recording, and nothing else: no timestamps, audit, tenancy, lifecycle, or persistence. The aggregate version exists as persistence metadata, outside what Domain reads or sets, and the root carries a mark naming its aggregate record for the builder link.
 
 The C# compiler does not check that a switch over the hierarchy covers every sealed case. A switch expression carries a discard arm to satisfy warning CS8509, and a sealed case left to that discard arm reaches it at run time. Tests cover the discard path for a case added later, and the sealed set matches the aggregate's declared `states`.
 
@@ -45,7 +45,7 @@ Child entities live inside their aggregate boundary in `Entities/`, omitted when
 A closed set is a fixed group of values, such as refund outcomes or merchant roles. Domain models each one as an abstract record with one sealed case record per value, and each case exposes a stable string `Code`.
 
 ```csharp
-public abstract record MerchantRole
+internal abstract record MerchantRole
 {
     public abstract string Code { get; }
 
@@ -53,7 +53,7 @@ public abstract record MerchantRole
     {
         "owner" => new MerchantOwnerRole(),
         "warehouse-staff" => new MerchantWarehouseStaffRole(),
-        _ => throw new MerchantUnsupportedRoleException(code),
+        _ => throw new MerchantUnsupportedRoleDomainException(code),
     };
 }
 ```
@@ -83,7 +83,7 @@ Each aggregate root gets one repository interface that loads and stages that agg
 A value object is an immutable C# record with no base type. Comparison by complete value lets two instances with the same data stand in for each other. Creation runs through a named static method, so every construction path passes the validation the type declares, and the type exposes no setter and no implicit conversion.
 
 ```csharp
-public sealed record PostTitle
+internal sealed record PostTitle
 {
     private PostTitle(string value)
     {
@@ -96,12 +96,12 @@ public sealed record PostTitle
     {
         if (string.IsNullOrWhiteSpace(value))
         {
-            throw new PostTitleRequiredException();
+            throw new PostTitleRequiredDomainException();
         }
 
         if (value.Length > 200)
         {
-            throw new PostTitleExceedsMaximumLengthException(value.Length);
+            throw new PostTitleExceedsMaximumLengthDomainException(value.Length);
         }
 
         return new PostTitle(value);
@@ -121,7 +121,7 @@ Each behavior has one home: an invariant of one aggregate lives on its root or i
 
 ```csharp
 // Domain/Services/OrderPricingDomainService.cs
-public sealed class OrderPricingDomainService
+internal sealed class OrderPricingDomainService
 {
     public Money CalculateTotal(
         IReadOnlyList<OrderLine> lines,
@@ -136,7 +136,7 @@ public sealed class OrderPricingDomainService
 
 ### Shared Contracts and File Shape
 
-Every module raises events, throws domain exceptions, and identifies aggregates, so the shared kernel Domain folder declares those contracts a single time: `IDomainEvent`, `DomainException`, `IStronglyTypedId`, `Entity<TId>`, `IAggregateRoot`, and `AggregateRoot<TId>`. `DomainException` takes the message in its constructor and declares `Code` abstract, so each refusal code lands as an override in the partial exception. Generic handling constrains its parameters with `IAggregateRoot`. `ClearDomainEvents` is event-delivery mechanics, and Infrastructure calls it after the delivery path accepts the pending events.
+Every module raises events, throws domain exceptions, and identifies aggregates, so the shared kernel Domain folder declares those contracts a single time: `IDomainEvent`, `DomainException`, `IStronglyTypedId`, `Entity<TId>`, `IAggregateRoot`, and `AggregateRoot<TId>`. `DomainException` takes the message in its constructor and declares `Code` abstract, so each refusal code lands as an override in the partial exception. Generic handling constrains its parameters with `IAggregateRoot`. `DrainDomainEvents` is event-delivery mechanics: the outbox harvester drains the staged events into the same commit as the aggregate change, and the persistence serializer excludes `StagedDomainEvents` by name so pending events never enter the stored document.
 
 A root grows with every business action it owns. A root past 500 lines becomes a partial class with one folder per use case under `UseCases/`, holding the partial file with the action's inputs and its private rules. In Claimwick, the expense root keeps its identity and state in `Expense.cs`, its submission factory and allocation rules in `UseCases/SubmitExpense/Expense.SubmitExpense.cs`, and its approval in `UseCases/ApproveExpense/Expense.ApproveExpense.cs`. Each folder name is the declared use case in PascalCase, so `Domain/Expenses/UseCases/ApproveExpense/` mirrors `Application/UseCases/Expenses/ApproveExpense/` and `WebApi/Expenses/ApproveExpense/`, and the action rules stay private to the root.
 
@@ -194,7 +194,7 @@ public void Approve(ApproverId approverId, DateTimeOffset decidedAt)
 {
     if (State is not ExpenseSubmittedState)
     {
-        throw new ExpenseNotSubmittedException(Id);
+        throw new ExpenseNotSubmittedDomainException(Id);
     }
 
     State = new ExpenseApprovedState(approverId, decidedAt);
@@ -219,7 +219,7 @@ public void Approve(ApproverId approverId, DateTimeOffset decidedAt)
 **Example:**
 
 ```csharp
-public sealed class OrderLine : Entity<OrderLineId>
+internal sealed class OrderLine : Entity<OrderLineId>
 {
     internal OrderLine(OrderLineId id, ProductId product, int quantity, Money price)
         : base(id)
@@ -309,20 +309,20 @@ public sealed class OrderLine : Entity<OrderLineId>
 **Example:**
 
 ```csharp
-public abstract record PostState;
+internal abstract record PostState;
 
-public sealed record PostDraftState : PostState;
+internal sealed record PostDraftState : PostState;
 
-public sealed record PostPublishedState(
+internal sealed record PostPublishedState(
     DateTimeOffset PublishedAt) : PostState;
 ```
 
 A profile with one current state still defines its hierarchy:
 
 ```csharp
-public abstract record ProfileState;
+internal abstract record ProfileState;
 
-public sealed record ProfileActiveState : ProfileState;
+internal sealed record ProfileActiveState : ProfileState;
 ```
 
 **Checked by:** `dotnet build` reports `LS1003` for an aggregate with no `State` property, `LS1004` for a state case left unsealed, and `LS1013` for a switch that leaves a sealed state case to its discard arm, and `litespec model check` reports `aggregate-state-drift` (level S) for a declared aggregate state with no matching sealed state record, or a sealed state record no declared state names.
@@ -342,7 +342,7 @@ public sealed record ProfileActiveState : ProfileState;
 **Example:**
 
 ```csharp
-public abstract record MerchantRole
+internal abstract record MerchantRole
 {
     public abstract string Code { get; }
 
@@ -350,16 +350,16 @@ public abstract record MerchantRole
     {
         "owner" => new MerchantOwnerRole(),
         "warehouse-staff" => new MerchantWarehouseStaffRole(),
-        _ => throw new MerchantUnsupportedRoleException(code),
+        _ => throw new MerchantUnsupportedRoleDomainException(code),
     };
 }
 
-public sealed record MerchantOwnerRole : MerchantRole
+internal sealed record MerchantOwnerRole : MerchantRole
 {
     public override string Code => "owner";
 }
 
-public sealed record MerchantWarehouseStaffRole : MerchantRole
+internal sealed record MerchantWarehouseStaffRole : MerchantRole
 {
     public override string Code => "warehouse-staff";
 }
@@ -393,28 +393,33 @@ public void FromCode_round_trips_every_case(MerchantRole role)
 **Example:**
 
 ```csharp
-public readonly record struct PostId : IStronglyTypedId, IParsable<PostId>
+/// <summary>The identifier of a post.</summary>
+internal readonly record struct PostId : IStronglyTypedId, IParsable<PostId>
 {
     private PostId(Guid value)
     {
         Value = value;
     }
 
+    /// <summary>The underlying version 7 Guid.</summary>
     public Guid Value { get; }
 
+    /// <summary>Creates an identifier from its underlying value.</summary>
     public static PostId From(Guid value)
     {
         if (value == Guid.Empty)
         {
-            throw new PostIdentityRequiredException();
+            throw new PostIdentityRequiredDomainException();
         }
 
         return new PostId(value);
     }
 
+    /// <summary>Parses identifier text.</summary>
     public static PostId Parse(string value, IFormatProvider? provider) =>
         From(Guid.Parse(value));
 
+    /// <summary>Parses identifier text without throwing.</summary>
     public static bool TryParse(
         string? value,
         IFormatProvider? provider,
@@ -430,13 +435,14 @@ public readonly record struct PostId : IStronglyTypedId, IParsable<PostId>
         return false;
     }
 
+    /// <summary>Returns the underlying Guid as text.</summary>
     public override string ToString() => Value.ToString();
 }
 ```
 
-The `IParsable<TId>` implementation supports Minimal API route and query binding: `Parse` follows the .NET parsing contract for malformed text, while `From` applies the domain empty-identity rule. When two callers generate the same value, persistence turns away the duplicate key on the same path as any other write conflict.
+The `IParsable<TId>` implementation supports Minimal API route and query binding: `Parse` follows the .NET parsing contract for malformed text, while `From` applies the domain empty-identity rule. When two callers generate the same value, persistence turns away the duplicate key on the same path as any other write conflict. `litespec sync` generates a `New()` factory on the generated part for a fresh version 7 identifier, so endpoints call `PostId.New()` while Domain code hand-writes no `Guid.CreateVersion7` call, which `LS1009` reports in Domain. `LS1011` reports a missing XML doc comment on a public member as a warning, so each member above carries its summary.
 
-**Checked by:** `dotnet build` reports `LS1012` for an `Id` struct outside the strongly typed form, or a raw `Guid` as an aggregate identity.
+**Checked by:** `dotnet build` reports `LS1012` for an `Id` struct outside the strongly typed form or a raw `Guid` as an aggregate identity, `LS1009` for a hand-written fresh-identifier read in Domain, and `LS1011` as a warning for a public member with no XML doc comment.
 
 ### Reference Other Aggregates by Typed Identifier
 
@@ -530,7 +536,7 @@ public Money ApplyRate(decimal rate) => Create(Amount * rate, Currency);
 **Example:**
 
 ```csharp
-public interface IPostRepository
+internal interface IPostRepository
 {
     Task<Post> GetByIdAsync(
         PostId id,
@@ -542,14 +548,14 @@ public interface IPostRepository
 }
 ```
 
-In the example, `GetByIdAsync` returns the loaded `Post` and throws `PostNotFoundException` when the identity has no aggregate. The Infrastructure implementation throws that exception, and the command pipeline owns the commit. `Store` stages a save and `Remove` stages a removal through the selected provider implementation.
+In the example, `GetByIdAsync` returns the loaded `Post` and throws `PostNotFoundDomainException` when the identity has no aggregate. The Infrastructure implementation throws that exception, and the command pipeline owns the commit. `Store` stages a save and `Remove` stages a removal through the selected provider implementation.
 
 ```csharp
 // Infrastructure throws the aggregate's own not-found exception.
 public async Task<Post> GetByIdAsync(PostId id, CancellationToken cancellationToken)
 {
     var post = await session.LoadAsync<Post>(id, cancellationToken);
-    return post ?? throw new PostNotFoundException();
+    return post ?? throw new PostNotFoundDomainException();
 }
 ```
 
@@ -563,9 +569,9 @@ public async Task<Post> GetByIdAsync(PostId id, CancellationToken cancellationTo
 
 **Applies to:** artifact: domain-event
 
-**Statement:** A domain event MUST be a public immutable record named `{Root}{Fact}DomainEvent` implementing `IDomainEvent`, carrying business data only and one mark naming its domain-event record inside a flat `Events/` folder where event-owned payload types are nested sealed records inside the event.
+**Statement:** A domain event MUST be an internal immutable record named `{Root}{Fact}DomainEvent` implementing `IDomainEvent`, carrying business data only and one mark naming its domain-event record inside a flat `Events/` folder where event-owned payload types are nested sealed records inside the event.
 
-**Rationale:** The `{Root}{Fact}DomainEvent` name tells a reader which aggregate raised the fact without opening the file. The event carries business data: the typed identifiers and the values its reactions need. It carries no aggregate, session, service, mutable collection, or exception, because a mutable payload lets a reaction observe state that changed after the fact. Envelope identity, such as message and causation identity, lives on the published integration event that carries the fact outside the process. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
+**Rationale:** The `{Root}{Fact}DomainEvent` name tells a reader which aggregate raised the fact without opening the file. Module-project Domain types are internal: `dotnet build` reports `LS2028` for an effectively public type in a module project outside the entry type and the Contracts files, so aggregates, domain events, repository interfaces, and exceptions stay internal. The event carries business data: the typed identifiers and the values its reactions need. It carries no aggregate, session, service, mutable collection, or exception, because a mutable payload lets a reaction observe state that changed after the fact. Envelope identity, such as message and causation identity, lives on the published integration event that carries the fact outside the process. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
 
 **Example:** In Claimwick, `ExpenseApprovedDomainEvent` carries the expense identifier, the approver, the amount, and the decided time. Only the expense root raises it, through `RaiseDomainEvent` on the shared base.
 
@@ -589,20 +595,20 @@ public async Task<Post> GetByIdAsync(PostId id, CancellationToken cancellationTo
 // One type per rule; the type owns the code and message.
 if (allocation.Count == 0)
 {
-    throw new RefundAllocationRequiredException();
+    throw new RefundAllocationRequiredDomainException();
 }
 
 if (allocation.Any(line => line.Quantity <= 0))
 {
-    throw new RefundAllocationQuantityInvalidException();
+    throw new RefundAllocationQuantityInvalidDomainException();
 }
 ```
 
 ```csharp
 /// <implements>rule/refunds.allocation-required</implements>
-public sealed partial class RefundAllocationRequiredException : DomainException
+internal sealed partial class RefundAllocationRequiredDomainException : DomainException
 {
-    public RefundAllocationRequiredException()
+    public RefundAllocationRequiredDomainException()
         : base("A refund requires at least one allocation line.")
     {
     }
@@ -611,7 +617,7 @@ public sealed partial class RefundAllocationRequiredException : DomainException
 
 From the refusal result the rule names, the generator writes `public override string Code => "refunds.allocation-required";`. Malformed caller input stays with Application validators, and command handlers catch no expected Domain exceptions: the host maps them through the documented error boundary.
 
-**Checked by:** `dotnet build` reports `LS1005` for a throw outside a `DomainException` subclass and `LS1006` for a domain exception that is misnamed or open.
+**Checked by:** `dotnet build` reports `LS1005` for a throw outside a `DomainException` subclass, `LS1006` for a domain exception that is misnamed or open, and `LS1024` for a domain exception in an `Exceptions/` folder whose name does not end in `DomainException`.
 
 ### Throw Only Refusal Codes the Module Owns
 
@@ -625,13 +631,13 @@ From the refusal result the rule names, the generator writes `public override st
 
 **Rationale:** A refusal code tells the caller which module refused and why. An exception in one module that carries another module's code blames the wrong owner, and two exception types carrying one code leave the caller unable to tell which rule failed. One carrying type per code in the declaring module keeps the blame and the rule behind each code fixed. Each aggregate declares the refusals its rules raise once in its own set, with the module set keeping the refusals no aggregate raises. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
 
-**Example:** The spending module declares `spending.receipt-missing`, and only its `ExpenseReceiptMissingException` carries that code:
+**Example:** The spending module declares `spending.receipt-missing`, and only its `ExpenseReceiptMissingDomainException` carries that code:
 
 ```csharp
 /// <implements>rule/expense.receipt-required-above-threshold</implements>
-public sealed partial class ExpenseReceiptMissingException : DomainException
+internal sealed partial class ExpenseReceiptMissingDomainException : DomainException
 {
-    public ExpenseReceiptMissingException()
+    public ExpenseReceiptMissingDomainException()
         : base("An expense above the receipt threshold carries no receipt.")
     {
     }
@@ -688,7 +694,7 @@ public abstract class AggregateRoot<TId> : Entity<TId>, IAggregateRoot
     {
     }
 
-    public IReadOnlyList<IDomainEvent> DomainEvents =>
+    public IReadOnlyCollection<IDomainEvent> StagedDomainEvents =>
         _domainEvents.AsReadOnly();
 
     protected void RaiseDomainEvent(IDomainEvent domainEvent)
@@ -696,14 +702,16 @@ public abstract class AggregateRoot<TId> : Entity<TId>, IAggregateRoot
         _domainEvents.Add(domainEvent);
     }
 
-    public void ClearDomainEvents()
+    public IReadOnlyList<IDomainEvent> DrainDomainEvents()
     {
+        var drained = _domainEvents.ToList();
         _domainEvents.Clear();
+        return drained;
     }
 }
 ```
 
-In the example, `ClearDomainEvents` is event-delivery mechanics, and Infrastructure calls it after the selected delivery path accepts the pending events. Concrete aggregates validate that `id.Value` is not `Guid.Empty` before or while calling the base constructor.
+In the example, `DrainDomainEvents` is event-delivery mechanics: the outbox harvester calls it to stage the pending events into the same commit as the aggregate change, and the persistence serializer excludes `StagedDomainEvents` by name so a stored document never carries pending events. Concrete aggregates validate that `id.Value` is not `Guid.Empty` before or while calling the base constructor.
 
 **Reviewed for:** Is every shared Domain contract declared once, with `DomainException` and `AggregateRoot<TId>` in their declared shapes? Check the shared contracts; `dotnet build` reports `LS5013` for a base that declares a non-virtual `Code`.
 
@@ -725,7 +733,7 @@ In the example, `ClearDomainEvents` is event-delivery mechanics, and Infrastruct
 
 ```csharp
 // UseCases/Submit/Expense.Submit.cs
-public sealed partial class Expense
+internal sealed partial class Expense
 {
     public static Expense Submit(
         ExpenseId id,

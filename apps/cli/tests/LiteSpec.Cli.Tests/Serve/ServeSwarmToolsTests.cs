@@ -88,6 +88,7 @@ public sealed class ServeSwarmToolsTests
 
         var loanWave = loan["wave"]!.GetValue<int>();
         var copyWave = copy["wave"]!.GetValue<int>();
+        Assert.Equal(1, copyWave);
         Assert.True(copyWave < loanWave, $"copies wave {copyWave} prints before loans wave {loanWave}");
 
         Assert.Contains("aggregate/lending.copy", StringsOf(loan["depends"]));
@@ -103,8 +104,8 @@ public sealed class ServeSwarmToolsTests
         Assert.Equal(allOwns.Count, allOwns.Distinct(StringComparer.Ordinal).Count());
 
         var waves = Assert.IsType<JsonArray>(report["waves"]);
-        Assert.True(loanWave < waves.Count);
-        Assert.Contains("aggregate/lending.loan", StringsOf(waves[loanWave]));
+        Assert.True(loanWave <= waves.Count);
+        Assert.Contains("aggregate/lending.loan", StringsOf(waves[loanWave - 1]));
 
         Assert.Contains(StringsOf(report["frozen"]), path => path.Contains("Library.Kernel", StringComparison.Ordinal));
     }
@@ -121,7 +122,8 @@ public sealed class ServeSwarmToolsTests
         Assert.False(isError);
         Assert.Contains("aggregate/lending.loan (wave ", text, StringComparison.Ordinal);
         Assert.Contains("depends aggregate/lending.copy", text, StringComparison.Ordinal);
-        Assert.Contains("aggregate/lending.copy (wave 0): depends none", text, StringComparison.Ordinal);
+        Assert.Contains("aggregate/lending.copy (wave 1): depends none", text, StringComparison.Ordinal);
+        Assert.Contains("- wave 1:", text, StringComparison.Ordinal);
         Assert.Contains("apps/api/src/Modules/Library.Lending/Domain/Loans/**", text, StringComparison.Ordinal);
         Assert.Contains("Frozen:", text, StringComparison.Ordinal);
         Assert.Contains("Library.Kernel", text, StringComparison.Ordinal);
@@ -314,18 +316,19 @@ public sealed class ServeSwarmToolsTests
         Assert.True(text.Length <= ServeTools.PacketCap);
     }
 
-    /// <summary>An unknown packet format falls back to the text packet existing callers read.</summary>
+    /// <summary>An unknown packet format is an error naming the supported formats.</summary>
     [Fact]
-    public void TaskPacketUnknownFormatFallsBackToText()
+    public void TaskPacketUnknownFormatIsError()
     {
         using var prepared = Model.ModelFixture.Prepare("small");
         using var state = OpenState(prepared);
 
-        var (text, isError) = ServeTools.TaskPacketText(state, BorrowId, "yaml");
+        var (text, isError) = ServeTools.TaskPacketText(state, BorrowId, "jsn");
 
-        Assert.False(isError);
-        Assert.StartsWith($"Task packet for {BorrowId}", text, StringComparison.Ordinal);
-        Assert.Contains("Owned implementation and tests", text, StringComparison.Ordinal);
+        Assert.True(isError);
+        Assert.Contains("Unknown format 'jsn'", text, StringComparison.Ordinal);
+        Assert.Contains("text", text, StringComparison.Ordinal);
+        Assert.Contains("json", text, StringComparison.Ordinal);
     }
 
     /// <summary>The packet lists the synced generated files of a target with a matching sync target declared.</summary>
@@ -383,6 +386,7 @@ public sealed class ServeSwarmToolsTests
         Assert.DoesNotContain(new string('x', 100), text, StringComparison.Ordinal);
 
         var packet = Assert.IsType<JsonObject>(JsonNode.Parse(text));
+        Assert.True(packet["truncated"]!.GetValue<bool>());
         Assert.IsType<JsonArray>(packet["judgmentProvisions"]);
         Assert.Empty(Assert.IsType<JsonArray>(packet["recordFields"]));
 

@@ -17,10 +17,10 @@ internal static class VerifyCommand
 {
     /// <summary>The usage text for the verify command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec verify [--root <consumer>] [--base-url <url>] [--use-case <id>] [--help]
-               litespec verify --adversarial [--root <consumer>] [--base-url <url>] [--use-case <id>] [--help]
-               litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--skip-ui] [--skip-filmstrip] [--format json] [--help]
-               litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--skip-ui] [--skip-filmstrip] [--format json] [--help]
+        Usage: litespec verify [--root <consumer>] [--base-url <url>] [--use-case <id>] [--allow-empty] [--help]
+               litespec verify --adversarial [--root <consumer>] [--base-url <url>] [--use-case <id>] [--allow-empty] [--help]
+               litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--skip-ui] [--skip-filmstrip] [--format json] [--help]
+               litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--skip-ui] [--skip-filmstrip] [--format json] [--help]
                litespec verify persistence-compat [--root <consumer>] [--record --release <name>] [--help]
                litespec verify production-smoke [--root <consumer>] [--base-url <url>] [--help]
 
@@ -37,7 +37,8 @@ internal static class VerifyCommand
           --root              The consumer repository to read. Defaults to the working directory.
           --base-url          The API host address. Overrides verify.baseUrl of the project file.
           --use-case          Run only the probes of this use case, such as use-case/spending.submit-expense.
-          --adversarial       Replay the probes through the access, race and input matrices.
+          --adversarial       Replay the probes through the access, race and input matrices. Beside --full it is accepted and records the adversarial stage the full run already runs.
+          --allow-empty       Pass when no probes are collected. Without it, collecting 0 probes exits 1.
           --full              Run every verification stage in order. The full form runs the same stages.
           --ui-url            Only --full reads it. The web UI host address. Overrides verify.uiBaseUrl.
           --concurrency       Only --full reads it. Browser routes the UI audit audits at one time.
@@ -64,7 +65,7 @@ internal static class VerifyCommand
 
         var parsed = CliArgs.Parse(
             args,
-            [],
+            ["--allow-empty"],
             ["--root", "--base-url", "--use-case"],
             maxPositionals: 0);
 
@@ -123,6 +124,28 @@ internal static class VerifyCommand
             return CommandFailure.UsageError(collectError, Usage, json: false);
         }
 
+        if (probes.Count == 0)
+        {
+            var emptyBaseUrl = parsed.Value("--base-url") ?? config.Verify.BaseUrl ?? string.Empty;
+            var reportPath = ProbeReport.Write(config, emptyBaseUrl, probes, []);
+
+            if (!parsed.Has("--allow-empty"))
+            {
+                var scope = parsed.Value("--use-case") is { Length: > 0 } useCase
+                    ? $" for use case '{useCase}'"
+                    : string.Empty;
+                var message = $"No probes were collected{scope}: 0 probes checked, so the run proves nothing. Pass --allow-empty to pass with no probes.";
+                CliHost.Out.WriteLine(message);
+                CliHost.Error.WriteLine(message);
+                CliHost.Out.WriteLine($"Wrote {PathText.Relative(config.Root, reportPath)}.");
+                return 1;
+            }
+
+            CliHost.Out.WriteLine("All 0 probes passed.");
+            CliHost.Out.WriteLine($"Wrote {PathText.Relative(config.Root, reportPath)}.");
+            return 0;
+        }
+
         var unknownAs = probes
             .Where(probe => probe.As is { Length: > 0 } && !IsCastPerson(model, probe.As))
             .Select(probe => probe.As!)
@@ -160,6 +183,11 @@ internal static class VerifyCommand
         var findings = RunProbes(config, probes, baseUrl);
         var report = ProbeReport.Write(config, baseUrl, probes, findings);
 
+        if (findings.Any(finding => finding.Message.Contains("verify.valuesFrom", StringComparison.Ordinal)))
+        {
+            MarkProbesUnreachableInReport(report);
+        }
+
         foreach (var finding in findings)
         {
             CliHost.Out.WriteLine($"{PathText.Relative(config.Root, finding.Path)}:{finding.Line} [S] [{finding.Code}] {finding.Message}");
@@ -186,6 +214,24 @@ internal static class VerifyCommand
 
         try
         {
+            // The values command runs once for the whole run. Read it before the
+            // first probe so its failure is one finding that names
+            // verify.valuesFrom, not one sign-in failure repeated per probe.
+            try
+            {
+                _ = VerifyValues.Of(config, baseUrl);
+            }
+            catch (ProbeUnreachableException exception)
+            {
+                findings.Add(new Finding(
+                    "probe-unreachable",
+                    $"{ShortReason(exception.Message)}: every probe is unreachable and no request is sent.",
+                    ConsumerRoot.ProjectFile(config.Root),
+                    1,
+                    null));
+                return findings;
+            }
+
             foreach (var probe in probes)
             {
                 var key = probe.As ?? string.Empty;
@@ -288,6 +334,34 @@ internal static class VerifyCommand
         }
 
         return findings;
+    }
+
+    /// <summary>Marks every probe of the written report unreachable, for the one shared values failure that carries no probe subject.</summary>
+    /// <param name="reportPath">The report file the probe run wrote.</param>
+    private static void MarkProbesUnreachableInReport(string reportPath)
+    {
+        try
+        {
+            if (JsonNode.Parse(File.ReadAllText(reportPath)) is not JsonObject report
+                || report["probes"] is not JsonArray probes)
+            {
+                return;
+            }
+
+            foreach (var probe in probes)
+            {
+                if (probe is JsonObject entry)
+                {
+                    entry["result"] = "unreachable";
+                }
+            }
+
+            File.WriteAllText(reportPath, CliJson.Serialize(report), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            // The printed finding still reports the failure; the report rows keep the result the shared writer stamped.
+        }
     }
 
     /// <summary>Whether the model holds the cast person id.</summary>

@@ -40,7 +40,7 @@ Intent records gain fields. A problem states `failureCases`, `workaround`, `cost
 
 Behavior records gain fields. A module states `covers` and `excludes`. An aggregate states `excludes`. A use case states `steps` and `edgeCases`. A rule states its `rationale`. Module and integration events state `compatibility`. An entry point states `audience`, `session`, `reauthenticationTriggers` and `excludes`. A screen states `task` and `displayStates`. A permission set states `excludes`.
 
-The section table on the writing page pairs each explanation section with the fields it explains. `litespec model check` reports `explanation-section-unbacked`, `constraint-obligation-source-unknown` and `research-finding-source-unknown`. Research and decision records no longer always need an explanation file. `litespec context` writes records only by default. Claimwick carries every new field.
+The section table on the writing page pairs each explanation section with the fields it explains. `litespec model check` reports `constraint-obligation-source-unknown` and `research-finding-source-unknown`. Research and decision records no longer always need an explanation file. `litespec context` writes records only by default. Claimwick carries every new field.
 
 ## Revisit Conditions
 

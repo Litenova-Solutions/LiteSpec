@@ -12,6 +12,6 @@ options:
   - name: "No guidance, leaving rule size to each project"
     pros: "No change for consumers."
     cons: "Citations stay vague, so a scenario or a code mark cannot say which condition it rests on, and a change to one condition reopens every record that cites the rest."
-choice: "Add the required provision litespec/core/domain-model#state-one-condition-per-rule, reviewed by reading each sentence after the first; the advisory provision litespec/core/domain-model#keep-each-rule-statement-short, checked by the level A finding rule-statement-wide for a statement over 600 characters; and the advisory provision litespec/core/domain-model#cite-varying-values-from-rule-tables."
+choice: "Add the required provision litespec/core/domain-model#state-one-condition-per-rule, reviewed by reading each sentence after the first; the advisory provision litespec/core/domain-model#keep-each-rule-statement-short, checked by the level R finding rule-statement-wide for a statement over 600 characters; and the advisory provision litespec/core/domain-model#cite-varying-values-from-rule-tables."
 consequences: "Projects split rules that hold several conditions, keep the original identifier for the first condition, and re-point each citation to the rule it rests on. The model check reports rule-statement-wide without blocking. The domain-model concepts text states the same three points."
 reopenedWhen: "The length signal flags mostly statements that hold one condition, or projects need a rule kind that holds several conditions by design."

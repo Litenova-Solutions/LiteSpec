@@ -25,7 +25,7 @@ public sealed class TermPhraseTests
             Paris; The desk reopens soon.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Berlin The'", result.Output);
         Assert.DoesNotContain("'VAT The'", result.Output);
@@ -63,7 +63,7 @@ public sealed class TermPhraseTests
                 """);
         }
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Berlin The'", result.Output);
     }
@@ -80,7 +80,7 @@ public sealed class TermPhraseTests
             The retry waits PT5S between tries and holds state PT5M, with retention P7Y for reports and P1D for drafts.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'PT S'", result.Output);
         Assert.DoesNotContain("'PT M'", result.Output);
@@ -100,7 +100,7 @@ public sealed class TermPhraseTests
             The window opens at nine Europe/Amsterdam time.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Europe Amsterdam'", result.Output);
     }
@@ -119,7 +119,7 @@ public sealed class TermPhraseTests
             | Card | Entry | Nothing |
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Option Gives Costs'", result.Output);
     }
@@ -136,7 +136,7 @@ public sealed class TermPhraseTests
             The team logs Open Questions each week.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Open Questions'", result.Output);
     }
@@ -155,7 +155,7 @@ public sealed class TermPhraseTests
             With Archive Annex open the queue moves.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'When Archive Annex'", result.Output);
         Assert.DoesNotContain("'Otherwise Archive Annex'", result.Output);
@@ -175,7 +175,7 @@ public sealed class TermPhraseTests
             The team reviews January Archive Review each quarter.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Archive January Review'", result.Output);
         Assert.DoesNotContain("'January Archive Review'", result.Output);
@@ -193,7 +193,7 @@ public sealed class TermPhraseTests
             The team reviews Archive EUR Review each quarter.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Archive EUR Review'", result.Output);
     }
@@ -210,7 +210,7 @@ public sealed class TermPhraseTests
             The team reviews US AI Review each quarter.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'US AI Review'", result.Output);
     }
@@ -227,7 +227,7 @@ public sealed class TermPhraseTests
             The desk checks Lowest WCAG Contrast each quarter.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Lowest WCAG Contrast'", result.Output);
     }
@@ -247,12 +247,12 @@ public sealed class TermPhraseTests
         TestRecords.Explain(fixture.Path, ".litespec/intent/constraints/library-privacy-law/library-privacy-law.md", Text);
         TestRecords.Explain(fixture.Path, ".litespec/intent/decisions/0001-loan-period/0001-loan-period.md", Text);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Public Lending Charter'", result.Output);
     }
 
-    /// <summary>The same phrase repeated in product records is still reported, so the narrowing keeps the check.</summary>
+    /// <summary>The same phrase repeated in product records is still reported at review level, so the narrowing keeps the check.</summary>
     /// <proves>litespec/core/intent#define-each-recurring-capitalized-phrase</proves>
     [Fact]
     public void ProductRecordPhraseIsStillReported()
@@ -260,7 +260,7 @@ public sealed class TermPhraseTests
         using var fixture = ModelFixture.Prepare("large");
         WritePhraseActors(fixture.Path, "charter", "The library follows the Public Lending Charter for every loan.");
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.Contains("'Public Lending Charter'", result.Output);
     }
@@ -278,7 +278,7 @@ public sealed class TermPhraseTests
             The team reviews Marina Archive Review each quarter.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Marina Archive Review'", result.Output);
     }
@@ -306,7 +306,7 @@ public sealed class TermPhraseTests
             The team reviews Marina Archive Review each quarter.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Marina Archive Review'", result.Output);
     }
@@ -334,7 +334,7 @@ public sealed class TermPhraseTests
             The team reviews Harbor Pine Archive each quarter.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Harbor Pine Archive'", result.Output);
     }
@@ -355,12 +355,12 @@ public sealed class TermPhraseTests
             ```
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Archive Annex'", result.Output);
     }
 
-    /// <summary>A real repeated multi-word term with no glossary entry is still reported.</summary>
+    /// <summary>A real repeated multi-word term with no glossary entry is still reported at review level.</summary>
     /// <proves>litespec/core/intent#define-each-recurring-capitalized-phrase</proves>
     [Fact]
     public void RepeatedTermIsStillReported()
@@ -368,7 +368,7 @@ public sealed class TermPhraseTests
         using var fixture = ModelFixture.Prepare("large");
         WritePhraseActors(fixture.Path, "annex", "The team reviews Archive Annex each quarter.");
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.Contains("term-missing", result.Output);
         Assert.Contains("'Archive Annex'", result.Output);

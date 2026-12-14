@@ -29,7 +29,6 @@ Explanatory prose stays hand-written.
 - A cited finding code that the finding table lacks.
 - A `Checked by` line that lists no finding code.
 - A cited template that does not exist.
-- An example record ID that the example lacks.
 - A page that the index omits.
 - A pattern with more options than its budget allows.
 

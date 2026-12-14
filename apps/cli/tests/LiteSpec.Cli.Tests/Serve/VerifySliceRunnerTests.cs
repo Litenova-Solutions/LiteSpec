@@ -331,6 +331,8 @@ public sealed class VerifySliceRunnerTests
         Assert.True(IsOwned(prepared.Path, ownedFolders, "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs", "Loans"));
         Assert.True(IsOwned(prepared.Path, ownedFolders, "apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/Outputs/BorrowCopyCommandResult.generated.cs", "Loans"));
         Assert.True(IsOwned(prepared.Path, ownedFolders, "apps/web/src/Library.Lending/Application/BorrowCopy/Hooks.ts", null));
+        Assert.True(IsOwned(prepared.Path, ownedFolders, "apps/api/src/Modules/Library.Lending/Module/BorrowCopy/BorrowCopyHandler.cs", null));
+        Assert.False(IsOwned(prepared.Path, ownedFolders, "apps/api/src/Modules/Library.Other/Module/BorrowCopy/BorrowCopyHandler.cs", null));
         Assert.False(IsOwned(prepared.Path, ownedFolders, "apps/api/src/Modules/Library.Other/Application/Loans/BorrowCopy/Outputs/BorrowCopyCommandResult.generated.cs", "Loans"));
         Assert.False(IsOwned(prepared.Path, ownedFolders, "apps/api/src/Modules/Library.Lending/Application/Copies/BorrowCopy/Outputs/BorrowCopyCommandResult.generated.cs", "Loans"));
         Assert.False(IsOwned(prepared.Path, ownedFolders, "docs/BorrowCopy/notes.txt", "Loans"));

@@ -79,23 +79,27 @@ static partial class AgentSyncCommand
     /// <returns>The exit code: 0 written or current, 1 drift with --check or an unreadable file, 2 a usage error or an unreadable consumer or release.</returns>
     public static int Run(string[] args)
     {
-        var rest = args;
-
-        if (rest.Length > 0 && !rest[0].StartsWith('-'))
+        if (args.Length == 0)
         {
-            if (rest[0] is "--help" or "-h" or "help")
-            {
-                CliHost.Out.WriteLine(Usage);
-                return 0;
-            }
-
-            if (rest[0] != "sync")
-            {
-                return CommandFailure.UsageError($"Unknown agent command '{rest[0]}'. Use sync.", Usage, json: false);
-            }
-
-            rest = rest[1..];
+            return CommandFailure.UsageError("Missing agent command. Use sync.", Usage, json: false);
         }
+
+        if (args[0] is "--help" or "-h" or "help")
+        {
+            CliHost.Out.WriteLine(Usage);
+            return 0;
+        }
+
+        if (args[0] != "sync")
+        {
+            return CommandFailure.UsageError(
+                args[0].StartsWith('-')
+                    ? $"Missing agent command before '{args[0]}'. Use sync."
+                    : $"Unknown agent command '{args[0]}'. Use sync.",
+                Usage, json: false);
+        }
+
+        var rest = args[1..];
 
         var parsed = CliArgs.Parse(rest, ["--check"], ["--root"], maxPositionals: 0);
 
@@ -144,6 +148,10 @@ static partial class AgentSyncCommand
         try
         {
             plan = BuildPlan(config, home, manifest);
+        }
+        catch (InvalidDataException exception)
+        {
+            return CommandFailure.Fail(exception.Message, json: false, code: 1);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -556,8 +564,7 @@ static partial class AgentSyncCommand
         var matching = config.Frontends
             .Where(frontend => string.Equals(frontend.Platform, area.Id, StringComparison.OrdinalIgnoreCase))
             .ToList();
-        var folders = matching.Count > 0 ? matching : config.Frontends;
-        var paths = folders
+        var paths = matching
             .Select(frontend => PathText.Relative(config.Root, frontend.Path))
             .Where(relative => relative is not ("" or "."))
             .Select(relative => relative.Replace(Path.DirectorySeparatorChar, '/') + "/**/*")
@@ -828,25 +835,62 @@ static partial class AgentSyncCommand
             : AgentProtocol.Insert(text, region, newline);
     }
 
-    /// <summary>The merged Claude settings: the PostToolUse and Stop hook entries that run the hook command, merged into the existing settings.</summary>
+    /// <summary>The merged Claude settings: the PostToolUse and Stop hook entries that run the hook command, merged into the existing settings. An existing file that cannot be read or parsed refuses the sync instead of being replaced; a file whose hooks already match is returned byte for byte, so its formatting survives.</summary>
     /// <param name="config">The consumer configuration holding the root.</param>
     /// <returns>The full settings text.</returns>
+    /// <exception cref="InvalidDataException">An existing settings file cannot be read, is not valid JSON, or holds no JSON object; the file is left unchanged.</exception>
     internal static string SettingsFile(ConsumerConfig config)
     {
         var file = Path.Combine(config.Root, ".claude", "settings.json");
+        var options = new JsonSerializerOptions { WriteIndented = true };
+
+        if (!File.Exists(file))
+        {
+            return MergeHooks(new JsonObject()).ToJsonString(options) + "\n";
+        }
+
+        string text;
+
+        try
+        {
+            text = File.ReadAllText(file);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            throw new InvalidDataException($"The Claude settings '{file}' could not be read and was left unchanged: {exception.Message}", exception);
+        }
+
         JsonObject settings;
 
         try
         {
-            settings = File.Exists(file) && JsonNode.Parse(File.ReadAllText(file)) is JsonObject parsed
-                ? parsed
-                : new JsonObject();
+            if (JsonNode.Parse(text) is not JsonObject parsed)
+            {
+                throw new InvalidDataException($"The Claude settings '{file}' holds no JSON object and was left unchanged.");
+            }
+
+            settings = parsed;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        catch (JsonException exception)
         {
-            settings = new JsonObject();
+            throw new InvalidDataException($"The Claude settings '{file}' is not valid JSON and was left unchanged: {exception.Message}", exception);
         }
 
+        var merged = MergeHooks((JsonObject)settings.DeepClone());
+
+        return string.Equals(
+            merged.ToJsonString(options),
+            settings.ToJsonString(options),
+            StringComparison.Ordinal)
+            ? text
+            : merged.ToJsonString(options) + "\n";
+    }
+
+    /// <summary>Adds the PostToolUse and Stop hook entries a sync writes to one settings object, keeping every other entry.</summary>
+    /// <param name="settings">The settings object the hook entries merge into.</param>
+    /// <returns>The same settings object with the hook entries ensured.</returns>
+    static JsonObject MergeHooks(JsonObject settings)
+    {
         if (settings["hooks"] is not JsonObject hooks)
         {
             hooks = new JsonObject();
@@ -855,8 +899,7 @@ static partial class AgentSyncCommand
 
         EnsureHookEntry(hooks, "PostToolUse", "Edit|Write", "litespec hook post-edit");
         EnsureStopEntry(hooks, "litespec hook pre-stop");
-
-        return settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        return settings;
     }
 
     /// <summary>Adds a matcher hook entry when no entry with the matcher runs the command yet. Arrays are rebuilt rather than appended to, so the trimmed build keeps every node.</summary>

@@ -35,7 +35,7 @@ Each architectural role carries a fixed suffix: a command handler ends in `Comma
 | Domain event | `{Aggregate}{PastFact}DomainEvent` | `PostPublishedDomainEvent` |
 | Module event | `{Fact}ModuleEvent` | `ExpenseReimbursedModuleEvent` |
 | Integration event | `{Fact}IntegrationEvent` | `ExpenseSubmittedIntegrationEvent` |
-| Event handler | `{Action}On{Fact}Handler` | `NotifySubscribersOnPostPublishedHandler` |
+| Event handler | `{Action}On{Fact}EventHandler` | `NotifySubscribersOnPostPublishedEventHandler` |
 | Read model projection | `{ReadModel}On{Fact}Projection` | `ReimbursedExpenseOnExpenseReimbursedProjection` |
 | Repository implementation | `{Aggregate}Repository` | `PostRepository` |
 | Endpoint | `{UseCase}Endpoint` | `CreateDraftEndpoint` |
@@ -52,7 +52,7 @@ Full suffixes keep coordination apart from projection, and boundary data apart f
 
 ### Exceptions, Booleans, and Language Shape
 
-An exception name states the rule that failed on which type. The Domain form puts both in the name: `{DomainType}{Reason}Exception`, with the `DomainType` as the aggregate root or an anchored owned type, so the name starts with the aggregate root.
+An exception name states the rule that failed on which type. The Domain form puts both in the name: `{Root}{Refusal}DomainException`, ending in `DomainException` and starting with the aggregate root, as `ExpenseReceiptMissingDomainException` shows for the expense root.
 
 A boolean answers a yes-or-no question, so its name asks one. The prefixes `Is`, `Has`, `Can`, or a precise verb make the question explicit: `HasLines` and `CanPublish` state a condition. A name fixed by an outside contract or an overridden member keeps its fixed wording.
 
@@ -84,7 +84,7 @@ Route segments and JSON field names derive from the current aggregate or ubiquit
 
 **Rationale:** A short name hides the role: `{UseCase}Handler` says nothing about coordination versus projection, and `{UseCase}Request` says nothing about passive boundary data. Full suffixes put the role in the name, so you sort types without opening files.
 
-**Example:** An event handler names its act and the business fact without the kind suffix. `NotifySubscribersOnPostPublishedHandler` answers `PostPublishedDomainEvent` and lives in the folder of the use case it runs. The name carries no technical suffix for the fact, so `NotifySubscribersOnPostPublishedDomainEventHandler` is wrong, while the event type keeps its kind suffix.
+**Example:** An event handler names its act, the fact it answers, and the `EventHandler` suffix. `NotifySubscribersOnPostPublishedEventHandler` answers `PostPublishedDomainEvent` and sits in `Application/Reactions/OnPostPublished/`. The fact segment names the fact alone, so `NotifySubscribersOnPostPublishedDomainEventHandler` is wrong, while the event type keeps its `DomainEvent` suffix.
 
 Application types keep their full suffix. The short forms `{UseCase}Result`, `{UseCase}Handler`, and `{UseCase}Validator` drop the command-or-query distinction the full name carries. A result part carries the full name of its result, not a bare summary name like `PostSummary`.
 
@@ -102,7 +102,7 @@ A polymorphic transport model mirrors a Domain discriminated union. Its abstract
 
 **Applies to:** artifact: use-case
 
-**Statement:** Each message, event, read-model, or transport part MUST lead with the full name of the owner it belongs to, as `{Owner}{Part}`: a use-case message or result part leads with `{UseCase}Command`, `{UseCase}CommandResult`, `{UseCase}Query`, or `{UseCase}QueryResult`; a domain, module, or integration event part leads with `{Aggregate}{Fact}DomainEvent`, `{Aggregate}{Fact}ModuleEvent`, or `{Aggregate}{Fact}IntegrationEvent`; a read-model part in `ReadModels/{Plural}/Models/` leads with `{ReadModel}`; and a request, response, or tool part leads with `{UseCase}Request`, `{UseCase}Response`, `{UseCase}McpToolInput`, or `{UseCase}McpToolOutput`.
+**Statement:** Each message, event, read-model, or transport part MUST lead with the full name of the owner it belongs to, as `{Owner}{Part}`: a use-case message or result part leads with `{UseCase}Command`, `{UseCase}CommandResult`, `{UseCase}Query`, or `{UseCase}QueryResult`; a domain, module, or integration event part leads with `{Aggregate}{Fact}DomainEvent`, `{Aggregate}{Fact}ModuleEvent`, or `{Aggregate}{Fact}IntegrationEvent`; a read-model part in `ReadModels/{Plural}/` leads with `{ReadModel}`; and a request, response, or tool part leads with `{UseCase}Request`, `{UseCase}Response`, `{UseCase}McpToolInput`, or `{UseCase}McpToolOutput`.
 
 **Rationale:** A part named for its own shape instead of its owner collides with each other owner shaping the same thing: two summaries named `PostSummary` answer different queries with different fields. Leading with the full owner name keeps each part beside the owner it belongs to in each listing, and keeps command coordination apart from query projection without opening the file.
 
@@ -134,11 +134,11 @@ A polymorphic transport model mirrors a Domain discriminated union. Its abstract
 
 **Applies to:** artifact: reaction, job
 
-**Statement:** Each event handler class MUST live in the `Application/Reactions/On{Fact}/` folder named for the fact it answers, and each job class in its `Application/Jobs/{Job}/` folder, with an event handler named `{Action}On{Fact}Handler`, and a handler whose record runs another module's use case stays in its own module, in the trigger folder its fact names.
+**Statement:** Each event handler class MUST live in the `Application/Reactions/On{Fact}/` folder named for the fact it answers, and each job class in its `Application/Jobs/{Job}/` folder, with an event handler named `{Action}On{Fact}EventHandler`, and a handler whose record runs another module's use case stays in its own module, in the trigger folder its fact names.
 
 **Rationale:** A reaction and a job are triggers, like an endpoint, and a trigger belongs to the fact or schedule that starts it. Placed in `Reactions/On{Fact}/`, the handler names the fact it answers, so the folder shows every answer to that fact in one listing. The question of what happens when a fact gets recorded gets answered by the model query on the event and by the handler names, which carry the fact.
 
-**Example:** `Lending/Application/Reactions/OnLoanReturned/ExpireHoldOnLoanReturnedHandler` runs the expire-hold use case when a loan gets returned, and `Lending/Application/Reactions/OnLoanBorrowed/SendDueNoticeOnLoanBorrowedHandler` only sends the due notice. Both live in the `Reactions/` folder named for the fact they answer.
+**Example:** `Lending/Application/Reactions/OnLoanReturned/ExpireHoldOnLoanReturnedEventHandler` runs the expire-hold use case when a loan gets returned, and `Lending/Application/Reactions/OnLoanBorrowed/SendDueNoticeOnLoanBorrowedEventHandler` only sends the due notice. Both live in the `Reactions/` folder named for the fact they answer.
 
 **Checked by:** `litespec model check` reports `code-placement-drift` (level S) for an event handler or job class outside the folder its record's effects name.
 

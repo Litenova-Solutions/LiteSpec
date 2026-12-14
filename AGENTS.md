@@ -63,7 +63,7 @@ Sources: `litespec/core/maintaining#keep-consumers-out-of-litespec`, `litespec/c
 
 | Repository | You change | You run |
 |:---|:---|:---|
-| LiteSpec | The standard (`docs/`, `schemas/`, `templates/`, the manifest), the CLI in `apps/cli/`, the shared rule library in `apps/model/`, the analyzers in `apps/analyzers/`, and the site in `apps/site/` | `litespec-maintain validate`, `litespec-maintain provisions`, `litespec-maintain changelog`, `litespec-maintain publish-local`, the tests |
+| LiteSpec | The standard (`docs/`, `schemas/`, `templates/`, the manifest), the CLI in `apps/cli/`, the shared rule library in `apps/model/`, the analyzers in `apps/analyzers/`, the maintainer tool in `apps/maintain/`, the UI Registry Preview in `apps/registry/`, the ESLint plugin in `apps/eslint-plugin/`, and the site in `apps/site/` | `litespec-maintain validate`, `litespec-maintain provisions`, `litespec-maintain changelog`, `litespec-maintain publish-local`, the tests |
 | A consumer | Its records, code, tests and contracts, against the LiteSpec release its local `litespec` tool carries | `litespec model check`, `litespec verify`, `litespec rules`, `litespec book`, and the gates its CI selects |
 
 In this repository, run the CLI with `dotnet run --project apps/cli/src/LiteSpec.Cli -- <command>`. The [command index](docs/tools/README.md) shows how to run it from a consumer. Run the maintainer tool with `dotnet run --project apps/maintain/src/LiteSpec.Maintain -- <command>`; its commands are `validate`, `provisions`, `changelog` and `publish-local`. Use `publish-local` to hand a consumer the current branch's CLI and analyzers through a local feed. With `--from-ci <run>`, it pins the consumer to the `release/*` build CI published to GitHub Packages instead of packing locally.
@@ -73,7 +73,7 @@ In this repository, run the CLI with `dotnet run --project apps/cli/src/LiteSpec
 In a consumer:
 
 1. Read the consumer's `AGENTS.md` and `.litespec/project.yaml`.
-2. Prefer the warm model service over repeated shell calls: start `litespec serve` once per session and use its four tools (`litespec_task_packet` for the packet before an edit, `litespec_check` for the open findings on touched paths, `litespec_impact` before renaming a record, `litespec_verify_slice` after changing a use case). Without the service, find the records with `litespec model query <id>`, then read the YAML record files themselves, which hold the whole specification, and their explanation files when you need the context they add.
+2. Prefer the warm model service over repeated shell calls: start `litespec serve` once per session and use its five tools (`litespec_task_packet` for the packet before an edit, `litespec_check` for the open findings on touched paths, `litespec_impact` before renaming a record, `litespec_verify_slice` after changing a use case, `litespec_plan_waves` for listing parallel slices before spawning workers). Without the service, find the records with `litespec model query <id>`, then read the YAML record files themselves, which hold the whole specification, and their explanation files when you need the context they add.
 3. Before you generate files or change a public boundary, read the full standards pages those records cite. Write new code with `litespec scaffold <use-case-id>`, which never overwrites an existing file, and derived data with `litespec sync`.
 4. Before you edit inside an extension's boundary, read the extension.
 5. Then look at neighboring files and follow a local pattern that complies.
@@ -160,7 +160,7 @@ Read the full provision before you apply any of these:
 - Model each closed set in Domain as a record hierarchy instead of an enum. (`litespec/packs/dotnet/domain#model-every-closed-set-of-domain-values-without-enums`)
 - Give each architecture layer its own messages, results and transport models. (`litespec/core/backend-architecture#own-each-layers-contract-types`)
 - Give each rejected Domain rule its own exception type and stable refusal code. (`litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions`)
-- Organize code by module, aggregate and use case, with one folder per use case inside each of `Application/`, `WebApi/` and `Infrastructure`, and place each reaction and job with the use case it runs. (`litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case`, `litespec/workspace/naming#place-each-trigger-with-what-it-runs`)
+- Organize code by module, aggregate and use case, with one folder per use case inside each of `Application/`, `WebApi/` and `Infrastructure`, place each reaction in `Application/Reactions/On{Fact}/` named for the fact it answers, and each job in `Application/Jobs/{Job}/`. (`litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case`, `litespec/workspace/naming#place-each-trigger-with-what-it-runs`)
 - Write commands through repositories, send no message from a handler, and commit once in the command pipeline. (`litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage`, `litespec/core/backend-persistence#commit-each-command-pipeline-once`)
 - Publish integration events only from the domain events they translate, never from user code. (`litespec/core/backend-application#stage-declared-module-and-integration-events-in-the-commit`)
 - Read another module's state through the module's own read model, or ask one question through a decision port. (`litespec/core/backend-application#read-another-modules-state-through-a-read-model`, `litespec/core/backend-application#ask-another-module-one-question-through-a-decision-port`)
@@ -223,7 +223,7 @@ In this repository, run these before a change is done:
 
 ```bash
 dotnet build LiteSpec.slnx
-dotnet test --solution LiteSpec.slnx
+dotnet test --project <test project> --filter-class "<namespace>.<class>"
 dotnet run --project apps/maintain/src/LiteSpec.Maintain -- provisions --check
 dotnet run --project apps/maintain/src/LiteSpec.Maintain -- validate
 git diff --check

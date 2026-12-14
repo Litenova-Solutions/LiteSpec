@@ -7,7 +7,7 @@
 ## Synopsis
 
 ```bash
-litespec verify persistence-compat [--root <consumer>] [--record --release <name>]
+litespec verify persistence-compat [--root <consumer>] [--record --release <name>] [--allow-empty]
 ```
 
 ## Description
@@ -16,7 +16,7 @@ The command runs the persistence harness the project file names in `verify.persi
 
 The command runs the harness from the consumer root through the platform shell with `record <folder>` or `check <folder>`, once per release folder on a check. The harness prints one JSON object per line with the snapshot file, whether it reads, and why not: `{"file": "<relative snapshot path>", "status": "ok" | "failed", "message": "<reason>"}`.
 
-A failed line is a `snapshot-read-failed` finding, and a release folder with no snapshot is a `snapshot-missing` finding. A project file that states no `verify.persistence.command` is a usage error, because there is no harness to run.
+A failed line is a `snapshot-read-failed` finding, and a release folder with no snapshot is a `snapshot-missing` finding. A check mode run with no release folder at all is also a `snapshot-missing` finding and exits 1, because it proves nothing; pass `--allow-empty` to pass such a run. `--record` is not affected. A project file that states no `verify.persistence.command` is a usage error, because there is no harness to run.
 
 In Claimwick, the team records the v1 snapshots, then changes how the expense stores its amount. The next check prints a failed line for the v1 expense snapshot, and the command reports it as incompatible, so the team adds the converter that reads the earlier shape before the release.
 
@@ -31,6 +31,7 @@ None.
 | `--root <consumer>` | the working directory | The folder to start from. The command uses the first folder at or above it that holds `.litespec/project.yaml`. |
 | `--record` | off | Records the snapshots of one release instead of checking them. Needs `--release`. |
 | `--release <name>` | none | The release folder the record writes, under `.litespec/proof/persistence-snapshots/`. Needs `--record`. |
+| `--allow-empty` | off | Passes a check mode run that holds no release folder. Without it, 0 snapshot folders exit 1 with a `snapshot-missing` finding. |
 | `--help` | off | Prints the usage text and exits 0. |
 
 ## Exit Codes
@@ -38,7 +39,7 @@ None.
 | Code | Meaning |
 |:--|:--|
 | `0` | Every snapshot reads. |
-| `1` | A snapshot is incompatible, a release folder holds no snapshot, the harness cannot be checked, or the report cannot be written. |
+| `1` | A snapshot is incompatible, a release folder holds no snapshot, no release folder exists without `--allow-empty`, the harness cannot be checked, or the report cannot be written. |
 | `2` | The arguments are wrong, the root holds no project file, or the project file names no persistence harness. |
 
 ## Examples

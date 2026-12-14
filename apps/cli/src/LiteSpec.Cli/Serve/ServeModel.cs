@@ -22,6 +22,12 @@ sealed class ServeModel : IDisposable
     /// <summary>The watchers on the record and code roots.</summary>
     readonly List<FileSystemWatcher> watchers = [];
 
+    /// <summary>The roots the watchers cover, replaced when a rebuild reads a changed configuration.</summary>
+    List<string> watchedRoots = [];
+
+    /// <summary>The consumer root every rebuild reloads its configuration from.</summary>
+    readonly string rootPath;
+
     /// <summary>Serializes rebuilds, so only one thread rebuilds a dirty model and publishes its snapshot.</summary>
     readonly object rebuildGate = new();
 
@@ -54,13 +60,13 @@ sealed class ServeModel : IDisposable
     /// <param name="config">The consumer configuration the model is built from.</param>
     public ServeModel(ConsumerConfig config)
     {
-        Config = config;
+        rootPath = config.Root;
         current = BuildSnapshot();
         StartWatchers();
     }
 
-    /// <summary>Gets the consumer configuration the model is built from.</summary>
-    public ConsumerConfig Config { get; }
+    /// <summary>Gets the consumer configuration the published snapshot was built from.</summary>
+    public ConsumerConfig Config => current.Config;
 
     /// <summary>Gets the built project model the tools answer from, read from the published snapshot with no locking.</summary>
     public ProjectModel Model => current.Model;
@@ -118,13 +124,15 @@ sealed class ServeModel : IDisposable
     ///     reads stale state. A watched change that arrives while a rebuild runs, including
     ///     a late watcher event for a change the rebuild already read, starts another
     ///     settle-and-rebuild round, so the call returns only from a model no change
-    ///     landed during. A failed reload keeps the last good model, so the session
-    ///     keeps answering from cache. With no watched change, the call returns at once
-    ///     and readers use the published snapshot with no locking; with one, a single
-    ///     thread rebuilds under the rebuild gate and publishes the new snapshot with
-    ///     one volatile reference swap.
+    ///     landed during. A failed reload keeps the last good model and records the
+    ///     failure in <see cref="ReloadError"/>, so the next tool call reports it instead
+    ///     of answering from the stale snapshot as fresh; the dirty flag stays set, so
+    ///     the next call retries the rebuild after the settle window. With no watched
+    ///     change, the call returns at once and readers use the published snapshot with
+    ///     no locking; with one, a single thread rebuilds under the rebuild gate and
+    ///     publishes the new snapshot with one volatile reference swap.
     /// </summary>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed rebuild restores the dirty flag, keeps the last good snapshot, and rethrows unchanged so the caller answers with its own exit code.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed rebuild restores the dirty flag, keeps the last good snapshot, and records the failure in ReloadError so tool calls surface it instead of answering from stale state.")]
     public void EnsureFresh()
     {
         if (!dirty)
@@ -159,23 +167,18 @@ sealed class ServeModel : IDisposable
                 {
                     current = BuildSnapshot();
                     reloadError = "";
+                    RefreshWatchers();
                 }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+                catch (Exception exception)
                 {
+                    // Any failure, such as an unreadable file or the FailFast a malformed
+                    // consumer raises, leaves the model dirty: the last good snapshot
+                    // stays published, ReloadError carries the failure to the next tool
+                    // call, and that call retries the rebuild after the settle window.
                     reloadError = exception.Message;
                     Interlocked.Exchange(ref lastChangeTicks, DateTime.UtcNow.Ticks);
                     dirty = true;
                     return;
-                }
-                catch (Exception exception)
-                {
-                    // Any other failure, such as the FailFast a malformed consumer raises,
-                    // still leaves the model dirty: the last good snapshot stays published
-                    // and the next call retries the rebuild instead of serving it as fresh.
-                    reloadError = exception.Message;
-                    Interlocked.Exchange(ref lastChangeTicks, DateTime.UtcNow.Ticks);
-                    dirty = true;
-                    throw;
                 }
 
                 dirty = false;
@@ -258,15 +261,17 @@ sealed class ServeModel : IDisposable
         }
 
         watchers.Clear();
+        watchedRoots = [];
     }
 
-    /// <summary>Builds one snapshot generation: the model and its findings, with no judgment bundle loaded yet.</summary>
+    /// <summary>Builds one snapshot generation from a fresh read of the consumer configuration: the configuration, the model and its findings, with no judgment bundle loaded yet.</summary>
     /// <returns>The built snapshot, ready to publish with one volatile reference swap.</returns>
     Snapshot BuildSnapshot()
     {
-        var model = ModelBuilder.Build(Config);
-        var (findings, covered) = ModelCommand.Collect(model, Config.Root);
-        return new Snapshot(model, findings, covered, null);
+        var fresh = ConsumerConfig.Load(rootPath);
+        var model = ModelBuilder.Build(fresh);
+        var (findings, covered) = ModelCommand.Collect(model, fresh.Root);
+        return new Snapshot(fresh, model, findings, covered, null);
     }
 
     /// <summary>Marks the model dirty at the current time: the next request rebuilds it after the settle window.</summary>
@@ -283,32 +288,116 @@ sealed class ServeModel : IDisposable
     /// <summary>Starts one watcher per record and code root that exists.</summary>
     void StartWatchers()
     {
-        foreach (var root in WatchedRoots())
+        watchedRoots = WatchedRoots();
+
+        foreach (var root in watchedRoots)
         {
-            FileSystemWatcher watcher;
-
-            try
+            if (CreateWatcher(root) is { } watcher)
             {
-                watcher = new FileSystemWatcher(root)
-                {
-                    IncludeSubdirectories = true,
-                    NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.DirectoryName,
-                    EnableRaisingEvents = true,
-                };
+                watchers.Add(watcher);
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                continue;
-            }
-
-            watcher.Changed += (_, _) => MarkDirty();
-            watcher.Created += (_, _) => MarkDirty();
-            watcher.Deleted += (_, _) => MarkDirty();
-            watcher.Renamed += (_, _) => MarkDirty();
-            watchers.Add(watcher);
         }
 
         Interlocked.Exchange(ref lastChangeTicks, DateTime.UtcNow.Ticks);
+    }
+
+    /// <summary>Replaces the watchers when the configuration a rebuild just read names different roots, so a root created after startup is watched from that rebuild on.</summary>
+    void RefreshWatchers()
+    {
+        if (disposed)
+        {
+            return;
+        }
+
+        var desired = WatchedRoots();
+
+        if (desired.SequenceEqual(watchedRoots, StringComparer.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        foreach (var watcher in watchers)
+        {
+            watcher.Dispose();
+        }
+
+        watchers.Clear();
+        watchedRoots = desired;
+
+        foreach (var root in desired)
+        {
+            if (CreateWatcher(root) is { } watcher)
+            {
+                watchers.Add(watcher);
+            }
+        }
+    }
+
+    /// <summary>Starts one watcher over one root that marks the model dirty on every change outside the build artifact folders.</summary>
+    /// <param name="root">The folder to watch, with its subfolders.</param>
+    /// <returns>The running watcher, or null when the system will not watch the folder.</returns>
+    FileSystemWatcher? CreateWatcher(string root)
+    {
+        FileSystemWatcher watcher;
+
+        try
+        {
+            watcher = new FileSystemWatcher(root)
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.DirectoryName,
+                EnableRaisingEvents = true,
+            };
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+
+        watcher.Changed += (_, args) => NoteWatcherChange(args.FullPath);
+        watcher.Created += (_, args) => NoteWatcherChange(args.FullPath);
+        watcher.Deleted += (_, args) => NoteWatcherChange(args.FullPath);
+        watcher.Renamed += (_, args) => NoteWatcherChange(args.FullPath, args.OldFullPath);
+        return watcher;
+    }
+
+    /// <summary>Marks the model dirty for one watched change, unless the change sits in a build or dependency artifact folder.</summary>
+    /// <param name="path">The changed path.</param>
+    /// <param name="oldPath">The path a rename moved from, or null for any other change.</param>
+    void NoteWatcherChange(string? path, string? oldPath = null)
+    {
+        if (IsIgnoredArtifactPath(path) && (oldPath is null || IsIgnoredArtifactPath(oldPath)))
+        {
+            return;
+        }
+
+        MarkDirty();
+    }
+
+    /// <summary>Whether a path sits in a build or dependency artifact folder whose churn a rebuild must not follow.</summary>
+    /// <param name="path">The path to test, or null.</param>
+    /// <returns>True when a folder segment names <c>bin</c>, <c>obj</c>, <c>node_modules</c>, <c>.svelte-kit</c>, <c>.vite</c> or <c>.git</c>.</returns>
+    internal static bool IsIgnoredArtifactPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return false;
+        }
+
+        foreach (var segment in path.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (segment.Equals("bin", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("obj", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("node_modules", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals(".svelte-kit", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals(".vite", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals(".git", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The roots a change rebuilds the model from: the record roots, the code roots and every configured frontend root.</summary>
@@ -397,17 +486,22 @@ sealed class ServeModel : IDisposable
     internal sealed class Snapshot
     {
         /// <summary>Initializes a new instance of the <see cref="Snapshot"/> class.</summary>
+        /// <param name="config">The consumer configuration this generation was built from.</param>
         /// <param name="model">The built project model of this generation.</param>
         /// <param name="findings">The open findings of this generation.</param>
         /// <param name="covered">The findings waivers cover in this generation.</param>
         /// <param name="judgment">The judgment bundle loaded for this generation, or null.</param>
-        internal Snapshot(ProjectModel model, IReadOnlyList<Finding> findings, IReadOnlyList<Finding> covered, JudgmentBundle? judgment)
+        internal Snapshot(ConsumerConfig config, ProjectModel model, IReadOnlyList<Finding> findings, IReadOnlyList<Finding> covered, JudgmentBundle? judgment)
         {
+            Config = config;
             Model = model;
             Findings = findings;
             Covered = covered;
             Judgment = judgment;
         }
+
+        /// <summary>Gets the consumer configuration this generation was built from.</summary>
+        internal ConsumerConfig Config { get; }
 
         /// <summary>Gets the built project model of this generation.</summary>
         internal ProjectModel Model { get; }
@@ -427,7 +521,7 @@ sealed class ServeModel : IDisposable
         /// <summary>Returns this generation with the stated judgment bundle loaded, keeping model and findings.</summary>
         /// <param name="judgment">The judgment bundle to publish with this generation.</param>
         /// <returns>The snapshot to publish in place of this one.</returns>
-        internal Snapshot WithJudgment(JudgmentBundle judgment) => new(Model, Findings, Covered, judgment);
+        internal Snapshot WithJudgment(JudgmentBundle judgment) => new(Config, Model, Findings, Covered, judgment);
     }
 
     /// <summary>

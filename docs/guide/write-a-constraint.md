@@ -118,7 +118,7 @@ The [Intent](../core/intent.md) and [Writing](../core/writing.md) pages state th
     |:---|:---|
     | The product handles receipts correctly under the law. | An expense above the receipt threshold carries its receipt, which the product keeps for the retention period: `requirement/approval.above-threshold-receipt`. |
 
-    The weak version states no requirement and no product choice, so a reader cannot check it. `model check` reports `constraint-effect-unlisted` for a citing requirement this section leaves out, and `constraint-effect-uncited` for a requirement named here that does not cite the constraint. This satisfies `litespec/core/intent#answer-every-constraint`.
+    The weak version states no requirement and no product choice, so a reader cannot check it. Name every requirement that cites this constraint here, and make every requirement named here cite it back, so a reader can check the match. This satisfies `litespec/core/intent#answer-every-constraint`.
 
     When a constraint carries `applies: false`, say in one sentence that the rule binds nothing in the product, and why.
 14. Write open points as questions about application. Under Open Points, optional, keep to questions about how a verified rule applies to the product. State each question as one item of `openPoints`; Open Points restates that field. Name who settles each question and which behavior waits on it. A question about the facts of the rule belongs in the research record's `openQuestions`; the constraint names that question in one line. For example: whether the seven-year period counts from the expense date or the payout date is open; Finance settles it, and the retention requirement waits on its answer.
@@ -140,6 +140,6 @@ The [Intent](../core/intent.md) and [Writing](../core/writing.md) pages state th
 ## Check
 
 - `litespec model check` exits `0` from the consumer root with no finding on the constraint record. Keep the generated region equal to what `render` writes.
-- `litespec model check` reports `constraint-effect-unlisted` and `constraint-effect-uncited` for no requirement that cites the constraint.
+- Each requirement named in Effect on the Product cites this constraint, and each requirement that cites this constraint is named there.
 - `litespec rules <path to the constraint record>` lists the judgment provisions above, and you have answered each one.
 - A reader who has never met you can open the explanation, follow each source link, and say which requirements hold the rule's effect.

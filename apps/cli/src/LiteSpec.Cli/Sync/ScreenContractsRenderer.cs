@@ -28,10 +28,16 @@ static class ScreenContractsRenderer
 
     /// <summary>The list facts of a list screen, read from its list query and its paging.</summary>
     /// <param name="Filters">The choice inputs of the query the caller sets, in record order.</param>
+    /// <param name="Inputs">All caller inputs of the list query as form fields, in record order, or null when the query states none.</param>
     /// <param name="Identity">The output field that names a row, such as the expense identifier.</param>
     /// <param name="RowOpens">The detail screen a row opens, or null when no detail screen takes the identity as its route parameter.</param>
     /// <param name="DefaultLimit">The default page size of the query, or null when the query is not paged and the list shows every row it returns.</param>
-    public sealed record ScreenList(IReadOnlyList<ScreenFilter> Filters, string Identity, string? RowOpens, int? DefaultLimit);
+    public sealed record ScreenList(
+        IReadOnlyList<ScreenFilter> Filters,
+        string Identity,
+        string? RowOpens,
+        int? DefaultLimit,
+        IReadOnlyList<ScreenFormField>? Inputs = null);
 
     /// <summary>One fact of a detail screen: a scalar field of its read query and the kind its record type gives.</summary>
     /// <param name="Name">The output field name.</param>
@@ -87,10 +93,20 @@ static class ScreenContractsRenderer
         IReadOnlyList<ScreenColumn> Columns,
         IReadOnlyList<string> Exports);
 
+    /// <summary>One decision branch of a workbench screen: its name, its display label and the use cases it offers.</summary>
+    /// <param name="Name">The mode name.</param>
+    /// <param name="Label">The mode display label.</param>
+    /// <param name="Offers">The use-case ids the mode offers, in record order.</param>
+    public sealed record ScreenMode(string Name, string Label, IReadOnlyList<string> Offers);
+
     /// <summary>The workbench of a workbench screen: the facts of the record it reads, and one decision for each command the screen offers.</summary>
-    /// <param name="Detail">The detail facts of the read query and its route parameter.</param>
+    /// <param name="Detail">The detail facts of the read query and its route parameter, or null when the screen offers no read of one record.</param>
     /// <param name="Decisions">The offered commands in record order, each with its fields.</param>
-    public sealed record ScreenWorkbench(ScreenDetail Detail, IReadOnlyList<ScreenCommand> Decisions);
+    /// <param name="Modes">The decision branches the screen declares, in record order, or null when it declares none.</param>
+    public sealed record ScreenWorkbench(
+        ScreenDetail? Detail,
+        IReadOnlyList<ScreenCommand> Decisions,
+        IReadOnlyList<ScreenMode>? Modes = null);
 
     /// <summary>The entry point formats a frontend renders its tables with.</summary>
     /// <param name="Money">The money pattern name the entry point declares.</param>
@@ -112,7 +128,9 @@ static class ScreenContractsRenderer
     /// <param name="Form">The submitted command of a form or wizard screen; null when the screen is not one or offers no command.</param>
     /// <param name="Settings">The sections of a settings screen; null when the screen is not a settings screen.</param>
     /// <param name="Report">The report of a report screen; null when the screen is not a report or offers no query that is not a read of one record.</param>
-    /// <param name="Workbench">The read facts and decisions of a workbench screen; null when the screen is not a workbench or offers no read of one record.</param>
+    /// <param name="Workbench">The read facts and decisions of a workbench screen; null when the screen is not a workbench or offers no command, read or mode.</param>
+    /// <param name="Forms">Every submitted command of a form or wizard screen in record order; null when the screen is not one or offers no command. Its first entry is also the form.</param>
+    /// <param name="Reports">Every qualifying report query of a report screen in record order; null when the screen is not a report or offers none. Its first entry is also the report.</param>
     public sealed record ScreenContract(
         string Id,
         string Route,
@@ -128,7 +146,9 @@ static class ScreenContractsRenderer
         ScreenCommand? Form = null,
         ScreenSettings? Settings = null,
         ScreenReport? Report = null,
-        ScreenWorkbench? Workbench = null);
+        ScreenWorkbench? Workbench = null,
+        IReadOnlyList<ScreenCommand>? Forms = null,
+        IReadOnlyList<ScreenReport>? Reports = null);
 
     /// <summary>
     ///     Maps the type of one record field to the table column kind a list shows it with. This is the only
@@ -211,6 +231,11 @@ static class ScreenContractsRenderer
                 lines.AddRange(FormLines(screen.Form));
             }
 
+            if (screen.Forms is { Count: > 0 } forms)
+            {
+                lines.AddRange(CommandListLines("forms", forms, "    "));
+            }
+
             if (screen.Settings is not null)
             {
                 lines.AddRange(SettingsLines(screen.Settings));
@@ -219,6 +244,11 @@ static class ScreenContractsRenderer
             if (screen.Report is not null)
             {
                 lines.AddRange(ReportLines(screen.Report));
+            }
+
+            if (screen.Reports is { Count: > 0 } reports)
+            {
+                lines.AddRange(ReportsLines(reports));
             }
 
             if (screen.Workbench is not null)
@@ -306,7 +336,7 @@ static class ScreenContractsRenderer
                 lines.Add($"export type {detailName} = Record<{contractOf}[\"detail\"][\"facts\"][number][\"name\"], TemplateValue>;");
             }
 
-            if (screen.Workbench is not null)
+            if (screen.Workbench?.Detail is not null)
             {
                 var detailName = SyncNaming.UniqueName(baseName + "Detail", taken);
                 lines.Add($"export type {detailName} = Record<{contractOf}[\"workbench\"][\"facts\"][number][\"name\"], TemplateValue>;");
@@ -436,7 +466,7 @@ static class ScreenContractsRenderer
         return lines;
     }
 
-    /// <summary>The list block of one list screen: its filters, row identity, row target and default page size.</summary>
+    /// <summary>The list block of one list screen: its filters, its typed caller inputs, row identity, row target and default page size.</summary>
     /// <param name="list">The list facts of the screen.</param>
     /// <returns>The lines of the list property.</returns>
     private static List<string> ListLines(ScreenList list)
@@ -459,6 +489,7 @@ static class ScreenContractsRenderer
             lines.Add("      ] as const,");
         }
 
+        lines.AddRange(FieldsLines("inputs", list.Inputs ?? [], "      "));
         lines.Add($"      identity: \"{SyncNaming.EscapeLiteral(list.Identity)}\",");
         lines.Add(list.RowOpens is null
             ? "      rowOpens: null,"
@@ -537,29 +568,96 @@ static class ScreenContractsRenderer
     /// <returns>The lines of the report property.</returns>
     private static List<string> ReportLines(ScreenReport report)
     {
-        var lines = new List<string>
-        {
-            "    report: {",
-            $"      query: \"{SyncNaming.EscapeLiteral(report.Query)}\",",
-        };
-        lines.AddRange(FieldsLines("parameters", report.Parameters, "      "));
-        lines.AddRange(ColumnsLines(report.Columns, "      "));
-        lines.Add(report.Exports.Count == 0
-            ? "      exports: [] as const,"
-            : $"      exports: [{OffersList(report.Exports)}] as const,");
+        var lines = new List<string> { "    report: {" };
+        lines.AddRange(ReportBodyLines(report, "      "));
         lines.Add("    } as const,");
         return lines;
     }
 
-    /// <summary>The workbench block of one workbench screen: the facts of its read and one decision for each command it offers.</summary>
+    /// <summary>Every report of one report screen in record order, each with its query, parameters, columns and exports.</summary>
+    /// <param name="reports">The reports of the screen in record order.</param>
+    /// <returns>The lines of the reports property.</returns>
+    private static List<string> ReportsLines(IReadOnlyList<ScreenReport> reports)
+    {
+        if (reports.Count == 0)
+        {
+            return ["    reports: [] as const,"];
+        }
+
+        var lines = new List<string> { "    reports: [" };
+
+        foreach (var report in reports)
+        {
+            lines.Add("      {");
+            lines.AddRange(ReportBodyLines(report, "        "));
+            lines.Add("      },");
+        }
+
+        lines.Add("    ] as const,");
+        return lines;
+    }
+
+    /// <summary>The query, parameters, columns and exports properties of one report, at one indentation.</summary>
+    /// <param name="report">The report.</param>
+    /// <param name="indent">The indentation of the properties.</param>
+    /// <returns>The lines of the properties.</returns>
+    private static List<string> ReportBodyLines(ScreenReport report, string indent)
+    {
+        var lines = new List<string>
+        {
+            $"{indent}query: \"{SyncNaming.EscapeLiteral(report.Query)}\",",
+        };
+        lines.AddRange(FieldsLines("parameters", report.Parameters, indent));
+        lines.AddRange(ColumnsLines(report.Columns, indent));
+        lines.Add(report.Exports.Count == 0
+            ? $"{indent}exports: [] as const,"
+            : $"{indent}exports: [{OffersList(report.Exports)}] as const,");
+        return lines;
+    }
+
+    /// <summary>The workbench block of one workbench screen: the facts of its read when it offers one, one decision for each command it offers, and its declared modes.</summary>
     /// <param name="workbench">The workbench of the screen.</param>
     /// <returns>The lines of the workbench property.</returns>
     private static List<string> WorkbenchLines(ScreenWorkbench workbench)
     {
         var lines = new List<string> { "    workbench: {" };
-        lines.AddRange(DetailBodyLines(workbench.Detail, "      "));
+
+        if (workbench.Detail is not null)
+        {
+            lines.AddRange(DetailBodyLines(workbench.Detail, "      "));
+        }
+
         lines.AddRange(CommandListLines("decisions", workbench.Decisions, "      "));
+
+        if (workbench.Modes is { Count: > 0 } modes)
+        {
+            lines.AddRange(ModesLines(modes, "      "));
+        }
+
         lines.Add("    } as const,");
+        return lines;
+    }
+
+    /// <summary>The decision branches of one workbench screen: one object per mode with its name, label and offers.</summary>
+    /// <param name="modes">The modes in record order.</param>
+    /// <param name="indent">The indentation of the property.</param>
+    /// <returns>The lines of the modes property.</returns>
+    private static List<string> ModesLines(IReadOnlyList<ScreenMode> modes, string indent)
+    {
+        if (modes.Count == 0)
+        {
+            return [$"{indent}modes: [] as const,"];
+        }
+
+        var lines = new List<string> { $"{indent}modes: [" };
+
+        foreach (var mode in modes)
+        {
+            lines.Add(
+                $"{indent}  {{ name: \"{SyncNaming.EscapeLiteral(mode.Name)}\", label: \"{SyncNaming.EscapeLiteral(mode.Label)}\", offers: [{OffersList(mode.Offers)}] as const }},");
+        }
+
+        lines.Add($"{indent}] as const,");
         return lines;
     }
 

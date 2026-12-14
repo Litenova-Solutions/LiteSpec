@@ -62,7 +62,7 @@ var rows = await session.AdvancedSql.QueryAsync<SpendingTotalRow>(
     query.OwnerId.Value);
 ```
 
-In the Claimwick product, each spending owner running total lives in a `spending_totals` table that a command updates in place, and the read-spending-totals query reads it through the configured context. The Marten examples below bind typed identifiers by their underlying values because the PostgreSQL driver binds a list parameter by the element type it knows. The library list-loans query maps reader identifiers with `query.ReaderIds.Select(id => id.Value).ToList()` and passes the values as its parameter. A Marten repository loads documents keyed by a typed identifier one at a time through the single-document load, looping `GetByIdAsync` per identifier.
+In the Claimwick product, each spending owner running total lives in a `spending_totals` table that a command updates in place, and the read-spending-totals query reads it through the configured context. The Marten examples below bind typed identifiers by their underlying values because the PostgreSQL driver binds a list parameter by the element type it knows. The library list-loans query maps reader identifiers with `query.ReaderIds.Select(id => id.Value).ToList()` and passes the values as its parameter. A Marten repository loads several documents in one batch keyed by their underlying `Guid` values, and reserves `GetByIdAsync` for a single load that has to succeed.
 
 EF Core takes a different query path. A value converter translates each typed identifier and value object inside a LINQ expression, so the query compares the typed identifier directly and needs no `.Value` projection. Raw SQL still binds the underlying value. The Marten-only analyzer rules for typed-identifier containment, batch document loads, and document identity values do not reject an EF Core query that its value converter translates correctly.
 
@@ -104,7 +104,7 @@ internal static class ClaimwickJson
 A file upload travels two paths: bytes to blob storage, facts to the aggregate. The endpoint streams the upload to a staging blob through an infrastructure port, which returns a blob key. The command carries that key, and the aggregate stores the key, not the bytes. Blob bytes stay outside the document, so the stored aggregate keeps its small JSON shape while the port owns content types, size bounds, and storage calls.
 
 ```csharp
-public interface IReceiptBlob
+internal interface IReceiptBlob
 {
     Task<string> StageAsync(Stream content, string contentType, CancellationToken cancellationToken);
     Task PromoteAsync(string blobKey, CancellationToken cancellationToken);
@@ -223,29 +223,25 @@ The query passes `ids` as its parameter, so the database compares values it bind
 
 **Applies to:** artifact: repository
 
-**Statement:** A Marten repository MUST load documents keyed by a typed identifier one at a time instead of batching them in one load call.
+**Statement:** A Marten repository MUST load several documents keyed by typed identifiers in one batch load by their underlying `Guid` values, reserving the throwing single-document load for one document.
 
-**Rationale:** A Marten batch load call keys its lookup by the identifier form the store understands. A batch of typed identifiers reaches the store in a form its key comparison misses, so the call returns nothing or the wrong documents. Loading each document by its typed identifier through the single-document load keeps every lookup on the path the typed-identifier mapping defines. An EF Core repository can query a set of typed identifiers in one statement because its value converter translates each key.
+**Rationale:** A Marten batch load keys its lookup by the underlying values the store understands. A batch of typed identifiers reaches the store in a form its key comparison misses, so the call returns nothing or the wrong documents. Loading the batch by the underlying `Guid` values keeps one round trip for every document and returns the found subset when an identifier has no stored document. The throwing `GetByIdAsync` stays reserved for a single load that has to succeed, where its not-found refusal is the intended answer. An EF Core repository can query a set of typed identifiers in one statement because its value converter translates each key.
 
-**Example:** In the Claimwick product, a repository method that needs several expenses loops over the single-document load:
+**Example:** In the Claimwick product, a repository method that needs several expenses loads them in one batch by their underlying values:
 
 ```csharp
 public async Task<IReadOnlyList<Expense>> GetByIdsAsync(
     IReadOnlyList<ExpenseId> ids,
     CancellationToken cancellationToken)
 {
-    var expenses = new List<Expense>(ids.Count);
-    foreach (var id in ids)
-    {
-        expenses.Add(await GetByIdAsync(id, cancellationToken));
-    }
-    return expenses;
+    var values = ids.Select(id => id.Value).ToArray();
+    return await session.LoadManyAsync<Expense>(values, cancellationToken);
 }
 ```
 
-Each lookup follows the typed-identifier mapping instead of batching the identifiers in one call.
+One batch load returns every stored document for the identifiers and leaves an absent identifier out of the result instead of failing the batch.
 
-**Checked by:** `dotnet build` reports `LS2033` for a Marten batch document load keyed by typed identifiers. It does not report an EF Core set query translated through its value converter.
+**Checked by:** `dotnet build` reports `LS2033` for a Marten batch document load keyed by typed identifiers instead of by their underlying values. It does not report an EF Core set query translated through its value converter.
 
 ## Conventions
 

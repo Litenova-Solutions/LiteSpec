@@ -5,7 +5,7 @@ using LiteSpec.Cli.Model.Configuration;
 
 namespace LiteSpec.Cli.Verify.Production;
 
-/// <summary>Runs the production smoke: compose up, the optional migrate, the health wait, the path checks, and the stub read, always ending with compose down.</summary>
+/// <summary>Runs the production smoke: compose up, the optional migrate, the health wait, the path checks, and the stub read, ending with compose down when the smoke booted the stack. Probing an already-running host runs no container command.</summary>
 /// <follows>litespec/core/release#boot-the-production-configuration-before-release</follows>
 static class ProductionSmokeRunner
 {
@@ -46,8 +46,36 @@ static class ProductionSmokeRunner
         TimeSpan healthTimeout,
         TimeSpan pollInterval,
         TimeSpan requestTimeout,
-        IReadOnlySet<string> optionalExternalSystems)
+        IReadOnlySet<string> optionalExternalSystems) =>
+        Run(production, baseUrl, processes, workdir, healthTimeout, pollInterval, requestTimeout, optionalExternalSystems, bootCompose: true);
+
+    /// <summary>Runs the whole smoke and returns its findings. Booting runs compose up, the optional migrate, and always compose down; probing an already-running host runs no container command.</summary>
+    /// <param name="production">The production settings from the verify block.</param>
+    /// <param name="baseUrl">The production address the smoke probes.</param>
+    /// <param name="processes">The runner that starts the container commands.</param>
+    /// <param name="workdir">The consumer root the container commands run in.</param>
+    /// <param name="healthTimeout">How long the health wait polls before reporting production-readiness-failed.</param>
+    /// <param name="pollInterval">How long the health wait rests between polls.</param>
+    /// <param name="requestTimeout">How long one probe request may take before it counts as no answer.</param>
+    /// <param name="optionalExternalSystems">Normalized names and record identifiers of external-system records marked optional.</param>
+    /// <param name="bootCompose">True when the smoke boots the compose stack itself; false when it only probes the already-running host at the base address.</param>
+    /// <returns>The findings the smoke raised, in run order.</returns>
+    internal static IReadOnlyList<ProductionSmokeFinding> Run(
+        VerifyProduction production,
+        string baseUrl,
+        IProductionProcessRunner processes,
+        string workdir,
+        TimeSpan healthTimeout,
+        TimeSpan pollInterval,
+        TimeSpan requestTimeout,
+        IReadOnlySet<string> optionalExternalSystems,
+        bool bootCompose)
     {
+        if (!bootCompose)
+        {
+            return ProbeHost(production, baseUrl, healthTimeout, pollInterval, requestTimeout, optionalExternalSystems);
+        }
+
         var up = processes.Run("docker", UpArgs(production), workdir);
 
         if (up.Status != 0)
@@ -83,24 +111,44 @@ static class ProductionSmokeRunner
                 }
             }
 
-            var (healthy, body) = WaitForHealth(Join(baseUrl, production.Health), healthTimeout, pollInterval, requestTimeout);
-
-            if (!healthy)
-            {
-                findings.Add(body is null
-                    ? new ProductionSmokeFinding("production-readiness-failed", production.Health, $"The production host did not answer {production.Health} with success within {healthTimeout.TotalSeconds:0} seconds.")
-                    : new ProductionSmokeFinding("production-readiness-failed", production.Health, $"The production host answered {production.Health} with no success within {healthTimeout.TotalSeconds:0} seconds."));
-                return findings;
-            }
-
-            findings.AddRange(CheckPaths(baseUrl, production.Paths, requestTimeout));
-            findings.AddRange(ReadReadiness(body, optionalExternalSystems));
-            return findings;
+            return ProbeHost(production, baseUrl, healthTimeout, pollInterval, requestTimeout, optionalExternalSystems);
         }
         finally
         {
             Down(processes, production, workdir);
         }
+    }
+
+    /// <summary>Probes the host at the base address: the health wait, the smoke paths, and the readiness body.</summary>
+    /// <param name="production">The production settings from the verify block.</param>
+    /// <param name="baseUrl">The production address the smoke probes.</param>
+    /// <param name="healthTimeout">How long the health wait polls before reporting production-readiness-failed.</param>
+    /// <param name="pollInterval">How long the health wait rests between polls.</param>
+    /// <param name="requestTimeout">How long one probe request may take before it counts as no answer.</param>
+    /// <param name="optionalExternalSystems">Normalized names and record identifiers of external-system records marked optional.</param>
+    /// <returns>The findings the probes raised, in run order.</returns>
+    static List<ProductionSmokeFinding> ProbeHost(
+        VerifyProduction production,
+        string baseUrl,
+        TimeSpan healthTimeout,
+        TimeSpan pollInterval,
+        TimeSpan requestTimeout,
+        IReadOnlySet<string> optionalExternalSystems)
+    {
+        var findings = new List<ProductionSmokeFinding>();
+        var (healthy, body) = WaitForHealth(Join(baseUrl, production.Health), healthTimeout, pollInterval, requestTimeout);
+
+        if (!healthy)
+        {
+            findings.Add(body is null
+                ? new ProductionSmokeFinding("production-readiness-failed", production.Health, $"The production host did not answer {production.Health} with success within {healthTimeout.TotalSeconds:0} seconds.")
+                : new ProductionSmokeFinding("production-readiness-failed", production.Health, $"The production host answered {production.Health} with no success within {healthTimeout.TotalSeconds:0} seconds."));
+            return findings;
+        }
+
+        findings.AddRange(CheckPaths(baseUrl, production.Paths, requestTimeout));
+        findings.AddRange(ReadReadiness(body, optionalExternalSystems));
+        return findings;
     }
 
     /// <summary>The compose up command the smoke boots the production containers with.</summary>

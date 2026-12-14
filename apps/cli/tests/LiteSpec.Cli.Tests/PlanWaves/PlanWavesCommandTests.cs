@@ -22,6 +22,7 @@ public sealed class PlanWavesCommandTests
         Assert.Contains("aggregate/lending.loan", result.Stdout);
         Assert.Contains("use-case/lending.borrow-copy", result.Stdout);
         Assert.Contains("Waves (", result.Stdout);
+        Assert.Contains("- wave 1:", result.Stdout);
         Assert.Contains("Frozen:", result.Stdout);
         Assert.Contains("Library.Kernel", result.Stdout);
     }
@@ -152,10 +153,11 @@ public sealed class PlanWavesCommandTests
         {
             foreach (var id in waves[wave]!.AsArray().Select(entry => entry!.GetValue<string>()))
             {
-                waveOf[id] = wave;
+                waveOf[id] = wave + 1;
             }
         }
 
+        Assert.Equal(1, waveOf["aggregate/lending.copy"]);
         Assert.True(waveOf["aggregate/lending.copy"] < waveOf["aggregate/lending.loan"], "copies print before loans");
         Assert.True(waveOf["aggregate/lending.copy"] < waveOf["aggregate/lending.hold"], "copies print before holds");
     }
@@ -175,9 +177,15 @@ public sealed class PlanWavesCommandTests
         Assert.NotNull(slices);
         Assert.Equal(3, slices.Count);
 
+        var waves = report["waves"] as JsonArray;
+        Assert.NotNull(waves);
         var paths = new List<string>();
         foreach (var slice in slices.OfType<JsonObject>())
         {
+            var wave = slice["wave"]!.GetValue<int>();
+            Assert.True(wave >= 1 && wave <= waves.Count, "slice wave numbers are 1-based");
+            var waveMembers = waves[wave - 1]!.AsArray().Select(entry => entry!.GetValue<string>()).ToList();
+            Assert.Contains(slice["id"]!.GetValue<string>(), waveMembers);
             Assert.True(slice["records"] is JsonArray { Count: > 0 });
             var slicePaths = (slice["paths"] as JsonArray)!.Select(entry => entry!.GetValue<string>()).ToList();
             Assert.True(slicePaths.Count > 0, "every slice holds paths");

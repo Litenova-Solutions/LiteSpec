@@ -161,7 +161,6 @@ A finding code has the form `<subject>-<problem>`: the subject is a record type,
 |:---|:---|:---|
 | `missing` | a required thing is absent | `use-case-scenario-missing` |
 | `unknown` | a name matches nothing declared | `link-unknown` |
-| `unresolved` | a name matches a declared thing that is out of reach from where it is cited | `screen-slot-unresolved` |
 | `undeclared` | used without a declaration | `erasure-undeclared` |
 | `unrecorded` | true in code but written in no record | `behavior-unrecorded` |
 | `unimplemented` | declared but built nowhere | `use-case-unimplemented` |
@@ -172,27 +171,21 @@ A finding code has the form `<subject>-<problem>`: the subject is a record type,
 | `invalid` | a value breaks its form | `record-invalid` |
 | `duplicate` | the same thing is declared twice | `identifier-duplicate` |
 | `expired` | the date passed | `waiver-expired` |
-| `orphaned` | a file stands without its partner | `explanation-orphaned` |
-| `bare` | a reference bypasses its declared key | `source-link-bare` |
-| `unused` | a declared thing is cited nowhere | `source-unused` |
-| `unlisted` | a citing thing is missing from the list that names it | `constraint-effect-unlisted` |
-| `uncited` | a named thing does not cite back | `constraint-effect-uncited` |
+| `unused` | a declared thing is cited nowhere | `read-model-unused` |
 | `unchanged` | a value still holds what its template wrote | `template-value-unchanged` |
 | `break` | a contract the base published no longer holds | `contract-break` |
 | `foreign` | a link reaches into another module where only its own module belongs | `reaction-trigger-foreign` |
 | `uncarried` | a published field is carried by no field of its source | `event-field-uncarried` |
 | `unexercised` | a rule is shown by no scenario that shows it | `scenario-rule-unexercised` |
 | `unhandled` | a declared trigger is answered by no handler | `reaction-trigger-unhandled` |
-| `unbacked` | a fixed section whose backing fields are all empty or absent | `explanation-section-unbacked` |
 | `unreserved` | a cast person's email sits on a domain no reserved test domain covers | `cast-identity-unreserved` |
 | `vague` | a statement uses a word that names no act | `statement-word-vague` |
 | `wide` | a record sits higher than every record that uses it | `external-system-placement-wide` |
 | `written` | a thing the model derives is written by hand | `refusal-generic-written` |
 | `alias` | a retired name used where the glossary term exists | `wording-alias` |
-| `failed` | a limit the subject did not meet, or a request it made that did not succeed | `design-token-limit-failed` |
+| `failed` | a limit the subject did not meet, or a request it made that did not succeed | `page-request-failed` |
 | `dead-end` | a screen that leads nowhere and offers no use case | `screen-dead-end` |
-| `unselected` | an extension the project does not select | `field-extension-unselected` |
-| `shown` | a state the reader should not meet is on screen | `page-error-shown` |
+| `shown` | a state the reader should not meet is on screen | `term-specialist-shown` |
 | `small` | a rendered size below the minimum its rule sets | `text-too-small` |
 | `scale` | a spacing value off the spacing scale | `spacing-off-scale` |
 | `doubled` | a framed region inside another framed region | `chrome-doubled` |
@@ -203,7 +196,7 @@ A finding code has the form `<subject>-<problem>`: the subject is a record type,
 
 A finding message states one present-tense fact: it opens with the subject title and its quoted identifier and says what is true, not what to do. What to do appears in the finding table on the [model command page](../tools/model.md), in its own column. Analyzer diagnostics keep their `LS` numbers and follow the same message rule.
 
-Subcommands are verbs (`check`, `format`, `render`, `query`). Flags are kebab-case: a mode flag names its mode (`--release`, `--staged`, `--dry-run`), and a value flag names its value (`--since <ref>`). Exit codes are 0 for clean, 1 for blocking, and 2 for bad arguments.
+Subcommands are verbs (`check`, `format`, `render`, `query`). Flags are kebab-case: a mode flag names its mode (`--release`, `--staged`, `--dry-run`), and a value flag names its value (`--since <ref>`). Exit codes are 0 for clean, 1 for blocking, and 2 for bad arguments; `model check` also exits 3 for a pass with incomplete inspection.
 
 Book labels come from the Links table's reads-as phrases and the glossary only.
 

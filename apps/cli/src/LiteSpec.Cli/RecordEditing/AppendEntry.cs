@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Configuration;
@@ -158,11 +159,18 @@ static partial class AppendEntry
             return 2;
         }
 
-        string text;
+        var placement = kind == "scenario"
+            ? Placement.Scenario
+            : outcome == "success" ? Placement.Success : Placement.Refusal;
+        var entry = kind == "scenario"
+            ? ScenarioEntry(entryId, TitleFrom(name), resultRef!)
+            : ResultEntry(entryId, TitleFrom(name), outcome!, code);
+
+        FileStream locked;
 
         try
         {
-            text = File.ReadAllText(useCase.File);
+            locked = OpenExclusive(useCase.File);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -170,32 +178,109 @@ static partial class AppendEntry
             return 1;
         }
 
-        var placement = kind == "scenario"
-            ? Placement.Scenario
-            : outcome == "success" ? Placement.Success : Placement.Refusal;
-        var entry = kind == "scenario"
-            ? ScenarioEntry(entryId, TitleFrom(name), resultRef!)
-            : ResultEntry(entryId, TitleFrom(name), outcome!, code);
-        var updated = Insert(text, placement, entry, out var error);
+        // The file stays locked across the read, the duplicate check and the write
+        // back, so a parallel append waits instead of reading the same text and
+        // losing one of the two updates when both write back.
+        using (locked)
+        {
+            string text;
 
-        if (updated is null)
-        {
-            CliHost.Error.WriteLine(error);
-            return 2;
-        }
+            try
+            {
+                using var reader = new StreamReader(locked, leaveOpen: true);
+                text = reader.ReadToEnd();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                CliHost.Error.WriteLine($"Failed to read '{PathText.Relative(config.Root, useCase.File)}': {exception.Message}");
+                return 1;
+            }
 
-        try
-        {
-            File.WriteAllText(useCase.File, updated);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            CliHost.Error.WriteLine($"Failed to write '{PathText.Relative(config.Root, useCase.File)}': {exception.Message}");
-            return 1;
+            if (HoldsEntry(text, entryId))
+            {
+                CliHost.Error.WriteLine($"Identifier '{entryId}' is already taken by {PathText.Relative(config.Root, useCase.File)}.");
+                return 2;
+            }
+
+            var updated = Insert(text, placement, entry, out var error);
+
+            if (updated is null)
+            {
+                CliHost.Error.WriteLine(error);
+                return 2;
+            }
+
+            try
+            {
+                locked.SetLength(0);
+                locked.Position = 0;
+                var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(updated);
+                locked.Write(bytes, 0, bytes.Length);
+                locked.Flush();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                CliHost.Error.WriteLine($"Failed to write '{PathText.Relative(config.Root, useCase.File)}': {exception.Message}");
+                return 1;
+            }
         }
 
         CliHost.Out.WriteLine($"Appended {entryId} to {PathText.Relative(config.Root, useCase.File)}.");
         return 0;
+    }
+
+    /// <summary>Opens the record file exclusively for one append, waiting briefly while a parallel append holds it.</summary>
+    /// <param name="path">The absolute record file path.</param>
+    /// <returns>The open exclusive stream, positioned at the start.</returns>
+    /// <exception cref="IOException">The file stays locked past the retry budget, or cannot be opened.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the file is denied.</exception>
+    static FileStream OpenExclusive(string path)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException) when (attempt < 250)
+            {
+                Thread.Sleep(20);
+            }
+        }
+    }
+
+    /// <summary>Whether the record file text already holds an entry with the identifier, checked under the lock so a parallel append is seen.</summary>
+    /// <param name="text">The locked record file text.</param>
+    /// <param name="entryId">The entry identifier being appended.</param>
+    /// <returns>True when a results, scenarios or permissions entry carries the identifier.</returns>
+    static bool HoldsEntry(string text, string entryId)
+    {
+        if (!RecordFile.TryParse(text, out _, out var tree, out _)
+            || RecordFile.NodeOf(tree) is not JsonObject node)
+        {
+            return false;
+        }
+
+        foreach (var key in new[] { RecordFields.Results, RecordFields.Scenarios, RecordFields.Permissions })
+        {
+            if (node[key] is not JsonArray entries)
+            {
+                continue;
+            }
+
+            foreach (var item in entries)
+            {
+                if (item is JsonObject candidate
+                    && candidate["id"] is JsonValue id
+                    && id.TryGetValue<string>(out var held)
+                    && held == entryId)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

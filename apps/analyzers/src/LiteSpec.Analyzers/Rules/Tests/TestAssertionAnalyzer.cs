@@ -107,7 +107,9 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
                     continue;
                 }
 
-                if (IsAssertion(invocation.TargetMethod) || StepAsserts(invocation.TargetMethod, context.CancellationToken))
+                if (IsAssertion(invocation.TargetMethod)
+                    || IsAssertionChain(invocation)
+                    || StepAsserts(invocation.TargetMethod, context.CancellationToken))
                 {
                     return true;
                 }
@@ -122,12 +124,21 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
     /// <returns>True when the target is assertion; otherwise false.</returns>
     private static bool IsAssertion(IMethodSymbol target) =>
         target.ContainingType.Name == "Assert"
+        || target.ContainingType.Name.EndsWith("Assertions", StringComparison.Ordinal)
         || IsAssertionName(target.Name);
 
     /// <summary>Returns true when the name is assertion name; otherwise false.</summary>
     /// <param name="name">The name to convert or match.</param>
     /// <returns>True when the name is assertion name; otherwise false.</returns>
-    private static bool IsAssertionName(string name) => name.StartsWith("Assert", StringComparison.Ordinal);
+    private static bool IsAssertionName(string name) =>
+        name.StartsWith("Assert", StringComparison.Ordinal)
+        || name.StartsWith("Should", StringComparison.Ordinal);
+
+    /// <summary>Returns true when the invocation chains onto an assertion call such as Should().Be(...); otherwise false.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <returns>True when the invocation chains onto an assertion call; otherwise false.</returns>
+    private static bool IsAssertionChain(IInvocationOperation invocation) =>
+        invocation.Syntax is InvocationExpressionSyntax call && IsAssertionCall(call.Expression);
 
     /// <summary>Whether a called method declared in source calls an assertion in its body.</summary>
     /// <param name="target">The element the check reports on.</param>
@@ -160,7 +171,9 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
     private static bool IsAssertionCall(ExpressionSyntax expression) => expression switch
     {
         MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "Assert" } } => true,
-        MemberAccessExpressionSyntax member => IsAssertionName(member.Name.Identifier.ValueText),
+        MemberAccessExpressionSyntax member => IsAssertionName(member.Name.Identifier.ValueText)
+            || IsAssertionCall(member.Expression),
+        InvocationExpressionSyntax inner => IsAssertionCall(inner.Expression),
         IdentifierNameSyntax identifier => IsAssertionName(identifier.Identifier.ValueText),
         GenericNameSyntax generic => IsAssertionName(generic.Identifier.ValueText),
         _ => false,

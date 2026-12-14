@@ -23,7 +23,7 @@ With `--out <folder>`, the command writes the static book to the folder and exit
 
 Source links come from `--links <template>`, with the placeholders `{root}`, `{path}`, `{line}`, and `{commit}`. The command fills `{root}` with the consumer root and `{commit}` with the checked-out commit, or `HEAD` when the folder is no git checkout. The reader fills `{path}` and `{line}` for each source.
 
-Live defaults to `vscode://file/{root}/{path}:{line}`, and export defaults to `none`, which suppresses source links. A template names `{path}` and `{line}`, or the run fails as a usage error.
+Live defaults to `vscode://file/{root}/{path}:{line}`, and export defaults to `none`, which suppresses source links. A template names `{path}` and `{line}`, or the run fails as a usage error: a template with `{path}` but no `{line}`, or with `{line}` but no `{path}`, exits 2 before the book is built.
 
 A hosted book exposes three things to every reader: the Security view with its cross-tenant access, outside calls, and personal or sensitive data, the file paths of the records, code, and tests, and the test runs. Host it only where every reader may see all three.
 

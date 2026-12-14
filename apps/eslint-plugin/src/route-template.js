@@ -3,6 +3,11 @@
 // screen contract names the page template that screen composes. A route
 // renders that template and passes its content in. The rule reads the
 // template name from the generated contract, so a project writes no options.
+// When a generated screen contract file exists, a `+page.svelte` with no
+// screen mark, or with a mark naming no entry in the contract, is refused:
+// without the mark and the entry the contract can name no template, and the
+// route could drift from its screen in silence. The rule passes silently
+// only when no contract file exists at all.
 //
 // A route path is the folder of its +page.svelte under src/routes, with
 // route groups such as `(app)` left out.
@@ -163,6 +168,17 @@ function templateOf(text, screen) {
   }
   const match = /\btemplate\s*:\s*"([^"]+)"/.exec(text.slice(open + 1, close));
   return match === null ? null : match[1];
+}
+
+/**
+ * Whether the contract text carries an entry for a screen: its quoted id
+ * followed by the opening brace of its entry, wherever the entry sits.
+ * @param {string} text the contract text.
+ * @param {string} screen the screen id.
+ * @returns {boolean} true when the screen has an entry in the contract.
+ */
+function hasScreenEntry(text, screen) {
+  return new RegExp(`"${escapeRegExp(screen)}"\\s*:\\s*\\{`).test(text);
 }
 
 /**
@@ -463,11 +479,15 @@ const routeTemplate = {
     type: "problem",
     docs: {
       description:
-        "Require a route whose screen names a page template to render that template. The template comes from the generated screen contract.",
+        "Require a route whose screen names a page template to render that template. The template comes from the generated screen contract. When a contract file exists, require the route's litespec screen mark and a contract entry for its screen.",
     },
     messages: {
       missingTemplate:
         '"{{route}}" implements {{screen}}, whose page template is <{{template}}>. Render <{{template}}> and pass the screen content into it.',
+      missingScreenMark:
+        '"{{route}}" has no litespec screen mark. Add export const litespec = { implements: "screen/..." } naming the screen this route implements, so the generated contract can name its page template.',
+      missingScreenEntry:
+        '"{{route}}" implements {{screen}}, which has no entry in the generated screen contract. Run litespec sync, or fix the mark to name a screen in the contract.',
     },
     schema: [],
   },
@@ -491,12 +511,28 @@ const routeTemplate = {
        * @param {object} node the Program node, whose body holds the module script.
        */
       "Program:exit"(node) {
-        const screen = implementsOf(node);
-        if (screen === null) {
-          return;
-        }
         const text = contractTextAbove(fileName);
         if (text === null) {
+          return;
+        }
+        const routeLabel = route === "" ? "/" : route;
+        const screen = implementsOf(node);
+        if (screen === null) {
+          context.report({
+            node,
+            loc: { line: 1, column: 0 },
+            messageId: "missingScreenMark",
+            data: { route: routeLabel },
+          });
+          return;
+        }
+        if (!hasScreenEntry(text, screen)) {
+          context.report({
+            node,
+            loc: { line: 1, column: 0 },
+            messageId: "missingScreenEntry",
+            data: { route: routeLabel, screen },
+          });
           return;
         }
         const template = templateOf(text, screen);
@@ -507,7 +543,7 @@ const routeTemplate = {
           node,
           loc: { line: 1, column: 0 },
           messageId: "missingTemplate",
-          data: { route: route === "" ? "/" : route, screen, template },
+          data: { route: routeLabel, screen, template },
         });
       },
     };

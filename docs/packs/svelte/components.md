@@ -118,13 +118,13 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Applies to:** artifact: component
 
-**Statement:** Route and module code MUST NOT use `as` assertions except `as const`.
+**Statement:** Route, module, and domain component code MUST NOT use `as` assertions except `as const`, while UI Registry blocks under `src/lib/components/blocks/` are exempt from `@litespec/no-non-const-assertions`.
 
 **Rationale:** An unchecked assertion tells the compiler to trust the author's copy of the contract. The copy drifts from the published shape while the assertion hides the drift. Generated schemas and narrowing checks prove the shape instead, with `as const` left for literal values the compiler reads exactly.
 
 **Example:** The Claimwick expense list keeps `as const` on its query key and narrows unknown payloads through the generated Zod schema instead of casting.
 
-**Reviewed for:** Does any `as` assertion outside `as const` show in route or module code? Check the lint output the consumer's configuration produces in CI.
+**Reviewed for:** Does any `as` assertion outside `as const` show in route, module, or domain component code? Check the lint output the consumer's configuration produces in CI.
 
 ### Keep Unused Variable Checks Enabled
 
@@ -182,13 +182,13 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Applies to:** artifact: component, route
 
-**Statement:** A UI Registry input item (`Combobox`, `MultiSelectCombobox`, `DateInput`, or `DateRangePicker`) MUST wrap its control in the stock `Field`, taking the label, description, and error from its own props, with no second `Field` added by the route.
+**Statement:** A UI Registry input item (`Combobox`, `MultiSelectCombobox`, `DateInput`, `DateTimeInput`, `DateRangePicker`, `TimeInput`, `PeriodPicker`, or `FileUpload`) MUST wrap its control in the stock `Field`, taking the label, description, and error from its own props, with no second `Field` added by the route.
 
 **Rationale:** The item owns the label, description, and error of its control, so one `Field` in the item gives every consumer the same accessible name and error association. A `Field` added by the route gives the control two labels and two error messages, the same defect `never-double-wrap-self-labeled-domain-inputs` forbids for the domain inputs.
 
 **Example:** The Claimwick expense form passes the category label, a hint, and a refusal message as props to `Combobox`, and the route adds no `Field` around it.
 
-**Reviewed for:** Does any route wrap one of these four items in a `Field`, or does an item render its control without its own `Field`? Check each item source and the route call sites.
+**Reviewed for:** Does any route wrap one of these eight items in a `Field`, or does an item render its control without its own `Field`? Check each item source and the route call sites.
 
 ### Render Closed Set Enums as Localized Selects
 

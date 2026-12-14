@@ -129,11 +129,10 @@ internal static class StandardsValidator
         context.Templates.CheckAuthoringTemplates();
         context.Templates.CheckProvisionCitations(activeIds);
         context.Links.CheckLinks(current);
-        // The docs cite the tools, the templates and the example, so each citation is a lookup
+        // The docs cite the tools and the templates, so each citation is a lookup
         // against data the tools already hold. (litespec/core/authoring#run-repeatable-authoring-checks)
         context.Repository.CheckFindingCitations(parsedPages);
         context.Repository.CheckTemplateCitations(parsedPages);
-        context.Repository.CheckExampleCitations(parsedPages);
         context.Repository.CheckCommandOptions(parsedPages);
         context.Repository.CheckIndexCoverage(current);
         var provisionsByPage = parsedPages.ToDictionary(page => page.Relative, page => page.Parsed.Provisions, StringComparer.Ordinal);

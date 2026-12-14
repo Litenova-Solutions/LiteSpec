@@ -260,6 +260,113 @@ public sealed class FullVerifyCommandTests
         }
     }
 
+    /// <summary>--adversarial beside --full or full is accepted, because the full run already includes the adversarial stage.</summary>
+    [Fact]
+    public void FullWithAdversarialSucceeds()
+    {
+        using var temp = ModelFixture.Prepare("small");
+
+        var dashed = RunFull(temp.Path, "--adversarial");
+
+        Assert.Equal(0, dashed.Status);
+        Assert.Equal("pass", ReportOf(temp.Path)["status"]!.GetValue<string>());
+
+        var named = TestCli.Run(["verify", "full", "--adversarial", "--root", temp.Path]);
+
+        Assert.Equal(0, named.Status);
+        Assert.Equal("pass", ReportOf(temp.Path)["status"]!.GetValue<string>());
+        Assert.Equal("skipped", StageOf(ReportOf(temp.Path), "adversarial-probes")["status"]!.GetValue<string>());
+    }
+
+    /// <summary>The verify.ui block forwards states, storage state, widths, schemes, and routes to the UI audit.</summary>
+    [Fact]
+    public void VerifyUiForwardsToTheUiAudit()
+    {
+        using var temp = ModelFixture.Prepare("large");
+        File.WriteAllText(Path.Combine(temp.Path, "storage-state.json"), "{}");
+        File.WriteAllText(Path.Combine(temp.Path, "routes.yaml"), "- path: /loans\n- path: /sign-in\n");
+        AddVerifyBlock(
+            temp.Path,
+            "  ui:",
+            "    states:",
+            "    - anonymous",
+            "    - authenticated",
+            "    storageState: storage-state.json",
+            "    widths:",
+            "    - 390",
+            "    - 768",
+            "    schemes:",
+            "    - light",
+            "    routes: routes.yaml");
+        AuditOptions? captured = null;
+        AuditBrowser.Runner = (options, _, _, _) =>
+        {
+            captured = options;
+            return Task.FromResult<AuditBrowser.Run?>(new AuditBrowser.Run([], ["loans--light--390.png"]));
+        };
+
+        try
+        {
+            var result = RunFullInProcess(temp.Path, "--ui-url", "http://127.0.0.1:9", "--concurrency", "2");
+
+            var uiAudit = StageOf(ReportOf(temp.Path), "ui-audit");
+            Assert.Equal("pass", uiAudit["status"]!.GetValue<string>());
+            Assert.Equal(0, result.Status);
+            Assert.NotNull(captured);
+            Assert.Equal(["anonymous", "authenticated"], captured!.States);
+            Assert.Equal([390, 768], captured.Widths);
+            Assert.Equal(["light"], captured.Schemes);
+            Assert.Equal(Path.Combine(temp.Path, "storage-state.json"), captured.StorageState);
+            Assert.Equal(Path.Combine(temp.Path, "routes.yaml"), captured.RoutesFile);
+        }
+        finally
+        {
+            AuditBrowser.Runner = null;
+        }
+    }
+
+    /// <summary>A parameterized route no cast entry resolves prints a warning instead of vanishing from the UI audit stage.</summary>
+    [Fact]
+    public void UnresolvedParameterizedRoutePrintsAWarning()
+    {
+        using var temp = ModelFixture.Prepare("large");
+        var folder = Path.Combine(temp.Path, ".litespec", "behavior", "entry-points", "library-app", "screens", "library-app.mystery");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "library-app.mystery.yaml"),
+            """
+            type: screen
+            id: screen/library-app.mystery
+            title: Mystery
+            summary: A reader opens a mystery loan.
+            route: /loans/{nonexistentRef}
+            offers:
+            - use-case/lending.read-loan
+            serves:
+            - step/borrow-and-return.review-loans
+            job: The reader checks one loan.
+            archetype: detail
+            states:
+            - name: loading
+              shows: The loan facts show as placeholders while the loan loads.
+            """);
+        AuditBrowser.Runner = (_, _, _, _) =>
+            Task.FromResult<AuditBrowser.Run?>(new AuditBrowser.Run([], ["loans--light--390.png"]));
+
+        try
+        {
+            var result = RunFullInProcess(temp.Path, "--ui-url", "http://127.0.0.1:9");
+
+            Assert.Contains("was not audited", result.Stderr, StringComparison.Ordinal);
+            var uiAudit = StageOf(ReportOf(temp.Path), "ui-audit");
+            Assert.Contains("not audited", uiAudit["detail"]!.GetValue<string>(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            AuditBrowser.Runner = null;
+        }
+    }
+
     /// <summary>The filmstrip stage passes when the configured command exits 0.</summary>
     [Fact]
     public void FilmstripPassesWhenCommandExitsZero()

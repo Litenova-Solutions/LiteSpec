@@ -18,7 +18,7 @@ internal static class AdversarialCommand
 {
     /// <summary>The usage text for the adversarial command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec verify --adversarial [--root <consumer>] [--base-url <url>] [--use-case <id>] [--help]
+        Usage: litespec verify --adversarial [--root <consumer>] [--base-url <url>] [--use-case <id>] [--allow-empty] [--help]
 
         Replays every scenario probe through three hostile matrices and reports each weakness:
         an access replay with no session, five parallel requests of an idempotent command, and
@@ -27,9 +27,10 @@ internal static class AdversarialCommand
           --root        The consumer repository to read. Defaults to the working directory.
           --base-url    The API host address. Overrides verify.baseUrl of the project file.
           --use-case    Run only the probes of this use case, such as use-case/spending.submit-expense.
+          --allow-empty Pass when no adversarial cases are collected. Without it, collecting 0 probes exits 1.
           --help        Print this text and exit.
 
-        Exit codes: 0 every replay held, 1 a replay exposed a weakness or the host could not be reached, 2 the options are invalid, the project file is missing, or a probe names no cast person.
+        Exit codes: 0 every replay held, 1 a replay exposed a weakness, the host could not be reached, or no probes were collected without --allow-empty, 2 the options are invalid, the project file is missing, or a probe names no cast person.
         """;
 
     /// <summary>Runs the adversarial command.</summary>
@@ -45,7 +46,7 @@ internal static class AdversarialCommand
 
         var parsed = CliArgs.Parse(
             args,
-            ["--adversarial"],
+            ["--adversarial", "--allow-empty"],
             ["--root", "--base-url", "--use-case"],
             maxPositionals: 0);
 
@@ -102,6 +103,28 @@ internal static class AdversarialCommand
         if (collectError is not null)
         {
             return CommandFailure.UsageError(collectError, Usage, json: false);
+        }
+
+        if (probes.Count == 0)
+        {
+            var emptyBaseUrl = parsed.Value("--base-url") ?? config.Verify.BaseUrl ?? string.Empty;
+            var emptyReport = AdversarialReport.Write(config, emptyBaseUrl, probes, []);
+
+            if (!parsed.Has("--allow-empty"))
+            {
+                var scope = parsed.Value("--use-case") is { Length: > 0 } useCase
+                    ? $" for use case '{useCase}'"
+                    : string.Empty;
+                var message = $"No adversarial cases were collected{scope}: 0 probes checked, so the run proves nothing. Pass --allow-empty to pass with no probes.";
+                CliHost.Out.WriteLine(message);
+                CliHost.Error.WriteLine(message);
+                CliHost.Out.WriteLine($"Wrote {PathText.Relative(config.Root, emptyReport)}.");
+                return 1;
+            }
+
+            CliHost.Out.WriteLine("All 0 probes held against the adversarial matrices.");
+            CliHost.Out.WriteLine($"Wrote {PathText.Relative(config.Root, emptyReport)}.");
+            return 0;
         }
 
         var unknownAs = probes

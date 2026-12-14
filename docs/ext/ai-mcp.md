@@ -18,15 +18,15 @@ A local server calls the API as one authenticated user or API key and holds no p
 
 ## Baseline Relationship
 
-This extension replaces no baseline provision and switches on no record type. It adds model mediation detail to query records: the query states its closed `tools` set, proves itself with structure-only scenarios, pins a deterministic stub in Proof, and returns provenance with its output. It records a shipped server as an entry point of kind `mcp` whose title states the MCP server.
+This extension replaces no baseline provision and switches on no record type. It adds model mediation detail to query records: the query states its closed `tools` set and its `maxToolCalls` bound, proves itself with structure-only scenarios, pins a deterministic stub in Proof, and states `provenance` for its output. It records a shipped server as an entry point of kind `mcp` whose title states the MCP server.
 
 ### Closed Tools and Structure-Only Proof
 
-Each mediated query states the closed set of tools the model calls, for example `orders.lookup` and `docs.search` for a support answer query. The closed list gives the grant, the tests, and the audit one list to read, so a tool outside the grant shows at once. A run calling a tool outside the set stops before the call leaves the product, which holds the boundary in production as well as in the record.
+Each mediated query states its closed `tools` set, the tools the model may call, for example `orders.lookup` and `docs.search` for a support answer query. The closed list gives the grant, the tests, and the audit one list to read, so a tool outside the grant shows at once. A run calling a tool outside the set stops before the call leaves the product, which holds the boundary in production as well as in the record.
 
 Model wording shifts between runs, so scenarios assert structure instead of sentences: fields, codes, and cited sources, for example `orderId` plus one cited source. Proof runs against a deterministic stub pinned by version, for example `stub-answers v4` with one fixed tool trace per prompt. The stub answers the same way each run, so Proof checks the product handling instead of the model's varying output.
 
-Each answer returns provenance stating the model, the tools called, and the sources read, for example `model: support-7, tools: [orders.lookup], sources: [order-8841]`. Each query also states a per-run bound on tool calls, for example eight calls with the ninth refused. The bound caps cost and latency up front, so one looping run consumes nothing beyond its share.
+Each query states `provenance` describing what its output carries about provenance, for example the model, the tools called, and the sources read such as `model: support-7, tools: [orders.lookup], sources: [order-8841]`. Each mediated query also states `maxToolCalls`, its per-run bound on tool calls, for example eight calls with the ninth refused. The bound caps cost and latency up front, so one looping run consumes nothing beyond its share.
 
 ### What a Shipped Server Presents
 

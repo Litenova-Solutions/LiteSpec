@@ -478,7 +478,7 @@ public ApproveExpenseCommandHandler(IExpenseRepository expenseRepository, IExecu
 }
 ```
 
-**Checked by:** `dotnet build` reports `LS2044` for a read of `AmbientExecutionContext.Current` in Application or WebApi.
+**Checked by:** `dotnet build` reports `LS2044` for a read of `AmbientExecutionContext.Current` in Application or WebApi and `LS2036` for an ambient clock read outside composition: a `Now`, `UtcNow`, or `Today` property of `DateTime` or `DateTimeOffset`, or a `TimeProvider.System` read.
 
 ### Write Validators Only for Messages with Structural Rules
 

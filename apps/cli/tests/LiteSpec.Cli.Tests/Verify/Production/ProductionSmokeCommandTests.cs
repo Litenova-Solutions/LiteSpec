@@ -38,6 +38,53 @@ public sealed class ProductionSmokeCommandTests
         Assert.Empty(report["findings"]!.AsArray());
     }
 
+    /// <summary>An explicit --base-url probes the already-running host and runs no compose up, migrate, or down command.</summary>
+    [Fact]
+    public void ExplicitBaseUrlProbesWithoutComposeCommands()
+    {
+        using var consumer = CreateConsumer();
+        using var server = TestSmokeServer.Start(request => (200, "{}"));
+        WriteProductionBlock(consumer.Path, server.BaseUrl, migrate: "docker compose -f deploy/compose.yaml run --rm migrate");
+        var fake = new FakeProductionProcessRunner();
+
+        var (status, stdout, _) = RunSmoke(
+            consumer.Path,
+            fake,
+            ["--root", consumer.Path, "--base-url", server.BaseUrl],
+            TimeSpan.FromSeconds(5),
+            Poll,
+            TimeSpan.FromSeconds(5));
+
+        Assert.Equal(0, status);
+        Assert.DoesNotContain("[production-readiness-failed]", stdout, StringComparison.Ordinal);
+        Assert.Empty(fake.Commands);
+        var report = JsonNode.Parse(File.ReadAllText(ReportPath(consumer.Path)))!.AsObject();
+        Assert.Equal(server.BaseUrl, report["baseUrl"]!.GetValue<string>());
+        Assert.Empty(report["findings"]!.AsArray());
+    }
+
+    /// <summary>An explicit --base-url that points at an unhealthy host still runs no compose command.</summary>
+    [Fact]
+    public void ExplicitBaseUrlUnhealthyHostRunsNoComposeCommands()
+    {
+        using var consumer = CreateConsumer();
+        WriteProductionBlock(consumer.Path, "http://127.0.0.1:" + ClosedPort());
+        var fake = new FakeProductionProcessRunner();
+        var dead = "http://127.0.0.1:" + ClosedPort();
+
+        var (status, stdout, _) = RunSmoke(
+            consumer.Path,
+            fake,
+            ["--root", consumer.Path, "--base-url", dead],
+            TimeSpan.FromSeconds(1),
+            Poll,
+            TimeSpan.FromSeconds(1));
+
+        Assert.Equal(1, status);
+        Assert.Contains("[production-readiness-failed]", stdout, StringComparison.Ordinal);
+        Assert.Empty(fake.Commands);
+    }
+
     /// <summary>A verify block without production is a usage error.</summary>
     [Fact]
     public void MissingProductionBlockIsAUsageError()

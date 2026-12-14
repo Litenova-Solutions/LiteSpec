@@ -28,7 +28,7 @@ static class SyncCommand
           --check     Write nothing; list each file that would change and exit 1 when any would.
           --help      Print this text and exit.
 
-        Exit codes: 0 the files are written, or --check found every file current, 1 a file would change with --check, the records cannot be read, or a file cannot be written, 2 the options are invalid or the project file is missing.
+        Exit codes: 0 the files are written, or --check found every file current, 1 a file would change with --check, the records cannot be read, a file cannot be written, or a sync target is invalid (the valid targets are still written), 2 the options are invalid or the project file is missing.
         """;
 
     /// <summary>Runs the sync command.</summary>
@@ -90,14 +90,11 @@ static class SyncCommand
 
         var plan = SyncPlan.Build(model);
 
-        if (plan.Errors.Count > 0)
+        // A target error stops only that target: every file that rendered
+        // cleanly is still written or reported, and the command exits 1.
+        foreach (var targetError in plan.Errors)
         {
-            foreach (var targetError in plan.Errors)
-            {
-                CliHost.Error.WriteLine(targetError);
-            }
-
-            return 1;
+            CliHost.Error.WriteLine(targetError);
         }
 
         var changed = plan.Files
@@ -150,7 +147,7 @@ static class SyncCommand
         var total = changed.Count + plan.Deletions.Count;
         CliHost.Out.WriteLine(check ? $"{total} files would change." : $"{total} files rewritten.");
 
-        return check && total > 0 ? 1 : 0;
+        return plan.Errors.Count > 0 || (check && total > 0) ? 1 : 0;
     }
 
     /// <summary>Whether the finding reports a file the reader could not read, rather than a record the file holds.</summary>

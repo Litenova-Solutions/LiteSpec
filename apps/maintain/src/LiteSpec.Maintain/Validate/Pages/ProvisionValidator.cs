@@ -45,6 +45,29 @@ internal sealed partial class ProvisionValidator
     /// <summary>Gets the set of stable diagnostic codes.</summary>
     private static HashSet<string> StableCodeSet => StableCodeSetLazy.Value;
 
+    // The finding codes the `litespec ui audit` browser pass ships. Some hold a row in the
+    // finding code table; the rest ship only from the audit script and the browser pass, so
+    // a citation of any of them is recognized beside the table.
+    /// <summary>Gets the finding codes the <c>litespec ui audit</c> browser pass ships.</summary>
+    private static readonly HashSet<string> UiAuditCodes = new(
+        [
+            "card-nesting-invalid", "card-row-height", "chrome-doubled", "command-missing",
+            "command-zone", "default-locale-mismatch", "fact-repeated", "focus-visible-missing",
+            "frame-left-edge-drift", "heading-duplicate", "heading-missing", "horizontal-overflow",
+            "inner-vertical-scrollbar", "overlay-escape-failed", "overlay-focus-lost",
+            "overlay-open-failed", "overlay-scroll-locked", "page-accessibility-failed",
+            "page-console-error", "page-exception-unhandled", "page-request-failed",
+            "primary-action-count", "raw-text-leak", "spacing-off-scale", "state-missing",
+            "target-too-small", "text-too-small",
+        ],
+        StringComparer.Ordinal);
+
+    /// <summary>Reports whether a span names a finding code a check emits: a code in the finding code table, or a code the <c>litespec ui audit</c> browser pass ships.</summary>
+    /// <param name="span">The span to read.</param>
+    /// <returns>True when the span names a shipped finding code.</returns>
+    internal static bool IsRecognizedFindingCode(string span) =>
+        FindingCodes.IsKnown(span) || UiAuditCodes.Contains(span);
+
     // A claim is the comparable core of a heading, a Statement, a Default, or a
     // summary bullet: lowercase words with punctuation, code marks, and any leading
     // actor and normative modal removed.
@@ -867,9 +890,21 @@ internal sealed partial class ProvisionValidator
                     add(relative, line, MaintainerDiagnostics.Codes.CheckedByUnknown, $"Verification for '{id}' names '{span}', which is not a litespec-maintain diagnostic code");
                 }
             }
-            else if (FindingCodePattern().IsMatch(span) && !FindingCodes.IsKnown(span))
+            else if (FindingCodePattern().IsMatch(span) && !IsRecognizedFindingCode(span))
             {
                 add(relative, line, MaintainerDiagnostics.Codes.CheckedByUnknown, $"Verification for '{id}' names '{span}', which is not a finding code");
+            }
+        }
+
+        // A level claim beside a finding code states the level the table holds for it, so a
+        // claim that differs from the table misstates the check that runs.
+        foreach (Match claim in LevelClaimPattern().Matches(evidence))
+        {
+            var code = claim.Groups[1].Value;
+            var claimed = claim.Groups[2].Success ? claim.Groups[2].Value : claim.Groups[3].Value;
+            if (FindingCodes.IsKnown(code) && !string.Equals(claimed, FindingCodes.Of(code).Level, StringComparison.Ordinal))
+            {
+                add(relative, line, MaintainerDiagnostics.Codes.CheckedByUnknown, $"Verification for '{id}' states '{code}' at level {claimed}, but the finding code table puts it at level {FindingCodes.Of(code).Level}");
             }
         }
 
@@ -1001,8 +1036,17 @@ internal sealed partial class ProvisionValidator
     [GeneratedRegex(@"^[A-Z][A-Z0-9_]*_[A-Z0-9_]+$")]
     private static partial Regex MaintainCodePattern();
 
-    /// <summary>Gets the pattern that matches a consumer finding code.</summary>
+    /// <summary>Gets the pattern that matches a consumer finding code: a kebab-case span that ends in a problem word. The problem words are the ones the record language page declares for finding code names, plus the suffixes of the codes the table holds and the problem-word shapes a mistaken citation takes, so a code that ends in any of them is read as a finding code and checked against the table. A code ending in <c>wide</c> holds at least three segments, as every wide finding code does, so the two-segment <c>reach</c> values <c>subject-wide</c> and <c>platform-wide</c> stay outside it.</summary>
     /// <returns>The compiled pattern.</returns>
-    [GeneratedRegex(@"^[a-z0-9]+(?:-[a-z0-9]+)*-(?:missing|unknown|undeclared|unrecorded|unimplemented|unreached|drift|invalid|duplicate|clash|expired|reopened)$")]
+    [GeneratedRegex(@"^[a-z0-9]+(?:-[a-z0-9]+)*-(?:alias|bare|break|clash|count|dead-end|doubled|drift|duplicate|expired|failed|foreign|height|invalid|limit|mismatch|missing|orphaned|repeated|reopened|scale|shown|skipped|small|unbacked|uncarried|unchanged|uncited|undeclared|unexercised|ungrouped|unhandled|unimplemented|unlisted|unmounted|unknown|unreached|unrecorded|unreserved|unselected|unreachable|unused|unverified|unresolved|vague|written|zone)$|^[a-z0-9]+(?:-[a-z0-9]+)+-wide$")]
     internal static partial Regex FindingCodePattern();
+
+    /// <summary>The pattern that matches a finding code span at once followed by a level claim: <c>(level X)</c>, <c>(check level X)</c> or <c>at level X</c>, where X is G, S, R or A. Its first group is the code; its second and third groups hold the claimed level of the two shapes.</summary>
+    private static readonly Regex LevelClaimRegex = new(
+        @"`([a-z][a-z0-9-]*)`\s*,?\s*(?:\((?:check\s+)?level\s+([GSRA])\)|at\s+level\s+([GSRA])\b)",
+        RegexOptions.Compiled);
+
+    /// <summary>Gets the pattern that matches a level claim beside a finding code span.</summary>
+    /// <returns>The compiled pattern.</returns>
+    internal static Regex LevelClaimPattern() => LevelClaimRegex;
 }

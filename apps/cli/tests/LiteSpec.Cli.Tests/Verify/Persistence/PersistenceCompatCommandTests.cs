@@ -95,14 +95,29 @@ public sealed class PersistenceCompatCommandTests
         Assert.Equal("snapshot-read-failed", finding!["code"]!.GetValue<string>());
     }
 
-    /// <summary>Check passes when no release folder exists yet.</summary>
+    /// <summary>Check with no release folder at all reports snapshot-missing and exits 1.</summary>
     [Fact]
-    public void CheckPassesWhenNoReleaseExists()
+    public void CheckReportsMissingSnapshotWhenNoReleaseExists()
     {
         using var consumer = ModelFixture.Prepare("small");
         AppendPersistence(consumer.Path, WriteQuietHarness(consumer.Path));
 
         var result = RunCommand("--root", consumer.Path);
+
+        Assert.Equal(1, result.Status);
+        Assert.Contains("snapshot-missing", result.Stdout, StringComparison.Ordinal);
+        var finding = Assert.Single(ReportFindings(consumer.Path));
+        Assert.Equal("snapshot-missing", finding!["code"]!.GetValue<string>());
+    }
+
+    /// <summary>Check with no release folder passes with --allow-empty.</summary>
+    [Fact]
+    public void CheckPassesWhenNoReleaseExistsWithAllowEmpty()
+    {
+        using var consumer = ModelFixture.Prepare("small");
+        AppendPersistence(consumer.Path, WriteQuietHarness(consumer.Path));
+
+        var result = RunCommand("--root", consumer.Path, "--allow-empty");
 
         Assert.Equal(0, result.Status);
         Assert.DoesNotContain("snapshot-", result.Stdout, StringComparison.Ordinal);

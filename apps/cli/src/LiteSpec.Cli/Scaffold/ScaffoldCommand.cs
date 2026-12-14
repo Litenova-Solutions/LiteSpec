@@ -84,12 +84,12 @@ public static class ScaffoldCommand
 
         if (parsed.Error is { } error)
         {
-            return Fail(stderr, stdout, error, code: 2);
+            return Fail(stderr, error, code: 2);
         }
 
         if (parsed.Positionals.Count == 0)
         {
-            return Fail(stderr, stdout, "Missing use case or screen id.", code: 2);
+            return Fail(stderr, "Missing use case or screen id.", code: 2);
         }
 
         var config = ConsumerRoot.Open(parsed.Value("--root"), json: false, out var openExit);
@@ -129,6 +129,15 @@ public static class ScaffoldCommand
         if (parsed.Positionals[0].StartsWith("process/", StringComparison.Ordinal))
         {
             return RunProcess(config, model, parsed.Positionals[0], parsed.Has("--diff"), stdout, stderr);
+        }
+
+        var screenId = parsed.Positionals[0].Contains('/') ? parsed.Positionals[0] : $"screen/{parsed.Positionals[0]}";
+
+        if (model.ById.TryGetValue(screenId, out var screenRecord)
+            && !screenRecord.Derived
+            && screenRecord.Type == RecordTypes.Screen)
+        {
+            return RunScreen(config, model, parsed.Positionals[0], parsed.Has("--diff"), stdout, stderr);
         }
 
         if (!ScaffoldPlan.TryBuild(model, parsed.Positionals[0], out var plan, out var planError) || plan is null)
@@ -284,14 +293,13 @@ public static class ScaffoldCommand
 
     /// <summary>Writes a usage error: the message and the usage text, and returns the exit code.</summary>
     /// <param name="stderr">The writer receiving the command errors.</param>
-    /// <param name="stdout">The writer receiving the command output.</param>
     /// <param name="message">The usage error message.</param>
     /// <param name="code">The exit code the command returns.</param>
     /// <returns>The exit code.</returns>
-    private static int Fail(TextWriter stderr, TextWriter stdout, string message, int code)
+    private static int Fail(TextWriter stderr, string message, int code)
     {
         stderr.WriteLine(message);
-        stdout.WriteLine(Usage);
+        stderr.WriteLine(Usage);
         return code;
     }
 }

@@ -4,7 +4,7 @@
 
 **Concern:** workspace
 
-This page states how C# code is named and styled in a .NET backend. It is for developers who name files, write handlers, and review C# diffs. A reader finds any type by its file, and one shared style keeps generated and hand-written code consistent. Names favor global unambiguity and mechanical predictability over brevity, as `litespec/core/agent#prefer-globally-unambiguous-names` states: every type under `Domain/<Plural>/` starts with its aggregate root, every domain service ends in `DomainService`, every refusal ends in `DomainException`, every port interface ends in `Port`, and every adapter ends in `Adapter`.
+This page states how C# code is named and styled in a .NET backend. It is for developers who name files, write handlers, and review C# diffs. A reader finds any type by its file, and one shared style keeps generated and hand-written code consistent. Names favor global unambiguity and mechanical predictability over brevity, as `litespec/core/agent#prefer-globally-unambiguous-names` states: every type under `Domain/<Plural>/` starts with its aggregate root, every domain service ends in `DomainService`, every refusal ends in `DomainException`, every port interface is named `I{Port}`, and every adapter ends in `Adapter`.
 
 ## Concepts
 
@@ -37,7 +37,7 @@ The Role Suffixes table on the shared [Naming and Code Style](../../workspace/na
 | Module entry type | `{Module}Module` | `SpendingModule` |
 | Domain service | `{Concept}DomainService` | `CounterpartyMatchingDomainService` |
 | Domain exception | `{Root}{Refusal}DomainException` | `ExpenseReceiptMissingDomainException` |
-| Port interface | `I{Port}Port` | `IMailSenderPort` |
+| Port interface | `I{Port}` | `IMailSender` |
 | Port exception | `{Port}{Reason}PortException` | `MailSenderQuotaPortException` |
 | Adapter | `{Tech}{Port}Adapter` | `SmtpMailSenderAdapter` |
 | Adapter exception | `{Port}{Reason}AdapterException` | `MailSenderTimeoutAdapterException` |

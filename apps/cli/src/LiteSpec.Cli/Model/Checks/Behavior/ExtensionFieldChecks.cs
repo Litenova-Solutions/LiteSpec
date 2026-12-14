@@ -33,6 +33,12 @@ internal static class ExtensionFieldChecks
     {
         foreach (var useCase in model.Records.Where(record => record.Type == RecordTypes.UseCase && !record.Derived))
         {
+            // Only a command declares an audit position; a read-only query states none.
+            if (useCase.Field(RecordFields.Kind) != "command")
+            {
+                continue;
+            }
+
             if (!HasAudit(useCase))
             {
                 findings.Add(new Finding("audit-missing", $"Use case '{useCase.Id}' states no audit position or exemption.", useCase.File, useCase.Line, SubjectOf(useCase)));

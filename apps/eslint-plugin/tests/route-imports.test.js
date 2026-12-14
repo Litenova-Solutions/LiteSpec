@@ -185,4 +185,67 @@ import { load } from "./$types";`,
       ],
     });
   });
+
+  it("allows @sveltejs/kit, checks dynamic import(), narrows .generated to a suffix, and keeps #lib/app/api/ out of page files", () => {
+    ruleTester.run("route-imports", routeImports, {
+      valid: [
+        {
+          code: `import { redirect } from "@sveltejs/kit";`,
+          filename: "src/routes/invoices/+page.ts",
+        },
+        {
+          code: `export const frame = () => import("#lib/components/blocks/page-frame.svelte");`,
+          filename: "src/routes/invoices/[invoiceId]/+page.ts",
+        },
+        {
+          code: `import { api } from "#lib/app/api/client.ts";`,
+          filename: "src/routes/+layout.ts",
+        },
+        {
+          code: `<script>import { screens } from "#lib/app/screen-contracts.generated.ts";</script><p>Invoices</p>`,
+          filename: "src/routes/invoices/+page.svelte",
+          languageOptions: svelte,
+        },
+        {
+          code: `const target = "#lib/other/page.svelte"; export const loadPage = () => import(target);`,
+          filename: "src/routes/invoices/+page.ts",
+        },
+      ],
+      invalid: [
+        {
+          code: `export const chart = () => import("bits-ui");`,
+          filename: "src/routes/check-ins/+page.ts",
+          errors: [{ messageId: "disallowedImport", data: { source: "bits-ui" } }],
+        },
+        {
+          code: `<script>import { api } from "#lib/app/api/client.ts";</script><p>Invoices</p>`,
+          filename: "src/routes/invoices/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "disallowedImport", data: { source: "#lib/app/api/client.ts" } }],
+        },
+        {
+          code: `import { api } from "#lib/app/api/client.ts";`,
+          filename: "src/routes/invoices/+page.ts",
+          errors: [{ messageId: "disallowedImport", data: { source: "#lib/app/api/client.ts" } }],
+        },
+        {
+          code: `<script>const client = () => import("#lib/app/api/client.ts");</script><p>Invoices</p>`,
+          filename: "src/routes/invoices/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "disallowedImport", data: { source: "#lib/app/api/client.ts" } }],
+        },
+        {
+          code: "export const chart = () => import(`bits-ui`);",
+          filename: "src/routes/check-ins/+page.ts",
+          errors: [{ messageId: "disallowedImport", data: { source: "bits-ui" } }],
+        },
+        {
+          code: `<script>import { value } from "#lib/foo.generated/bar.js";</script><p>Invoices</p>`,
+          filename: "src/routes/invoices/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "disallowedImport", data: { source: "#lib/foo.generated/bar.js" } }],
+        },
+      ],
+    });
+  });
 });

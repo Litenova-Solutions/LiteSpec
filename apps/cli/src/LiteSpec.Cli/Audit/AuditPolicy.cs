@@ -22,6 +22,7 @@ static class AuditPolicy
         ["primary-action-count"] = "warn",
         ["command-zone"] = "warn",
         ["card-row-height"] = "warn",
+        ["inner-vertical-scrollbar"] = "block",
     };
 
     /// <summary>Builds the policy object from the consumer configuration: the sensor levels.</summary>
@@ -33,7 +34,7 @@ static class AuditPolicy
 
         foreach (var pair in config.UiVerification.Checks)
         {
-            levels[pair.Key] = pair.Value;
+            levels[pair.Key] = LevelOf(config, pair.Key);
         }
 
         return new JsonObject
@@ -42,14 +43,34 @@ static class AuditPolicy
         };
     }
 
-    /// <summary>The level one finding's sensor reads: the project's stated level for a sensor, else the fixed level of a route-health code, else block.</summary>
+    /// <summary>The level one finding's sensor reads: the project's stated level for a sensor, never below the fixed floor of a route-health code, else that floor, else block.</summary>
     /// <param name="config">The consumer configuration holding the sensor levels.</param>
     /// <param name="sensor">The sensor id or the code, or null when the finding names none.</param>
     /// <returns>The level: block, warn or off.</returns>
-    internal static string LevelOf(ConsumerConfig config, string? sensor) =>
-        sensor is { Length: > 0 } id && config.UiVerification.Checks.TryGetValue(id, out var stated)
-            ? stated
-            : sensor is { Length: > 0 } code && CodeLevels.TryGetValue(code, out var fixedLevel)
-                ? fixedLevel
-                : "block";
+    internal static string LevelOf(ConsumerConfig config, string? sensor)
+    {
+        var stated = sensor is { Length: > 0 } id && config.UiVerification.Checks.TryGetValue(id, out var level)
+            ? level
+            : null;
+        var floor = sensor is { Length: > 0 } code && CodeLevels.TryGetValue(code, out var fixedLevel)
+            ? fixedLevel
+            : null;
+
+        if (stated is null)
+        {
+            return floor ?? "block";
+        }
+
+        return floor is null || Rank(stated) >= Rank(floor) ? stated : floor;
+    }
+
+    /// <summary>The severity rank of one level: block above warn above off.</summary>
+    /// <param name="level">The level name.</param>
+    /// <returns>The rank used to hold a stated level at its floor.</returns>
+    static int Rank(string level) => level switch
+    {
+        "block" => 2,
+        "warn" => 1,
+        _ => 0,
+    };
 }

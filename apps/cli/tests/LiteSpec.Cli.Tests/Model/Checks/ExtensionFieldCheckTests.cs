@@ -60,6 +60,19 @@ public sealed class ExtensionFieldCheckTests
         Assert.DoesNotContain("field-extension-unselected", TestModel.Codes(model));
     }
 
+    /// <summary>A query without audit passes: only a command declares an audit position or exemption.</summary>
+    /// <proves>litespec/core/audit#declare-which-commands-are-audited</proves>
+    [Fact]
+    public void QueryWithoutAuditPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/spending.total-spending", Path.Combine(temp.Path, "total.yaml"), """{"kind": "query"}"""));
+
+        Assert.DoesNotContain("audit-missing", TestModel.Codes(model));
+    }
+
     /// <summary>A query writing audit passes without the audit extension selected, because audit is core.</summary>
     /// <proves>litespec/core/audit#declare-which-commands-are-audited</proves>
     [Fact]

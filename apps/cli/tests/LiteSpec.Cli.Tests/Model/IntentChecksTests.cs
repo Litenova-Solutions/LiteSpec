@@ -150,7 +150,7 @@ public sealed class IntentChecksTests
         Assert.Contains("record-invalid", result.Output);
     }
 
-    /// <summary>A capitalized phrase named in three records with no glossary term advises with term-missing.</summary>
+    /// <summary>A capitalized phrase named in three records with no glossary term reports with term-missing at review level: model review shows it, model check does not.</summary>
     /// <proves>litespec/core/intent#define-each-recurring-capitalized-phrase</proves>
     [Fact]
     public void UndefinedCapitalizedPhraseAdvises()
@@ -160,9 +160,13 @@ public sealed class IntentChecksTests
         AppendSummary(fixture.Path, ".litespec/intent/actors/reader/reader.yaml", "Design Partners borrow first each season.");
         AppendSummary(fixture.Path, ".litespec/intent/problems/overdue-loans-pile-up/overdue-loans-pile-up.yaml", "Design Partners report lost due dates at the desk.");
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var review = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
-        Assert.Contains("term-missing", result.Output);
+        Assert.Contains("term-missing", review.Output);
+
+        var check = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+
+        Assert.DoesNotContain("term-missing", check.Output);
     }
 
     /// <summary>The built model writes the computed evidenceStrength of the problem record.</summary>

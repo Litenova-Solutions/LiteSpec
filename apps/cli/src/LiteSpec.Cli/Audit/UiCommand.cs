@@ -7,13 +7,20 @@ static class UiCommand
     /// <summary>The usage text for the ui command, printed on help and on usage errors.</summary>
     public const string Usage = """
         Usage: litespec ui audit --base-url <url> [--root <folder>] [--routes <file>] [--widths <list>] [--schemes <list>] [--states <list>] [--storage-state <file>] [--out <dir>] [--fail-on blocking|none] [--browser <path>] [--concurrency <count>] [--help]
-               litespec ui registry list|show <name>|add <name> [--force]|diff [<name>]|upgrade [<name>] [--root <folder>] [--format json|text] [--help]
+               litespec ui registry list [--root <folder>] [--format json|text] [--help]
+               litespec ui registry show <name> [--root <folder>] [--help]
+               litespec ui registry add <name> [--root <folder>] [--frontend <name>] [--force] [--format json|text] [--help]
+               litespec ui registry diff [<name>] [--all] [--root <folder>] [--frontend <name>] [--format json|text] [--help]
+               litespec ui registry upgrade [<name>] [--root <folder>] [--frontend <name>] [--format json|text] [--help]
+               litespec ui registry --help
                litespec ui --help
 
         Audits the rendered pages in a browser: visits each route at each
         width in each scheme, runs one health script after load, and writes a
         screenshot per page with a JSON report. Without --routes, the routes
-        come from the screen records, resolving route parameters from cast.yaml.
+        come from the screen records, resolving route parameters from each
+        screen's routeParams, the cast page's routeParams, cast entry ids, and
+        aggregate names, and warning on stderr for each route no value resolves.
 
           --root              The consumer repository to read. Defaults to the working directory.
           --base-url          The running application to visit, such as http://localhost:3000.

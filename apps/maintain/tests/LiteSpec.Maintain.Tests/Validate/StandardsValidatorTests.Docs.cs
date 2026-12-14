@@ -21,6 +21,103 @@ public sealed partial class StandardsValidatorTests
         root => StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "## Standards", "The model reports `record-invalid` for an unknown record.\n\n## Standards")),
         []);
 
+    /// <summary>A page cites a code that ends in the limit problem word but the table lacks.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a page cites a limit-suffix code the table lacks")]
+    public void CitedFindingCodeLimitSuffixUnknown() => Check(
+        root => StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "## Standards", "The model reports `route-line-limit` for a long route.\n\n## Standards")),
+        [MaintainerDiagnostics.Codes.FindingCodeUnknown]);
+
+    /// <summary>A page cites ui audit finding codes the finding code table lacks.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a page cites ui audit finding codes the table lacks")]
+    public void CitedUiAuditFindingCodesKnown() => Check(
+        root => StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "## Standards", "The audit reports `default-locale-mismatch`, `overlay-escape-failed` and `overlay-open-failed` for a rendered page.\n\n## Standards")),
+        []);
+
+    /// <summary>A page cites the remaining ui audit finding codes the finding code table lacks.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a page cites the remaining ui audit codes the table lacks")]
+    public void CitedUiAuditCodesOutsideTableKnown() => Check(
+        root => StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "## Standards", "The audit reports `inner-vertical-scrollbar`, `horizontal-overflow`, `raw-text-leak`, `page-console-error`, `overlay-scroll-locked` and `overlay-focus-lost` for a rendered page.\n\n## Standards")),
+        []);
+
+    /// <summary>A page cites the reach enum values subject-wide and platform-wide, which are not finding codes.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a page cites the reach enum values subject-wide and platform-wide")]
+    public void CitedReachEnumValuesKnown() => Check(
+        root => StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "## Standards", "A rule table row states a reach of `subject-wide` or `platform-wide`.\n\n## Standards")),
+        []);
+
+    /// <summary>A page cites codes that end in unselected, unlisted, uncited and unbacked problem words the table lacks.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a page cites unselected, unlisted, uncited and unbacked codes the table lacks")]
+    public void CitedGhostSuffixCodesUnknown()
+    {
+        using var temp = Cli.Temp("standards");
+        StandardsFixture.Base(temp.Path);
+        StandardsFixture.Write(temp.Path, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "## Standards", "The model reports `field-extension-unselected`, `constraint-effect-unlisted`, `constraint-effect-uncited` and `explanation-section-unbacked` for a topic outside its boundary.\n\n## Standards"));
+        var result = StandardsValidator.Validate(temp.Path);
+        var messages = result.Diagnostics
+            .Where(item => item.Relative == "docs/core/topic.md" && item.Code == MaintainerDiagnostics.Codes.FindingCodeUnknown)
+            .Select(item => item.Message)
+            .ToList();
+        Assert.Contains(messages, message => message.Contains("'field-extension-unselected'", StringComparison.Ordinal));
+        Assert.Contains(messages, message => message.Contains("'constraint-effect-unlisted'", StringComparison.Ordinal));
+        Assert.Contains(messages, message => message.Contains("'constraint-effect-uncited'", StringComparison.Ordinal));
+        Assert.Contains(messages, message => message.Contains("'explanation-section-unbacked'", StringComparison.Ordinal));
+    }
+
+    /// <summary>A page states a finding code at a level the table does not hold for it.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a page states a finding code at the wrong level")]
+    public void CitedFindingCodeWrongLevel() => Check(
+        root => StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "## Standards", "The model reports `record-invalid` (level S) for an unknown record.\n\n## Standards")),
+        [MaintainerDiagnostics.Codes.FindingCodeUnknown]);
+
+    /// <summary>A page states a finding code at the level the table holds for it.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a page states a finding code at its table level")]
+    public void CitedFindingCodeRightLevel() => Check(
+        root => StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "## Standards", "The model reports `record-invalid` at level G for an unknown record.\n\n## Standards")),
+        []);
+
+    /// <summary>The agent protocol file cites a finding code the table lacks.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "the agent protocol file cites a finding code the table lacks")]
+    public void AgentsFileFindingCodeUnknown()
+    {
+        using var temp = Cli.Temp("standards");
+        StandardsFixture.Base(temp.Path);
+        StandardsFixture.Write(temp.Path, "AGENTS.md", "# Agent Protocol\n\nThe model reports `route-line-limit` for a long route.\n");
+        var result = StandardsValidator.Validate(temp.Path);
+        Assert.Contains(result.Diagnostics, item => item.Relative == "AGENTS.md" && item.Code == MaintainerDiagnostics.Codes.FindingCodeUnknown);
+    }
+
+    /// <summary>The agent protocol file cites an unknown finding code inside its Fuse-generated region, which stays exempt.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "the agent protocol file Fuse region stays exempt from finding code checks")]
+    public void AgentsFileFuseRegionFindingExempt()
+    {
+        using var temp = Cli.Temp("standards");
+        StandardsFixture.Base(temp.Path);
+        StandardsFixture.Write(temp.Path, "AGENTS.md", "# Agent Protocol\n\nThe protocol states one topic.\n\n<!-- fuse:begin -->\nThe tool reports `route-line-limit` for a long route.\n<!-- fuse:end -->\n");
+        var result = StandardsValidator.Validate(temp.Path);
+        Assert.DoesNotContain(result.Diagnostics, item => item.Relative == "AGENTS.md" && item.Code == MaintainerDiagnostics.Codes.FindingCodeUnknown);
+    }
+
+    /// <summary>The agent protocol file cites a template the templates folder lacks.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "the agent protocol file cites a template the templates folder lacks")]
+    public void AgentsFileTemplateUnknown()
+    {
+        using var temp = Cli.Temp("standards");
+        StandardsFixture.Base(temp.Path);
+        StandardsFixture.Write(temp.Path, "AGENTS.md", "# Agent Protocol\n\nStart from `templates/consumer/missing.yaml`.\n");
+        var result = StandardsValidator.Validate(temp.Path);
+        Assert.Contains(result.Diagnostics, item => item.Relative == "AGENTS.md" && item.Code == MaintainerDiagnostics.Codes.TemplateCitedUnknown);
+    }
+
     /// <summary>A research record names a finding code that was weighed and never adopted.</summary>
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
     [Fact(DisplayName = "a research record may name a finding code the table lacks")]

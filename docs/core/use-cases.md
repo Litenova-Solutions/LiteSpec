@@ -121,15 +121,15 @@ A command carries only identifiers its caller holds. Each caller-supplied `id` i
 
 Each use case a caller reaches from outside names the entry points reaching it in `via`. The entry point the call arrives through declares `authentication`. A use case only a reaction or a job runs carries no entry point of its own, and the `runs` edge of that reaction or job shows how it is reached.
 
-A public query lists the consuming modules in `via`, and each consuming use case, reaction, or job declares the edge in `effects.queries`. A public command lists the sending modules in `via`, and each sending reaction or job declares the edge in `effects.commands`. A use case declares no `commands` edge.
+A public query lists the consuming modules in `via`, and each consuming use case, reaction, or job declares the edge in `effects.queries`. A public command lists the sending modules in `via`, and each sending reaction or job declares the edge in `effects.runs`. A use case declares no `runs` edge.
 
-In Claimwick, spending read-expense lists the reporting module in `via`, and reporting reimbursement declares `effects.queries` naming `use-case/spending.read-expense`. Spending close-expenses lists the reporting module in `via`, and the reporting close-period job declares `effects.commands` naming `use-case/spending.close-expenses`. A public query no module reads is published with no reader, and a public command no module sends stays with no caller.
+In Claimwick, spending read-expense lists the reporting module in `via`, and reporting reimbursement declares `effects.queries` naming `use-case/spending.read-expense`. Spending close-expenses lists the reporting module in `via`, and the reporting close-period job declares `effects.runs` naming `use-case/spending.close-expenses`. A public query no module reads is published with no reader, and a public command no module sends stays with no caller.
 
 ### Effects and the Facts They Raise
 
-Each effect entry carries exactly one verb, `sends`, `calls`, `queries`, or `commands`, with its timing: `inline`, `after-commit`, or `async`. A `queries` entry names the public query of another module read within the handling. A `commands` entry names the public command of another module sent within the handling.
+Each effect entry carries exactly one verb, with its timing: `inline`, `after-commit`, or `async`. A use-case effect entry carries `sends`, `calls`, or `queries`. A reaction or job effect entry carries `runs`, `sends`, `calls`, or `queries`. A `queries` entry names the public query of another module read within the handling. A `runs` entry names the public command of another module that the reaction or job runs within the handling.
 
-A use case runs no other use case and declares no `runs`, `emits`, or `commands` edge. Each use case names the domain events it raises in `raises`, tying each fact to the behavior announcing it. A reaction to the raised fact runs the follow-on work, and the outbound integration events follow from `raises` with the `translates` field of each outbound integration event.
+A use case runs no other use case and declares no `runs` or `emits` edge. Each use case names the domain events it raises in `raises`, tying each fact to the behavior announcing it. A reaction to the raised fact runs the follow-on work, and the outbound integration events follow from `raises` with the `translates` field of each outbound integration event.
 
 In Claimwick, the reimburse-expense command declares no effect. It raises its reimbursed fact, the expense-reimbursed integration event translates that fact, and the reporting read model answers the published event.
 
@@ -319,11 +319,11 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** Each public command MUST list every sending module in `via`.
 
-**Rationale:** A `commands` edge names the public command use case it sends, and the public command names the modules allowed to send it. Where the two lists disagree, the edge sits declared on one side only. A public command no module sends is published with no caller.
+**Rationale:** A `runs` edge from a reaction or job names the public command use case it runs, and the public command names the modules allowed to send it. Where the two lists disagree, the edge sits declared on one side only. A public command no reaction or job runs is published with no caller.
 
-**Example:** Spending's close-expenses command lists `module/reporting` in `via`, and reporting's close-period job declares `effects.commands` naming `use-case/spending.close-expenses`. A second sender joins by adding its module to the list.
+**Example:** Spending's close-expenses command lists `module/reporting` in `via`, and reporting's close-period job declares `effects.runs` naming `use-case/spending.close-expenses`. A second sender joins by adding its module to the list.
 
-**Checked by:** `litespec model check` reports `reference-unknown` for a `commands` edge naming no written use case, `command-target-invalid` for a `commands` edge to a use case that is not a command or whose `via` names no sending module, and `command-consumer-missing` for a public command no module commands.
+**Checked by:** `litespec model check` reports `reference-unknown` for a `runs` edge naming no written use case, `command-target-invalid` for a `runs` edge to a use case that is not a command or whose `via` names no sending module, and `command-consumer-missing` for a public command no reaction or job runs.
 
 ### Keep Retired Exposure Out of Use Cases
 
@@ -441,7 +441,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** Three library commands write the loan aggregate. Two cite the one-hold-per-copy invariant, and the third is reported.
 
-**Checked by:** `litespec model check` reports `rule-sibling-uncited` for a command writing an aggregate without citing an invariant most commands writing that aggregate cite.
+**Checked by:** `litespec model check` reports `rule-sibling-uncited` (level R) for a command writing an aggregate without citing an invariant most commands writing that aggregate cite.
 
 ### Declare Consistency on Multi-Aggregate Commands
 
@@ -521,7 +521,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** In the library product, borrowing a copy raises the loan-borrowed fact. The send-due-notice reaction answers it in its own transaction, instead of the borrow command sending the notice.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a use-case effect that names `runs`, `emits`, or `commands`.
+**Checked by:** `litespec model check` reports `record-invalid` for a use-case effect that names `runs` or `emits`.
 
 ### Name the Idempotency of Every Command
 
@@ -577,11 +577,11 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Applies to:** artifact: record:use-case; when: command
 
-**Statement:** Each command MUST declare its audit level and target kind, or its exemption with its justification in `exemptBecause`, when the project selects the `audit` extension.
+**Statement:** Each command MUST declare its audit level and target kind, or its exemption with its justification in `exemptBecause`.
 
 **Rationale:** An unaudited change with no exemption is a gap nobody admitted: money moves, holds lapse, and no record says who asked. Declaring the level with its target kind, or the exemption with its justification, states the audit beside the change.
 
-**Checked by:** `litespec model check` reports `audit-missing` for a command without an audit level and target kind or an exemption with its justification when the project selects the `audit` extension, and `field-extension-unselected` for `audit` written while the extension is not selected.
+**Checked by:** `litespec model check` reports `audit-missing` for a command without an audit level and target kind or an exemption with its justification.
 
 ### Declare Every Query Output
 

@@ -40,7 +40,9 @@ Each generated table has one source: `LiteSpecRegistry` answers a message type's
 
 ### Test Runners and the Mutation Gate
 
-Test projects reference xUnit v3 and run on Microsoft.Testing.Platform, with the root `global.json` naming that runner. Each test package resolves at the version `litespec.manifest.yaml` pins: the test SDK, the Testing.Platform extensions, the xUnit runner, the property-test and mock libraries, and the selected database provider. A PostgreSQL integration test project starts the pinned PostgreSQL in a Testcontainers container that starts and stops with the test run. A SQLite integration test project uses an isolated file-backed database and the real EF Core provider, so it needs no database container. The mutation gate runs the Stryker.NET runner pinned in the root tool manifest, so a developer and CI run the same mutants against the same tool.
+Every .NET test project references xUnit v3 4.x and runs on Microsoft.Testing.Platform v2, with the root `global.json` naming that runner; no test project runs on a separate older runner. LightBDD stays optional for projects that select it. Each test package resolves at the version `litespec.manifest.yaml` pins: the test SDK, the Testing.Platform extensions, the xUnit runner, the property-test and mock libraries, and the selected database provider.
+
+A PostgreSQL integration test project starts the pinned PostgreSQL in a Testcontainers container that starts and stops with the test run. A SQLite integration test project uses an isolated file-backed database and the real EF Core provider, so it needs no database container. The mutation gate runs the Stryker.NET runner pinned in the root tool manifest, so a developer and CI run the same mutants against the same tool.
 
 ## Standards
 
@@ -157,7 +159,7 @@ The event `Classification` is the event identifier, and the exception `Code` is 
 
 ```csharp
 /// <implements>domain-event/expense.submitted</implements>
-public sealed partial record ExpenseSubmittedDomainEvent(ExpenseId ExpenseId, Money Amount) : IDomainEvent;
+internal sealed partial record ExpenseSubmittedDomainEvent(ExpenseId ExpenseId, Money Amount) : IDomainEvent;
 ```
 
 The generated part holds `public const string Classification = "domain-event/expense.submitted";`.
@@ -190,7 +192,7 @@ The generated part holds `public const string Classification = "domain-event/exp
 
 **Rationale:** The source generator adds the runtime value as a second part of the type. A type that is not `partial` takes no second part. The generator writes a value only where no member of that name is declared in source, so a hand-written value is compared with the record rather than duplicated. A code fix adds `partial` and deletes a hand-written value equaling the record.
 
-**Example:** The declaration `public sealed partial record ExpenseSubmittedDomainEvent(...)` takes its generated `Classification`, while the same record without `partial` is reported.
+**Example:** The declaration `internal sealed partial record ExpenseSubmittedDomainEvent(...)` takes its generated `Classification`, while the same record without `partial` is reported.
 
 **Checked by:** `dotnet build` reports `LS5006` for a marked domain event or rule exception that is not `partial`, in every project that references the analyzer package.
 

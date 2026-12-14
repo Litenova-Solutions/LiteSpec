@@ -46,6 +46,7 @@ internal static partial class ProseLints
     /// <returns>True when the lints read the path.</returns>
     public static bool IsProseTarget(string relative) =>
         relative.Equals("README.md", StringComparison.Ordinal)
+        || relative.Equals("AGENTS.md", StringComparison.Ordinal)
         || relative.Equals("WRITING.md", StringComparison.Ordinal)
         || relative.Equals("CONTRIBUTING.md", StringComparison.Ordinal)
         || (relative.StartsWith("docs/", StringComparison.Ordinal) && relative.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
@@ -134,6 +135,7 @@ internal static partial class ProseLints
     {
         var lines = new HashSet<int>(reader.FencedLines);
         lines.UnionWith(reader.GeneratedLines);
+        lines.UnionWith(FuseLines(reader));
         foreach (var table in reader.Tables)
         {
             lines.Add(table.HeaderLine);
@@ -146,6 +148,39 @@ internal static partial class ProseLints
         foreach (var heading in reader.Headings)
         {
             lines.Add(heading.Line);
+        }
+
+        return lines;
+    }
+
+    // The Fuse tool writes its region into AGENTS.md between its begin and end
+    // comment markers. That text is tool output, not authored prose, so the
+    // prose scans skip the whole region, markers included. The page reader's
+    // generated regions cover only the generated: markers, so this scan pairs
+    // the Fuse markers itself.
+    /// <summary>Lists the 1-based lines inside a Fuse-generated region, markers included.</summary>
+    /// <param name="reader">The parsed page.</param>
+    /// <returns>The Fuse region line numbers.</returns>
+    internal static HashSet<int> FuseLines(PageReader reader)
+    {
+        var lines = new HashSet<int>();
+        var inside = false;
+        for (var index = 0; index < reader.Lines.Length; index++)
+        {
+            var line = reader.Lines[index];
+            if (!inside && line.Contains("<!-- fuse:begin -->", StringComparison.OrdinalIgnoreCase))
+            {
+                inside = true;
+                lines.Add(index + 1);
+            }
+            else if (inside)
+            {
+                lines.Add(index + 1);
+                if (line.Contains("<!-- fuse:end -->", StringComparison.OrdinalIgnoreCase))
+                {
+                    inside = false;
+                }
+            }
         }
 
         return lines;

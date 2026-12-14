@@ -29,6 +29,11 @@ describe("no-sm-container-in-blocks", () => {
           filename: "src/lib/components/blocks/data-table.svelte",
           languageOptions: svelte,
         },
+        {
+          code: `<div class={cn("@md:flex", "hidden")}>Amount</div>`,
+          filename: "src/lib/components/blocks/data-table.svelte",
+          languageOptions: svelte,
+        },
       ],
       invalid: [
         {
@@ -59,6 +64,17 @@ describe("no-sm-container-in-blocks", () => {
           filename: "src/lib/components/blocks/data-table.svelte",
           languageOptions: svelte,
           errors: [{ messageId: "smContainer", data: { token: "@sm:flex" } }],
+        },
+        {
+          code: `<div class={cn("@sm:hidden", "flex")}>Amount</div>`,
+          filename: "src/lib/components/blocks/data-table.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "smContainer", data: { token: "@sm:hidden" } }],
+        },
+        {
+          code: `export const cellClass = cn("@sm:table-cell", "hidden");`,
+          filename: "src/lib/components/blocks/table-helpers.ts",
+          errors: [{ messageId: "smContainer", data: { token: "@sm:table-cell" } }],
         },
       ],
     });

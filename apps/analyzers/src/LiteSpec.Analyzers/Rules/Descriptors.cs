@@ -229,7 +229,8 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS1011 = Create("LS1011", DomainCategory, DomainDocumentation,
         "Public Domain contract is undocumented",
         "Public Domain member '{0}' has no XML documentation",
-        "Every public Domain type and member carries XML documentation stating the business constraint, result, or failure it represents.");
+        "Every public Domain type and member carries XML documentation stating the business constraint, result, or failure it represents.",
+        severity: DiagnosticSeverity.Warning);
 
     /// <summary>The LS1012 descriptor: Identifier is not a strongly typed value.</summary>
     public static readonly DiagnosticDescriptor LS1012 = Create("LS1012", DomainCategory, TypedIdentifiers,

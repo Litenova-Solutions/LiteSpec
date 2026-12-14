@@ -184,8 +184,11 @@ public static class RecordTypes
 
     /// <summary>
     ///     The record layer of each written type: root for the product, which stands above
-    ///     the record layers, and intent, behavior or governance for the rest. A term
-    ///     names its own layer in its layer field; this table gives it intent by default.
+    ///     the record layers, and intent, behavior, implementation or governance for the
+    ///     rest. A decision defaults to intent here; a technical decision, filed under an
+    ///     implementation decisions folder, belongs to the implementation layer, which
+    ///     readers resolve from the record's folder. A term names its own layer in its
+    ///     layer field; this table gives it intent by default.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> LayerByType =
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -200,7 +203,8 @@ public static class RecordTypes
             ["domain-event"] = "behavior", ["module-event"] = "behavior", ["integration-event"] = "behavior", ["reaction"] = "behavior",
             ["job"] = "behavior", ["notification"] = "behavior", ["setting"] = "behavior", ["read-model"] = "behavior", ["rule-table"] = "behavior",
             ["permission"] = "behavior", ["entry-point"] = "behavior",
-            ["screen"] = "behavior", ["external-system"] = "behavior", ["runbook"] = "behavior",
+            ["screen"] = "behavior", ["external-system"] = "behavior",
+            ["runbook"] = "implementation",
             ["waiver"] = "governance",
             ["cast"] = "root", ["party"] = "root", ["person"] = "root", ["occasion"] = "root", ["figure"] = "root",
         };

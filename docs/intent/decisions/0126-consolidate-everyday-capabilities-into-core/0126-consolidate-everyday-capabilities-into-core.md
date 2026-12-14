@@ -30,6 +30,8 @@ Dormant extensions such as `cache`, `customer-rules`, `devices`, and `queues` re
 
 Project manifests name stacks and at most the five optional extensions. `validate` reports a retired extension instead of applying it.
 
+This decision supersedes `decision/0030-limit-the-jobs-extension`, `decision/0065-read-another-module-through-a-read-model`, `decision/0075-draw-the-boundary-around-outside-traffic`, `decision/0079-cover-the-behavior-reviewers-found-missing`, and `decision/0097-one-audit-chain-segment-per-category-and-year`.
+
 ## Revisit Conditions
 
 Reopen this when a folded capability proves optional in practice with measured non-use, or when a retired extension regains an active consumer.

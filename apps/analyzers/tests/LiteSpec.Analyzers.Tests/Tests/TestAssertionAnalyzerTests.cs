@@ -250,4 +250,109 @@ public sealed class TestAssertionAnalyzerTests
                 }
             }
             """, assemblyName: "Shop.Acceptance.Tests");
+
+/// <summary>LS4001 accepts a test that asserts through a Should chain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4001 accepts a test that asserts through a Should chain")]
+    public Task AcceptsATestThatAssertsThroughAShouldChain() =>
+        Verify.AnalyzerAsync<TestAssertionAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class BooleanAssertions
+            {
+                public void Be(bool expected) { }
+            }
+
+            public static class BooleanAssertionExtensions
+            {
+                public static BooleanAssertions Should(this bool value) => new BooleanAssertions();
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var placed = true;
+                    placed.Should().Be(true);
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4001 accepts a test that asserts through a ShouldBe call.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4001 accepts a test that asserts through a ShouldBe call")]
+    public Task AcceptsATestThatAssertsThroughAShouldBeCall() =>
+        Verify.AnalyzerAsync<TestAssertionAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public static class BooleanAssertionExtensions
+            {
+                public static void ShouldBe(this bool value, bool expected) { }
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var placed = true;
+                    placed.ShouldBe(true);
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4001 accepts a scenario whose step asserts through a Should chain.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4001 accepts a scenario whose step asserts through a Should chain")]
+    public Task AcceptsAScenarioWhoseStepAssertsThroughAShouldChain() =>
+        Verify.AnalyzerAsync<TestAssertionAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class ScenarioAttribute : Attribute;
+
+            public sealed class BooleanAssertions
+            {
+                public void Be(bool expected) { }
+            }
+
+            public static class BooleanAssertionExtensions
+            {
+                public static BooleanAssertions Should(this bool value) => new BooleanAssertions();
+            }
+
+            public sealed class OrderSteps
+            {
+                public bool Placed { get; private set; }
+
+                public void When_the_order_is_placed() => Placed = true;
+
+                public void Then_the_order_is_placed() => Placed.Should().Be(true);
+            }
+
+            public sealed class PlaceOrderScenarios
+            {
+                private readonly OrderSteps _steps = new();
+
+                [Scenario]
+                public void Placing_a_draft_order_succeeds()
+                {
+                    _steps.When_the_order_is_placed();
+                    _steps.Then_the_order_is_placed();
+                }
+            }
+            """, assemblyName: "Shop.Acceptance.Tests");
 }

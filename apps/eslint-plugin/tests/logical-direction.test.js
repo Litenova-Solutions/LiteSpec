@@ -207,4 +207,62 @@ describe("logical-direction", () => {
       ],
     });
   });
+
+  it("resolves same-file const bindings used as class values, and leaves let values and unbound names alone", () => {
+    ruleTester.run("logical-direction", logicalDirection, {
+      valid: [
+        {
+          code: `<script>let cellClass = "pl-4";</script><div class={cellClass}>A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `<div class={cellClass}>A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+        {
+          code: `<script>const cellClass = "ps-4";</script><div class={cellClass}>A</div>`,
+          filename: file,
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `<script>const c = "pl-4";</script><div class={c}>A</div>`,
+          filename: file,
+          languageOptions: svelte,
+          errors: [report("pl-4", "ps-4")],
+          output: null,
+        },
+        {
+          code: `<script>const c = "text-right";</script><div class={cn(c)}>A</div>`,
+          filename: file,
+          languageOptions: svelte,
+          errors: [report("text-right", "text-end")],
+          output: null,
+        },
+        {
+          code: "<script>const c = \"ml-2\";</script><div class={`${c} flex`}>A</div>",
+          filename: file,
+          languageOptions: svelte,
+          errors: [report("ml-2", "ms-2")],
+          output: null,
+        },
+        {
+          code: `<script>const a = "pr-2"; const b = a;</script><div class={b}>A</div>`,
+          filename: file,
+          languageOptions: svelte,
+          errors: [report("pr-2", "pe-2")],
+          output: null,
+        },
+        {
+          code: `const c = "pl-4"; export const cls = cn(c);`,
+          filename: "src/lib/components/blocks/table-helpers.ts",
+          errors: [report("pl-4", "ps-4")],
+          output: null,
+        },
+      ],
+    });
+  });
 });
