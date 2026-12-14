@@ -254,10 +254,16 @@ sealed record AuditOptions(
         return (concurrency, null);
     }
 
-    /// <summary>The number of pages the audit runs at once when --concurrency is absent: at most eight, one per processor.</summary>
+    /// <summary>The number of pages the audit runs at once when --concurrency is absent: half the processor count, between four and sixteen.</summary>
     /// <returns>The default concurrency bound.</returns>
     internal static int DefaultConcurrency() =>
-        Math.Max(1, Math.Min(Environment.ProcessorCount, 8));
+        Math.Clamp(Environment.ProcessorCount / 2, 4, 16);
+
+    /// <summary>The number of browser processes a run spreads its pages across: one per six concurrent pages, between one and four.</summary>
+    /// <param name="concurrency">The number of pages the run audits at once.</param>
+    /// <returns>The browser process count: 1 for 1-6 pages, 2 for 7-12, 3 for 13-18, and 4 for 19 or more.</returns>
+    internal static int BrowserCount(int concurrency) =>
+        Math.Clamp((concurrency + 5) / 6, 1, 4);
 
     /// <summary>Bounds the requested concurrency for one run: the default when unset, never past the page count or the maximum.</summary>
     /// <param name="requested">The requested concurrency, or 0 or less when --concurrency was omitted.</param>

@@ -2,6 +2,7 @@ using LiteSpec.Cli.Model.Checks.Implementation.Placement;
 using LiteSpec.Cli.Model.Proof;
 using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Tests;
 using LiteSpec.Model;
 using static LiteSpec.Cli.Model.Checks.FindingText;
 using static LiteSpec.Cli.Model.Checks.RecordEntries;
@@ -29,10 +30,10 @@ internal static class ProofChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
-        var results = model.Records.Where(record => record.Type == RecordTypes.Result).ToList();
+        var results = model.RecordsOfType(RecordTypes.Result);
         var thrown = model.Code.Literals.Select(literal => literal.Value).ToHashSet(StringComparer.Ordinal);
 
-        foreach (var useCase in model.Records.Where(record => record.Type == RecordTypes.UseCase))
+        foreach (var useCase in model.RecordsOfType(RecordTypes.UseCase))
         {
             if (!Identifiers.TrySplit(useCase.Id, out _, out _, out var name))
             {
@@ -62,7 +63,7 @@ internal static class ProofChecks
             }
         }
 
-        foreach (var scenario in model.Records.Where(record => record.Type == RecordTypes.Scenario))
+        foreach (var scenario in model.RecordsOfType(RecordTypes.Scenario))
         {
             var resultIds = scenario.Ids(RecordFields.Result);
             var resultId = resultIds.Count > 0 ? resultIds[0] : null;
@@ -240,17 +241,32 @@ internal static class ProofChecks
     internal static void RunStepUnimplemented(ProjectModel model, List<Finding> findings)
     {
         var implemented = model.Implements.Select(link => link.To).ToHashSet(StringComparer.Ordinal);
+        var serversByStep = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-        foreach (var flow in model.Records.Where(record => record.Type == RecordTypes.Flow))
+        foreach (var record in model.Records)
+        {
+            if (!RecordTypes.StepServingTypes.Contains(record.Type, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
+            foreach (var step in record.Ids(RecordFields.Serves))
+            {
+                if (!serversByStep.TryGetValue(step, out var servers))
+                {
+                    servers = [];
+                    serversByStep[step] = servers;
+                }
+
+                servers.Add(record.Id);
+            }
+        }
+
+        foreach (var flow in model.RecordsOfType(RecordTypes.Flow))
         {
             foreach (var step in flow.StepIds().Order(StringComparer.Ordinal))
             {
-                var servers = model.Records
-                    .Where(record => RecordTypes.StepServingTypes.Contains(record.Type, StringComparer.Ordinal)
-                        && record.Ids(RecordFields.Serves).Contains(step, StringComparer.Ordinal))
-                    .ToList();
-
-                if (servers.Count > 0 && servers.All(server => !implemented.Contains(server.Id)))
+                if (serversByStep.TryGetValue(step, out var servers) && servers.All(server => !implemented.Contains(server)))
                 {
                     findings.Add(new Finding("step-implementation-missing", $"Flow step '{step}' is served by use cases, reactions, or jobs that no code implements.", flow.File, flow.Line, step));
                 }
@@ -263,7 +279,7 @@ internal static class ProofChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void RunUnverified(ProjectModel model, List<Finding> findings)
     {
-        foreach (var useCase in model.Records.Where(record => record.Type == RecordTypes.UseCase))
+        foreach (var useCase in model.RecordsOfType(RecordTypes.UseCase))
         {
             if (!Identifiers.TrySplit(useCase.Id, out _, out _, out var name) || name is null)
             {
@@ -292,9 +308,23 @@ internal static class ProofChecks
             return;
         }
 
+        var testsByName = new Dictionary<string, CodeScenarioTest>(StringComparer.Ordinal);
+
+        foreach (var candidate in model.Tests)
+        {
+            testsByName.TryAdd(candidate.Name, candidate);
+        }
+
+        var browserTestsByTitle = new Dictionary<string, CodeBrowserTest>(StringComparer.Ordinal);
+
+        foreach (var candidate in model.BrowserTests)
+        {
+            browserTestsByTitle.TryAdd(candidate.Title, candidate);
+        }
+
         foreach (var name in model.TestRun.Flaky.Order(StringComparer.Ordinal))
         {
-            var test = model.Tests.FirstOrDefault(candidate => candidate.Name == name);
+            testsByName.TryGetValue(name, out var test);
 
             if (test is not null)
             {
@@ -307,7 +337,7 @@ internal static class ProofChecks
                 continue;
             }
 
-            var browser = model.BrowserTests.FirstOrDefault(candidate => candidate.Title == name);
+            browserTestsByTitle.TryGetValue(name, out var browser);
 
             if (browser is not null)
             {

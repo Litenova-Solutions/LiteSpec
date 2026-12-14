@@ -32,7 +32,7 @@ static class UiCommand
           --out               The folder receiving the screenshots and audit.json. Defaults to ui-audit in the working directory.
           --fail-on           One of blocking or none. Defaults to blocking: exit 1 on any finding.
           --browser           The browser to audit with. Defaults to the installed Chrome, Edge, or Chromium, in that order.
-          --concurrency       Concurrent browser targets to audit in parallel (1..32). Defaults to min(processor count, 8).
+          --concurrency       Concurrent browser targets to audit in parallel (1..32). Defaults to half the processor count, between 4 and 16.
           --help              Print this text and exit.
 
         Exit codes: 0 no finding, or --fail-on none, 1 a finding with --fail-on blocking, no browser, or an unreadable page, 2 the options are invalid or the project file is missing.

@@ -410,15 +410,15 @@ public sealed class VerifyCommandTests
         Assert.All(server.Headers, headers => Assert.Null(headers["X-Library-Request"]));
     }
 
-    /// <summary>Two probes for the same person receive independent sessions so cookies mutated by probe 1 do not bleed into probe 2.</summary>
+    /// <summary>Two mutating probes for the same person receive fresh independent sessions so cookies mutated by probe 1 do not bleed into probe 2.</summary>
     [Fact]
     public void TwoProbesForSamePersonReceiveIndependentSessions()
     {
         using var temp = ModelFixture.Prepare("small");
         AddCast(temp.Path);
         AddSignIn(temp.Path);
-        AddNamedProbe(temp.Path, "borrow-copy", "scenario/borrow-copy.first-borrow", "person/ava", 200);
-        AddNamedProbe(temp.Path, "extend-loan", "scenario/extend-loan.first-extend", "person/ava", 200);
+        AddNamedProbeWithMethod(temp.Path, "borrow-copy", "scenario/borrow-copy.first-borrow", "person/ava", "POST", 200);
+        AddNamedProbeWithMethod(temp.Path, "extend-loan", "scenario/extend-loan.first-extend", "person/ava", "POST", 200);
 
         var signInNumber = 0;
         var probeNumber = 0;
@@ -457,6 +457,86 @@ public sealed class VerifyCommandTests
         Assert.Contains("session=s2", probeHeaders[1]["Cookie"] ?? string.Empty, StringComparison.Ordinal);
         Assert.DoesNotContain("workspace=closed", probeHeaders[1]["Cookie"] ?? string.Empty, StringComparison.Ordinal);
     }
+
+    /// <summary>Read probes for one cast person sign in once and reuse the cached sign-in cookies.</summary>
+    [Fact]
+    public void ReadProbesForSamePersonSignInOnce()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AddCast(temp.Path);
+        AddSignIn(temp.Path);
+        AddNamedProbe(temp.Path, "borrow-copy", "scenario/borrow-copy.read-one", "person/ava", 200);
+        AddNamedProbe(temp.Path, "borrow-copy", "scenario/borrow-copy.read-two", "person/ava", 200);
+        AddNamedProbe(temp.Path, "extend-loan", "scenario/extend-loan.read-three", "person/ava", 200);
+
+        using var server = TestProbeServer.Start((request, body) => (200, """{"state":"lent"}"""));
+        server.ResponseCookie = request => request.Url!.AbsolutePath.StartsWith("/auth/", StringComparison.Ordinal)
+            ? "session=cached; path=/"
+            : null;
+        var result = RunVerify(temp.Path, server.BaseUrl);
+
+        Assert.Equal(0, result.Status);
+        Assert.Equal(1, server.Paths.Count(path => path.StartsWith("/auth/", StringComparison.Ordinal)));
+
+        var probeHeaders = server.Headers
+            .Where((_, index) => !server.Paths.ElementAt(index).StartsWith("/auth/", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(3, probeHeaders.Count);
+        Assert.All(probeHeaders, headers => Assert.Contains("session=cached", headers["Cookie"] ?? string.Empty, StringComparison.Ordinal));
+    }
+
+    /// <summary>Parallel read probes report findings in the original probe order, not completion order.</summary>
+    [Fact]
+    public void ParallelReadProbesKeepFindingOrder()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AddAnonymousProbe(temp.Path, "borrow-copy", "scenario/borrow-copy.order-one", 200, "/state", "lent");
+        AddAnonymousProbe(temp.Path, "borrow-copy", "scenario/borrow-copy.order-two", 200, "/state", "lent");
+        AddAnonymousProbe(temp.Path, "extend-loan", "scenario/extend-loan.order-three", 201, "/state", "lent");
+
+        using var server = TestProbeServer.Start((request, body) => (500, """{"state":"boom"}"""));
+        var result = RunVerify(temp.Path, server.BaseUrl);
+
+        Assert.Equal(1, result.Status);
+        var report = JsonNode.Parse(File.ReadAllText(ReportPath(temp.Path)))!.AsObject();
+        var expected = report["probes"]!.AsArray().Select(probe => probe!["scenario"]!.GetValue<string>()).ToList();
+        var actual = report["findings"]!.AsArray().Select(finding => finding!["subject"]!.GetValue<string>()).Distinct().ToList();
+        Assert.Equal(expected, actual);
+    }
+
+    /// <summary>Only read methods and non-auth refusal probes may reuse a cached sign-in.</summary>
+    [Fact]
+    public void CachedSignInClassification()
+    {
+        Assert.True(ProbeSession.IsReadOnlyOrStatelessRefusal(ClassificationProbe("GET", "/api/loans", 200)));
+        Assert.True(ProbeSession.IsReadOnlyOrStatelessRefusal(ClassificationProbe("HEAD", "/api/loans", 200)));
+        Assert.True(ProbeSession.IsReadOnlyOrStatelessRefusal(ClassificationProbe("POST", "/api/loans", 409)));
+        Assert.True(ProbeSession.IsReadOnlyOrStatelessRefusal(ClassificationProbe("DELETE", "/api/loans/l1", 403)));
+        Assert.False(ProbeSession.IsReadOnlyOrStatelessRefusal(ClassificationProbe("POST", "/api/loans", 200)));
+        Assert.False(ProbeSession.IsReadOnlyOrStatelessRefusal(ClassificationProbe("POST", "/api/loans", 500)));
+        Assert.False(ProbeSession.IsReadOnlyOrStatelessRefusal(ClassificationProbe("GET", "/auth/development", 200)));
+        Assert.False(ProbeSession.IsReadOnlyOrStatelessRefusal(ClassificationProbe("POST", "/api/sessions", 401)));
+        Assert.False(ProbeSession.IsReadOnlyOrStatelessRefusal(ClassificationProbe("GET", "/account/sign-in", 404)));
+        Assert.False(ProbeSession.IsReadOnlyOrStatelessRefusal(ClassificationProbe("POST", "/account/logout", 409)));
+    }
+
+    /// <summary>Builds one probe case for the cached sign-in classification.</summary>
+    /// <param name="method">The HTTP method.</param>
+    /// <param name="path">The request path.</param>
+    /// <param name="status">The expected status.</param>
+    /// <returns>The probe case.</returns>
+    static ProbeCase ClassificationProbe(string method, string path, int status) => new(
+        "scenario/borrow-copy.classification",
+        "use-case/lending.borrow-copy",
+        "borrow-copy.yaml",
+        1,
+        "person/ava",
+        method,
+        path,
+        null,
+        status,
+        null,
+        []);
 
     /// <summary>The verify.cleanup hook executes even when a probe fails and receives LITESPEC_BASE_URL.</summary>
     [Fact]
@@ -539,8 +619,7 @@ public sealed class VerifyCommandTests
     {
         var page = UseCaseFile(root, folder);
         var result = folder == "borrow-copy" ? "result/borrow-copy.borrowed" : "result/extend-loan.extended";
-        File.AppendAllText(page, $"""
-            {Environment.NewLine}scenarios:
+        AppendScenarioEntry(page, $"""
             - id: {scenario}
               title: Added Probe
               given: A reader holds a copy.
@@ -587,18 +666,27 @@ public sealed class VerifyCommandTests
             """);
     }
 
-    /// <summary>Adds one named probe scenario to the use case.</summary>
+    /// <summary>Adds one named read probe scenario to the use case.</summary>
     /// <param name="root">The fixture root.</param>
     /// <param name="folder">The use-case folder.</param>
     /// <param name="scenario">The scenario id.</param>
     /// <param name="person">The cast person id.</param>
     /// <param name="status">The expected status.</param>
-    static void AddNamedProbe(string root, string folder, string scenario, string person, int status)
+    static void AddNamedProbe(string root, string folder, string scenario, string person, int status) =>
+        AddNamedProbeWithMethod(root, folder, scenario, person, "GET", status);
+
+    /// <summary>Adds one named probe scenario with the given method to the use case.</summary>
+    /// <param name="root">The fixture root.</param>
+    /// <param name="folder">The use-case folder.</param>
+    /// <param name="scenario">The scenario id.</param>
+    /// <param name="person">The cast person id.</param>
+    /// <param name="method">The HTTP method.</param>
+    /// <param name="status">The expected status.</param>
+    static void AddNamedProbeWithMethod(string root, string folder, string scenario, string person, string method, int status)
     {
         var page = UseCaseFile(root, folder);
         var result = folder == "borrow-copy" ? "result/borrow-copy.borrowed" : "result/extend-loan.extended";
-        File.AppendAllText(page, $"""
-            {Environment.NewLine}scenarios:
+        AppendScenarioEntry(page, $"""
             - id: {scenario}
               title: Added Named Probe
               given: A reader holds a copy.
@@ -608,11 +696,23 @@ public sealed class VerifyCommandTests
               probe:
                 as: {person}
                 request:
-                  method: GET
+                  method: {method}
                   path: /api/loans
                 expect:
                   status: {status}
             """);
+    }
+
+    /// <summary>Appends one scenario YAML entry to a use-case file, writing the scenarios header only once.</summary>
+    /// <param name="page">The use-case YAML file path.</param>
+    /// <param name="entry">The scenario entry YAML starting with "- id:".</param>
+    static void AppendScenarioEntry(string page, string entry)
+    {
+        var existing = File.ReadAllText(page);
+        var hasScenarios = existing.Contains("\nscenarios:", StringComparison.Ordinal)
+            || existing.StartsWith("scenarios:", StringComparison.Ordinal);
+        var prefix = hasScenarios ? Environment.NewLine : $"{Environment.NewLine}scenarios:{Environment.NewLine}";
+        File.AppendAllText(page, prefix + entry);
     }
 
     /// <summary>Adds the verify values block naming one fixed value.</summary>

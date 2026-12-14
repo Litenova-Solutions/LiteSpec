@@ -37,7 +37,7 @@ namespace LiteSpec.Cli.Verify.Full
               --root            The consumer repository to read. Defaults to the working directory.
               --base-url        The API host address. Overrides verify.baseUrl of the project file.
               --ui-url          The web UI host address. Overrides verify.uiBaseUrl of the project file.
-              --concurrency     Concurrent browser targets for the UI audit. Defaults to the processor count, at most eight.
+              --concurrency     Concurrent browser targets for the UI audit. Defaults to half the processor count, between four and sixteen.
               --adversarial     Accepted beside --full. The full run already runs the adversarial stage, so this records that stage explicitly.
               --allow-empty     Accepted beside --full. Stages with nothing to run record skipped, so an empty project still passes its configured stages.
               --skip-ui         Skip the UI audit stage.
@@ -127,7 +127,7 @@ namespace LiteSpec.Cli.Verify.Full
 
             var concurrency = requestedConcurrency > 0
                 ? requestedConcurrency
-                : Math.Clamp(Environment.ProcessorCount, 1, 8);
+                : AuditOptions.DefaultConcurrency();
 
             var config = ConsumerRoot.Open(parsed.Value("--root"), json, out var openExit);
 
@@ -152,15 +152,38 @@ namespace LiteSpec.Cli.Verify.Full
 
             var model = ModelBuilder.Build(config);
             var probes = ProbeCollector.Collect(model, null, out _);
+            var skipUi = parsed.Has("--skip-ui");
+            var skipFilmstrip = parsed.Has("--skip-filmstrip");
             var stages = new List<FullVerifyReport.StageResult>
             {
                 RunStage(ModelCheckStage, () => ModelCheck(model, config)),
                 RunStage(SyncCheckStage, () => SyncCheck(model)),
                 RunStage(ScenarioProbesStage, () => ScenarioProbes(config, probes, baseUrl, json)),
                 RunStage(AdversarialProbesStage, () => AdversarialProbes(config, probes, baseUrl, json)),
-                RunStage(UiAuditStage, () => UiAudit(model, config, uiUrl, concurrency, parsed.Has("--skip-ui"), json)),
-                RunStage(FilmstripStage, () => Filmstrip(config, parsed.Has("--skip-filmstrip"))),
             };
+
+            // When both browser stages are enabled and configured, they run at once: the UI audit
+            // owns every CliHost write in that pair (the filmstrip captures its shell output), and
+            // in JSON mode its subcommand already runs through a captured run, so no two writers
+            // share one output. CliHost.Current is an AsyncLocal, which Task.Run carries into each
+            // stage with its own copy. Results are added UI-audit first, then filmstrip, so the
+            // stage order stays fixed whatever order the stages finish in.
+            var uiEnabled = !skipUi && !string.IsNullOrWhiteSpace(uiUrl);
+            var filmstripEnabled = !skipFilmstrip && !string.IsNullOrWhiteSpace(config.Verify.Filmstrip);
+
+            if (uiEnabled && filmstripEnabled)
+            {
+                var uiTask = Task.Run(() => RunStage(UiAuditStage, () => UiAudit(model, config, uiUrl, concurrency, skipUi, json)));
+                var filmstripTask = Task.Run(() => RunStage(FilmstripStage, () => Filmstrip(config, skipFilmstrip)));
+                var uiAndFilmstrip = Task.WhenAll(uiTask, filmstripTask).GetAwaiter().GetResult();
+                stages.Add(uiAndFilmstrip[0]);
+                stages.Add(uiAndFilmstrip[1]);
+            }
+            else
+            {
+                stages.Add(RunStage(UiAuditStage, () => UiAudit(model, config, uiUrl, concurrency, skipUi, json)));
+                stages.Add(RunStage(FilmstripStage, () => Filmstrip(config, skipFilmstrip)));
+            }
 
             var reportPath = FullVerifyReport.Write(config, stages);
 

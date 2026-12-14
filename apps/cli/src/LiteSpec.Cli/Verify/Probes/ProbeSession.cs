@@ -59,19 +59,8 @@ internal sealed class ProbeSession : IDisposable
         IReadOnlyDictionary<string, string> headers)
     {
         var cookies = new CookieContainer();
-
-        // The session never follows a redirect: a sign-in that redirects has set its cookie, and a probe sees the
-        // answer the host gave, not the page a redirect leads to.
-        var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false };
         var baseUri = new Uri(EnsureSlash(baseUrl));
-        var client = new HttpClient(handler) { BaseAddress = baseUri, Timeout = TimeSpan.FromSeconds(10) };
-
-        foreach (var (name, value) in headers)
-        {
-            client.DefaultRequestHeaders.TryAddWithoutValidation(name, value);
-        }
-
-        var session = new ProbeSession(person, client, cookies, CookieUriOf(baseUri));
+        var session = new ProbeSession(person, NewClient(baseUri, headers), cookies, CookieUriOf(baseUri));
 
         try
         {
@@ -121,6 +110,77 @@ internal sealed class ProbeSession : IDisposable
             throw;
         }
     }
+
+    /// <summary>Creates a fresh session seeded with the cookies of one cached sign-in snapshot.</summary>
+    /// <param name="person">The cast person id, or null for anonymous.</param>
+    /// <param name="baseUrl">The API host address the requests run against.</param>
+    /// <param name="headers">The headers sent on every request of the session.</param>
+    /// <param name="snapshot">The cookies the one sign-in of this person set.</param>
+    /// <returns>An isolated session carrying copies of the snapshot cookies.</returns>
+    internal static ProbeSession FromCookieSnapshot(
+        string? person,
+        string baseUrl,
+        IReadOnlyDictionary<string, string> headers,
+        IReadOnlyList<Cookie> snapshot)
+    {
+        var baseUri = new Uri(EnsureSlash(baseUrl));
+        var cookieUri = CookieUriOf(baseUri);
+        var cookies = new CookieContainer();
+
+        foreach (var cookie in snapshot)
+        {
+            try
+            {
+                cookies.Add(cookieUri, CloneCookie(cookie));
+            }
+            catch (CookieException)
+            {
+                // A cookie the container cannot hold under the cookie address is not this session's.
+            }
+        }
+
+        return new ProbeSession(person, NewClient(baseUri, headers), cookies, cookieUri);
+    }
+
+    /// <summary>Clones the cookies one signed-in session holds, as a snapshot later sessions seed from.</summary>
+    /// <param name="session">The signed-in session.</param>
+    /// <returns>Copies of the session cookies, safe to seed other containers from.</returns>
+    internal static IReadOnlyList<Cookie> SnapshotCookiesOf(ProbeSession session) =>
+        [.. session.Cookies.GetCookies(session.CookieUri).Cast<Cookie>().Select(CloneCookie)];
+
+    /// <summary>Whether a probe may reuse a cached sign-in and run beside other read probes.</summary>
+    /// <param name="probe">The probe to classify.</param>
+    /// <returns>
+    ///     True for a read method probe, or for a non-auth probe that expects a refusal status, because neither
+    ///     changes the cookies or the host state a sibling probe reads. False for a mutating probe and for any
+    ///     probe whose path targets sign-in or sessions, which always gets a fresh sign-in.
+    /// </returns>
+    public static bool IsReadOnlyOrStatelessRefusal(ProbeCase probe)
+    {
+        if (IsAuthPath(probe.Path))
+        {
+            return false;
+        }
+
+        return IsReadMethod(probe.Method) || probe.Status is >= 400 and <= 499;
+    }
+
+    /// <summary>Whether an HTTP method reads without changing host state.</summary>
+    /// <param name="method">The HTTP method, such as GET.</param>
+    /// <returns>True for GET, HEAD and OPTIONS.</returns>
+    internal static bool IsReadMethod(string method) =>
+        method.Equals("GET", StringComparison.OrdinalIgnoreCase)
+        || method.Equals("HEAD", StringComparison.OrdinalIgnoreCase)
+        || method.Equals("OPTIONS", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether a request path targets sign-in, sessions or logout.</summary>
+    /// <param name="path">The request path template.</param>
+    /// <returns>True when the path names an auth, sessions, sign-in or logout endpoint.</returns>
+    internal static bool IsAuthPath(string path) =>
+        path.Contains("/auth/", StringComparison.OrdinalIgnoreCase)
+        || path.Contains("/sessions", StringComparison.OrdinalIgnoreCase)
+        || path.Contains("/sign-in", StringComparison.OrdinalIgnoreCase)
+        || path.Contains("/logout", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Sends one resolved probe request through the session.</summary>
     /// <param name="request">The resolved method, path and body.</param>
@@ -195,6 +255,35 @@ internal sealed class ProbeSession : IDisposable
 
         return response;
     }
+
+    /// <summary>Creates the HTTP client of one session, with the verify headers on every request.</summary>
+    /// <param name="baseUri">The base address of the host.</param>
+    /// <param name="headers">The headers sent on every request of the session.</param>
+    /// <returns>The client.</returns>
+    private static HttpClient NewClient(Uri baseUri, IReadOnlyDictionary<string, string> headers)
+    {
+        // The session never follows a redirect: a sign-in that redirects has set its cookie, and a probe sees the
+        // answer the host gave, not the page a redirect leads to.
+        var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false };
+        var client = new HttpClient(handler) { BaseAddress = baseUri, Timeout = TimeSpan.FromSeconds(10) };
+
+        foreach (var (name, value) in headers)
+        {
+            client.DefaultRequestHeaders.TryAddWithoutValidation(name, value);
+        }
+
+        return client;
+    }
+
+    /// <summary>Copies one cookie so seeding a container never shares the snapshot instance.</summary>
+    /// <param name="cookie">The cookie to copy.</param>
+    /// <returns>The copy.</returns>
+    private static Cookie CloneCookie(Cookie cookie) => new(cookie.Name, cookie.Value, cookie.Path, cookie.Domain)
+    {
+        Expires = cookie.Expires,
+        Secure = cookie.Secure,
+        HttpOnly = cookie.HttpOnly,
+    };
 
     /// <summary>The address the session keeps its cookies under, with the https scheme for a loopback host.</summary>
     /// <param name="baseUri">The base address of the host.</param>

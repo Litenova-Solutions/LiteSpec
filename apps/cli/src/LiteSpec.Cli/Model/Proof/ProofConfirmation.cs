@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Links;
 using LiteSpec.Cli.Model.Records;
@@ -20,29 +21,77 @@ static class ProofConfirmation
     /// <param name="model">The project model.</param>
     public static void Compute(ProjectModel model)
     {
-        foreach (var test in model.Tests)
+        var index = ProofIndex.Build(model);
+
+        var backend = new List<ProvesLink>[model.Tests.Count];
+
+        void FillBackend(int slot)
         {
+            var test = model.Tests[slot];
             var passing = model.TestRun is not null
                 && model.TestRun.OutcomeByMethod.TryGetValue(test.Name, out var outcome)
                     ? outcome == "Passed"
                     : (bool?)null;
+            var links = new List<ProvesLink>(test.Claims.Count);
 
             foreach (var claim in test.Claims)
             {
-                model.Proves.Add(new ProvesLink(
-                    test.Name, claim, Confirm(model, test, claim), passing, Indirect(model, claim)));
+                links.Add(new ProvesLink(
+                    test.Name, claim, Confirm(model, index, test, claim), passing, Indirect(index, claim)));
+            }
+
+            backend[slot] = links;
+        }
+
+        if (model.Tests.Count > 32)
+        {
+            System.Threading.Tasks.Parallel.For(0, model.Tests.Count, FillBackend);
+        }
+        else
+        {
+            for (var slot = 0; slot < model.Tests.Count; slot++)
+            {
+                FillBackend(slot);
             }
         }
 
-        foreach (var test in model.BrowserTests)
+        foreach (var links in backend)
         {
+            model.Proves.AddRange(links);
+        }
+
+        var browser = new List<ProvesLink>[model.BrowserTests.Count];
+
+        void FillBrowser(int slot)
+        {
+            var test = model.BrowserTests[slot];
             var passing = model.TestRun?.PassingOfTitle(test.Title);
+            var links = new List<ProvesLink>(test.Proves.Count);
 
             foreach (var claim in test.Proves)
             {
-                model.Proves.Add(new ProvesLink(
-                    test.Title, claim, BrowserConfirm(model, test, claim), passing, Indirect(model, claim)));
+                links.Add(new ProvesLink(
+                    test.Title, claim, BrowserConfirm(model, index, test, claim), passing, Indirect(index, claim)));
             }
+
+            browser[slot] = links;
+        }
+
+        if (model.BrowserTests.Count > 32)
+        {
+            System.Threading.Tasks.Parallel.For(0, model.BrowserTests.Count, FillBrowser);
+        }
+        else
+        {
+            for (var slot = 0; slot < model.BrowserTests.Count; slot++)
+            {
+                FillBrowser(slot);
+            }
+        }
+
+        foreach (var links in browser)
+        {
+            model.Proves.AddRange(links);
         }
 
         // A result file proves a scenario directly when a test case names it in a
@@ -60,11 +109,11 @@ static class ProofConfirmation
                 }
 
                 model.Proves.Add(new ProvesLink(
-                    claim, claim, true, outcome == "Passed", Indirect(model, claim)));
+                    claim, claim, true, outcome == "Passed", Indirect(index, claim)));
             }
         }
 
-        ComputeExercised(model);
+        ComputeExercised(model, index);
     }
 
     /// <summary>
@@ -72,7 +121,8 @@ static class ProofConfirmation
     ///     use case that serves the step.
     /// </summary>
     /// <param name="model">The project model.</param>
-    private static void ComputeExercised(ProjectModel model)
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
+    private static void ComputeExercised(ProjectModel model, ProofIndex index)
     {
         foreach (var link in model.Proves)
         {
@@ -87,7 +137,7 @@ static class ProofConfirmation
             }
 
             if (!Identifiers.TrySplit(scenario.Id, out _, out var home, out _) || home is null
-                || ModelBuilder.UseCaseOf(model, home) is not { } useCase)
+                || index.UseCaseOf(home) is not { } useCase)
             {
                 continue;
             }
@@ -103,6 +153,252 @@ static class ProofConfirmation
     }
 
     /// <summary>
+    ///     The lookups the confirmation paths read, indexed once from the model so no
+    ///     per-test path scans every record, endpoint, screen, or reaction. Every
+    ///     dictionary is filled by <see cref="Build" /> before any parallel
+    ///     confirmation starts, and the build warms the model's own lazy indexes, so a
+    ///     worker thread only reads fully built dictionaries.
+    /// </summary>
+    private sealed class ProofIndex
+    {
+        /// <summary>Gets the use case each home name names, the first when names repeat.</summary>
+        public required IReadOnlyDictionary<string, Record> UseCasesByHome { get; init; }
+
+        /// <summary>Gets the PascalCase leaf name of every aggregate record.</summary>
+        public required HashSet<string> AggregatePascalNames { get; init; }
+
+        /// <summary>Gets the aggregate whose folder holds each use case, by use case id.</summary>
+        public required Dictionary<string, Record?> AggregateByUseCaseId { get; init; }
+
+        /// <summary>Gets the ids of the use cases a reaction or job runs.</summary>
+        public required IReadOnlySet<string> BackgroundUseCaseIds { get; init; }
+
+        /// <summary>Gets whether each scenario is indirect: its use case runs in the background only.</summary>
+        public required Dictionary<string, bool> IndirectByScenarioId { get; init; }
+
+        /// <summary>Gets the endpoints with a route, grouped by the use case id they serve.</summary>
+        public required Dictionary<string, List<EndpointOperation>> EndpointsByUseCaseId { get; init; }
+
+        /// <summary>Gets the routed screens, grouped by each use case id they offer.</summary>
+        public required Dictionary<string, List<Record>> ScreensByOfferedUseCaseId { get; init; }
+
+        /// <summary>Gets the jobs that run each use case, by the id of the use case they run.</summary>
+        public required Dictionary<string, List<Record>> JobsByRunsUseCaseId { get; init; }
+
+        /// <summary>Gets the events that set each use case off, by use case id.</summary>
+        public required Dictionary<string, HashSet<string>> TriggerEventsByUseCaseId { get; init; }
+
+        /// <summary>Gets the producer use cases of each use case, by use case id.</summary>
+        public required Dictionary<string, List<Record>> ProducersByUseCaseId { get; init; }
+
+        /// <summary>Builds the lookups from the model and warms its lazy indexes.</summary>
+        /// <param name="model">The project model.</param>
+        /// <returns>The lookups over the model's records, endpoints, and code.</returns>
+        public static ProofIndex Build(ProjectModel model)
+        {
+            _ = model.ById;
+            _ = model.RecordsByType;
+            _ = model.UseCasesByName;
+            _ = model.AggregatesByFolder;
+            _ = model.BackgroundRunIds;
+            _ = model.UseCaseRunners;
+
+            var aggregatePascalNames = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var aggregate in model.RecordsOfType(RecordTypes.Aggregate))
+            {
+                if (Identifiers.TrySplit(aggregate.Id, out _, out _, out var leaf) && leaf is not null)
+                {
+                    aggregatePascalNames.Add(Naming.Pascal(leaf));
+                }
+            }
+
+            var useCases = model.RecordsOfType(RecordTypes.UseCase);
+            var aggregateByUseCaseId = new Dictionary<string, Record?>(StringComparer.Ordinal);
+
+            foreach (var useCase in useCases)
+            {
+                aggregateByUseCaseId[useCase.Id] = UseCaseQueries.AggregateOf(model, useCase);
+            }
+
+            var endpointsByUseCaseId = new Dictionary<string, List<EndpointOperation>>(StringComparer.Ordinal);
+
+            foreach (var endpoint in model.Code.Endpoints)
+            {
+                if (endpoint.Route.Length == 0)
+                {
+                    continue;
+                }
+
+                if (!endpointsByUseCaseId.TryGetValue(endpoint.UseCaseId, out var endpoints))
+                {
+                    endpoints = [];
+                    endpointsByUseCaseId[endpoint.UseCaseId] = endpoints;
+                }
+
+                endpoints.Add(endpoint);
+            }
+
+            var screensByOfferedUseCaseId = new Dictionary<string, List<Record>>(StringComparer.Ordinal);
+
+            foreach (var screen in model.RecordsOfType(RecordTypes.Screen))
+            {
+                if (screen.Field(RecordFields.Route) is null)
+                {
+                    continue;
+                }
+
+                foreach (var offered in screen.Ids(RecordFields.Offers))
+                {
+                    if (!screensByOfferedUseCaseId.TryGetValue(offered, out var screens))
+                    {
+                        screens = [];
+                        screensByOfferedUseCaseId[offered] = screens;
+                    }
+
+                    screens.Add(screen);
+                }
+            }
+
+            var jobsByRunsUseCaseId = new Dictionary<string, List<Record>>(StringComparer.Ordinal);
+
+            foreach (var job in model.RecordsOfType(RecordTypes.Job))
+            {
+                foreach (var target in job.EdgeIds(RecordFields.Runs))
+                {
+                    if (!jobsByRunsUseCaseId.TryGetValue(target, out var jobs))
+                    {
+                        jobs = [];
+                        jobsByRunsUseCaseId[target] = jobs;
+                    }
+
+                    jobs.Add(job);
+                }
+            }
+
+            var triggerEventsByUseCaseId = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+            foreach (var reaction in model.RecordsOfType(RecordTypes.Reaction))
+            {
+                var events = reaction.Ids(RecordFields.TriggeredBy)
+                    .Where(id => model.ById.TryGetValue(id, out var target)
+                        && target.Type is RecordTypes.DomainEvent or RecordTypes.IntegrationEvent)
+                    .ToList();
+
+                if (events.Count == 0)
+                {
+                    continue;
+                }
+
+                foreach (var target in reaction.EdgeIds(RecordFields.Runs))
+                {
+                    if (!triggerEventsByUseCaseId.TryGetValue(target, out var trigger))
+                    {
+                        trigger = new HashSet<string>(StringComparer.Ordinal);
+                        triggerEventsByUseCaseId[target] = trigger;
+                    }
+
+                    trigger.UnionWith(events);
+                }
+            }
+
+            var raisersByEvent = new Dictionary<string, List<Record>>(StringComparer.Ordinal);
+
+            foreach (var useCase in useCases)
+            {
+                foreach (var raised in useCase.Ids(RecordFields.Raises))
+                {
+                    if (!raisersByEvent.TryGetValue(raised, out var raisers))
+                    {
+                        raisers = [];
+                        raisersByEvent[raised] = raisers;
+                    }
+
+                    raisers.Add(useCase);
+                }
+            }
+
+            var producersByUseCaseId = new Dictionary<string, List<Record>>(StringComparer.Ordinal);
+
+            foreach (var useCase in useCases)
+            {
+                var producers = new List<Record>();
+                var seen = new HashSet<Record>();
+
+                void AddProducer(Record producer)
+                {
+                    if (producer.Id != useCase.Id && seen.Add(producer))
+                    {
+                        producers.Add(producer);
+                    }
+                }
+
+                if (triggerEventsByUseCaseId.TryGetValue(useCase.Id, out var triggerEvents))
+                {
+                    foreach (var raised in triggerEvents)
+                    {
+                        if (raisersByEvent.TryGetValue(raised, out var raisers))
+                        {
+                            foreach (var producer in raisers)
+                            {
+                                AddProducer(producer);
+                            }
+                        }
+                    }
+                }
+
+                foreach (var runner in model.UseCaseRunners[useCase.Id])
+                {
+                    AddProducer(runner);
+                }
+
+                producersByUseCaseId[useCase.Id] = producers;
+            }
+
+            var indirectByScenarioId = new Dictionary<string, bool>(StringComparer.Ordinal);
+
+            foreach (var scenario in model.RecordsOfType(RecordTypes.Scenario))
+            {
+                indirectByScenarioId[scenario.Id] = Identifiers.TrySplit(scenario.Id, out _, out var home, out _)
+                    && home is not null
+                    && model.UseCasesByName.TryGetValue(home, out var useCase)
+                    && model.BackgroundRunIds.Contains(useCase.Id);
+            }
+
+            return new ProofIndex
+            {
+                UseCasesByHome = model.UseCasesByName,
+                AggregatePascalNames = aggregatePascalNames,
+                AggregateByUseCaseId = aggregateByUseCaseId,
+                BackgroundUseCaseIds = model.BackgroundRunIds,
+                IndirectByScenarioId = indirectByScenarioId,
+                EndpointsByUseCaseId = endpointsByUseCaseId,
+                ScreensByOfferedUseCaseId = screensByOfferedUseCaseId,
+                JobsByRunsUseCaseId = jobsByRunsUseCaseId,
+                TriggerEventsByUseCaseId = triggerEventsByUseCaseId,
+                ProducersByUseCaseId = producersByUseCaseId,
+            };
+        }
+
+        /// <summary>The use case a home name names, or null when none holds it.</summary>
+        /// <param name="home">The home name a scenario or result identifier carries.</param>
+        /// <returns>The use case the home names, or null when none holds it.</returns>
+        public Record? UseCaseOf(string home) =>
+            UseCasesByHome.TryGetValue(home, out var useCase) ? useCase : null;
+
+        /// <summary>The aggregate whose folder holds the use case's page, or null when none holds it.</summary>
+        /// <param name="useCase">The use case record.</param>
+        /// <returns>The holding aggregate, or null when none holds it.</returns>
+        public Record? AggregateOf(Record useCase) =>
+            AggregateByUseCaseId.TryGetValue(useCase.Id, out var aggregate) ? aggregate : null;
+
+        /// <summary>Whether the use case runs in the background: a reaction or job runs it.</summary>
+        /// <param name="useCase">The use case record.</param>
+        /// <returns>True when a reaction or job runs the use case.</returns>
+        public bool BackgroundOnly(Record useCase) => BackgroundUseCaseIds.Contains(useCase.Id);
+    }
+
+    /// <summary>
     ///     Confirms a browser test's claim: a scenario confirms when one of its
     ///     <c>gotos</c> matches the <c>address</c> of a screen that offers the
     ///     scenario's use case (a <c>[param]</c> or <c>{}</c> segment matches any
@@ -115,7 +411,19 @@ static class ProofConfirmation
     /// <param name="test">The browser test.</param>
     /// <param name="claim">The record the test claims to prove.</param>
     /// <returns>True when the browser test confirms the claim.</returns>
-    public static bool BrowserConfirm(ProjectModel model, CodeBrowserTest test, string claim)
+    public static bool BrowserConfirm(ProjectModel model, CodeBrowserTest test, string claim) =>
+        BrowserConfirm(model, ProofIndex.Build(model), test, claim);
+
+    /// <summary>
+    ///     Confirms a browser test's claim against the pre-indexed lookups; see
+    ///     <see cref="BrowserConfirm(ProjectModel, CodeBrowserTest, string)" /> for the rules.
+    /// </summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
+    /// <param name="test">The browser test.</param>
+    /// <param name="claim">The record the test claims to prove.</param>
+    /// <returns>True when the browser test confirms the claim.</returns>
+    private static bool BrowserConfirm(ProjectModel model, ProofIndex index, CodeBrowserTest test, string claim)
     {
         if (claim.StartsWith("litespec/", StringComparison.Ordinal))
         {
@@ -143,9 +451,9 @@ static class ProofConfirmation
                 && scenario.Type == RecordTypes.Scenario
                 && Identifiers.TrySplit(other, out _, out var home, out _)
                 && home is not null
-                && ModelBuilder.UseCaseOf(model, home) is { } useCase
+                && index.UseCaseOf(home) is { } useCase
                 && governed.Contains(useCase.Id, StringComparer.Ordinal)
-                && BrowserConfirm(model, test, other));
+                && BrowserConfirm(model, index, test, other));
         }
 
         if (claimed.Type != RecordTypes.Scenario)
@@ -154,16 +462,13 @@ static class ProofConfirmation
         }
 
         if (!Identifiers.TrySplit(claim, out _, out var scenarioHome, out _) || scenarioHome is null
-            || ModelBuilder.UseCaseOf(model, scenarioHome) is not { } scenarioUseCase)
+            || index.UseCaseOf(scenarioHome) is not { } scenarioUseCase)
         {
             return false;
         }
 
-        var reached = model.Records
-            .Where(record => record.Type == RecordTypes.Screen
-                && record.Field(RecordFields.Route) is { } address
-                && record.Ids(RecordFields.Offers).Contains(scenarioUseCase.Id, StringComparer.Ordinal))
-            .Any(screen => test.Gotos.Any(target =>
+        var reached = index.ScreensByOfferedUseCaseId.TryGetValue(scenarioUseCase.Id, out var screens)
+            && screens.Any(screen => test.Gotos.Any(target =>
                 Readers.FrontendFactsRules.AddressMatches(screen.Field(RecordFields.Route)!, target)));
 
         if (!reached)
@@ -195,21 +500,11 @@ static class ProofConfirmation
     }
 
     /// <summary>Whether the claim is indirect: a scenario of a background-only use case.</summary>
-    /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="claim">The record the test claims to prove.</param>
     /// <returns>True when the claim is indirect.</returns>
-    private static bool Indirect(ProjectModel model, string claim)
-    {
-        if (!model.ById.TryGetValue(claim, out var claimed) || claimed.Type != RecordTypes.Scenario)
-        {
-            return false;
-        }
-
-        return Identifiers.TrySplit(claim, out _, out var home, out _)
-            && home is not null
-            && ModelBuilder.UseCaseOf(model, home) is { } useCase
-            && UseCaseQueries.BackgroundOnly(model, useCase);
-    }
+    private static bool Indirect(ProofIndex index, string claim) =>
+        index.IndirectByScenarioId.TryGetValue(claim, out var indirect) && indirect;
 
     /// <summary>
     ///     Confirms a proves claim. A steps test proves through the public boundary: a
@@ -235,7 +530,19 @@ static class ProofConfirmation
     /// <param name="test">The scenario test.</param>
     /// <param name="claim">The record the test claims to prove.</param>
     /// <returns>True when the test confirms the claim.</returns>
-    public static bool Confirm(ProjectModel model, CodeScenarioTest test, string claim)
+    public static bool Confirm(ProjectModel model, CodeScenarioTest test, string claim) =>
+        Confirm(model, ProofIndex.Build(model), test, claim);
+
+    /// <summary>
+    ///     Confirms a proves claim against the pre-indexed lookups; see
+    ///     <see cref="Confirm(ProjectModel, CodeScenarioTest, string)" /> for the rules.
+    /// </summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="claim">The record the test claims to prove.</param>
+    /// <returns>True when the test confirms the claim.</returns>
+    private static bool Confirm(ProjectModel model, ProofIndex index, CodeScenarioTest test, string claim)
     {
         if (claim.StartsWith("litespec/", StringComparison.Ordinal))
         {
@@ -250,7 +557,7 @@ static class ProofConfirmation
 
         if (claimed.Type == RecordTypes.Rule)
         {
-            return ConfirmRule(model, test, claimed);
+            return ConfirmRule(model, index, test, claimed);
         }
 
         if (claimed.Type is RecordTypes.Requirement or RecordTypes.Decision or RecordTypes.ExternalSystem or RecordTypes.IntegrationEvent)
@@ -265,7 +572,7 @@ static class ProofConfirmation
 
         if (!Identifiers.TrySplit(claim, out _, out var home, out _)
             || home is null
-            || ModelBuilder.UseCaseOf(model, home) is not { } useCase)
+            || index.UseCaseOf(home) is not { } useCase)
         {
             return false;
         }
@@ -279,7 +586,7 @@ static class ProofConfirmation
         // Constructing the aggregate itself reaches inside every boundary except the
         // Domain unit boundary, where the aggregate act is the public boundary a pure
         // domain rule or refusal is proved through.
-        if (ConstructsAggregate(test, model) && (test.Steps.Count > 0 || !IsDomainBoundary(test)))
+        if (ConstructsAggregate(test, index) && (test.Steps.Count > 0 || !IsDomainBoundary(test)))
         {
             return false;
         }
@@ -288,11 +595,11 @@ static class ProofConfirmation
 
         if (test.Steps.Count > 0)
         {
-            if (UseCaseQueries.BackgroundOnly(model, useCase))
+            if (index.BackgroundOnly(useCase))
             {
                 // The trigger may arrive through an entry the model does not link to the reaction, such as a
                 // processor webhook, so any when step sets it off; the assertion is what ties the proof to it.
-                var setOff = Triggers(model, test, useCase) || test.Steps.Any(step => step.Phase == "when");
+                var setOff = Triggers(model, index, test, useCase) || test.Steps.Any(step => step.Phase == "when");
                 var asserted = refusal is null ? AssertsEffect(model, test) : Asserts(model, test, refusal) || AssertsEffect(model, test);
 
                 return setOff && asserted;
@@ -300,9 +607,9 @@ static class ProofConfirmation
 
             // The use case runs in a when step; or it runs in a given step and a later when step observes what it
             // changed; or a when step drives a use case whose fact or effect runs it. Each needs a then step.
-            var driven = test.Steps.Any(step => step.Phase == "when" && Reaches(model, step, home, useCase));
-            var observed = !driven && ObservedLater(model, test, home, useCase);
-            var downstream = !driven && !observed && Triggers(model, test, useCase) && AssertsEffect(model, test);
+            var driven = test.Steps.Any(step => step.Phase == "when" && Reaches(model, index, step, home, useCase));
+            var observed = !driven && ObservedLater(model, index, test, home, useCase);
+            var downstream = !driven && !observed && Triggers(model, index, test, useCase) && AssertsEffect(model, test);
 
             if (!driven && !observed && !downstream)
             {
@@ -319,14 +626,14 @@ static class ProofConfirmation
 
         // A Domain unit test proves a pure domain rule or refusal through the aggregate
         // act itself, with no steps, message, or endpoint in between.
-        if (IsDomainBoundary(test) && DomainProof(model, test, useCase, refusal))
+        if (IsDomainBoundary(test) && DomainProof(model, index, test, useCase, refusal))
         {
             return true;
         }
 
         // A background scenario proves one hop out: the test sets the trigger off through
         // a mediator or host boundary and asserts the observable effect.
-        if (UseCaseQueries.BackgroundOnly(model, useCase) && BackgroundProof(model, test, useCase))
+        if (index.BackgroundOnly(useCase) && BackgroundProof(index, test, useCase))
         {
             return true;
         }
@@ -335,9 +642,8 @@ static class ProofConfirmation
 
         // An integration test constructs the message it sends, or requests the use case's own endpoint.
         var sendsMessage = Builds(test, pascal + "Command") || Builds(test, pascal + "Query");
-        var requestsEndpoint = model.Code.Endpoints
-            .Where(endpoint => endpoint.UseCaseId == useCase.Id && endpoint.Route.Length > 0)
-            .Any(endpoint => test.Routes.Any(route => RouteMatches(endpoint.Route, route)));
+        var requestsEndpoint = index.EndpointsByUseCaseId.TryGetValue(useCase.Id, out var ownEndpoints)
+            && ownEndpoints.Any(endpoint => test.Routes.Any(route => RouteMatches(endpoint.Route, route)));
 
         if (!sendsMessage && !requestsEndpoint)
         {
@@ -371,10 +677,10 @@ static class ProofConfirmation
     ///     its steps, its message, or its endpoint.
     /// </summary>
     /// <param name="test">The scenario test.</param>
-    /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <returns>True when the test constructs a handler, an aggregate, or a repository directly.</returns>
-    private static bool ConstructsInside(CodeScenarioTest test, ProjectModel model) =>
-        ConstructsHandlerOrRepository(test) || ConstructsAggregate(test, model);
+    private static bool ConstructsInside(CodeScenarioTest test, ProofIndex index) =>
+        ConstructsHandlerOrRepository(test) || ConstructsAggregate(test, index);
 
     /// <summary>
     ///     Whether the test constructs a handler or a repository directly. No boundary
@@ -394,20 +700,16 @@ static class ProofConfirmation
     ///     aggregate's name does not count.
     /// </summary>
     /// <param name="test">The scenario test.</param>
-    /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <returns>True when the test constructs an aggregate root directly.</returns>
-    private static bool ConstructsAggregate(CodeScenarioTest test, ProjectModel model)
+    private static bool ConstructsAggregate(CodeScenarioTest test, ProofIndex index)
     {
         if (test.CreatedTypes.Count == 0)
         {
             return false;
         }
 
-        return model.Records.Any(record =>
-            record.Type == RecordTypes.Aggregate
-            && Identifiers.TrySplit(record.Id, out _, out _, out var aggregate)
-            && aggregate is not null
-            && test.CreatedTypes.Contains(Naming.Pascal(aggregate), StringComparer.Ordinal));
+        return test.CreatedTypes.Any(type => index.AggregatePascalNames.Contains(type));
     }
 
     /// <summary>
@@ -439,15 +741,16 @@ static class ProofConfirmation
     ///     an assertion, and the refusal code asserted when the scenario ends in a refusal.
     /// </summary>
     /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="test">The scenario test.</param>
     /// <param name="useCase">The use case the scenario belongs to.</param>
     /// <param name="refusal">The refusal result the scenario ends in, or null for a success.</param>
     /// <returns>True when the Domain unit test confirms the scenario.</returns>
-    private static bool DomainProof(ProjectModel model, CodeScenarioTest test, Record useCase, Record? refusal)
+    private static bool DomainProof(ProjectModel model, ProofIndex index, CodeScenarioTest test, Record useCase, Record? refusal)
     {
         if (test.Steps.Count > 0
             || !test.HasAssertion
-            || !InvokesAggregate(model, test, UseCaseQueries.AggregateOf(model, useCase)))
+            || !InvokesAggregate(index, test, index.AggregateOf(useCase)))
         {
             return false;
         }
@@ -460,29 +763,23 @@ static class ProofConfirmation
     ///     type, or construction of the aggregate itself. With no aggregate named, any
     ///     aggregate of the model counts.
     /// </summary>
-    /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="test">The scenario test.</param>
     /// <param name="aggregate">The aggregate whose act the test must invoke, or null for any aggregate.</param>
     /// <returns>True when the test calls onto or constructs the aggregate.</returns>
-    private static bool InvokesAggregate(ProjectModel model, CodeScenarioTest test, Record? aggregate)
+    private static bool InvokesAggregate(ProofIndex index, CodeScenarioTest test, Record? aggregate)
     {
-        var candidates = new List<string>();
+        IEnumerable<string> candidates;
 
         if (aggregate is not null
             && Identifiers.TrySplit(aggregate.Id, out _, out _, out var leaf)
             && leaf is not null)
         {
-            candidates.Add(Naming.Pascal(leaf));
+            candidates = [Naming.Pascal(leaf)];
         }
         else
         {
-            foreach (var record in model.Records.Where(record => record.Type == RecordTypes.Aggregate))
-            {
-                if (Identifiers.TrySplit(record.Id, out _, out _, out var name) && name is not null)
-                {
-                    candidates.Add(Naming.Pascal(name));
-                }
-            }
+            candidates = index.AggregatePascalNames;
         }
 
         return candidates.Any(pascal =>
@@ -495,12 +792,12 @@ static class ProofConfirmation
     ///     sets the trigger off and asserts the observable effect, which is the assertion
     ///     the steps path reads from its then step.
     /// </summary>
-    /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="test">The scenario test.</param>
     /// <param name="useCase">The background use case the scenario belongs to.</param>
     /// <returns>True when the test sets the background use case off and asserts its effect.</returns>
-    private static bool BackgroundProof(ProjectModel model, CodeScenarioTest test, Record useCase) =>
-        test.HasAssertion && SetsOffBackground(model, test, useCase);
+    private static bool BackgroundProof(ProofIndex index, CodeScenarioTest test, Record useCase) =>
+        test.HasAssertion && SetsOffBackground(index, test, useCase);
 
     /// <summary>
     ///     Whether the test sets a background use case off one hop upstream: it dispatches
@@ -508,13 +805,13 @@ static class ProofConfirmation
     ///     whose event or effect runs the use case, or executes the job that runs it
     ///     through its host.
     /// </summary>
-    /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="test">The scenario test.</param>
     /// <param name="useCase">The background use case the scenario belongs to.</param>
     /// <returns>True when the test sets the background use case off.</returns>
-    private static bool SetsOffBackground(ProjectModel model, CodeScenarioTest test, Record useCase)
+    private static bool SetsOffBackground(ProofIndex index, CodeScenarioTest test, Record useCase)
     {
-        var triggerNames = TriggerEvents(model, useCase)
+        var triggerNames = TriggerEvents(index, useCase)
             .Select(id => Identifiers.TrySplit(id, out _, out _, out var leaf) && leaf is not null ? Naming.Pascal(leaf) : null)
             .OfType<string>()
             .ToList();
@@ -531,7 +828,7 @@ static class ProofConfirmation
 
         // The test sends a producer message one hop upstream, whose event or effect runs
         // the use case, as an integration test sends the message it proves through.
-        foreach (var producer in ProducersOf(model, useCase))
+        foreach (var producer in ProducersOf(index, useCase))
         {
             if (Identifiers.TrySplit(producer.Id, out _, out _, out var name)
                 && name is not null
@@ -542,8 +839,7 @@ static class ProofConfirmation
         }
 
         // The test executes the job that runs the use case through its host.
-        foreach (var job in model.Records.Where(record => record.Type == RecordTypes.Job
-                     && record.EdgeIds(RecordFields.Runs).Contains(useCase.Id, StringComparer.Ordinal)))
+        foreach (var job in index.JobsByRunsUseCaseId.GetValueOrDefault(useCase.Id) ?? [])
         {
             if (Identifiers.TrySplit(job.Id, out _, out _, out var name)
                 && name is not null
@@ -557,20 +853,11 @@ static class ProofConfirmation
     }
 
     /// <summary>The producer use cases that set a background use case off one hop upstream.</summary>
-    /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="useCase">The background use case the producers run.</param>
     /// <returns>The use cases that raise a trigger event of a running reaction or run the use case themselves.</returns>
-    private static List<Record> ProducersOf(ProjectModel model, Record useCase)
-    {
-        var trigger = TriggerEvents(model, useCase);
-
-        return model.Records
-            .Where(record => record.Type == RecordTypes.UseCase
-                && record.Id != useCase.Id
-                && (record.Ids(RecordFields.Raises).Any(trigger.Contains)
-                    || record.EdgeIds(RecordFields.Runs).Contains(useCase.Id, StringComparer.Ordinal)))
-            .ToList();
-    }
+    private static List<Record> ProducersOf(ProofIndex index, Record useCase) =>
+        index.ProducersByUseCaseId.GetValueOrDefault(useCase.Id) ?? [];
 
     /// <summary>Whether the test names a type or calls onto it anywhere it was read.</summary>
     /// <param name="test">The scenario test.</param>
@@ -709,10 +996,11 @@ static class ProofConfirmation
     ///     rule only when it also proves a scenario of a use case the rule governs.
     /// </summary>
     /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="test">The scenario test.</param>
     /// <param name="rule">The rule record.</param>
     /// <returns>True when the test confirms the rule claim.</returns>
-    private static bool ConfirmRule(ProjectModel model, CodeScenarioTest test, Record rule)
+    private static bool ConfirmRule(ProjectModel model, ProofIndex index, CodeScenarioTest test, Record rule)
     {
         var governed = rule.Ids(RecordFields.Governs);
 
@@ -727,8 +1015,8 @@ static class ProofConfirmation
                 || claimed.Type != RecordTypes.Scenario
                 || !Identifiers.TrySplit(claim, out _, out var home, out _)
                 || home is null
-                || ModelBuilder.UseCaseOf(model, home) is not { } useCase
-                || !Confirm(model, test, claim))
+                || index.UseCaseOf(home) is not { } useCase
+                || !Confirm(model, index, test, claim))
             {
                 continue;
             }
@@ -738,14 +1026,14 @@ static class ProofConfirmation
                 return true;
             }
 
-            if (UseCaseQueries.AggregateOf(model, useCase) is { } holder
+            if (index.AggregateOf(useCase) is { } holder
                 && governed.Contains(holder.Id, StringComparer.Ordinal))
             {
                 return true;
             }
         }
 
-        return ConfirmRuleFact(model, test, rule);
+        return ConfirmRuleFact(model, index, test, rule);
     }
 
     /// <summary>
@@ -754,10 +1042,11 @@ static class ProofConfirmation
     ///     case or calls onto the governed aggregate, and asserts afterwards.
     /// </summary>
     /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="test">The scenario test.</param>
     /// <param name="rule">The rule record.</param>
     /// <returns>True when an integration fact confirms the rule claim.</returns>
-    private static bool ConfirmRuleFact(ProjectModel model, CodeScenarioTest test, Record rule)
+    private static bool ConfirmRuleFact(ProjectModel model, ProofIndex index, CodeScenarioTest test, Record rule)
     {
         if (test.Steps.Count > 0
             || !test.HasAssertion
@@ -768,12 +1057,12 @@ static class ProofConfirmation
 
         // A Domain unit fact proves a pure domain rule through the governed aggregate's
         // act, with no host service resolved.
-        if (IsDomainBoundary(test) && ConfirmDomainRuleFact(model, test, rule))
+        if (IsDomainBoundary(test) && ConfirmDomainRuleFact(model, index, test, rule))
         {
             return true;
         }
 
-        if (test.ResolvedServices.Count == 0 || ConstructsInside(test, model))
+        if (test.ResolvedServices.Count == 0 || ConstructsInside(test, index))
         {
             return false;
         }
@@ -814,10 +1103,11 @@ static class ProofConfirmation
     ///     already refused the test before this path.
     /// </summary>
     /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="test">The scenario test.</param>
     /// <param name="rule">The rule record.</param>
     /// <returns>True when a Domain unit fact confirms the rule claim.</returns>
-    private static bool ConfirmDomainRuleFact(ProjectModel model, CodeScenarioTest test, Record rule)
+    private static bool ConfirmDomainRuleFact(ProjectModel model, ProofIndex index, CodeScenarioTest test, Record rule)
     {
         if (RefusalCode.Of(rule) is { } code && !AssertsCode(model, test, code))
         {
@@ -831,17 +1121,17 @@ static class ProofConfirmation
                 continue;
             }
 
-            if (target.Type == RecordTypes.Aggregate && InvokesAggregate(model, test, target))
+            if (target.Type == RecordTypes.Aggregate && InvokesAggregate(index, test, target))
             {
                 return true;
             }
 
-            if (target.Type == RecordTypes.UseCase && InvokesAggregate(model, test, UseCaseQueries.AggregateOf(model, target)))
+            if (target.Type == RecordTypes.UseCase && InvokesAggregate(index, test, index.AggregateOf(target)))
             {
                 return true;
             }
 
-            if (target.Type == RecordTypes.Module && InvokesAggregate(model, test, null))
+            if (target.Type == RecordTypes.Module && InvokesAggregate(index, test, null))
             {
                 return true;
             }
@@ -920,11 +1210,12 @@ static class ProofConfirmation
     ///     argument up in its class's probe table and requests the route found there.
     /// </summary>
     /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="step">The scenario step.</param>
     /// <param name="home">The use case's home name.</param>
     /// <param name="useCase">The use case record.</param>
     /// <returns>True when the step reaches the use case.</returns>
-    private static bool Reaches(ProjectModel model, ScenarioStep step, string home, Record useCase)
+    private static bool Reaches(ProjectModel model, ProofIndex index, ScenarioStep step, string home, Record useCase)
     {
         var pascal = Naming.Pascal(home);
         var stepsClass = StepsClassOf(step);
@@ -952,9 +1243,8 @@ static class ProofConfirmation
         }
 
         return routes.Count > 0
-            && model.Code.Endpoints
-                .Where(endpoint => endpoint.UseCaseId == useCase.Id && endpoint.Route.Length > 0)
-                .Any(endpoint => routes.Any(route => RouteMatches(endpoint.Route, route)));
+            && index.EndpointsByUseCaseId.TryGetValue(useCase.Id, out var endpoints)
+            && endpoints.Any(endpoint => routes.Any(route => RouteMatches(endpoint.Route, route)));
     }
 
     /// <summary>
@@ -971,23 +1261,24 @@ static class ProofConfirmation
     ///     it changed: a listing window is changed in a given, and a refused order shows the window holds.
     /// </summary>
     /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="test">The scenario test.</param>
     /// <param name="home">The use case's home name.</param>
     /// <param name="useCase">The use case record.</param>
     /// <returns>True when a later step observes what a given step changed.</returns>
-    private static bool ObservedLater(ProjectModel model, CodeScenarioTest test, string home, Record useCase)
+    private static bool ObservedLater(ProjectModel model, ProofIndex index, CodeScenarioTest test, string home, Record useCase)
     {
         var cause = -1;
 
-        for (var index = 0; index < test.Steps.Count; index++)
+        for (var position = 0; position < test.Steps.Count; position++)
         {
-            var step = test.Steps[index];
+            var step = test.Steps[position];
 
             if (cause < 0)
             {
-                if (step.Phase == "given" && Reaches(model, step, home, useCase))
+                if (step.Phase == "given" && Reaches(model, index, step, home, useCase))
                 {
-                    cause = index;
+                    cause = position;
                 }
 
                 continue;
@@ -995,7 +1286,7 @@ static class ProofConfirmation
 
             if (step.Phase == "when")
             {
-                return test.Steps.Skip(index + 1).Any(later => later.Phase == "then");
+                return test.Steps.Skip(position + 1).Any(later => later.Phase == "then");
             }
         }
 
@@ -1003,32 +1294,11 @@ static class ProofConfirmation
     }
 
     /// <summary>The events that set a background use case off: the triggeredBy of each reaction running it.</summary>
-    /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="useCase">The use case record.</param>
     /// <returns>The events that set a background use case off.</returns>
-    private static HashSet<string> TriggerEvents(ProjectModel model, Record useCase)
-    {
-        var trigger = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var reaction in model.Records.Where(record => record.Type == RecordTypes.Reaction))
-        {
-            if (!reaction.EdgeIds(RecordFields.Runs).Contains(useCase.Id, StringComparer.Ordinal))
-            {
-                continue;
-            }
-
-            foreach (var id in reaction.Ids(RecordFields.TriggeredBy))
-            {
-                if (model.ById.TryGetValue(id, out var target)
-                    && target.Type is RecordTypes.DomainEvent or RecordTypes.IntegrationEvent)
-                {
-                    trigger.Add(id);
-                }
-            }
-        }
-
-        return trigger;
-    }
+    private static HashSet<string> TriggerEvents(ProofIndex index, Record useCase) =>
+        index.TriggerEventsByUseCaseId.GetValueOrDefault(useCase.Id) ?? new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>
     ///     Whether a when step sets the use case off from upstream: it drives a declared producer, a use case
@@ -1036,23 +1306,23 @@ static class ProofConfirmation
     ///     is a step of a declared job trigger.
     /// </summary>
     /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="test">The scenario test.</param>
     /// <param name="useCase">The use case record.</param>
     /// <returns>True when a when step sets the use case off from upstream.</returns>
-    private static bool Triggers(ProjectModel model, CodeScenarioTest test, Record useCase)
+    private static bool Triggers(ProjectModel model, ProofIndex index, CodeScenarioTest test, Record useCase)
     {
-        foreach (var producer in ProducersOf(model, useCase))
+        foreach (var producer in ProducersOf(index, useCase))
         {
             if (Identifiers.TrySplit(producer.Id, out _, out _, out var name)
                 && name is not null
-                && test.Steps.Any(step => step.Phase == "when" && Reaches(model, step, name, producer)))
+                && test.Steps.Any(step => step.Phase == "when" && Reaches(model, index, step, name, producer)))
             {
                 return true;
             }
         }
 
-        var jobs = model.Records.Any(record => record.Type == RecordTypes.Job
-            && record.EdgeIds(RecordFields.Runs).Contains(useCase.Id, StringComparer.Ordinal));
+        var jobs = index.JobsByRunsUseCaseId.TryGetValue(useCase.Id, out var runningJobs) && runningJobs.Count > 0;
 
         return jobs && test.Steps.Any(step =>
             step.Phase == "when"

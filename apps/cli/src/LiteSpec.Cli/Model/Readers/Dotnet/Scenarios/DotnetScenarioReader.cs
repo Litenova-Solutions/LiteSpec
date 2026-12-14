@@ -2,6 +2,7 @@ using System.Globalization;
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 using LiteSpec.Cli.Model.Tests;
 using LiteSpec.Model;
 using LiteSpec.Model.Roslyn;
@@ -52,7 +53,7 @@ sealed class DotnetScenarioReader : IScenarioReader
             () => (Scenarios: new List<CodeScenarioTest>(), Comments: new List<CodeComment>(), Elements: new List<MarkedElement>(), Strays: new List<StrayMark>(), Problems: new List<Finding>()),
             (file, _, local) =>
             {
-                ReadFile(file, local.Scenarios, local.Comments, local.Elements, local.Strays, local.Problems, stepCalls, probes, stepFacts);
+                ReadFile(config, file, local.Scenarios, local.Comments, local.Elements, local.Strays, local.Problems, stepCalls, probes, stepFacts);
 
                 return local;
             },
@@ -110,6 +111,7 @@ sealed class DotnetScenarioReader : IScenarioReader
     ///     Reads one test source file into the shared collections, reporting one problem when the file cannot
     ///     be read or parsed.
     /// </summary>
+    /// <param name="config">The consumer configuration whose parsed-tree cache this read shares.</param>
     /// <param name="file">The source file path to read.</param>
     /// <param name="scenarios">The scenarios collected so far, added to in place.</param>
     /// <param name="comments">The code comments collected so far, added to in place.</param>
@@ -120,6 +122,7 @@ sealed class DotnetScenarioReader : IScenarioReader
     /// <param name="probes">The probe tables by steps class, shared across files.</param>
     /// <param name="stepFacts">The step facts by steps class, shared across files.</param>
     private static void ReadFile(
+        ConsumerConfig config,
         string file,
         List<CodeScenarioTest> scenarios,
         List<CodeComment> comments,
@@ -132,24 +135,33 @@ sealed class DotnetScenarioReader : IScenarioReader
     {
         SyntaxTree tree;
 
-        try
+        if (SyntaxTreeCache.TryGetCached(config, file, out var cached) && cached is not null)
         {
-            tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file), new CSharpParseOptions(LanguageVersion.Preview), file);
+            tree = cached;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        else
         {
-            problems.Add(new Finding(
-                "reader-missing",
-                $"Test source file '{file}' could not be read: {exception.Message}",
-                file,
-                1,
-                null)
+            try
             {
-                Reader = Finding.RoslynReader,
-                ReaderIsQualified = true,
-            });
+                tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file), new CSharpParseOptions(LanguageVersion.Preview), file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                problems.Add(new Finding(
+                    "reader-missing",
+                    $"Test source file '{file}' could not be read: {exception.Message}",
+                    file,
+                    1,
+                    null)
+                {
+                    Reader = Finding.RoslynReader,
+                    ReaderIsQualified = true,
+                });
 
-            return;
+                return;
+            }
+
+            SyntaxTreeCache.Record(config, file, tree);
         }
 
         var parseError = tree.GetDiagnostics()

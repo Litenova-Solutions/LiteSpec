@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Model;
@@ -202,7 +203,7 @@ internal static class VerifyCommand
         return findings.Count > 0 ? 1 : 0;
     }
 
-    /// <summary>Runs every probe with an isolated session per probe, and runs any configured cleanup hook afterward.</summary>
+    /// <summary>Runs every probe with an isolated session per probe, and runs any configured cleanup hook afterward. Read-only probes run in parallel batches on cached sign-ins; mutating probes run one at a time on fresh sign-ins.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="probes">The probes in run order.</param>
     /// <param name="baseUrl">The API host address.</param>
@@ -210,16 +211,17 @@ internal static class VerifyCommand
     private static List<Finding> RunProbes(ConsumerConfig config, IReadOnlyList<ProbeCase> probes, string baseUrl)
     {
         var findings = new List<Finding>();
-        var unreachable = new HashSet<string>(StringComparer.Ordinal);
 
         try
         {
             // The values command runs once for the whole run. Read it before the
             // first probe so its failure is one finding that names
             // verify.valuesFrom, not one sign-in failure repeated per probe.
+            IReadOnlyDictionary<string, string> values;
+
             try
             {
-                _ = VerifyValues.Of(config, baseUrl);
+                values = VerifyValues.Of(config, baseUrl);
             }
             catch (ProbeUnreachableException exception)
             {
@@ -232,80 +234,49 @@ internal static class VerifyCommand
                 return findings;
             }
 
-            foreach (var probe in probes)
+            // Consecutive read-only and stateless-refusal probes run in parallel on sessions seeded from the
+            // one cached sign-in per cast person. Each mutating probe runs alone, in declared order, on a fresh
+            // sign-in, and the batch barrier keeps a read behind the write it reads back. Findings land in
+            // per-probe slots and reassemble in exact probe order.
+            var slots = new List<Finding>[probes.Count];
+
+            for (var slotIndex = 0; slotIndex < slots.Length; slotIndex++)
             {
-                var key = probe.As ?? string.Empty;
+                slots[slotIndex] = [];
+            }
 
-                if (unreachable.Contains(key))
+            var cache = new ProbeSignInCache();
+            var failedPersons = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+            var index = 0;
+
+            while (index < probes.Count)
+            {
+                if (!ProbeSession.IsReadOnlyOrStatelessRefusal(probes[index]))
                 {
+                    slots[index] = RunSingleProbe(config, probes[index], baseUrl, values, cache, failedPersons, parallelizable: false);
+                    index++;
                     continue;
                 }
 
-                // A sign-in failure reports every probe of that person once, so a
-                // probe whose session already failed stays silent here.
-                if (findings.Any(finding => string.Equals(finding.Subject, probe.ScenarioId, StringComparison.Ordinal)))
+                var batchEnd = index + 1;
+
+                while (batchEnd < probes.Count && ProbeSession.IsReadOnlyOrStatelessRefusal(probes[batchEnd]))
                 {
-                    continue;
+                    batchEnd++;
                 }
 
-                ProbeSession session;
+                var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 4, 16) };
+                Parallel.For(
+                    index,
+                    batchEnd,
+                    options,
+                    slot => slots[slot] = RunSingleProbe(config, probes[slot], baseUrl, values, cache, failedPersons, parallelizable: true));
+                index = batchEnd;
+            }
 
-                try
-                {
-                    session = ProbeSession.SignIn(
-                        probe.As,
-                        baseUrl,
-                        config.Verify.SignIn,
-                        VerifyValues.Of(config, baseUrl),
-                        config.Verify.Headers);
-                }
-                catch (ProbeUnreachableException exception)
-                {
-                    unreachable.Add(key);
-
-                    foreach (var affected in probes.Where(candidate => (candidate.As ?? string.Empty) == key))
-                    {
-                        findings.Add(new Finding(
-                            "probe-unreachable",
-                            $"Probe '{affected.ScenarioId}' could not sign '{probe.As ?? "anonymous"}' in: {ShortReason(exception.Message)}",
-                            affected.File,
-                            affected.Line,
-                            affected.ScenarioId));
-                    }
-
-                    continue;
-                }
-
-                using (session)
-                {
-                    var shortName = probe.As is { Length: > 0 } person
-                        ? (person.StartsWith("person/", StringComparison.Ordinal) ? person["person/".Length..] : person)
-                        : null;
-                    var request = ResolvedProbeRequest.From(probe, VerifyValues.Of(config, baseUrl), shortName);
-
-                    int status;
-                    string body;
-
-                    try
-                    {
-                        (status, body) = session.Send(request);
-                    }
-                    catch (ProbeUnreachableException exception)
-                    {
-                        findings.Add(new Finding(
-                            "probe-unreachable",
-                            $"Probe '{probe.ScenarioId}' could not reach the host: {ShortReason(exception.Message)}",
-                            probe.File,
-                            probe.Line,
-                            probe.ScenarioId));
-                        continue;
-                    }
-
-                    foreach (var failure in ProbeEvaluation.Evaluate(probe, status, body))
-                    {
-                        findings.Add(new Finding("probe-failed", failure, probe.File, probe.Line, probe.ScenarioId));
-                    }
-                }
+            foreach (var slot in slots)
+            {
+                findings.AddRange(slot);
             }
         }
         finally
@@ -335,6 +306,95 @@ internal static class VerifyCommand
 
         return findings;
     }
+
+    /// <summary>Runs one probe on its own session and returns its findings.</summary>
+    /// <param name="config">The consumer configuration holding the verify block.</param>
+    /// <param name="probe">The probe to run.</param>
+    /// <param name="baseUrl">The API host address.</param>
+    /// <param name="values">The fixed values a path or body names as {name}.</param>
+    /// <param name="cache">The sign-in snapshots shared by the parallelizable probes of this run.</param>
+    /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
+    /// <param name="parallelizable">True when the probe reuses a cached sign-in; false when it signs in fresh.</param>
+    /// <returns>The findings of this probe, in evaluation order.</returns>
+    private static List<Finding> RunSingleProbe(
+        ConsumerConfig config,
+        ProbeCase probe,
+        string baseUrl,
+        IReadOnlyDictionary<string, string> values,
+        ProbeSignInCache cache,
+        ConcurrentDictionary<string, string> failedPersons,
+        bool parallelizable)
+    {
+        var findings = new List<Finding>();
+        var key = probe.As ?? string.Empty;
+
+        // A sign-in failure reports every probe of that person once, so a probe
+        // whose person already failed signs in no more and repeats the failure.
+        if (failedPersons.TryGetValue(key, out var stored))
+        {
+            findings.Add(SignInFinding(probe, stored));
+            return findings;
+        }
+
+        ProbeSession session;
+
+        try
+        {
+            session = parallelizable
+                ? cache.SignInCached(probe.As, baseUrl, config.Verify.SignIn, values, config.Verify.Headers)
+                : ProbeSession.SignIn(probe.As, baseUrl, config.Verify.SignIn, values, config.Verify.Headers);
+        }
+        catch (ProbeUnreachableException exception)
+        {
+            failedPersons.TryAdd(key, exception.Message);
+            findings.Add(SignInFinding(probe, exception.Message));
+            return findings;
+        }
+
+        using (session)
+        {
+            var shortName = probe.As is { Length: > 0 } person
+                ? (person.StartsWith("person/", StringComparison.Ordinal) ? person["person/".Length..] : person)
+                : null;
+            var request = ResolvedProbeRequest.From(probe, values, shortName);
+
+            int status;
+            string body;
+
+            try
+            {
+                (status, body) = session.Send(request);
+            }
+            catch (ProbeUnreachableException exception)
+            {
+                findings.Add(new Finding(
+                    "probe-unreachable",
+                    $"Probe '{probe.ScenarioId}' could not reach the host: {ShortReason(exception.Message)}",
+                    probe.File,
+                    probe.Line,
+                    probe.ScenarioId));
+                return findings;
+            }
+
+            foreach (var failure in ProbeEvaluation.Evaluate(probe, status, body))
+            {
+                findings.Add(new Finding("probe-failed", failure, probe.File, probe.Line, probe.ScenarioId));
+            }
+        }
+
+        return findings;
+    }
+
+    /// <summary>The finding one probe carries when its cast person could not sign in.</summary>
+    /// <param name="probe">The probe whose sign-in failed.</param>
+    /// <param name="message">The sign-in failure message.</param>
+    /// <returns>The probe-unreachable finding.</returns>
+    private static Finding SignInFinding(ProbeCase probe, string message) => new(
+        "probe-unreachable",
+        $"Probe '{probe.ScenarioId}' could not sign '{probe.As ?? "anonymous"}' in: {ShortReason(message)}",
+        probe.File,
+        probe.Line,
+        probe.ScenarioId);
 
     /// <summary>Marks every probe of the written report unreachable, for the one shared values failure that carries no probe subject.</summary>
     /// <param name="reportPath">The report file the probe run wrote.</param>

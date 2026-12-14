@@ -68,9 +68,6 @@ static class AuditBrowser
             storage = AuditStorage.Read(options.StorageState);
         }
 
-        using var browser = await AuditBrowserProcess.StartAsync(browserPath, CancellationToken.None).ConfigureAwait(false);
-        using var cdp = await AuditCdp.ConnectAsync(browser.WebSocketUrl, CancellationToken.None).ConfigureAwait(false);
-
         var raw = new List<AuditRawFinding>();
         var shots = new List<string>();
         var notes = new ConcurrentBag<string>();
@@ -84,58 +81,136 @@ static class AuditBrowser
             ? [.. declaredStates.Select(state => (string?)state)]
             : [null];
 
-        foreach (var stateTag in statesToRun)
+        var jobCountPerState = routes.Count * options.Widths.Count * options.Schemes.Count;
+        var maxConcurrency = AuditOptions.ResolveConcurrency(options.Concurrency, jobCountPerState);
+        var browserCount = AuditOptions.BrowserCount(maxConcurrency);
+        var pool = await LaunchBrowserPoolAsync(browserPath, browserCount).ConfigureAwait(false);
+
+        try
         {
-            var effectiveStorage = StorageForState(storage, stateTag);
-            var isAnonymous = string.Equals(stateTag, "anonymous", StringComparison.Ordinal)
-                || (stateTag is null && effectiveStorage is null);
-
-            var jobs = new List<(AuditRoute Route, int Width, string Scheme)>();
-
-            foreach (var route in routes)
+            foreach (var stateTag in statesToRun)
             {
-                foreach (var width in options.Widths)
+                var effectiveStorage = StorageForState(storage, stateTag);
+                var isAnonymous = string.Equals(stateTag, "anonymous", StringComparison.Ordinal)
+                    || (stateTag is null && effectiveStorage is null);
+
+                var jobs = new List<(AuditRoute Route, int Width, string Scheme)>();
+
+                foreach (var route in routes)
                 {
-                    foreach (var scheme in options.Schemes)
+                    foreach (var width in options.Widths)
                     {
-                        jobs.Add((route, width, scheme));
+                        foreach (var scheme in options.Schemes)
+                        {
+                            jobs.Add((route, width, scheme));
+                        }
                     }
                 }
-            }
 
-            // Pages audit in parallel on separate targets behind one bounded gate; Task.WhenAll
-            // keeps the findings and screenshots in job order whatever order the pages finish in.
-            var limit = AuditOptions.ResolveConcurrency(options.Concurrency, jobs.Count);
-            using var gate = new SemaphoreSlim(limit, limit);
-            var pageTasks = jobs.Select(async job =>
-            {
-                await gate.WaitAsync().ConfigureAwait(false);
-
-                try
+                // Pages audit in parallel on separate targets behind one bounded gate, sharded
+                // round-robin across the browser pool: job i runs on pool[i % pool.Count], so the
+                // first pages spread across every browser before any browser takes a second page.
+                // Each pool connection multiplexes concurrent target sessions (AuditCdp serializes
+                // sends behind one gate and matches answers by id), so a browser safely carries
+                // several pages at once while the gate caps the total at the run limit. Task.WhenAll
+                // keeps the findings and screenshots in job order whatever order the pages finish in.
+                var limit = AuditOptions.ResolveConcurrency(options.Concurrency, jobs.Count);
+                using var gate = new SemaphoreSlim(limit, limit);
+                var pageTasks = jobs.Select(async (job, jobIndex) =>
                 {
-                    return await AuditPageAsync(
-                        cdp, options, effectiveStorage, job.Route, job.Width, job.Scheme, stateTag, isAnonymous, script, outDir, axeScript, notes).ConfigureAwait(false);
-                }
-                finally
+                    var cdp = pool[jobIndex % pool.Count].Cdp;
+                    await gate.WaitAsync().ConfigureAwait(false);
+
+                    try
+                    {
+                        return await AuditPageAsync(
+                            cdp, options, effectiveStorage, job.Route, job.Width, job.Scheme, stateTag, isAnonymous, script, outDir, axeScript, notes).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        gate.Release();
+                    }
+                });
+
+                var pageResults = await Task.WhenAll(pageTasks).ConfigureAwait(false);
+
+                foreach (var pageFindings in pageResults)
                 {
-                    gate.Release();
+                    raw.AddRange(pageFindings);
                 }
-            });
 
-            var pageResults = await Task.WhenAll(pageTasks).ConfigureAwait(false);
-
-            foreach (var pageFindings in pageResults)
-            {
-                raw.AddRange(pageFindings);
+                foreach (var job in jobs)
+                {
+                    shots.Add(AuditReport.FileName(job.Route.Path, job.Scheme, job.Width, stateTag));
+                }
             }
 
-            foreach (var job in jobs)
-            {
-                shots.Add(AuditReport.FileName(job.Route.Path, job.Scheme, job.Width, stateTag));
-            }
+            return new Run(raw, shots, [.. notes.Distinct(StringComparer.Ordinal)]);
         }
+        finally
+        {
+            DisposeBrowserPool(pool);
+        }
+    }
 
-        return new Run(raw, shots, [.. notes.Distinct(StringComparer.Ordinal)]);
+    /// <summary>Launches the browser pool: one headless browser and protocol connection per pool slot, started together.</summary>
+    /// <param name="browserPath">The browser executable path.</param>
+    /// <param name="browserCount">How many browsers the pool holds.</param>
+    /// <returns>The launched browsers and their connections, in launch order.</returns>
+    internal static async Task<List<(AuditBrowserProcess Browser, AuditCdp Cdp)>> LaunchBrowserPoolAsync(string browserPath, int browserCount)
+    {
+        var launches = Enumerable.Range(0, browserCount)
+            .Select(_ => LaunchBrowserAsync(browserPath))
+            .ToList();
+
+        try
+        {
+            return [.. await Task.WhenAll(launches).ConfigureAwait(false)];
+        }
+        catch
+        {
+            foreach (var launch in launches)
+            {
+                if (launch.IsCompletedSuccessfully)
+                {
+                    var (browser, cdp) = launch.Result;
+                    cdp.Dispose();
+                    browser.Dispose();
+                }
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Launches one headless browser and connects to it, disposing the browser when the connection fails.</summary>
+    /// <param name="browserPath">The browser executable path.</param>
+    /// <returns>The launched browser and its connection.</returns>
+    internal static async Task<(AuditBrowserProcess Browser, AuditCdp Cdp)> LaunchBrowserAsync(string browserPath)
+    {
+        var browser = await AuditBrowserProcess.StartAsync(browserPath, CancellationToken.None).ConfigureAwait(false);
+
+        try
+        {
+            var cdp = await AuditCdp.ConnectAsync(browser.WebSocketUrl, CancellationToken.None).ConfigureAwait(false);
+            return (browser, cdp);
+        }
+        catch
+        {
+            browser.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Disposes every connection and browser in the pool, last launched first.</summary>
+    /// <param name="pool">The launched browsers and their connections.</param>
+    internal static void DisposeBrowserPool(IReadOnlyList<(AuditBrowserProcess Browser, AuditCdp Cdp)> pool)
+    {
+        for (var index = pool.Count - 1; index >= 0; index--)
+        {
+            pool[index].Cdp.Dispose();
+            pool[index].Browser.Dispose();
+        }
     }
 
     /// <summary>Filters storage state for one session state pass: anonymous drops all state, no-workspace drops workspace selection cookies and keys.</summary>
@@ -1238,8 +1313,9 @@ static class AuditBrowser
 
     /// <summary>
     /// Waits until the page stops changing: a client-rendered page fetches its data after the
-    /// load event, so the audit reads it only once no element is busy and the document has gone
-    /// unchanged for a moment, capped by the settle timeout.
+    /// load event, so the audit reads it only once the document is complete, its fonts have
+    /// settled, no element is busy, two animation frames have passed, and the document has
+    /// gone unchanged for a short quiet window, capped by the settle timeout.
     /// </summary>
     /// <param name="cdp">The connected protocol client.</param>
     /// <param name="sessionId">The target session.</param>
@@ -1248,19 +1324,33 @@ static class AuditBrowser
     {
         const string Quiet = """
             new Promise((resolve) => {
-              const quietFor = 700;
+              const quietFor = 250;
               const cap = 10000;
+              const fontsCap = 1000;
               const started = Date.now();
               let last = Date.now();
-              const observer = new MutationObserver(() => { last = Date.now(); });
+              let frames = 0;
+              let fontsReady = false;
+              if (document.fonts && document.fonts.ready) {
+                Promise.resolve(document.fonts.ready).then(() => { fontsReady = true; }, () => { fontsReady = true; });
+              } else {
+                fontsReady = true;
+              }
+              const observer = new MutationObserver(() => { last = Date.now(); frames = 0; });
               observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+              let rafId = 0;
+              const frame = () => { frames++; rafId = requestAnimationFrame(frame); };
+              rafId = requestAnimationFrame(frame);
               const tick = () => {
-                const busy = document.querySelector('[aria-busy="true"]') !== null;
-                if ((!busy && Date.now() - last >= quietFor) || Date.now() - started >= cap) {
+                const busy = document.querySelectorAll('[aria-busy="true"]').length;
+                const fontsSettled = fontsReady || Date.now() - started >= fontsCap;
+                const quiet = document.readyState === 'complete' && fontsSettled && busy === 0 && frames >= 2 && Date.now() - last >= quietFor;
+                if (quiet || Date.now() - started >= cap) {
                   observer.disconnect();
+                  cancelAnimationFrame(rafId);
                   resolve(true);
                 } else {
-                  setTimeout(tick, 100);
+                  setTimeout(tick, 50);
                 }
               };
               tick();

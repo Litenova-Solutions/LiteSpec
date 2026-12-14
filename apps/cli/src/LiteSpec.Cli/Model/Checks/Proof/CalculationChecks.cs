@@ -14,17 +14,29 @@ internal static class CalculationChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
-        var useCasesByAggregate = model.Records
-            .Where(record => record.Type == RecordTypes.UseCase)
+        var useCasesByAggregate = model.RecordsOfType(RecordTypes.UseCase)
             .Select(record => (Record: record, Aggregate: ModelBuilder.AggregateOf(model, record)))
             .Where(entry => entry.Aggregate is not null)
             .ToLookup(entry => entry.Aggregate!.Id, entry => entry.Record, StringComparer.Ordinal);
 
-        foreach (var rule in model.Records.Where(record => record.Type == RecordTypes.Rule && record.Field(RecordFields.Kind) == "calculation"))
+        var homesWithExamples = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var scenario in model.RecordsOfType(RecordTypes.Scenario))
+        {
+            if (HasExamples(scenario)
+                && Identifiers.TrySplit(scenario.Id, out _, out var home, out _)
+                && home is not null)
+            {
+                homesWithExamples.Add(home);
+            }
+        }
+
+        foreach (var rule in model.RecordsOfType(RecordTypes.Rule).Where(record => record.Field(RecordFields.Kind) == "calculation"))
         {
             var covered = GovernedUseCases(model, rule, useCasesByAggregate)
-                .SelectMany(useCase => ScenariosOf(model, useCase))
-                .Any(HasExamples);
+                .Any(useCase => Identifiers.TrySplit(useCase.Id, out _, out _, out var name)
+                    && name is not null
+                    && homesWithExamples.Contains(name));
 
             if (!covered)
             {
@@ -61,15 +73,6 @@ internal static class CalculationChecks
 
         return found;
     }
-
-    /// <summary>The scenarios on a use case page.</summary>
-    /// <param name="model">The loaded project model that indexes records by the home their identifier names.</param>
-    /// <param name="useCase">The use case record whose scenario records are collected.</param>
-    /// <returns>The scenario records held on the use case page, or an empty list when the use case identifier does not split.</returns>
-    private static IEnumerable<Record> ScenariosOf(ProjectModel model, Record useCase) =>
-        Identifiers.TrySplit(useCase.Id, out _, out _, out var name)
-            ? model.RecordsByHome[name].Where(record => record.Type == RecordTypes.Scenario)
-            : [];
 
     /// <summary>Whether the scenario carries a non-empty examples table.</summary>
     /// <param name="scenario">The scenario record whose examples table is inspected.</param>
