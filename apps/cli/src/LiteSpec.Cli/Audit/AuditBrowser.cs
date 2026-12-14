@@ -714,7 +714,7 @@ static class AuditBrowser
     {
         var readyCondition = waitForScrollRelease
             ? "(scrollReleased() || elapsed >= 1200)"
-            : "(hasVisibleOverlay() || elapsed >= 350)";
+            : "(hasVisibleOverlay() || elapsed >= 1000)";
         var settled = $$"""
             new Promise((resolve) => {
               const quietFor = 70;

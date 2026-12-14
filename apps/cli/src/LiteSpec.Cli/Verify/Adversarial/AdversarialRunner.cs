@@ -49,7 +49,7 @@ internal static class AdversarialRunner
 
         while (index < probes.Count)
         {
-            if (!IsReadProbe(probes[index]))
+            if (!IsParallelSafe(probes[index], raceOwners))
             {
                 slots[index] = RunProbe(config, baseUrl, probes[index], raceOwners, cache, failedPersons);
                 index++;
@@ -58,7 +58,7 @@ internal static class AdversarialRunner
 
             var batchEnd = index + 1;
 
-            while (batchEnd < probes.Count && IsReadProbe(probes[batchEnd]))
+            while (batchEnd < probes.Count && IsParallelSafe(probes[batchEnd], raceOwners))
             {
                 batchEnd++;
             }
@@ -561,6 +561,17 @@ internal static class AdversarialRunner
         }
     }
 
+    /// <summary>Whether a probe can run beside sibling read/refusal probes without colliding on state: a single-step read or stateless 4xx refusal outside auth paths.</summary>
+    /// <param name="probe">The probe to classify.</param>
+    /// <param name="raceOwners">The use-case ids whose command carries key or state idempotency.</param>
+    /// <returns>True when the probe can run in parallel with sibling parallel-safe probes.</returns>
+    private static bool IsParallelSafe(ProbeCase probe, IReadOnlySet<string> raceOwners) =>
+        IsReadProbe(probe)
+        || (probe.Steps.Count == 1
+            && !ProbeSession.IsAuthPath(probe.Path)
+            && probe.Status is >= 400 and <= 499
+            && !raceOwners.Contains(probe.OwnerId));
+
     /// <summary>Whether a probe can run beside sibling read probes: a single-step read method outside the auth paths.</summary>
     /// <param name="probe">The probe to classify.</param>
     /// <returns>True for a single-step GET, HEAD or OPTIONS probe whose path targets no auth endpoint.</returns>
@@ -752,10 +763,30 @@ internal static class AdversarialRunner
 
         // Each variant sends on a fresh session seeded from the cached sign-in, so a cookie one
         // variant's answer sets never reaches the next variant, and the person signs in once.
-        foreach (var (label, bodyJson) in variants)
+        // Variants are invalid-input rejections and run in parallel, merging findings in variant order.
+        var variantFindings = new List<Finding>[variants.Count];
+
+        for (var i = 0; i < variantFindings.Length; i++)
         {
-            if (SessionFor(config, baseUrl, cache, failedPersons, findings, probe, probe.As) is not { } session)
+            variantFindings[i] = [];
+        }
+
+        var stopped = 0;
+        var variantOptions = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 4, 8) };
+
+        Parallel.For(0, variants.Count, variantOptions, variantIndex =>
+        {
+            if (Volatile.Read(ref stopped) != 0)
             {
+                return;
+            }
+
+            var (label, bodyJson) = variants[variantIndex];
+            var local = variantFindings[variantIndex];
+
+            if (SessionFor(config, baseUrl, cache, failedPersons, local, probe, probe.As) is not { } session)
+            {
+                Interlocked.Exchange(ref stopped, 1);
                 return;
             }
 
@@ -769,13 +800,14 @@ internal static class AdversarialRunner
                 }
                 catch (ProbeUnreachableException exception)
                 {
-                    findings.Add(Unreachable(probe, exception));
+                    local.Add(Unreachable(probe, exception));
+                    Interlocked.Exchange(ref stopped, 1);
                     return;
                 }
 
                 if (status is >= 500 and <= 599)
                 {
-                    findings.Add(new Finding(
+                    local.Add(new Finding(
                         "input-handling-failed",
                         $"Probe '{probe.ScenarioId}' variant '{label}' answered {status}; the product must validate the input.",
                         probe.File,
@@ -784,7 +816,7 @@ internal static class AdversarialRunner
                 }
                 else if (status is >= 200 and <= 299)
                 {
-                    findings.Add(new Finding(
+                    local.Add(new Finding(
                         "input-validation-failed",
                         $"Probe '{probe.ScenarioId}' variant '{label}' succeeds with the wrong type; the product must refuse it.",
                         probe.File,
@@ -792,6 +824,11 @@ internal static class AdversarialRunner
                         probe.ScenarioId));
                 }
             }
+        });
+
+        foreach (var local in variantFindings)
+        {
+            findings.AddRange(local);
         }
     }
 

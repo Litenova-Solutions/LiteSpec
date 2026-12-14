@@ -256,30 +256,34 @@ public sealed class AuditSensorsAndStatesTests
         Assert.Equal(0, options!.Concurrency);
     }
 
-    /// <summary>The default concurrency bound is half the processor count, between four and sixteen.</summary>
+    /// <summary>The default concurrency bound is three-quarters of the processor count, between four and twenty-four.</summary>
     /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
-    [Fact(DisplayName = "default concurrency is half the processor count clamped to four through sixteen")]
+    [Fact(DisplayName = "default concurrency is three-quarters of the processor count clamped to four through twenty-four")]
     public void DefaultConcurrencyIsHalfProcessorCountClamped()
     {
-        Assert.Equal(Math.Clamp(Environment.ProcessorCount / 2, 4, 16), AuditOptions.DefaultConcurrency());
-        Assert.InRange(AuditOptions.DefaultConcurrency(), 4, 16);
+        Assert.Equal(Math.Clamp(Environment.ProcessorCount * 3 / 4, 4, 24), AuditOptions.DefaultConcurrency());
+        Assert.InRange(AuditOptions.DefaultConcurrency(), 4, 24);
     }
 
-    /// <summary>The browser count shards concurrent pages across one to four browsers, one browser per six pages.</summary>
+    /// <summary>The browser count shards concurrent pages across one to six browsers, one browser per four pages.</summary>
     /// <param name="concurrency">The number of pages run at once.</param>
     /// <param name="expected">The browser process count.</param>
     /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
-    [Theory(DisplayName = "browser count shards concurrency across one to four browsers")]
+    [Theory(DisplayName = "browser count shards concurrency across one to six browsers")]
     [InlineData(0, 1)]
     [InlineData(1, 1)]
-    [InlineData(6, 1)]
-    [InlineData(7, 2)]
-    [InlineData(12, 2)]
-    [InlineData(13, 3)]
-    [InlineData(18, 3)]
-    [InlineData(19, 4)]
-    [InlineData(32, 4)]
-    [InlineData(100, 4)]
+    [InlineData(4, 1)]
+    [InlineData(5, 2)]
+    [InlineData(8, 2)]
+    [InlineData(9, 3)]
+    [InlineData(12, 3)]
+    [InlineData(13, 4)]
+    [InlineData(16, 4)]
+    [InlineData(17, 5)]
+    [InlineData(20, 5)]
+    [InlineData(21, 6)]
+    [InlineData(32, 6)]
+    [InlineData(100, 6)]
     public void BrowserCountShardsConcurrency(int concurrency, int expected)
     {
         Assert.Equal(expected, AuditOptions.BrowserCount(concurrency));
