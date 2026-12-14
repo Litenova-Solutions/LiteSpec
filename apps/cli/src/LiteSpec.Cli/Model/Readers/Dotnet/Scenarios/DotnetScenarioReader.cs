@@ -906,7 +906,8 @@ sealed class DotnetScenarioReader : IScenarioReader
     /// <summary>The invocation names that drain staged outbox envelopes deterministically.</summary>
     private static readonly HashSet<string> OutboxDrainInvocationNames = new(StringComparer.Ordinal)
     {
-        "DrainOutboxAsync", "DeliverOneHopAsync", "RunOutboxPassAsync", "ProcessPendingAsync", "DeliverAsync",
+        "DrainOutboxAsync", "DrainToSettledAsync", "DeliverOneHopAsync", "DeliverUntilDeadLetteredAsync",
+        "RunOutboxPassAsync", "ProcessPendingAsync", "DeliverAsync",
     };
 
     /// <summary>The invocation names that redeliver or requeue a captured outbox envelope.</summary>
