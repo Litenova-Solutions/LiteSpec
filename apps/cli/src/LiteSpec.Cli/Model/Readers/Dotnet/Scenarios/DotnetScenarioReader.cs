@@ -38,22 +38,90 @@ sealed class DotnetScenarioReader : IScenarioReader
             files.AddRange(SourceTree.Files(root, ".cs"));
         }
 
+        var parsedFiles = new System.Collections.Concurrent.ConcurrentBag<(string File, SyntaxTree Tree, SyntaxNode Root)>();
+        var classMethods = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentBag<MethodDeclarationSyntax>>(StringComparer.Ordinal);
+        var classBases = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentBag<string>>(StringComparer.Ordinal);
+        var problems = new List<Finding>();
+        var gate = new object();
+
+        System.Threading.Tasks.Parallel.ForEach(
+            files,
+            () => new List<Finding>(),
+            (file, _, localProblems) =>
+            {
+                if (TryParseTestFile(config, file, localProblems) is { } tree)
+                {
+                    var root = tree.GetRoot();
+                    parsedFiles.Add((file, tree, root));
+
+                    foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                    {
+                        var typeName = type.Identifier.ValueText;
+                        var methods = type.Members.OfType<MethodDeclarationSyntax>().ToList();
+
+                        if (methods.Count > 0)
+                        {
+                            var bag = classMethods.GetOrAdd(typeName, static _ => []);
+
+                            foreach (var method in methods)
+                            {
+                                bag.Add(method);
+                            }
+                        }
+
+                        if (type.BaseList is not null)
+                        {
+                            var bases = classBases.GetOrAdd(typeName, static _ => []);
+
+                            foreach (var baseType in type.BaseList.Types)
+                            {
+                                var baseName = BaseTypeName(baseType.Type);
+
+                                if (baseName is not null)
+                                {
+                                    bases.Add(baseName);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                return localProblems;
+            },
+            localProblems =>
+            {
+                if (localProblems.Count > 0)
+                {
+                    lock (gate)
+                    {
+                        problems.AddRange(localProblems);
+                    }
+                }
+            });
+
+        var methodsByClass = classMethods.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value.ToList(),
+            StringComparer.Ordinal);
+        var basesByClass = classBases.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value.Distinct(StringComparer.Ordinal).ToList(),
+            StringComparer.Ordinal);
+
         var scenarios = new List<CodeScenarioTest>();
         var comments = new List<CodeComment>();
         var elements = new List<MarkedElement>();
         var strays = new List<StrayMark>();
-        var problems = new List<Finding>();
-        var gate = new object();
         var stepCalls = new System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
         var probes = new System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
         var stepFacts = new System.Collections.Concurrent.ConcurrentDictionary<string, StepFacts>(StringComparer.Ordinal);
 
         System.Threading.Tasks.Parallel.ForEach(
-            files,
-            () => (Scenarios: new List<CodeScenarioTest>(), Comments: new List<CodeComment>(), Elements: new List<MarkedElement>(), Strays: new List<StrayMark>(), Problems: new List<Finding>()),
-            (file, _, local) =>
+            parsedFiles,
+            () => (Scenarios: new List<CodeScenarioTest>(), Comments: new List<CodeComment>(), Elements: new List<MarkedElement>(), Strays: new List<StrayMark>()),
+            (entry, _, local) =>
             {
-                ReadFile(config, file, local.Scenarios, local.Comments, local.Elements, local.Strays, local.Problems, stepCalls, probes, stepFacts);
+                ReadParsedFile(entry.File, entry.Tree, entry.Root, methodsByClass, basesByClass, local.Scenarios, local.Comments, local.Elements, local.Strays, stepCalls, probes, stepFacts);
 
                 return local;
             },
@@ -65,7 +133,6 @@ sealed class DotnetScenarioReader : IScenarioReader
                     comments.AddRange(local.Comments);
                     elements.AddRange(local.Elements);
                     strays.AddRange(local.Strays);
-                    problems.AddRange(local.Problems);
                 }
             });
 
@@ -107,31 +174,12 @@ sealed class DotnetScenarioReader : IScenarioReader
     /// <returns>The scenarios together with one problem per file that could not be read or parsed.</returns>
     ScenarioRead IScenarioReader.Read(ConsumerConfig config) => ReadWithProblems(config);
 
-    /// <summary>
-    ///     Reads one test source file into the shared collections, reporting one problem when the file cannot
-    ///     be read or parsed.
-    /// </summary>
+    /// <summary>Parses one test source file, returning null and recording one problem when the file cannot be read or parsed.</summary>
     /// <param name="config">The consumer configuration whose parsed-tree cache this read shares.</param>
     /// <param name="file">The source file path to read.</param>
-    /// <param name="scenarios">The scenarios collected so far, added to in place.</param>
-    /// <param name="comments">The code comments collected so far, added to in place.</param>
-    /// <param name="elements">The marked elements collected so far, added to in place.</param>
-    /// <param name="strays">The stray marks collected so far, added to in place.</param>
     /// <param name="problems">The problems collected so far, added to in place.</param>
-    /// <param name="stepCalls">The step calls by steps class, shared across files.</param>
-    /// <param name="probes">The probe tables by steps class, shared across files.</param>
-    /// <param name="stepFacts">The step facts by steps class, shared across files.</param>
-    private static void ReadFile(
-        ConsumerConfig config,
-        string file,
-        List<CodeScenarioTest> scenarios,
-        List<CodeComment> comments,
-        List<MarkedElement> elements,
-        List<StrayMark> strays,
-        List<Finding> problems,
-        System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlySet<string>> stepCalls,
-        System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyDictionary<string, string>> probes,
-        System.Collections.Concurrent.ConcurrentDictionary<string, StepFacts> stepFacts)
+    /// <returns>The parsed syntax tree, or null when reading or parsing failed.</returns>
+    private static SyntaxTree? TryParseTestFile(ConsumerConfig config, string file, List<Finding> problems)
     {
         SyntaxTree tree;
 
@@ -158,7 +206,7 @@ sealed class DotnetScenarioReader : IScenarioReader
                     ReaderIsQualified = true,
                 });
 
-                return;
+                return null;
             }
 
             SyntaxTreeCache.Record(config, file, tree);
@@ -180,10 +228,54 @@ sealed class DotnetScenarioReader : IScenarioReader
                 ReaderIsQualified = true,
             });
 
-            return;
+            return null;
         }
 
-        var root = tree.GetRoot();
+        return tree;
+    }
+
+    /// <summary>Extracts the simple type name from a base-list type syntax, or null when none applies.</summary>
+    /// <param name="type">The base type syntax.</param>
+    /// <returns>The simple identifier name, or null.</returns>
+    private static string? BaseTypeName(TypeSyntax type) => type switch
+    {
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        QualifiedNameSyntax qualified => BaseTypeName(qualified.Right),
+        AliasQualifiedNameSyntax aliasQualified => BaseTypeName(aliasQualified.Name),
+        _ => null,
+    };
+
+    /// <summary>
+    ///     Reads one parsed test source file into the shared collections, resolving helper methods
+    ///     declared in the same file as well as inherited from base classes across the test roots.
+    /// </summary>
+    /// <param name="file">The source file path to read.</param>
+    /// <param name="tree">The parsed syntax tree of the file.</param>
+    /// <param name="root">The syntax root of the file.</param>
+    /// <param name="methodsByClass">All declared methods indexed by simple class name across the test roots.</param>
+    /// <param name="basesByClass">Direct base type names indexed by simple class name across the test roots.</param>
+    /// <param name="scenarios">The scenarios collected so far, added to in place.</param>
+    /// <param name="comments">The code comments collected so far, added to in place.</param>
+    /// <param name="elements">The marked elements collected so far, added to in place.</param>
+    /// <param name="strays">The stray marks collected so far, added to in place.</param>
+    /// <param name="stepCalls">The step calls by steps class, shared across files.</param>
+    /// <param name="probes">The probe tables by steps class, shared across files.</param>
+    /// <param name="stepFacts">The step facts by steps class, shared across files.</param>
+    private static void ReadParsedFile(
+        string file,
+        SyntaxTree tree,
+        SyntaxNode root,
+        Dictionary<string, List<MethodDeclarationSyntax>> methodsByClass,
+        Dictionary<string, List<string>> basesByClass,
+        List<CodeScenarioTest> scenarios,
+        List<CodeComment> comments,
+        List<MarkedElement> elements,
+        List<StrayMark> strays,
+        System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlySet<string>> stepCalls,
+        System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyDictionary<string, string>> probes,
+        System.Collections.Concurrent.ConcurrentDictionary<string, StepFacts> stepFacts)
+    {
 
         // A steps method names the generated-client operations it calls, such as api.BorrowCopyAsync,
         // so a scenario's when step is joined to the use case it really exercises.
@@ -282,9 +374,78 @@ sealed class DotnetScenarioReader : IScenarioReader
         }
 
         var allMethods = root.DescendantNodes().OfType<MethodDeclarationSyntax>().ToList();
-        var declared = allMethods
+        var declaredInFile = allMethods
             .GroupBy(method => method.Identifier.ValueText, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
+        var declaredForType = new Dictionary<string, Dictionary<string, List<MethodDeclarationSyntax>>>(StringComparer.Ordinal);
+
+        Dictionary<string, List<MethodDeclarationSyntax>> DeclaredFor(TypeDeclarationSyntax? containingType)
+        {
+            if (containingType is null)
+            {
+                return declaredInFile;
+            }
+
+            var typeName = containingType.Identifier.ValueText;
+
+            if (declaredForType.TryGetValue(typeName, out var cachedDeclared))
+            {
+                return cachedDeclared;
+            }
+
+            if (!basesByClass.TryGetValue(typeName, out var directBases) || directBases.Count == 0)
+            {
+                declaredForType[typeName] = declaredInFile;
+                return declaredInFile;
+            }
+
+            var merged = new Dictionary<string, List<MethodDeclarationSyntax>>(StringComparer.Ordinal);
+
+            foreach (var pair in declaredInFile)
+            {
+                merged[pair.Key] = [.. pair.Value];
+            }
+
+            var visited = new HashSet<string>(StringComparer.Ordinal) { typeName };
+            var queue = new Queue<string>(directBases);
+
+            while (queue.Count > 0 && visited.Count < 16)
+            {
+                var current = queue.Dequeue();
+
+                if (!visited.Add(current))
+                {
+                    continue;
+                }
+
+                if (methodsByClass.TryGetValue(current, out var inherited))
+                {
+                    foreach (var inheritedMethod in inherited)
+                    {
+                        var methodName = inheritedMethod.Identifier.ValueText;
+
+                        if (!merged.TryGetValue(methodName, out var list))
+                        {
+                            list = [];
+                            merged[methodName] = list;
+                        }
+
+                        list.Add(inheritedMethod);
+                    }
+                }
+
+                if (basesByClass.TryGetValue(current, out var nextBases))
+                {
+                    foreach (var next in nextBases)
+                    {
+                        queue.Enqueue(next);
+                    }
+                }
+            }
+
+            declaredForType[typeName] = merged;
+            return merged;
+        }
 
         foreach (var method in allMethods)
         {
@@ -362,24 +523,24 @@ sealed class DotnetScenarioReader : IScenarioReader
             var created = new HashSet<string>(StringComparer.Ordinal);
             var scope = body ?? (SyntaxNode)method;
 
-            foreach (var literal in scope.DescendantTokens())
-            {
-                if (literal.IsKind(SyntaxKind.StringLiteralToken)
-                    && literal.Value is string text)
-                {
-                    foreach (System.Text.RegularExpressions.Match match in Identifiers.RefusalCode().Matches(text))
-                    {
-                        codes.Add(match.Value);
-                    }
-                }
-            }
-
-            // An integration test often sends its message from a helper declared in the same file, on its own
-            // class or on a world type nested beside it, so what those helpers name counts for the test.
-            var reached = ReachedInFile(scope, declared);
+            // An integration test often sends its message from a helper declared in the same file or
+            // inherited from a shared Support base class across the test roots, so what those helpers
+            // name counts for the test.
+            var reached = ReachedInFile(scope, DeclaredFor(containing));
 
             foreach (var node in reached)
             {
+                foreach (var literal in node.DescendantTokens())
+                {
+                    if (literal.IsKind(SyntaxKind.StringLiteralToken)
+                        && literal.Value is string text)
+                    {
+                        foreach (System.Text.RegularExpressions.Match match in Identifiers.RefusalCode().Matches(text))
+                        {
+                            codes.Add(match.Value);
+                        }
+                    }
+                }
                 foreach (var name in node.DescendantNodes().OfType<IdentifierNameSyntax>())
                 {
                     identifiers.Add(name.Identifier.ValueText);

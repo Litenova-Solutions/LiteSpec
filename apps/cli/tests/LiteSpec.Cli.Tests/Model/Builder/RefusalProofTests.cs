@@ -113,6 +113,21 @@ public sealed class RefusalProofTests
         Assert.False(ProvesLink(document.RootElement, "scenario/borrow-copy.borrowing-an-unavailable-copy-refuses").GetProperty("confirmed").GetBoolean());
     }
 
+    /// <summary>An integration fact that sends its command through an inherited helper on a Support base class confirms its scenario.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void BaseClassHelperConfirmsScenarioFact()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/refusal-scenario.yaml", RefusalScenarioJson);
+        Write(temp.Path, "apps/api/tests/Library.Integration.Tests/Lending/Support/LendingSupport.cs", BaseHelperSupportFile);
+        Write(temp.Path, "apps/api/tests/Library.Integration.Tests/Lending/Loans/BorrowCopy/BorrowCopyScenarioTests.cs", DerivedScenarioFile);
+
+        using var document = Build(temp.Path);
+
+        Assert.True(ProvesLink(document.RootElement, "scenario/borrow-copy.borrowing-an-unavailable-copy-refuses").GetProperty("confirmed").GetBoolean());
+    }
+
     static JsonElement ProvesLink(JsonElement root, string claim)
     {
         foreach (var link in root.GetProperty("links").GetProperty("proves").EnumerateArray())
@@ -265,6 +280,33 @@ public sealed class RefusalProofTests
                 var command = new BorrowCopyCommand { CopyId = "copy-1" };
                 var outcome = await gateway.SendAsync(command);
                 Assert.Equal(LendingRefusalCodes.CopyAlreadyReturned, outcome.Code);
+            }
+        }
+        """;
+
+    const string BaseHelperSupportFile = """
+        namespace Library.Integration.Tests.Lending.Support;
+
+        public abstract class LendingSupport
+        {
+            protected Task<Outcome> BorrowCopyAsync(string copyId) =>
+                gateway.SendAsync(new BorrowCopyCommand { CopyId = copyId });
+        }
+        """;
+
+    const string DerivedScenarioFile = """
+        using Library.Integration.Tests.Lending.Support;
+
+        namespace Library.Integration.Tests.Lending.Loans.BorrowCopy;
+
+        public sealed class BorrowCopyScenarioTests : LendingSupport
+        {
+            /// <proves>scenario/borrow-copy.borrowing-an-unavailable-copy-refuses</proves>
+            [Fact]
+            public async Task BorrowingAnUnavailableCopyRefusesThroughBaseHelper()
+            {
+                var outcome = await BorrowCopyAsync("copy-1");
+                Assert.Equal(LendingRefusalCodes.CopyNotAvailable, outcome.Code);
             }
         }
         """;
