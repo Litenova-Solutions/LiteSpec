@@ -259,11 +259,11 @@ sealed record AuditOptions(
     internal static int DefaultConcurrency() =>
         Math.Clamp(Environment.ProcessorCount / 2, 4, 16);
 
-    /// <summary>The number of browser processes a run spreads its pages across: one per four concurrent pages, between one and six.</summary>
+    /// <summary>The number of browser processes a run spreads its pages across: one per two concurrent pages, between one and eight.</summary>
     /// <param name="concurrency">The number of pages the run audits at once.</param>
-    /// <returns>The browser process count: 1 for 1-4 pages, 2 for 5-8, 3 for 9-12, 4 for 13-16, 5 for 17-20, and 6 for 21 or more.</returns>
+    /// <returns>The browser process count: 1 for 1-2 pages, 2 for 3-4, up to 8 for 15 or more.</returns>
     internal static int BrowserCount(int concurrency) =>
-        Math.Clamp((concurrency + 3) / 4, 1, 6);
+        Math.Clamp((concurrency + 1) / 2, 1, 8);
 
     /// <summary>Bounds the requested concurrency for one run: the default when unset, never past the page count or the maximum.</summary>
     /// <param name="requested">The requested concurrency, or 0 or less when --concurrency was omitted.</param>

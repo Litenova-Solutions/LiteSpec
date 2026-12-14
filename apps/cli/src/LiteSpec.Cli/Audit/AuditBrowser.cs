@@ -413,7 +413,16 @@ static class AuditBrowser
                 var landedPathname = await ReadPathnameAsync(cdp, sessionId).ConfigureAwait(false);
                 var redirectedAway = landedPathname is { Length: > 0 }
                     && !MatchesRequestedRoute(PathOf(url), landedPathname);
-                var skipRedirectedDeepChecks = isAnonymous && redirectedAway;
+                var anonymousSignedOutGuard = isAnonymous
+                    && !redirectedAway
+                    && (await ReadStateMarkersAsync(cdp, sessionId, script).ConfigureAwait(false))
+                        .Any(static marker => string.Equals(marker, "signedOut", StringComparison.Ordinal));
+                var skipRedirectedDeepChecks = isAnonymous && (redirectedAway || anonymousSignedOutGuard);
+                var redirectCacheTarget = redirectedAway
+                    ? landedPathname
+                    : anonymousSignedOutGuard
+                        ? "__signedOut__"
+                        : null;
 
                 var axeInjected = false;
 
@@ -452,8 +461,8 @@ static class AuditBrowser
                         var scheme = options.Schemes[schemeIndex];
                         var file = AuditReport.FileName(route.Path, scheme, width, stateTag);
                         var destPath = Path.Combine(outDir, file);
-                        var redirectCacheKey = skipRedirectedDeepChecks && landedPathname is { Length: > 0 }
-                            ? $"{landedPathname}|{scheme}|{width}"
+                        var redirectCacheKey = skipRedirectedDeepChecks && redirectCacheTarget is { Length: > 0 }
+                            ? $"{redirectCacheTarget}|{scheme}|{width}"
                             : null;
 
                         // When an anonymous route redirects to a shared landing page (such as /sign-in),
@@ -764,7 +773,28 @@ static class AuditBrowser
                 sessionId,
                 script,
                 new JsonObject { ["mode"] = "overlay-open-check", ["triggerSelector"] = triggerSelector }).ConfigureAwait(false);
-            findings.AddRange(ReadScriptFindings(openJson, route, scheme, width, stateTag));
+            var openFindings = ReadScriptFindings(openJson, route, scheme, width, stateTag);
+
+            // If a trusted coordinate click missed during post-resize reflow, re-measure and
+            // click once more before recording overlay-open-failed; a genuinely broken trigger
+            // still fails both attempts.
+            if (openFindings.Any(static finding => string.Equals(finding.Code, "overlay-open-failed", StringComparison.Ordinal)))
+            {
+                await EvaluateScriptAsync(
+                    cdp,
+                    sessionId,
+                    script,
+                    new JsonObject { ["mode"] = "overlay-click", ["triggerIndex"] = index, ["dispatchClick"] = true }).ConfigureAwait(false);
+                await WaitForOverlaySettledAsync(cdp, sessionId, waitForScrollRelease: false).ConfigureAwait(false);
+                openJson = await EvaluateScriptAsync(
+                    cdp,
+                    sessionId,
+                    script,
+                    new JsonObject { ["mode"] = "overlay-open-check", ["triggerSelector"] = triggerSelector }).ConfigureAwait(false);
+                openFindings = ReadScriptFindings(openJson, route, scheme, width, stateTag);
+            }
+
+            findings.AddRange(openFindings);
 
             await DispatchEscapeKeyAsync(cdp, sessionId).ConfigureAwait(false);
             await WaitForOverlaySettledAsync(cdp, sessionId, waitForScrollRelease: true).ConfigureAwait(false);

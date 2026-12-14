@@ -265,25 +265,22 @@ public sealed class AuditSensorsAndStatesTests
         Assert.InRange(AuditOptions.DefaultConcurrency(), 4, 16);
     }
 
-    /// <summary>The browser count shards concurrent pages across one to six browsers, one browser per four pages.</summary>
+    /// <summary>The browser count shards concurrent pages across one to eight browsers, one browser per two pages.</summary>
     /// <param name="concurrency">The number of pages run at once.</param>
     /// <param name="expected">The browser process count.</param>
     /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
-    [Theory(DisplayName = "browser count shards concurrency across one to six browsers")]
+    [Theory(DisplayName = "browser count shards concurrency across one to eight browsers")]
     [InlineData(0, 1)]
     [InlineData(1, 1)]
-    [InlineData(4, 1)]
-    [InlineData(5, 2)]
-    [InlineData(8, 2)]
-    [InlineData(9, 3)]
-    [InlineData(12, 3)]
-    [InlineData(13, 4)]
-    [InlineData(16, 4)]
-    [InlineData(17, 5)]
-    [InlineData(20, 5)]
-    [InlineData(21, 6)]
-    [InlineData(32, 6)]
-    [InlineData(100, 6)]
+    [InlineData(2, 1)]
+    [InlineData(3, 2)]
+    [InlineData(4, 2)]
+    [InlineData(8, 4)]
+    [InlineData(12, 6)]
+    [InlineData(16, 8)]
+    [InlineData(24, 8)]
+    [InlineData(32, 8)]
+    [InlineData(100, 8)]
     public void BrowserCountShardsConcurrency(int concurrency, int expected)
     {
         Assert.Equal(expected, AuditOptions.BrowserCount(concurrency));
