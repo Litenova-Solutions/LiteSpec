@@ -51,6 +51,7 @@ static class PageChecks
         {
             run.GlossaryFile,
             ConsumerRoot.ProjectFile(run.Root),
+            ConsumerRoot.UiRegistryLockFile(run.Root),
         };
 
         run.Files.AddRange(GlobWalker.PageFiles(run.DocsRoot, notPages));

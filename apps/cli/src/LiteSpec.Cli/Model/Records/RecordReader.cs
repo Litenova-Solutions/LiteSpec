@@ -34,8 +34,9 @@ static class RecordReader
         files.RemoveAll(file => GeneratedFolders.Holds(config, file));
         files.RemoveAll(file => file.Equals(config.GlossaryPath, StringComparison.OrdinalIgnoreCase));
 
-        // The project file is YAML under the record root, but holds no record.
-        files.RemoveAll(file => file.Equals(ConsumerRoot.ProjectFile(config.Root), StringComparison.OrdinalIgnoreCase));
+        // The project file and UI Registry lock file are YAML under the record root, but hold no records.
+        files.RemoveAll(file => file.Equals(ConsumerRoot.ProjectFile(config.Root), StringComparison.OrdinalIgnoreCase)
+            || file.Equals(ConsumerRoot.UiRegistryLockFile(config.Root), StringComparison.OrdinalIgnoreCase));
 
         var records = new List<Record>();
         var bodies = new List<PageBody>();

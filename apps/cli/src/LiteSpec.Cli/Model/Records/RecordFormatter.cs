@@ -77,8 +77,9 @@ static class RecordFormatter
             files.Add(config.GlossaryPath);
         }
 
-        // The project file is YAML under the record root, but holds no record.
-        files.RemoveAll(file => file.Equals(ConsumerRoot.ProjectFile(config.Root), StringComparison.OrdinalIgnoreCase));
+        // The project file and UI Registry lock file are YAML under the record root, but hold no records.
+        files.RemoveAll(file => file.Equals(ConsumerRoot.ProjectFile(config.Root), StringComparison.OrdinalIgnoreCase)
+            || file.Equals(ConsumerRoot.UiRegistryLockFile(config.Root), StringComparison.OrdinalIgnoreCase));
 
         return files;
     }
