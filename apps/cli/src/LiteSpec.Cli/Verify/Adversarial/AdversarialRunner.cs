@@ -472,11 +472,12 @@ internal static class AdversarialRunner
             return;
         }
 
-        // The variants depend on the values this replay saves, so each variant replays the setup
-        // steps fresh and builds its variants from the body resolved with those values.
-        var variantIndex = 0;
+        // Run the first variant to establish the variant count (which depends on the resolved
+        // body from setup), then replay the remaining variants in parallel, each with its own
+        // fresh setup replay and sessions, merging findings in exact variant order.
+        List<Finding>? firstFindings = null;
+        var variantCount = 0;
 
-        while (true)
         {
             var values = ReplaySetup(config, baseUrl, cache, failedPersons, findings, probe, out var sessions);
 
@@ -494,69 +495,165 @@ internal static class AdversarialRunner
                 }
 
                 var variants = AdversarialVariants.Build(body);
+                variantCount = variants.Count;
+
+                if (variantCount == 0)
+                {
+                    return;
+                }
+
+                firstFindings = [];
+                SendMultiInputVariant(config, baseUrl, cache, failedPersons, firstFindings, probe, final, values, sessions, variants[0]);
+            }
+            finally
+            {
+                DisposeSessions(sessions);
+            }
+        }
+
+        if (firstFindings is not null)
+        {
+            findings.AddRange(firstFindings);
+        }
+
+        if (variantCount <= 1)
+        {
+            return;
+        }
+
+        var slotFindings = new List<Finding>[variantCount - 1];
+
+        for (var i = 0; i < slotFindings.Length; i++)
+        {
+            slotFindings[i] = [];
+        }
+
+        var stopped = 0;
+        var variantOptions = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 4, 2, 6) };
+
+        Parallel.For(1, variantCount, variantOptions, variantIndex =>
+        {
+            if (Volatile.Read(ref stopped) != 0)
+            {
+                return;
+            }
+
+            var local = slotFindings[variantIndex - 1];
+            var values = ReplaySetup(config, baseUrl, cache, failedPersons, local, probe, out var sessions);
+
+            try
+            {
+                if (values is null)
+                {
+                    Interlocked.Exchange(ref stopped, 1);
+                    return;
+                }
+
+                if (ResolvedProbeRequest.ResolveBody(final.Body, values, ShortNameOf(final.As)) is not { } resolved
+                    || JsonNode.Parse(resolved) is not { } body)
+                {
+                    return;
+                }
+
+                var variants = AdversarialVariants.Build(body);
 
                 if (variantIndex >= variants.Count)
                 {
                     return;
                 }
 
-                var (label, bodyJson) = variants[variantIndex];
-                variantIndex++;
-                var template = ResolvedProbeRequest.From(final, values, ShortNameOf(final.As));
-                var reuseSetup = sessions.TryGetValue(final.As ?? string.Empty, out var setupSession);
-                var session = reuseSetup
-                    ? setupSession!
-                    : SessionFor(config, baseUrl, cache, failedPersons, findings, probe, final.As);
-
-                if (session is null)
+                if (!SendMultiInputVariant(config, baseUrl, cache, failedPersons, local, probe, final, values, sessions, variants[variantIndex]))
                 {
-                    return;
-                }
-
-                try
-                {
-                    int status;
-
-                    try
-                    {
-                        (status, _) = session.Send(new ResolvedProbeRequest(template.Method, template.Path, bodyJson));
-                    }
-                    catch (ProbeUnreachableException exception)
-                    {
-                        findings.Add(Unreachable(probe, exception));
-                        return;
-                    }
-
-                    if (status is >= 500 and <= 599)
-                    {
-                        findings.Add(new Finding(
-                            "input-handling-failed",
-                            $"Probe '{probe.ScenarioId}' variant '{label}' answered {status}; the product must validate the input.",
-                            probe.File,
-                            probe.Line,
-                            probe.ScenarioId));
-                    }
-                    else if (status is >= 200 and <= 299)
-                    {
-                        findings.Add(new Finding(
-                            "input-validation-failed",
-                            $"Probe '{probe.ScenarioId}' variant '{label}' succeeds with the wrong type; the product must refuse it.",
-                            probe.File,
-                            probe.Line,
-                            probe.ScenarioId));
-                    }
-                }
-                finally
-                {
-                    if (!reuseSetup)
-                    {
-                        session.Dispose();
-                    }
+                    Interlocked.Exchange(ref stopped, 1);
                 }
             }
             finally
             {
                 DisposeSessions(sessions);
+            }
+        });
+
+        foreach (var local in slotFindings)
+        {
+            findings.AddRange(local);
+        }
+    }
+
+    /// <summary>Sends one resolved adversarial input variant for a multi-step probe's final step.</summary>
+    /// <param name="config">The consumer configuration holding the verify block.</param>
+    /// <param name="baseUrl">The API host address.</param>
+    /// <param name="cache">The sign-in snapshots shared by this run.</param>
+    /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
+    /// <param name="findings">The list receiving any finding raised by this variant.</param>
+    /// <param name="probe">The multi-step probe being replayed.</param>
+    /// <param name="final">The final step of the probe.</param>
+    /// <param name="values">The values saved by this variant's setup replay.</param>
+    /// <param name="sessions">The sessions created by this variant's setup replay.</param>
+    /// <param name="variant">The variant label and serialized JSON body to send.</param>
+    /// <returns>True when the host remained reachable; false to stop subsequent variants.</returns>
+    private static bool SendMultiInputVariant(
+        ConsumerConfig config,
+        string baseUrl,
+        ProbeSignInCache cache,
+        ConcurrentDictionary<string, string> failedPersons,
+        List<Finding> findings,
+        ProbeCase probe,
+        ProbeStep final,
+        IReadOnlyDictionary<string, string> values,
+        Dictionary<string, ProbeSession> sessions,
+        (string Label, string BodyJson) variant)
+    {
+        var template = ResolvedProbeRequest.From(final, values, ShortNameOf(final.As));
+        var reuseSetup = sessions.TryGetValue(final.As ?? string.Empty, out var setupSession);
+        var session = reuseSetup
+            ? setupSession!
+            : SessionFor(config, baseUrl, cache, failedPersons, findings, probe, final.As);
+
+        if (session is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            int status;
+
+            try
+            {
+                (status, _) = session.Send(new ResolvedProbeRequest(template.Method, template.Path, variant.BodyJson));
+            }
+            catch (ProbeUnreachableException exception)
+            {
+                findings.Add(Unreachable(probe, exception));
+                return false;
+            }
+
+            if (status is >= 500 and <= 599)
+            {
+                findings.Add(new Finding(
+                    "input-handling-failed",
+                    $"Probe '{probe.ScenarioId}' variant '{variant.Label}' answered {status}; the product must validate the input.",
+                    probe.File,
+                    probe.Line,
+                    probe.ScenarioId));
+            }
+            else if (status is >= 200 and <= 299)
+            {
+                findings.Add(new Finding(
+                    "input-validation-failed",
+                    $"Probe '{probe.ScenarioId}' variant '{variant.Label}' succeeds with the wrong type; the product must refuse it.",
+                    probe.File,
+                    probe.Line,
+                    probe.ScenarioId));
+            }
+
+            return true;
+        }
+        finally
+        {
+            if (!reuseSetup)
+            {
+                session.Dispose();
             }
         }
     }
@@ -569,8 +666,7 @@ internal static class AdversarialRunner
         IsReadProbe(probe)
         || (probe.Steps.Count == 1
             && !ProbeSession.IsAuthPath(probe.Path)
-            && probe.Status is >= 400 and <= 499
-            && !raceOwners.Contains(probe.OwnerId));
+            && probe.Status is >= 400 and <= 499);
 
     /// <summary>Whether a probe can run beside sibling read probes: a single-step read method outside the auth paths.</summary>
     /// <param name="probe">The probe to classify.</param>

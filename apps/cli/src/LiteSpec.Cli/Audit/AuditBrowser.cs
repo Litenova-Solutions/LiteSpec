@@ -37,8 +37,8 @@ static class AuditBrowser
     /// <summary>How long a page may take to load and settle: fifteen seconds.</summary>
     static readonly TimeSpan SettleTimeout = TimeSpan.FromSeconds(15);
 
-    /// <summary>The quiet network window after the load event: 350 ms without a request before document settle so client hydration and initial data fetches begin.</summary>
-    static readonly TimeSpan QuietWait = TimeSpan.FromMilliseconds(350);
+    /// <summary>The quiet network window after the load event and last finished request: 200 ms with zero in-flight requests before document settle.</summary>
+    static readonly TimeSpan QuietWait = TimeSpan.FromMilliseconds(200);
 
     /// <summary>Runs the audit script over every route, state, width and scheme in a bounded parallel pool, screenshotting each page.</summary>
     /// <param name="options">The parsed audit options.</param>
@@ -1405,7 +1405,24 @@ static class AuditBrowser
                 }
                 else if (evt.Method == "Network.requestWillBeSent")
                 {
-                    state.LastRequest = DateTimeOffset.UtcNow;
+                    var resourceType = evt.Params?["type"] is JsonValue typeVal && typeVal.TryGetValue<string>(out var rt) ? rt : null;
+                    if (!string.Equals(resourceType, "WebSocket", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(resourceType, "EventSource", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (evt.Params?["requestId"] is JsonValue reqVal && reqVal.TryGetValue<string>(out var reqId) && reqId.Length > 0)
+                        {
+                            state.InFlight.Add(reqId);
+                        }
+
+                        state.LastRequest = DateTimeOffset.UtcNow;
+                    }
+                }
+                else if (evt.Method is "Network.loadingFinished" or "Network.loadingFailed")
+                {
+                    if (evt.Params?["requestId"] is JsonValue reqVal && reqVal.TryGetValue<string>(out var reqId) && state.InFlight.Remove(reqId))
+                    {
+                        state.LastRequest = DateTimeOffset.UtcNow;
+                    }
                 }
             }
         }
@@ -1427,15 +1444,17 @@ static class AuditBrowser
             while (DateTimeOffset.UtcNow < deadline)
             {
                 bool loaded;
+                int inFlight;
                 DateTimeOffset last;
 
                 lock (state.Gate)
                 {
                     loaded = state.Loaded;
+                    inFlight = state.InFlight.Count;
                     last = state.LastRequest;
                 }
 
-                if (loaded && DateTimeOffset.UtcNow - last >= QuietWait)
+                if (loaded && inFlight == 0 && DateTimeOffset.UtcNow - last >= QuietWait)
                 {
                     await WaitForQuietDocumentAsync(cdp, sessionId).ConfigureAwait(false);
                     return;
@@ -1465,7 +1484,7 @@ static class AuditBrowser
     {
         const string Quiet = """
             new Promise((resolve) => {
-              const quietFor = 350;
+              const quietFor = 200;
               const cap = 10000;
               const fontsCap = 1000;
               const busyCap = 2500;
@@ -1886,8 +1905,11 @@ static class AuditBrowser
         /// <summary>Gets or sets a value indicating whether the load event fired.</summary>
         public bool Loaded { get; set; }
 
-        /// <summary>Gets or sets when the page last sent a network request.</summary>
+        /// <summary>Gets or sets when the page last sent or completed a network request.</summary>
         public DateTimeOffset LastRequest { get; set; }
+
+        /// <summary>Gets the non-streaming network request identifiers currently in flight.</summary>
+        public HashSet<string> InFlight { get; } = new(StringComparer.Ordinal);
     }
 
     /// <summary>One browser run: the raw findings and the screenshot file names.</summary>
