@@ -348,6 +348,10 @@ static class AuditBrowser
                         failed.Add(loadFailure);
                     }
                 }
+                else if (evt.Method == "Page.javascriptDialogOpening")
+                {
+                    _ = DismissDialogAsync(cdp, listenFor);
+                }
             }
 
             Action<AuditCdp.CdpEvent> onEvent = OnEvent;
@@ -1273,6 +1277,27 @@ static class AuditBrowser
         setter.Append("})()");
         await cdp.SendAsync("Runtime.evaluate", new JsonObject { ["expression"] = setter.ToString(), ["returnByValue"] = true }, sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
         await NavigateAndSettleAsync(cdp, sessionId, url).ConfigureAwait(false);
+    }
+
+    /// <summary>Dismisses a browser JavaScript dialog (such as beforeunload from an unsaved-changes guard) so subsequent navigations never hang.</summary>
+    /// <param name="cdp">The connected protocol client.</param>
+    /// <param name="sessionId">The target session.</param>
+    /// <returns>A task that completes when the dialog is accepted or the session closes.</returns>
+    static async Task DismissDialogAsync(AuditCdp cdp, string sessionId)
+    {
+        try
+        {
+            await cdp.SendAsync(
+                "Page.handleJavaScriptDialog",
+                new JsonObject { ["accept"] = true },
+                sessionId,
+                CommandTimeout,
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or TimeoutException or TaskCanceledException or OperationCanceledException or WebSocketException or ObjectDisposedException or IOException)
+        {
+            // Target may already have closed.
+        }
     }
 
     /// <summary>Dispatches a trusted left mouse click at the given viewport coordinates via CDP so pointerdown-driven menus and popovers open identically to a real user click.</summary>
