@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
 using static LiteSpec.Cli.Model.Checks.FindingText;
@@ -10,7 +11,8 @@ namespace LiteSpec.Cli.Model.Checks.Proof;
 /// <summary>
 ///     The withheld-proof check: every calculation or refusal rule that carries the money risk has a
 ///     held-back proof case citing it under .litespec/proof/withheld/, so an independent author proves
-///     the money rules instead of the agent that implemented them.
+///     the money rules instead of the agent that implemented them. A covered withheld suite that no
+///     configured verify command executes also reports.
 /// </summary>
 /// <follows>litespec/core/agent#protect-proofs-from-implementation-edits</follows>
 internal static class WithheldProofChecks
@@ -31,10 +33,20 @@ internal static class WithheldProofChecks
         @"permission/[a-z0-9][a-z0-9-]*",
         RegexOptions.Compiled);
 
+    /// <summary>The cases key a structured withheld data file declares.</summary>
+    private static readonly Regex CasesKey = new(
+        @"(?:^|[\s{,])""?cases""?\s*:",
+        RegexOptions.Compiled);
+
+    /// <summary>One test attribute or call a withheld code file declares.</summary>
+    private static readonly Regex TestCall = new(
+        @"(\[Fact\b|\[Theory\b|\btest\s*\(|\bit\s*\()",
+        RegexOptions.Compiled);
+
     /// <summary>The file extensions a held-back proof case may hold.</summary>
     private static readonly HashSet<string> WithheldExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".cs", ".ts", ".js", ".yaml", ".yml", ".json", ".md",
+        ".cs", ".ts", ".js", ".yaml", ".yml", ".json",
     };
 
     /// <summary>Reports a money-risk calculation or refusal rule that no held-back proof case cites.</summary>
@@ -78,9 +90,21 @@ internal static class WithheldProofChecks
                     SubjectOf(rule)));
             }
         }
+
+        if (model.Config.Layers.Proof == LayerPractice.LiteSpec
+            && string.IsNullOrWhiteSpace(model.Config.Verify.Withheld)
+            && rules.Any(rule => cited.Contains(rule.Id)))
+        {
+            findings.Add(new Finding(
+                "withheld-execution-missing",
+                "Money-risk rules are covered under .litespec/proof/withheld/, but verify.withheld is not configured in .litespec/project.yaml, so the withheld proofs never execute.",
+                ConsumerRoot.ProjectFile(model.Config.Root),
+                1,
+                null));
+        }
     }
 
-    /// <summary>The identifiers of the use cases whose access grant names a money-risk permission.</summary>
+    /// <summary>The identifiers of the use cases that carry the money risk: a money-risk permission grant, a money risk on the use case, or a money-typed input or output field.</summary>
     /// <param name="model">The loaded project model that holds every permission and use-case record.</param>
     /// <returns>The money-risk use-case identifiers.</returns>
     private static HashSet<string> MoneyUseCases(ProjectModel model)
@@ -98,14 +122,21 @@ internal static class WithheldProofChecks
 
         var moneyUseCases = new HashSet<string>(StringComparer.Ordinal);
 
-        if (moneyPermissions.Count == 0)
-        {
-            return moneyUseCases;
-        }
-
         foreach (var useCase in model.RecordsOfType(RecordTypes.UseCase))
         {
-            if (useCase.Derived
+            if (useCase.Derived)
+            {
+                continue;
+            }
+
+            if (useCase.Strings(RecordFields.Risk).Contains(MoneyRisk, StringComparer.Ordinal)
+                || ReferencesMoneyField(useCase))
+            {
+                moneyUseCases.Add(useCase.Id);
+                continue;
+            }
+
+            if (moneyPermissions.Count == 0
                 || useCase.Raw.ValueKind != JsonValueKind.Object
                 || !useCase.Raw.TryGetProperty(RecordFields.Access, out var access)
                 || access.ValueKind != JsonValueKind.Object)
@@ -128,6 +159,35 @@ internal static class WithheldProofChecks
         return moneyUseCases;
     }
 
+    /// <summary>Whether a use-case input or output field carries the money type, nested fields included.</summary>
+    /// <param name="useCase">The use-case record whose inputs and outputs are read.</param>
+    /// <returns>True when an input or output field types a value as money.</returns>
+    private static bool ReferencesMoneyField(Record useCase) =>
+        useCase.Raw.ValueKind == JsonValueKind.Object
+        && ((useCase.Raw.TryGetProperty(RecordFields.Inputs, out var inputs) && HasMoneyTypedField(inputs))
+            || (useCase.Raw.TryGetProperty(RecordFields.Outputs, out var outputs) && HasMoneyTypedField(outputs)));
+
+    /// <summary>Whether a field entry, or a field nested under it, carries the money type.</summary>
+    /// <param name="element">The field entry to read.</param>
+    /// <returns>True when the entry or a nested entry types a value as money.</returns>
+    private static bool HasMoneyTypedField(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            if (element.TryGetProperty(RecordFields.Type, out var type)
+                && type.ValueKind == JsonValueKind.String
+                && type.GetString() == MoneyRisk)
+            {
+                return true;
+            }
+
+            return element.EnumerateObject().Any(property => HasMoneyTypedField(property.Value));
+        }
+
+        return element.ValueKind == JsonValueKind.Array
+            && element.EnumerateArray().Any(HasMoneyTypedField);
+    }
+
     /// <summary>Whether the rule is a calculation or a refusal rule.</summary>
     /// <param name="rule">The rule record under inspection.</param>
     /// <returns>True when the rule kind is calculation, or the rule names a refusal.</returns>
@@ -145,7 +205,18 @@ internal static class WithheldProofChecks
         rule.Strings(RecordFields.Risk).Contains(MoneyRisk, StringComparer.Ordinal)
         || rule.Ids(RecordFields.Governs).Any(target => moneyUseCases.Contains(target) || moneyAggregates.Contains(target));
 
-    /// <summary>Every rule identifier a held-back proof case cites under .litespec/proof/withheld/.</summary>
+    /// <summary>Whether a withheld file holds structured proof evidence rather than a bare rule citation.</summary>
+    /// <param name="extension">The lower-case extension of the withheld file.</param>
+    /// <param name="text">The withheld file text.</param>
+    /// <returns>True when a data file declares cases, or a code file declares a test.</returns>
+    private static bool HasStructuredEvidence(string extension, string text) => extension switch
+    {
+        ".yaml" or ".yml" or ".json" => CasesKey.IsMatch(text),
+        ".cs" or ".ts" or ".js" => TestCall.IsMatch(text),
+        _ => false,
+    };
+
+    /// <summary>Every rule identifier a structured held-back proof case cites under .litespec/proof/withheld/.</summary>
     /// <param name="model">The loaded project model that holds the project configuration.</param>
     /// <returns>The cited rule identifiers, or an empty set when the withheld folder holds none.</returns>
     private static HashSet<string> CitedRuleIds(ProjectModel model)
@@ -170,6 +241,11 @@ internal static class WithheldProofChecks
                 text = File.ReadAllText(file);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                continue;
+            }
+
+            if (!HasStructuredEvidence(Path.GetExtension(file).ToLowerInvariant(), text))
             {
                 continue;
             }

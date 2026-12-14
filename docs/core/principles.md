@@ -56,6 +56,24 @@ A boundary stated only in prose holds until the first change that ignores it. St
 
 A project-reference test proves Claimwick's Domain has no Infrastructure reference, and fails the build the day one appears. Mechanical proof covers enforceable boundaries only, and replaces no judgment about product choices.
 
+### A Green Proof Layer Guarantees the Spec
+
+A passing proof suite proves the specification only when it runs the real behavior and asserts the ending the record states. Each proving test drives its use case at the fitting boundary and takes its expected ending from the scenario, so a green run means the built product behaved as recorded. A green run that only shows agent-authored code agreeing with agent-authored assertions proves nothing about the product, because one author can bend both sides together.
+
+Claimwick proves a submitted expense by sending the command through the real handler and repository and asserting the stored expense and the staged outbox event. A Claimwick proof that asserted only an HTTP status, stubbed the expense repository, or skipped the outbox drain would stay green while the product broke, so none of those counts toward the guarantee. The guarantee covers recorded behavior only, and excuses no missing scenario.
+
+### Four Planes of Proof
+
+Proof runs on four planes. The Domain plane proves a rule or refusal from explicit inputs alone, with no database, host, or mock. The Integration plane proves a command, query, reaction, or job through the real mediator and database, with background processors off and one synchronous outbox drain where a follow-on effect is the claim. The HTTP Contract plane proves routing, authentication, authorization, validation, and Problem Details through the real host. The Live plane proves probes and browser journeys against the running product.
+
+Each plane proves only the boundary it runs at. A Domain pass shows the rule, and only a higher plane shows that the rule survives wiring, persistence, delivery, and the offered route. The [testing page](../quality/testing.md) states which plane each scenario uses, and each stack testing page states its harness. Claimwick proves the missing-receipt refusal on the Domain plane and the submitted expense on the Integration plane, then proves the submit route on the Live plane. Plane choice covers where proof runs, and prose claims cover no plane.
+
+### Author and Oracle Stay Separate
+
+The author of the code is not the oracle for its proof. The oracle is the record above the code under test: the scenario ending, the rule and its examples table, the transitions table, or a withheld case held apart from the implementation. Expected values come from that oracle and never from the code under test or from values copied out of its output, so a change in the code cannot quietly change what counts as correct.
+
+Changing the oracle beside a code change is a specification change, and it lands with its Intent or decision record, never as test maintenance alone. The library takes each expected loan fine from the scenario examples table its rules state, so a changed fine formula fails the proof until the examples change with the rule. Separation covers expected values only, and excuses no missing proof.
+
 ### Restraint About New Machinery
 
 Each package, project, wrapper, background process, cache, queue, or distributed pattern adds maintenance, failure modes, and concepts each later reader learns. New machinery arrives only for a current documented requirement. Preference and possible future need justify nothing.
@@ -223,6 +241,54 @@ A Claimwick use case with no endpoint yet stays on its branch until the endpoint
 **Example:** Claimwick's book marks a use case complete when its handler exists and its scenarios pass, with the model deriving that from the runs.
 
 **Reviewed for:** Does any record state its own completion? Compare the record fields with the completion the model computes.
+
+### Guarantee the Spec with a Green Proof Layer
+
+**ID:** `litespec/core/principles#guarantee-the-spec-with-a-green-proof-layer`
+
+**Strength:** required
+
+**Applies to:** artifact: any; layer: proof; trace: yes
+
+**Statement:** A green proof layer MUST mechanically guarantee that the built product satisfies the specification, with each proof driving real behavior at its fitting boundary and asserting the ending its scenario states.
+
+**Rationale:** A suite where the author of the code also supplies the expected values proves only self-agreement. When expected values come from the scenario and the test runs the real handler, repository, host, or delivery the claim needs, a pass fails the day the product stops meeting the record. Skipping outbox delivery, stubbing own repositories or handlers, asserting a constant tautology, probing a mutating command read-only, or citing a rule identifier in prose without an executable check leaves that guarantee unmade, so each shortcut fails a check instead of confirming the suite.
+
+**Example:** Claimwick proves a submitted expense by sending the command through the real handler and repository, draining the outbox where the staged event is the claim, and asserting the stored expense and event the scenario names. A Claimwick proof asserting only HTTP 200, or probing the submit route with a read-only request, confirms nothing and fails the check.
+
+**Checked by:** `litespec model check` reports `then-assertion-vague` for a success proof asserting only a status code, `probe-verb-drift` and `probe-path-unknown` for a probe that does not invoke the declared use case on its declared route, and `scenario-expectation-drift` for expectations changed beside code with no Intent or decision change; `dotnet build` reports `LS4001` for a test with no real assertion and `LS4007` for a tautological assertion.
+
+### Separate the Author from the Oracle
+
+**ID:** `litespec/core/principles#separate-the-author-from-the-oracle`
+
+**Strength:** required
+
+**Applies to:** artifact: any; layer: proof; trace: yes
+
+**Statement:** A proof MUST take its expected values from the record above the code under test, never from that code or from values copied out of its output.
+
+**Rationale:** Code under test and a test copied from it bend together, so either change keeps the other green. An oracle above the code, the scenario ending, a rule examples table, the transitions table, or a withheld case, stays fixed while the code moves, so a pass means the product still meets the record and a failure names the drift. Changing the oracle beside a code change is a specification change, and it carries its Intent or decision record instead of passing as test maintenance.
+
+**Example:** The library takes each expected loan fine from the scenario examples table its lending rules state. A changed fine formula fails the proof until the examples change with the rule and its decision record, and the test never records the formula output as its own expected value.
+
+**Checked by:** `litespec model check` reports `scenario-expectation-drift` for expectations changed beside implementation code with no Intent or decision change; `dotnet build` reports `LS4007` for a tautological or negated refusal assertion.
+
+### Bound Proof Execution to the Host
+
+**ID:** `litespec/core/principles#bound-proof-execution-to-the-host`
+
+**Strength:** required
+
+**Applies to:** artifact: any; layer: proof
+
+**Statement:** Proof execution MUST stay fast and bounded to the host CPU and memory available, with isolation bought by cloned state instead of fresh heavyweight infrastructure per test.
+
+**Rationale:** A suite that starts a container, host, or database per test teaches agents to run less of it, and proof nobody runs guarantees nothing. One migrated template database cloned per test class or test, with `Pooling=False` on SQLite or template clones on PostgreSQL, background processors disabled during deterministic runs, one synchronous outbox drain in place of polling, and single-hop isolation on use-case tests keep each proof at the cost of the cheapest state it needs. Parallel execution stays within the CPU and memory the host actually has, so a green run on a loaded machine means the same as a green run on an idle one.
+
+**Example:** Claimwick clones one migrated SQLite template per integration test class with `Pooling=False` and runs its reaction proofs with background processors off and one drain, so the submit-expense suite finishes in seconds on a developer machine with no container per test.
+
+**Reviewed for:** Does any proof run start a container, host, or database per test, poll or sleep for an effect, or run parallel past the host CPU and memory? Look at the test fixtures, connection strings, and suite configuration.
 
 ### State the Strength of Every Provision
 

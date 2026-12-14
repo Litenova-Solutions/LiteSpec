@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
+using System.Threading;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
@@ -92,24 +95,22 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
 
     /// <summary>
     ///     Whether the test asserts in its own body, or in the body of a method it calls that is
-    ///     declared in this compilation: a scenario asserts in the step methods it runs.
+    ///     declared in this compilation: a scenario asserts in the step methods it runs. An
+    ///     invocation counts only when it is a real assertion: an empty Assert or Should helper
+    ///     declared in source asserts nothing, and a literal tautology such as Assert.True(true)
+    ///     proves nothing.
     /// </summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
-    /// <returns>True when the contains-assertion condition holds; otherwise false.</returns>
+    /// <returns>True when the test contains a real assertion; otherwise false.</returns>
     private static bool ContainsAssertion(OperationBlockAnalysisContext context)
     {
+        var active = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var block in context.OperationBlocks)
         {
             foreach (var operation in block.Descendants())
             {
-                if (operation is not IInvocationOperation invocation)
-                {
-                    continue;
-                }
-
-                if (IsAssertion(invocation.TargetMethod)
-                    || IsAssertionChain(invocation)
-                    || StepAsserts(invocation.TargetMethod, context.CancellationToken))
+                if (operation is IInvocationOperation invocation
+                    && CountsAsAssertion(invocation, invocation.SemanticModel, active, context.CancellationToken))
                 {
                     return true;
                 }
@@ -119,13 +120,322 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the target is assertion; otherwise false.</summary>
-    /// <param name="target">The element the check reports on.</param>
-    /// <returns>True when the target is assertion; otherwise false.</returns>
-    private static bool IsAssertion(IMethodSymbol target) =>
-        target.ContainingType.Name == "Assert"
-        || target.ContainingType.Name.EndsWith("Assertions", StringComparison.Ordinal)
-        || IsAssertionName(target.Name);
+    /// <summary>Returns true when the invocation is a real assertion; otherwise false.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <param name="semanticModel">The semantic model of the test method tree, used to read helper bodies declared in that tree.</param>
+    /// <param name="active">The helper methods currently being inspected, used to stop a helper that calls itself.</param>
+    /// <param name="cancellationToken">The token that cancels the operation when the host aborts it.</param>
+    /// <returns>True when the invocation is a real assertion; otherwise false.</returns>
+    private static bool CountsAsAssertion(
+        IInvocationOperation invocation,
+        SemanticModel? semanticModel,
+        HashSet<ISymbol> active,
+        CancellationToken cancellationToken)
+    {
+        if (IsTautologicalAssertion(invocation))
+        {
+            return false;
+        }
+
+        var target = invocation.TargetMethod;
+        var hasSourceBody = GetSourceBodies(target, cancellationToken, out var bodies);
+        if (IsAssertionLibraryType(target.ContainingType?.Name) && (!hasSourceBody || !IsAssertionName(target.Name)))
+        {
+            return true;
+        }
+
+        if (hasSourceBody)
+        {
+            return BodyAsserts(target, bodies, semanticModel, active, cancellationToken);
+        }
+
+        return IsAssertionName(target.Name) || IsAssertionChain(invocation);
+    }
+
+    /// <summary>Whether a called method declared in source calls a real assertion in its body.</summary>
+    /// <param name="target">The method under inspection.</param>
+    /// <param name="bodies">The declaration syntaxes of the target that carry a body.</param>
+    /// <param name="semanticModel">The semantic model of the test method tree, used to read helper bodies declared in that tree.</param>
+    /// <param name="active">The helper methods currently being inspected, used to stop a helper that calls itself.</param>
+    /// <param name="cancellationToken">The token that cancels the operation when the host aborts it.</param>
+    /// <returns>True when a body of the target calls a real assertion; otherwise false.</returns>
+    private static bool BodyAsserts(
+        IMethodSymbol target,
+        List<SyntaxNode> bodies,
+        SemanticModel? semanticModel,
+        HashSet<ISymbol> active,
+        CancellationToken cancellationToken)
+    {
+        if (!active.Add(target))
+        {
+            return false;
+        }
+
+        try
+        {
+            foreach (var body in bodies)
+            {
+                foreach (var call in body.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                {
+                    var invocation = Equals(body.SyntaxTree, semanticModel?.SyntaxTree)
+                        ? semanticModel!.GetOperation(call, cancellationToken) as IInvocationOperation
+                        : null;
+                    if (invocation is not null)
+                    {
+                        if (CountsAsAssertion(invocation, semanticModel, active, cancellationToken))
+                        {
+                            return true;
+                        }
+                    }
+                    else if (IsAssertionCall(call.Expression) && !IsLiteralTautology(call))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+        finally
+        {
+            active.Remove(target);
+        }
+    }
+
+    /// <summary>Collects the declarations of the target that carry a body in this compilation.</summary>
+    /// <param name="target">The method under inspection.</param>
+    /// <param name="cancellationToken">The token that cancels the operation when the host aborts it.</param>
+    /// <param name="bodies">The declaration syntaxes of the target that carry a body.</param>
+    /// <returns>True when at least one declaration carries a body; otherwise false.</returns>
+    private static bool GetSourceBodies(IMethodSymbol target, CancellationToken cancellationToken, out List<SyntaxNode> bodies)
+    {
+        bodies = new List<SyntaxNode>();
+        foreach (var reference in target.DeclaringSyntaxReferences)
+        {
+            var syntax = reference.GetSyntax(cancellationToken);
+            if (HasBody(syntax))
+            {
+                bodies.Add(syntax);
+            }
+        }
+
+        return bodies.Count > 0;
+    }
+
+    /// <summary>Returns true when the declaration carries a body or an expression body; otherwise false.</summary>
+    /// <param name="syntax">The declaration under inspection.</param>
+    /// <returns>True when the declaration carries a body; otherwise false.</returns>
+    private static bool HasBody(SyntaxNode syntax) => syntax switch
+    {
+        MethodDeclarationSyntax method => method.Body is not null || method.ExpressionBody is not null,
+        ConstructorDeclarationSyntax constructor => constructor.Body is not null || constructor.ExpressionBody is not null,
+        LocalFunctionStatementSyntax localFunction => localFunction.Body is not null || localFunction.ExpressionBody is not null,
+        _ => false,
+    };
+
+    /// <summary>Returns true when the type name is an assertion library type; otherwise false.</summary>
+    /// <param name="typeName">The name of the containing type, or null when the target has none.</param>
+    /// <returns>True when the type name is an assertion library type; otherwise false.</returns>
+    private static bool IsAssertionLibraryType(string? typeName) =>
+        typeName == "Assert" || (typeName?.EndsWith("Assertions", StringComparison.Ordinal) ?? false);
+
+    /// <summary>Returns true when the invocation asserts a compile-time constant against itself; otherwise false.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <returns>True when the invocation is a literal tautology; otherwise false.</returns>
+    private static bool IsTautologicalAssertion(IInvocationOperation invocation)
+    {
+        var target = invocation.TargetMethod;
+        if (IsAssertionLibraryType(target.ContainingType?.Name))
+        {
+            if (target.Name == "True" && ConstantBool(ArgumentValue(invocation, "condition")) is true)
+            {
+                return true;
+            }
+
+            if (target.Name == "False" && ConstantBool(ArgumentValue(invocation, "condition")) is false)
+            {
+                return true;
+            }
+
+            if (target.Name == "Equal"
+                && TryConstant(ArgumentValue(invocation, "expected"), out var expected)
+                && TryConstant(ArgumentValue(invocation, "actual"), out var actual)
+                && Equals(expected, actual))
+            {
+                return true;
+            }
+        }
+
+        if (target.Name == "ShouldBe"
+            && TryConstant(invocation.Instance, out var receiver)
+            && TryConstant(FirstArgumentValue(invocation), out var wanted)
+            && Equals(receiver, wanted))
+        {
+            return true;
+        }
+
+        return invocation.Syntax is InvocationExpressionSyntax call && IsLiteralTautology(call);
+    }
+
+    /// <summary>Returns true when the call asserts a literal against itself; otherwise false.</summary>
+    /// <param name="call">The invocation syntax under inspection.</param>
+    /// <returns>True when the call is a literal tautology; otherwise false.</returns>
+    private static bool IsLiteralTautology(InvocationExpressionSyntax call)
+    {
+        if (call.Expression is not MemberAccessExpressionSyntax member || call.ArgumentList.Arguments.Count == 0)
+        {
+            return false;
+        }
+
+        var name = member.Name.Identifier.ValueText;
+        var first = call.ArgumentList.Arguments[0].Expression;
+        if (IsAssertReceiver(member.Expression))
+        {
+            if (name == "True" && LiteralBool(first) is true)
+            {
+                return true;
+            }
+
+            if (name == "False" && LiteralBool(first) is false)
+            {
+                return true;
+            }
+
+            return name == "Equal"
+                && call.ArgumentList.Arguments.Count >= 2
+                && TryLiteral(first, out var expected)
+                && TryLiteral(call.ArgumentList.Arguments[1].Expression, out var actual)
+                && Equals(expected, actual);
+        }
+
+        if (name == "ShouldBe"
+            && TryLiteral(member.Expression, out var receiver)
+            && TryLiteral(first, out var wanted)
+            && Equals(receiver, wanted))
+        {
+            return true;
+        }
+
+        return name == "Be"
+            && TryLiteral(ChainRoot(member.Expression), out var subject)
+            && TryLiteral(first, out var expectedBe)
+            && Equals(subject, expectedBe);
+    }
+
+    /// <summary>Returns true when the expression names Assert; otherwise false.</summary>
+    /// <param name="expression">The expression under inspection.</param>
+    /// <returns>True when the expression names Assert; otherwise false.</returns>
+    private static bool IsAssertReceiver(ExpressionSyntax expression) => expression switch
+    {
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText == "Assert",
+        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == "Assert",
+        _ => false,
+    };
+
+    /// <summary>Returns the leftmost expression of a member or invocation chain.</summary>
+    /// <param name="expression">The expression under inspection.</param>
+    /// <returns>The leftmost expression of the chain.</returns>
+    private static ExpressionSyntax ChainRoot(ExpressionSyntax expression) => expression switch
+    {
+        MemberAccessExpressionSyntax member => ChainRoot(member.Expression),
+        InvocationExpressionSyntax invocation => ChainRoot(invocation.Expression),
+        _ => expression,
+    };
+
+    /// <summary>Returns the boolean value of a literal branch, or null when the expression is not a boolean literal.</summary>
+    /// <param name="expression">The expression under inspection.</param>
+    /// <returns>The boolean value of the literal, or null when the expression holds no boolean literal.</returns>
+    private static bool? LiteralBool(ExpressionSyntax expression) =>
+        TryLiteral(expression, out var value) && value is bool boolean ? boolean : null;
+
+    /// <summary>Reads the constant value of a literal expression, following parentheses and negation.</summary>
+    /// <param name="expression">The expression under inspection.</param>
+    /// <param name="value">The constant value, or null when the expression is not a literal.</param>
+    /// <returns>True when the expression is a literal with a constant value; otherwise false.</returns>
+    private static bool TryLiteral(ExpressionSyntax expression, out object? value)
+    {
+        switch (expression)
+        {
+            case ParenthesizedExpressionSyntax parenthesized:
+                return TryLiteral(parenthesized.Expression, out value);
+            case PrefixUnaryExpressionSyntax { OperatorToken.ValueText: "!", Operand: var operand }:
+                if (TryLiteral(operand, out var operandValue) && operandValue is bool boolean)
+                {
+                    value = !boolean;
+                    return true;
+                }
+
+                value = null;
+                return false;
+            case LiteralExpressionSyntax literal:
+                value = literal.Token.Value;
+                return true;
+            default:
+                value = null;
+                return false;
+        }
+    }
+
+    /// <summary>Returns the value operation of the argument bound to the named parameter, or null when there is none.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <param name="parameterName">The name of the parameter to read.</param>
+    /// <returns>The value operation of the argument, or null when the invocation binds no argument to the parameter.</returns>
+    private static IOperation? ArgumentValue(IInvocationOperation invocation, string parameterName)
+    {
+        foreach (var argument in invocation.Arguments)
+        {
+            if (argument.Parameter?.Name == parameterName)
+            {
+                return argument.Value;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Returns the value operation of the first explicit argument, or null when there is none.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <returns>The value operation of the first explicit argument, or null when the invocation has none.</returns>
+    private static IOperation? FirstArgumentValue(IInvocationOperation invocation)
+    {
+        foreach (var argument in invocation.Arguments)
+        {
+            if (!argument.IsImplicit)
+            {
+                return argument.Value;
+            }
+        }
+
+        return invocation.Arguments.Length > 0 ? invocation.Arguments[0].Value : null;
+    }
+
+    /// <summary>Returns the constant value of an operation, following conversions.</summary>
+    /// <param name="operation">The operation under inspection, or null when the invocation binds no value.</param>
+    /// <param name="value">The constant value, or null when the operation holds no constant.</param>
+    /// <returns>True when the operation holds a compile-time constant; otherwise false.</returns>
+    private static bool TryConstant(IOperation? operation, out object? value)
+    {
+        var current = operation;
+        while (current is IConversionOperation conversion)
+        {
+            current = conversion.Operand;
+        }
+
+        if (current?.ConstantValue is { HasValue: true } constant)
+        {
+            value = constant.Value;
+            return true;
+        }
+
+        value = null;
+        return false;
+    }
+
+    /// <summary>Returns the constant boolean value of an operation, or null when it holds no boolean constant.</summary>
+    /// <param name="operation">The operation under inspection, or null when the invocation binds no value.</param>
+    /// <returns>The constant boolean value, or null when the operation holds no boolean constant.</returns>
+    private static bool? ConstantBool(IOperation? operation) =>
+        TryConstant(operation, out var value) && value is bool boolean ? boolean : null;
 
     /// <summary>Returns true when the name is assertion name; otherwise false.</summary>
     /// <param name="name">The name to convert or match.</param>
@@ -139,31 +449,6 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
     /// <returns>True when the invocation chains onto an assertion call; otherwise false.</returns>
     private static bool IsAssertionChain(IInvocationOperation invocation) =>
         invocation.Syntax is InvocationExpressionSyntax call && IsAssertionCall(call.Expression);
-
-    /// <summary>Whether a called method declared in source calls an assertion in its body.</summary>
-    /// <param name="target">The element the check reports on.</param>
-    /// <param name="cancellationToken">The token that cancels the operation when the host aborts it.</param>
-    /// <returns>True when the step-asserts condition holds; otherwise false.</returns>
-    private static bool StepAsserts(IMethodSymbol target, System.Threading.CancellationToken cancellationToken)
-    {
-        foreach (var reference in target.DeclaringSyntaxReferences)
-        {
-            if (reference.GetSyntax(cancellationToken) is not BaseMethodDeclarationSyntax declaration)
-            {
-                continue;
-            }
-
-            foreach (var node in declaration.DescendantNodes())
-            {
-                if (node is InvocationExpressionSyntax call && IsAssertionCall(call.Expression))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
 
     /// <summary>Returns true when the expression is assertion call; otherwise false.</summary>
     /// <param name="expression">The expression under inspection.</param>

@@ -22,7 +22,9 @@ namespace LiteSpec.Cli.Verify.Full
     ///     check, the sync check, the persistence compatibility check, the withheld proofs, the
     ///     scenario probes, the adversarial probes, the UI audit and the filmstrip command in
     ///     order, continuing through every stage, and writes one summary report. A stage a project
-    ///     does not configure does not appear in the report.
+    ///     does not configure does not appear in the report. With --factory, no --skip-* flag is
+    ///     accepted and an unconfigured verify.tests, an unconfigured verify.withheld beside
+    ///     money-risk rules, or zero scenario probes beside HTTP endpoints fails its stage.
     /// </summary>
     /// <follows>litespec/core/release#report-verification-exactly</follows>
     /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
@@ -30,8 +32,8 @@ namespace LiteSpec.Cli.Verify.Full
     {
         /// <summary>The usage text for the full verification command, printed on help and on usage errors.</summary>
         public const string Usage = """
-            Usage: litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json] [--help]
-                   litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json] [--help]
+            Usage: litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json] [--help]
+                   litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json] [--help]
 
             Runs every verification stage in order and writes one report: the backend tests
             when verify.tests names them, the model check, the sync check, the persistence
@@ -46,6 +48,7 @@ namespace LiteSpec.Cli.Verify.Full
               --concurrency     Concurrent browser targets for the UI audit. Defaults to half the processor count, between four and sixteen.
               --adversarial     Accepted beside --full. The full run already runs the adversarial stage, so this records that stage explicitly.
               --allow-empty     Accepted beside --full. Stages with nothing to run record skipped, so an empty project still passes its configured stages.
+              --factory         Strict factory mode. No --skip-* flag is accepted, verify.tests must be configured, verify.withheld must be configured when money-risk rules exist, and scenario probes must exist when HTTP endpoints exist.
               --skip-ui         Skip the UI audit stage.
               --skip-filmstrip  Skip the filmstrip stage.
               --skip-tests      Skip the backend-tests stage even when verify.tests names a command.
@@ -106,7 +109,7 @@ namespace LiteSpec.Cli.Verify.Full
 
             var parsed = CliArgs.Parse(
                 args,
-                ["--full", "--skip-ui", "--skip-filmstrip", "--skip-tests", "--skip-persistence", "--skip-withheld", "--adversarial", "--allow-empty"],
+                ["--full", "--skip-ui", "--skip-filmstrip", "--skip-tests", "--skip-persistence", "--skip-withheld", "--adversarial", "--allow-empty", "--factory"],
                 ["--root", "--base-url", "--ui-url", "--concurrency", "--format"],
                 maxPositionals: 1);
             var json = parsed.Json;
@@ -141,6 +144,19 @@ namespace LiteSpec.Cli.Verify.Full
             if (concurrencyError is not null)
             {
                 return CommandFailure.UsageError(concurrencyError, Usage, json);
+            }
+
+            var factory = parsed.Has("--factory");
+
+            if (factory)
+            {
+                foreach (var skip in new[] { "--skip-ui", "--skip-filmstrip", "--skip-tests", "--skip-persistence", "--skip-withheld" })
+                {
+                    if (parsed.Has(skip))
+                    {
+                        return CommandFailure.UsageError($"--factory cannot be combined with {skip}: factory mode runs every stage and skips none.", Usage, json);
+                    }
+                }
             }
 
             if (parsed.Help)
@@ -187,6 +203,15 @@ namespace LiteSpec.Cli.Verify.Full
             {
                 stages.Add(RunStage(BackendTestsStage, () => BackendTests(config, skipTests)));
             }
+            else if (factory)
+            {
+                stages.Add(new FullVerifyReport.StageResult(
+                    BackendTestsStage,
+                    FullVerifyReport.Failed,
+                    0,
+                    1,
+                    "Factory mode requires a verify.tests command in .litespec/project.yaml; none is configured."));
+            }
 
             var model = ModelBuilder.Build(config);
             var probes = ProbeCollector.Collect(model, null, out _);
@@ -229,7 +254,7 @@ namespace LiteSpec.Cli.Verify.Full
             }
 
             var scenarioProbesResult = RunStage(
-                ScenarioProbesStage, () => ScenarioProbes(config, probes, baseUrl, json, sharedValues));
+                ScenarioProbesStage, () => ScenarioProbes(config, probes, baseUrl, json, sharedValues, factory, HasHttpEndpoints(model)));
             var adversarialProbesResult = RunStage(
                 AdversarialProbesStage, () => AdversarialProbes(config, probes, baseUrl, json));
 
@@ -256,6 +281,15 @@ namespace LiteSpec.Cli.Verify.Full
             if (withheldTask is not null)
             {
                 stages.Add(withheldTask.GetAwaiter().GetResult());
+            }
+            else if (factory && HasMoneyRisk(model))
+            {
+                stages.Add(new FullVerifyReport.StageResult(
+                    WithheldProofsStage,
+                    FullVerifyReport.Failed,
+                    0,
+                    1,
+                    "Factory mode requires a verify.withheld command in .litespec/project.yaml because money-risk rules exist; none is configured."));
             }
 
             stages.Add(scenarioProbesResult);
@@ -506,12 +540,19 @@ namespace LiteSpec.Cli.Verify.Full
         /// <param name="baseUrl">The API host address, or null when none is configured.</param>
         /// <param name="json">Whether the report goes to standard output as JSON, so the probe lines stay off it.</param>
         /// <param name="preResolvedValues">The verify values the full run already resolved, or null when the probe command resolves them itself.</param>
+        /// <param name="factory">Whether --factory was passed.</param>
+        /// <param name="hasHttpEndpoints">Whether any use case declares an HTTP endpoint.</param>
         /// <returns>The stage status, blocking count and detail.</returns>
         private static (string Status, int BlockingCount, string Detail) ScenarioProbes(
-            ConsumerConfig config, IReadOnlyList<ProbeCase> probes, string? baseUrl, bool json, IReadOnlyDictionary<string, string>? preResolvedValues)
+            ConsumerConfig config, IReadOnlyList<ProbeCase> probes, string? baseUrl, bool json, IReadOnlyDictionary<string, string>? preResolvedValues, bool factory, bool hasHttpEndpoints)
         {
             if (probes.Count == 0)
             {
+                if (factory && hasHttpEndpoints)
+                {
+                    return (FullVerifyReport.Failed, 1, "Factory mode requires scenario probes when HTTP endpoints exist; 0 probes were collected.");
+                }
+
                 return (FullVerifyReport.Skipped, 0, "No scenario probes exist.");
             }
 
@@ -744,6 +785,79 @@ namespace LiteSpec.Cli.Verify.Full
 
             return (FullVerifyReport.Failed, 1, detail);
         }
+        /// <summary>Whether the model holds a money-risk rule, use case or permission, or a use case input or output of type money.</summary>
+        /// <param name="model">The built project model.</param>
+        /// <returns>True when any money-risk fact exists, so factory mode requires a verify.withheld command.</returns>
+        private static bool HasMoneyRisk(ProjectModel model)
+        {
+            foreach (var record in model.Records)
+            {
+                if (record.Derived)
+                {
+                    continue;
+                }
+
+                if ((string.Equals(record.Type, RecordTypes.Rule, StringComparison.Ordinal)
+                        || string.Equals(record.Type, RecordTypes.UseCase, StringComparison.Ordinal)
+                        || string.Equals(record.Type, RecordTypes.Permission, StringComparison.Ordinal))
+                    && string.Equals(record.Field(RecordFields.Risk), "money", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                if (!string.Equals(record.Type, RecordTypes.UseCase, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                foreach (var field in new[] { RecordFields.Inputs, RecordFields.Outputs })
+                {
+                    foreach (var entry in record.Objects(field))
+                    {
+                        if (entry.ValueKind == JsonValueKind.Object
+                            && entry.TryGetProperty(RecordFields.Type, out var type)
+                            && type.ValueKind == JsonValueKind.String
+                            && string.Equals(type.GetString(), "money", StringComparison.Ordinal))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Whether any use case declares an HTTP endpoint with a route or a method.</summary>
+        /// <param name="model">The built project model.</param>
+        /// <returns>True when one use case carries an http object naming a route or a method.</returns>
+        private static bool HasHttpEndpoints(ProjectModel model)
+        {
+            foreach (var record in model.Records)
+            {
+                if (record.Derived
+                    || !string.Equals(record.Type, RecordTypes.UseCase, StringComparison.Ordinal)
+                    || record.Raw.ValueKind != JsonValueKind.Object
+                    || !record.Raw.TryGetProperty(RecordFields.Http, out var http)
+                    || http.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                foreach (var field in new[] { RecordFields.Route, RecordFields.Method })
+                {
+                    if (http.TryGetProperty(field, out var value)
+                        && value.ValueKind == JsonValueKind.String
+                        && value.GetString() is { Length: > 0 })
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>
         ///     Runs one stage subcommand. In JSON output the subcommand lines stay off standard
         ///     output: the delegate runs with captured writers, so standard output holds the one

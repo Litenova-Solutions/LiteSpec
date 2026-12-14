@@ -5,7 +5,9 @@ namespace LiteSpec.Cli.Verify.Adversarial;
 
 /// <summary>
 ///     The replay bodies one object probe body runs as: one variant per top-level property with
-///     its JSON type swapped, then one variant with a 10,000-character string body.
+///     its JSON type swapped, then one variant with a 10,000-character string body. A property
+///     whose value is JSON null replays with a number in its place, so a null-valued property
+///     still faces a wrong-type value instead of escaping the input matrix.
 /// </summary>
 /// <follows>litespec/core/backend-application#enforce-target-authorization-in-the-pipeline</follows>
 /// <follows>litespec/core/concurrency#store-idempotency-state-atomically</follows>
@@ -29,7 +31,7 @@ internal static class AdversarialVariants
 
         foreach (var (name, value) in obj)
         {
-            if (value is null || Swapped(value) is not { } swapped)
+            if (Swapped(value) is not { } swapped)
             {
                 continue;
             }
@@ -45,11 +47,11 @@ internal static class AdversarialVariants
     }
 
     /// <summary>The swapped value one property replays with.</summary>
-    /// <param name="value">The original property value.</param>
-    /// <returns>The swapped value, or null when the value has no swapped form.</returns>
-    private static JsonValue? Swapped(JsonNode value) => value.GetValueKind() switch
+    /// <param name="value">The original property value, or null when the property holds JSON null.</param>
+    /// <returns>The swapped value, or null when the value has no swapped form. A null value swaps to a number, the same swap a string takes.</returns>
+    private static JsonValue? Swapped(JsonNode? value) => value?.GetValueKind() switch
     {
-        JsonValueKind.String => JsonValue.Create(12345),
+        JsonValueKind.String or null => JsonValue.Create(12345),
         JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False => JsonValue.Create("x"),
         JsonValueKind.Object or JsonValueKind.Array => JsonValue.Create("x"),
         _ => null,

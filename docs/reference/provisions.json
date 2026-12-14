@@ -8143,6 +8143,24 @@
       "example": ""
     },
     {
+      "id": "litespec/core/principles#bound-proof-execution-to-the-host",
+      "heading": "Bound Proof Execution to the Host",
+      "page": "docs/core/principles.md",
+      "anchor": "bound-proof-execution-to-the-host",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Does any proof run start a container, host, or database per test, poll or sleep for an effect, or run parallel past the host CPU and memory? Look at the test fixtures, connection strings, and suite configuration.",
+      "stack": "any",
+      "concern": "records",
+      "artifact": "any",
+      "layer": "proof",
+      "trace": false,
+      "strength": "required",
+      "statement": "Proof execution MUST stay fast and bounded to the host CPU and memory available, with isolation bought by cloned state instead of fresh heavyweight infrastructure per test.",
+      "rationale": "A suite that starts a container, host, or database per test teaches agents to run less of it, and proof nobody runs guarantees nothing. One migrated template database cloned per test class or test, with \u0060Pooling=False\u0060 on SQLite or template clones on PostgreSQL, background processors disabled during deterministic runs, one synchronous outbox drain in place of polling, and single-hop isolation on use-case tests keep each proof at the cost of the cheapest state it needs. Parallel execution stays within the CPU and memory the host actually has, so a green run on a loaded machine means the same as a green run on an idle one.",
+      "example": "Claimwick clones one migrated SQLite template per integration test class with \u0060Pooling=False\u0060 and runs its reaction proofs with background processors off and one drain, so the submit-expense suite finishes in seconds on a developer machine with no container per test."
+    },
+    {
       "id": "litespec/core/principles#complete-work-before-merging",
       "heading": "Complete Work Before Merging",
       "page": "docs/core/principles.md",
@@ -8215,6 +8233,24 @@
       "example": ""
     },
     {
+      "id": "litespec/core/principles#guarantee-the-spec-with-a-green-proof-layer",
+      "heading": "Guarantee the Spec with a Green Proof Layer",
+      "page": "docs/core/principles.md",
+      "anchor": "guarantee-the-spec-with-a-green-proof-layer",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060then-assertion-vague\u0060 for a success proof asserting only a status code, \u0060probe-verb-drift\u0060 and \u0060probe-path-unknown\u0060 for a probe that does not invoke the declared use case on its declared route, and \u0060scenario-expectation-drift\u0060 for expectations changed beside code with no Intent or decision change; \u0060dotnet build\u0060 reports \u0060LS4001\u0060 for a test with no real assertion and \u0060LS4007\u0060 for a tautological assertion.",
+      "stack": "any",
+      "concern": "records",
+      "artifact": "any",
+      "layer": "proof",
+      "trace": true,
+      "strength": "required",
+      "statement": "A green proof layer MUST mechanically guarantee that the built product satisfies the specification, with each proof driving real behavior at its fitting boundary and asserting the ending its scenario states.",
+      "rationale": "A suite where the author of the code also supplies the expected values proves only self-agreement. When expected values come from the scenario and the test runs the real handler, repository, host, or delivery the claim needs, a pass fails the day the product stops meeting the record. Skipping outbox delivery, stubbing own repositories or handlers, asserting a constant tautology, probing a mutating command read-only, or citing a rule identifier in prose without an executable check leaves that guarantee unmade, so each shortcut fails a check instead of confirming the suite.",
+      "example": "Claimwick proves a submitted expense by sending the command through the real handler and repository, draining the outbox where the staged event is the claim, and asserting the stored expense and event the scenario names. A Claimwick proof asserting only HTTP 200, or probing the submit route with a read-only request, confirms nothing and fails the check."
+    },
+    {
       "id": "litespec/core/principles#keep-one-authored-source",
       "heading": "Keep One Authored Source",
       "page": "docs/core/principles.md",
@@ -8267,6 +8303,24 @@
       "statement": "A consumer MUST resolve the standards-selected stack versions from \u0060litespec.manifest.yaml\u0060.",
       "rationale": "The manifest is the version authority for the stacks the standards select, so each consumer resolves the same tested combination. A version pinned in prose or remembered by an agent drifts from that authority with the next manifest change. Consumer dependencies still live in package manifests and lockfiles: only the standards-selected stack versions resolve from \u0060litespec.manifest.yaml\u0060.",
       "example": ""
+    },
+    {
+      "id": "litespec/core/principles#separate-the-author-from-the-oracle",
+      "heading": "Separate the Author from the Oracle",
+      "page": "docs/core/principles.md",
+      "anchor": "separate-the-author-from-the-oracle",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060scenario-expectation-drift\u0060 for expectations changed beside implementation code with no Intent or decision change; \u0060dotnet build\u0060 reports \u0060LS4007\u0060 for a tautological or negated refusal assertion.",
+      "stack": "any",
+      "concern": "records",
+      "artifact": "any",
+      "layer": "proof",
+      "trace": true,
+      "strength": "required",
+      "statement": "A proof MUST take its expected values from the record above the code under test, never from that code or from values copied out of its output.",
+      "rationale": "Code under test and a test copied from it bend together, so either change keeps the other green. An oracle above the code, the scenario ending, a rule examples table, the transitions table, or a withheld case, stays fixed while the code moves, so a pass means the product still meets the record and a failure names the drift. Changing the oracle beside a code change is a specification change, and it carries its Intent or decision record instead of passing as test maintenance.",
+      "example": "The library takes each expected loan fine from the scenario examples table its lending rules state. A changed fine formula fails the proof until the examples change with the rule and its decision record, and the test never records the formula output as its own expected value."
     },
     {
       "id": "litespec/core/principles#share-no-transaction-across-an-edge",
@@ -15918,6 +15972,42 @@
       "example": ""
     },
     {
+      "id": "litespec/quality/testing#bound-proof-execution-to-the-host",
+      "heading": "Bound Proof Execution to the Host",
+      "page": "docs/quality/testing.md",
+      "anchor": "bound-proof-execution-to-the-host",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060dotnet build\u0060 reports \u0060LS4006\u0060 for a test that polls or sleeps instead of draining the outbox deterministically.",
+      "stack": "any",
+      "concern": "tests",
+      "artifact": "",
+      "layer": "proof",
+      "trace": false,
+      "strength": "required",
+      "statement": "Proof execution MUST stay fast and bounded to the host CPU and memory, with test isolation from cloned state and deterministic delivery instead of fresh infrastructure and waiting loops.",
+      "rationale": "Verification accelerates iteration only when the suite runs in seconds on the machine at hand. One migrated template database serves the run: PostgreSQL tests clone the template, SQLite tests copy the migrated file with \u0060Pooling=False\u0060, background processors stay disabled during deterministic runs, a use-case test proves one hop and drains the outbox synchronously where a follow-on effect is the claim, and parallel execution stays within the CPU and memory the host has. Polling, sleeping, and a container or host per test buy no proof and cost the run its speed.",
+      "example": "Claimwick integration tests clone one migrated SQLite template per test class with \u0060Pooling=False\u0060, disable background processors, and drain once, so a reaction proof observes the same delivery on every run with no polling loop and no container start."
+    },
+    {
+      "id": "litespec/quality/testing#guarantee-the-spec-with-a-green-proof-layer",
+      "heading": "Guarantee the Spec with a Green Proof Layer",
+      "page": "docs/quality/testing.md",
+      "anchor": "guarantee-the-spec-with-a-green-proof-layer",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060then-assertion-vague\u0060 for a success proof asserting only a status code, \u0060probe-verb-drift\u0060 and \u0060probe-path-unknown\u0060 for a probe that does not invoke the declared use case on its declared route, and \u0060scenario-expectation-drift\u0060 for expectations changed beside code with no Intent or decision change; \u0060dotnet build\u0060 reports \u0060LS4001\u0060 for a test with no real assertion, \u0060LS4004\u0060 for direct handler or repository access, and \u0060LS4007\u0060 for a tautological assertion.",
+      "stack": "any",
+      "concern": "tests",
+      "artifact": "",
+      "layer": "proof",
+      "trace": false,
+      "strength": "required",
+      "statement": "A green proof suite MUST mechanically guarantee that the built product satisfies the specification, never merely that agent-authored code agrees with agent-authored assertions.",
+      "rationale": "A proof earns its pass only by running the real behavior the scenario claims and asserting the ending the scenario states. Skipping outbox delivery, stubbing own repositories or handlers, asserting a constant tautology, reading a mutating command with a read-only probe, or citing a rule identifier in prose without an executable check all pass while the product breaks. Each shortcut fails a check beside this rule, so the suite rejects the proof instead of confirming it.",
+      "example": "Claimwick proves a submitted expense on the Integration plane by sending the command through the real handler and repository, draining the outbox once, and asserting the stored expense and staged event. A Claimwick proof that asserted only HTTP 200, stubbed the expense repository, or probed the submit route read-only would stay green while reimbursement broke, so the model treats each version as unproved."
+    },
+    {
       "id": "litespec/quality/testing#prove-each-scenario-through-the-public-boundary",
       "heading": "Prove Each Scenario Through the Public Boundary",
       "page": "docs/quality/testing.md",
@@ -15932,7 +16022,7 @@
       "trace": false,
       "strength": "required",
       "statement": "Each scenario MUST be proved by a test carrying its proves mark, driving its use case at the narrowest fitting boundary tier, and asserting the result the scenario names.",
-      "rationale": "A scenario states one behavior the product shows, and the proves mark is the test claim that it shows it. The tier decides what driving the use case means: explicit inputs for a domain rule or refusal, the mediator message against the real database for a command or query, the trigger plus one outbox drain for a reaction or job, the endpoint through the real host for an HTTP contract, and the offered route for a screen. A test reaching past its tier boundary proves nothing at any tier. The assertion names the result: the success fields for a success, the refusal code for a refusal.",
+      "rationale": "A scenario states one behavior the product shows, and the proves mark is the test claim that it shows it. The plane decides what driving the use case means: explicit inputs on the Domain plane, the mediator message or trigger plus one outbox drain against the real database on the Integration plane, the endpoint through the real host on the HTTP Contract plane, and the offered route on the Live plane. A test reaching past its tier boundary proves nothing at any tier. The assertion names the result: the success fields for a success, the refusal code for a refusal.",
       "example": "A Domain test for submitting an expense without a receipt carries the mark for \u0060scenario/submit-expense.submitting-without-a-receipt-is-refused\u0060 and asserts \u0060spending.receipt-missing\u0060 from explicit inputs alone. An integration test for submitting with a receipt builds the submit-expense message, sends it through the mediator against the real database, drains the outbox, and asserts the submitted expense. A browser test for the same scenario opens the submit route and asserts the refusal the scenario names. In each case the mark names the scenario, and the model builder confirms the claim from the test body at its tier."
     },
     {
@@ -15952,6 +16042,24 @@
       "statement": "Gate each change on the project\u0027s recorded mutation threshold over its changed lines, starting at zero surviving mutants; each equivalent mutant is recorded as a lasting waiver covering the mutation finding.",
       "rationale": "Mutation testing seeds small faults into the changed lines and runs the suite against them. Each killed mutant is a fault the tests catch, and each survivor is a fault they miss. The gate counts survivors on changed lines only, so each change arrives proven.",
       "example": "A change touching the receipt check runs mutation over those lines with the scenario suite. Survivors at or below the recorded threshold let the change land, and the rest send the change back for a stronger assertion, or into a waiver when the mutant is equivalent."
+    },
+    {
+      "id": "litespec/quality/testing#separate-the-author-from-the-oracle",
+      "heading": "Separate the Author from the Oracle",
+      "page": "docs/quality/testing.md",
+      "anchor": "separate-the-author-from-the-oracle",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060scenario-expectation-drift\u0060 for expectations changed beside implementation code with no Intent or decision change, and \u0060withheld-execution-missing\u0060 for money-risk rules with no configured withheld suite or structured cases; \u0060dotnet build\u0060 reports \u0060LS4007\u0060 for a tautological or negated refusal assertion.",
+      "stack": "any",
+      "concern": "tests",
+      "artifact": "",
+      "layer": "proof",
+      "trace": false,
+      "strength": "required",
+      "statement": "Each proof MUST take its expected values from the scenario, rule, synced examples or transitions, or withheld case above the code under test, and never from that code or its observed output.",
+      "rationale": "Expected values copied from the implementation restate what the code does, so the test passes with the code whatever the specification says. An oracle recorded apart from the code stays fixed while the code moves: the scenario Then for a result, the examples table for a calculation, the transitions table for a lifecycle, and withheld cases for money-risk rules. Changing the oracle beside the code is a specification change, and it lands with its Intent or decision record or the change reads as expectation drift.",
+      "example": "The library calculates a loan fine from the rulebook rate its scenario examples state. The test reads each expected amount from the synced examples table, so editing the fine formula without the examples fails the proof, and editing both together without a decision record reports \u0060scenario-expectation-drift\u0060."
     },
     {
       "id": "litespec/quality/testing#use-one-mock-rule-for-every-stack",

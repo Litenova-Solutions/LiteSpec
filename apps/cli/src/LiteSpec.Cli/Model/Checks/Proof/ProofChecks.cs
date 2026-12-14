@@ -25,7 +25,7 @@ internal static class ProofChecks
     private static bool IsComposedFromLiteral(ProjectModel model, string code) =>
         model.Config.RefusalComposed.Any(template => RefusalTemplate.TryMatch(template, code, out var key) && model.Code.KeyLiterals.Contains(key));
 
-    /// <summary>Reports use-case-success-missing, use-case-scenario-missing, use-case-unimplemented, reference-unknown, refusal-unimplemented and proves-unreached.</summary>
+    /// <summary>Reports use-case-success-missing, use-case-scenario-missing, use-case-unimplemented, reference-unknown, refusal-unimplemented, proves-unreached and then-assertion-vague.</summary>
     /// <param name="model">The loaded project model that holds every record, each test and the proof links.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
@@ -115,8 +115,37 @@ internal static class ProofChecks
                 {
                     findings.Add(new Finding("proves-unreached", $"Scenario '{test.Name}' claims '{claim}' but carries no step, message or effect that proves it.", test.File, test.Line, claim));
                 }
+
+                if (!test.HasNonStatusAssertion
+                    && provesByClaim.TryGetValue((test.Name, claim), out var confirmed)
+                    && confirmed.Confirmed
+                    && IsSuccessScenario(model, claim))
+                {
+                    findings.Add(new Finding("then-assertion-vague", $"Scenario '{claim}' is proved by test '{test.Name}' but the test asserts only an HTTP status code or a trivial check without asserting a result field, query state, or staged outbox event.", test.File, test.Line, claim));
+                }
             }
         }
+
+        ProbeContractChecks.Run(model, findings);
+    }
+
+    /// <summary>Whether the claimed record is a scenario ending in a success result.</summary>
+    /// <param name="model">The loaded project model that resolves the scenario and its ending result.</param>
+    /// <param name="claim">The record identifier the test claims to prove.</param>
+    /// <returns>True when the claim is a scenario whose first named result has outcome success; otherwise false.</returns>
+    private static bool IsSuccessScenario(ProjectModel model, string claim)
+    {
+        if (!model.ById.TryGetValue(claim, out var scenario) || scenario.Type != RecordTypes.Scenario)
+        {
+            return false;
+        }
+
+        var resultIds = scenario.Ids(RecordFields.Result);
+
+        return resultIds.Count > 0
+            && model.ById.TryGetValue(resultIds[0], out var result)
+            && result.Type == RecordTypes.Result
+            && result.Field(RecordFields.Outcome) == "success";
     }
 
     /// <summary>Reports a use case holding scenarios whose Application UseCases folder is missing: its record promises behavior its module folder does not hold. Only a project following LiteSpec's code layout states the folder; a project with its own layout keeps no such folder by design. A use case the completion already reports stays with that finding, so one gap draws one finding.</summary>

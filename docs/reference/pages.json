@@ -1177,6 +1177,78 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls4002.md",
+      "path": "analyzers/rules/ls4002",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS4002: Scenario Phase Violates Its Role",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls4003.md",
+      "path": "analyzers/rules/ls4003",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS4003: Scenario When Phase Executes More Than One Proved Act",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls4004.md",
+      "path": "analyzers/rules/ls4004",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS4004: Test Constructs or Resolves a Handler or Repository Directly",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls4005.md",
+      "path": "analyzers/rules/ls4005",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS4005: Scenario Test Accesses Persistence Context Directly",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls4006.md",
+      "path": "analyzers/rules/ls4006",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS4006: Test Uses Polling or Sleep Wait Instead of Deterministic Drain",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls4007.md",
+      "path": "analyzers/rules/ls4007",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS4007: Test Contains a Tautological or Negated Refusal Assertion",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
       "file": "docs/analyzers/rules/ls5003.md",
       "path": "analyzers/rules/ls5003",
       "style": "reference",

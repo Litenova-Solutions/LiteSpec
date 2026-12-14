@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using LiteSpec.Cli.Model.Checks.Proof;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
@@ -218,6 +219,7 @@ static partial class ModelBuilder
         ComputeCalls(model);
         RefusalCodes.Compute(model);
         ProofConfirmation.Compute(model);
+        ProbeContractChecks.Run(model, model.Problems);
         CompletionCalculator.Compute(model);
         ComputeReachableStates(model);
         ComputeFlowCitations(model);

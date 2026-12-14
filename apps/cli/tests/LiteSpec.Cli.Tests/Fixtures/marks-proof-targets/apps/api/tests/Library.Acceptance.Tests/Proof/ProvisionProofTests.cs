@@ -6,6 +6,6 @@ public sealed class ProvisionProofTests
     [Fact]
     public void Commits_once()
     {
-        Assert.True(true);
+        Assert.NotNull(GetType().Name);
     }
 }

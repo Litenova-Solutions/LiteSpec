@@ -32,8 +32,9 @@ The command reads the built project model and writes one file set per `sync` tar
 - `svelte-use-case-hooks` writes one TypeScript file, `use-case-hooks.generated.ts`, in the target folder: for every HTTP-reachable use case at least one browser screen calls, and for every HTTP use case when no screen calls are wired yet, a typed contract naming the use case identifier, its kind, its HTTP method and path, and its refusal codes, with a query key factory and a typed refusal-code union for queries and, for commands, an `invalidates` list holding every query use case that reads an aggregate the command writes.
 - `calculation-examples` writes, per module holding a scenario with a non-empty `examples` table, one C# file `<Module>CalculationExamples.generated.cs` in the resolved target folder: a public static class holding one nested public sealed row record per scenario with strongly typed properties inferred from the table columns (booleans as `bool`, integers as `int`, decimals as `decimal` with `m` literals, and all other values as `string`, nullable where any row holds null or omits the key), one public const string holding the scenario identifier, and one public static method returning every row verbatim as xUnit `TheoryData`.
 - `aggregate-transitions` writes, per module holding a stateful aggregate, one C# file `<Module>AggregateTransitions.generated.cs` in the resolved target folder: a public static class with one nested public static class per aggregate declaring states and transitions, holding the declared state codes in `States`, the allowed transitions `(from, to, movedBy)` in `AllowedTransitions()` (preserving `-` for creation), the disallowed complement in `DisallowedTransitions()`, and an `IsAllowed(fromState, toState, movedBy)` check.
+- `scenario-harness` writes one C# file, `ScenarioHarness.generated.cs`, in the target folder in the namespace the target names: `ScenarioContext<TWorld>` with `Given(...)`, `When(...)`, and `Then(...)` phase wrappers typed as `GivenScope<TWorld>`, `WhenScope<TWorld>`, and `ThenScope<TWorld>`; the `IOutboxTestHarness` contract with `ReadStagedAsync<TEvent>`, `AssertNothingElseStagedAsync`, `DeliverOneHopAsync`, `DrainToSettledAsync`, `RedeliverAsync`, `ReadDeadLettersAsync<TEvent>`, and `AssertDeadLetteredAsync<TEvent>`; and the `StagedEnvelope<TEvent>` and `DeadLetterEnvelope<TEvent>` records. The Given scope exposes world builders only, the When scope exposes the one proved act, and the Then scope exposes result, query, and outbox assertions. A project hand-writes one implementation of `IOutboxTestHarness` in its test harness folder; the generated file stands beside that implementation.
 
-The `module-wiring`, `efcore-repositories`, `use-case-messages`, `webapi-transport`, and `svelte-use-case-hooks` targets share the `sync` list shape of the targets above; each entry names the folder the files go in, and the .NET targets name the C# namespace:
+The `module-wiring`, `efcore-repositories`, `use-case-messages`, `webapi-transport`, `svelte-use-case-hooks`, and `scenario-harness` targets share the `sync` list shape of the targets above; each entry names the folder the files go in, and the .NET targets name the C# namespace:
 
 | Target | Stack | Generated files | Hand-written override | Required configuration |
 |:---|:---|:---|:---|:---|
@@ -44,6 +45,7 @@ The `module-wiring`, `efcore-repositories`, `use-case-messages`, `webapi-transpo
 | `svelte-use-case-hooks` | `svelte` | `use-case-hooks.generated.ts` in the target folder | None; `litespec sync` rewrites the file on every run | `path` only; omit `namespace` |
 | `calculation-examples` | `dotnet` | `<Module>CalculationExamples.generated.cs` in the target folder | None; `litespec sync` rewrites the file on every run | `path`, `namespace` |
 | `aggregate-transitions` | `dotnet` | `<Module>AggregateTransitions.generated.cs` in the target folder | None; `litespec sync` rewrites the file on every run | `path`, `namespace` |
+| `scenario-harness` | `dotnet` | `ScenarioHarness.generated.cs` in the target folder | None; `litespec sync` rewrites the file on every run | `path`, `namespace` |
 
 For each frontend whose project file entry names a `client`, the command also writes three TypeScript files beside the client at `<client package>/src/litespec/`:
 
@@ -181,6 +183,16 @@ A command invalidates the queries that read the aggregates it writes. Both spend
 |:---|:---|
 | `submitExpenseContract` | `listExpensesContract`, `getExpenseContract` |
 | `approveExpenseContract` | `listExpensesContract`, `getExpenseContract` |
+
+Declare the scenario harness target for a Claimwick integration test project. The generated file holds the phase scopes and the outbox harness contract; the project writes one implementation of `IOutboxTestHarness` beside it in the same folder, and every scenario test uses the generated `ScenarioContext<TWorld>` phases:
+
+```yaml
+sync:
+  - kind: scenario-harness
+    stack: dotnet
+    path: apps/api/tests/IntegrationTests/Support
+    namespace: Claimwick.IntegrationTests.Support
+```
 
 ## Underneath
 

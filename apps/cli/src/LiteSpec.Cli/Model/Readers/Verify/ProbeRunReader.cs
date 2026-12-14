@@ -50,7 +50,6 @@ sealed class ProbeRunReader : ITestRunReader
             run.Files.Add(PathText.Relative(config.Root, file));
             run.Date = DateOf(document.RootElement) ?? FileDate(file);
 
-            var failed = SubjectsOf(document.RootElement, "probe-failed");
             var unreachable = SubjectsOf(document.RootElement, "probe-unreachable");
 
             foreach (var probe in probes.EnumerateArray())
@@ -63,7 +62,7 @@ sealed class ProbeRunReader : ITestRunReader
                     continue;
                 }
 
-                if (OutcomeOf(probe, scenario, failed, unreachable) is not { } outcome)
+                if (OutcomeOf(probe, scenario, unreachable) is not { } outcome)
                 {
                     continue;
                 }
@@ -87,15 +86,14 @@ sealed class ProbeRunReader : ITestRunReader
 
     /// <summary>
     ///     The outcome one probe answers to, or null when the probe never ran: the stated result when the
-    ///     report carries one, else failed when a probe-failed finding names its scenario, passed when no
-    ///     finding names it, and null when the probe could not reach the host.
+    ///     report carries one, else failed when the report states no result for the probe, and null when
+    ///     the probe could not reach the host. A missing result never reads as passed.
     /// </summary>
     /// <param name="probe">The probe entry of the verify report.</param>
     /// <param name="scenario">The scenario identifier the probe proves.</param>
-    /// <param name="failed">The scenarios a probe-failed finding names.</param>
     /// <param name="unreachable">The scenarios a probe-unreachable finding names.</param>
     /// <returns>The outcome as the run writes it, or null when the probe never ran.</returns>
-    private static string? OutcomeOf(JsonElement probe, string scenario, HashSet<string> failed, HashSet<string> unreachable)
+    private static string? OutcomeOf(JsonElement probe, string scenario, HashSet<string> unreachable)
     {
         if (probe.TryGetProperty("result", out var stated)
             && stated.ValueKind == JsonValueKind.String
@@ -122,7 +120,9 @@ sealed class ProbeRunReader : ITestRunReader
             return null;
         }
 
-        return failed.Contains(scenario) ? "Failed" : "Passed";
+        // The report states no usable result for this probe, so it proves no pass for the probe:
+        // it reads as failed rather than passed by default.
+        return "Failed";
     }
 
     /// <summary>The scenarios the findings of one code name: every finding subject the code marks.</summary>

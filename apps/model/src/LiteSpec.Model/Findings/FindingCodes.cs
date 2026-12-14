@@ -498,7 +498,7 @@ public static class FindingCodes
         new("withheld-execution-missing", "S", RecordLayer.Proof, trace: true,
             "A project with money-risk calculation or refusal rules lacks a configured withheld proof command or structured withheld cases.",
             "Configure verify.withheld in .litespec/project.yaml and include executable cases for each money-risk rule under .litespec/proof/withheld/."),
-        new("probe-verb-mismatch", "S", RecordLayer.Proof, trace: false,
+        new("probe-verb-drift", "S", RecordLayer.Proof, trace: false,
             "A scenario probe uses an HTTP method that disagrees with its use case's declared HTTP method.",
             "Use the use case's declared HTTP method on the probe, or use a multi-step probe that invokes that method."),
         new("probe-path-unknown", "S", RecordLayer.Proof, trace: false,

@@ -555,7 +555,9 @@ sealed class DotnetScenarioReader : IScenarioReader
             // An integration test often sends its message from a helper declared in the same file or
             // inherited from a shared Support base class across the test roots, so what those helpers
             // name counts for the test.
-            var reached = ReachedInFile(scope, DeclaredFor(containing));
+            var declared = DeclaredFor(containing);
+            var reached = ReachedInFile(scope, declared);
+            var reachedMethods = ReachedMethodsInFile(scope, method, declared);
 
             foreach (var node in reached)
             {
@@ -607,6 +609,19 @@ sealed class DotnetScenarioReader : IScenarioReader
                 }
             }
 
+            var (hasNonTrivialAssertion, hasNonStatusAssertion) = AssertionFacts(reached, declared);
+            if (steps.Any(step => step.Phase == "then"))
+            {
+                var statusOnlyThen = statuses.Count > 0 && codes.Count == 0 && !hasNonStatusAssertion;
+                if (!statusOnlyThen)
+                {
+                    hasNonTrivialAssertion = true;
+                    hasNonStatusAssertion = true;
+                }
+            }
+
+            var invocationNames = InvocationNamesIn(reached);
+
             scenarios.Add(new CodeScenarioTest(
                 FullNameOf(method),
                 containing?.Identifier.ValueText ?? "",
@@ -625,6 +640,21 @@ sealed class DotnetScenarioReader : IScenarioReader
                 StaticCalls(reached))
             {
                 MethodHash = MethodHashOf(method),
+                TransitiveHash = TransitiveHashOf(method, reachedMethods),
+                DispatchedTypes = DispatchedTypesIn(reached),
+                RequestedRoutes = RequestedRoutesIn(reached, containing),
+                HasNonTrivialAssertion = hasNonTrivialAssertion,
+                HasNonStatusAssertion = hasNonStatusAssertion,
+                NegatedCodes = NegatedCodesIn(reached),
+                UsesOutboxDrain = invocationNames.Overlaps(OutboxDrainInvocationNames),
+                UsesEnvelopeRedelivery = invocationNames.Overlaps(EnvelopeRedeliveryInvocationNames),
+                UsesClockAdvance = invocationNames.Overlaps(ClockAdvanceInvocationNames),
+                AssertsDeadLetter = invocationNames.Overlaps(DeadLetterInvocationNames),
+                UsesSyncedExamples = UsesSyncedData(method, reachedMethods, "CalculationExamples"),
+                UsesSyncedTransitions = UsesSyncedData(method, reachedMethods, "AggregateTransitions"),
+                HasScenarioHarnessPhases = invocationNames.Contains("Given")
+                    && invocationNames.Contains("When")
+                    && invocationNames.Contains("Then"),
             });
         }
     }
@@ -635,13 +665,94 @@ sealed class DotnetScenarioReader : IScenarioReader
     /// </summary>
     /// <param name="method">The test method declaration to hash.</param>
     /// <returns>The sixteen-hex-character hash of the method text.</returns>
-    private static string MethodHashOf(MethodDeclarationSyntax method)
-    {
-        var text = method.ToString()
-            .Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Replace("\r", "\n", StringComparison.Ordinal);
+    private static string MethodHashOf(MethodDeclarationSyntax method) => HashText(NormalizedText(method));
 
-        return Convert.ToHexString(Sha256.Hash(System.Text.Encoding.UTF8.GetBytes(text)))[..16].ToLowerInvariant();
+    /// <summary>
+    ///     The transitive hash of a test method: its own text plus the text of every same-file and
+    ///     base-class helper method it reaches, helpers sorted by method name, so weakening a helper
+    ///     changes the hash while an unrelated edit elsewhere in the file does not.
+    /// </summary>
+    /// <param name="method">The test method declaration whose transitive hash is computed.</param>
+    /// <param name="helpers">The helper method declarations the test method reaches.</param>
+    /// <returns>The sixteen-hex-character hash of the method and helper texts.</returns>
+    private static string TransitiveHashOf(MethodDeclarationSyntax method, IReadOnlyList<MethodDeclarationSyntax> helpers)
+    {
+        var helperTexts = helpers
+            .OrderBy(helper => helper.Identifier.ValueText, StringComparer.Ordinal)
+            .ThenBy(helper => NormalizedText(helper), StringComparer.Ordinal)
+            .Select(helper => NormalizedText(helper));
+
+        return HashText(string.Join("\n", new[] { NormalizedText(method) }.Concat(helperTexts)));
+    }
+
+    /// <summary>The node text with line endings normalised to <c>\n</c>.</summary>
+    /// <param name="node">The syntax node whose text is normalised.</param>
+    /// <returns>The node text with every line ending written as <c>\n</c>.</returns>
+    private static string NormalizedText(SyntaxNode node) => node.ToString()
+        .Replace("\r\n", "\n", StringComparison.Ordinal)
+        .Replace("\r", "\n", StringComparison.Ordinal);
+
+    /// <summary>The first sixteen hex characters of the SHA-256 hash of a text.</summary>
+    /// <param name="text">The text to hash.</param>
+    /// <returns>The sixteen-hex-character hash of the text.</returns>
+    private static string HashText(string text) =>
+        Convert.ToHexString(Sha256.Hash(System.Text.Encoding.UTF8.GetBytes(text)))[..16].ToLowerInvariant();
+
+    /// <summary>
+    ///     Every helper method declared in the same file or inherited from a base class that the test
+    ///     method calls, directly or through another helper, followed transitively. The test method
+    ///     itself never counts as its own helper.
+    /// </summary>
+    /// <param name="scope">The test method body or expression whose calls are followed.</param>
+    /// <param name="testMethod">The test method declaration, excluded from the helpers.</param>
+    /// <param name="declared">The declared methods indexed by name, including inherited methods.</param>
+    /// <returns>The distinct helper method declarations the test reaches.</returns>
+    private static List<MethodDeclarationSyntax> ReachedMethodsInFile(
+        SyntaxNode scope,
+        MethodDeclarationSyntax testMethod,
+        Dictionary<string, List<MethodDeclarationSyntax>> declared)
+    {
+        var helpers = new List<MethodDeclarationSyntax>();
+        var seenMethods = new HashSet<MethodDeclarationSyntax>();
+        var seenBodies = new HashSet<SyntaxNode> { scope };
+        var pending = new Queue<SyntaxNode>([scope]);
+
+        while (pending.Count > 0)
+        {
+            foreach (var invocation in pending.Dequeue().DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                var name = invocation.Expression switch
+                {
+                    IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+                    MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+                    GenericNameSyntax generic => generic.Identifier.ValueText,
+                    _ => null,
+                };
+
+                if (name is null || !declared.TryGetValue(name, out var targets))
+                {
+                    continue;
+                }
+
+                foreach (var target in targets)
+                {
+                    if (ReferenceEquals(target, testMethod) || !seenMethods.Add(target))
+                    {
+                        continue;
+                    }
+
+                    helpers.Add(target);
+                    var targetBody = (SyntaxNode?)target.Body ?? target.ExpressionBody;
+
+                    if (targetBody is not null && seenBodies.Add(targetBody))
+                    {
+                        pending.Enqueue(targetBody);
+                    }
+                }
+            }
+        }
+
+        return helpers;
     }
 
     /// <summary>
@@ -674,19 +785,26 @@ sealed class DotnetScenarioReader : IScenarioReader
 
         foreach (var body in thenBodies)
         {
+            var excluded = NegatedArgumentSpans(body);
+
             foreach (var token in body.DescendantTokens())
             {
+                if (excluded.Any(span => span.Contains(token.Span)))
+                {
+                    continue;
+                }
+
                 AddCodes(token, asserted);
             }
 
-            AddMemberCodes(body, asserted);
+            AddMemberCodes(body, asserted, excluded);
         }
 
         foreach (var node in reached)
         {
             foreach (var invocation in node.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
             {
-                if (!AssertsThrough(invocation))
+                if (!AssertsThrough(invocation) || IsNegatedAssertion(invocation))
                 {
                     continue;
                 }
@@ -711,10 +829,18 @@ sealed class DotnetScenarioReader : IScenarioReader
     /// </summary>
     /// <param name="node">The syntax node whose member accesses are inspected.</param>
     /// <param name="asserted">The asserted codes collected so far, added to in place.</param>
-    private static void AddMemberCodes(SyntaxNode node, SortedSet<string> asserted)
+    /// <param name="excludedSpans">The spans of negated assertion arguments to leave out, or null for none.</param>
+    private static void AddMemberCodes(
+        SyntaxNode node,
+        SortedSet<string> asserted,
+        IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan>? excludedSpans = null)
     {
         foreach (var access in node.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>())
         {
+            if (excludedSpans is not null && excludedSpans.Any(span => span.Contains(access.Span)))
+            {
+                continue;
+            }
             if (ReceiverName(access.Expression) is not { Length: > 0 } receiver)
             {
                 continue;
@@ -763,6 +889,44 @@ sealed class DotnetScenarioReader : IScenarioReader
             }
         }
     }
+
+    /// <summary>The invocation names that send a command or query through a mediator or harness.</summary>
+    private static readonly HashSet<string> SendQueryInvocationNames = new(StringComparer.Ordinal)
+    {
+        "SendAsync", "TrySendAsync", "QueryAsync", "TryQueryAsync", "Send", "Query", "Dispatch",
+    };
+
+    /// <summary>The invocation names that request a route through an HTTP client or driver.</summary>
+    private static readonly HashSet<string> HttpRequestInvocationNames = new(StringComparer.Ordinal)
+    {
+        "GetAsync", "PostAsync", "PostAsJsonAsync", "PutAsync", "PutAsJsonAsync",
+        "PatchAsync", "PatchAsJsonAsync", "DeleteAsync", "SendAsync", "RequestAsync",
+    };
+
+    /// <summary>The invocation names that drain staged outbox envelopes deterministically.</summary>
+    private static readonly HashSet<string> OutboxDrainInvocationNames = new(StringComparer.Ordinal)
+    {
+        "DrainOutboxAsync", "DeliverOneHopAsync", "RunOutboxPassAsync", "ProcessPendingAsync", "DeliverAsync",
+    };
+
+    /// <summary>The invocation names that redeliver or requeue a captured outbox envelope.</summary>
+    private static readonly HashSet<string> EnvelopeRedeliveryInvocationNames = new(StringComparer.Ordinal)
+    {
+        "RedeliverAsync", "Redeliver", "RequeueAsync",
+    };
+
+    /// <summary>The invocation names that advance or set a manual clock.</summary>
+    private static readonly HashSet<string> ClockAdvanceInvocationNames = new(StringComparer.Ordinal)
+    {
+        "Advance", "AdvanceAsync", "SetUtcNow",
+    };
+
+    /// <summary>The invocation names that inspect or assert a dead-lettered outbox envelope.</summary>
+    private static readonly HashSet<string> DeadLetterInvocationNames = new(StringComparer.Ordinal)
+    {
+        "DeadLetter", "DeadLetterAsync", "AssertDeadLettered", "AssertDeadLetteredAsync",
+        "ReadDeadLetters", "ReadDeadLettersAsync",
+    };
 
     /// <summary>A client refusal code: upper snake case, such as the generated client's vocabulary.</summary>
     private static readonly System.Text.RegularExpressions.Regex ClientCode = new(
@@ -1080,6 +1244,7 @@ sealed class DotnetScenarioReader : IScenarioReader
                 {
                     IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
                     MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+                    GenericNameSyntax generic => generic.Identifier.ValueText,
                     _ => null
                 };
 
@@ -1376,6 +1541,672 @@ sealed class DotnetScenarioReader : IScenarioReader
 
         return types;
     }
+
+    /// <summary>
+    ///     The refusal codes appearing inside negated assertions, such as <c>Assert.NotEqual</c> with a
+    ///     refusal code, so proof confirmation never mistakes a negated refusal check for proving it.
+    /// </summary>
+    /// <param name="reached">The syntax nodes the test reaches in its own file, including helpers it calls.</param>
+    /// <returns>The refusal codes named inside negated assertion arguments.</returns>
+    private static HashSet<string> NegatedCodesIn(IReadOnlyList<SyntaxNode> reached)
+    {
+        var negated = new SortedSet<string>(StringComparer.Ordinal);
+
+        foreach (var node in reached)
+        {
+            foreach (var invocation in node.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+            {
+                if (!IsNegatedAssertion(invocation))
+                {
+                    continue;
+                }
+
+                foreach (var token in invocation.ArgumentList.DescendantTokens())
+                {
+                    AddCodes(token, negated);
+                }
+
+                AddMemberCodes(invocation.ArgumentList, negated);
+            }
+        }
+
+        return negated.ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>Whether the invocation is a negated assertion: <c>NotEqual</c>, <c>DoesNotContain</c>, or <c>NotBe</c>.</summary>
+    /// <param name="invocation">The invocation to test for a negated assertion.</param>
+    /// <returns>True when the invocation negates an expected value; otherwise false.</returns>
+    private static bool IsNegatedAssertion(InvocationExpressionSyntax invocation) =>
+        InvocationNameOf(invocation) is "NotEqual" or "DoesNotContain" or "NotBe"
+        && AssertsThrough(invocation);
+
+    /// <summary>The argument spans of every negated assertion under a node, so their codes stay out of asserted codes.</summary>
+    /// <param name="node">The syntax node whose negated assertions are located.</param>
+    /// <returns>The argument list spans of the negated assertions under the node.</returns>
+    private static List<Microsoft.CodeAnalysis.Text.TextSpan> NegatedArgumentSpans(SyntaxNode node) =>
+        [.. node.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
+            .Where(IsNegatedAssertion)
+            .Select(invocation => invocation.ArgumentList.Span)];
+
+    /// <summary>The names of every invocation the test reaches, direct or through a helper.</summary>
+    /// <param name="reached">The syntax nodes the test reaches in its own file, including helpers it calls.</param>
+    /// <returns>The distinct invoked method names in the reached syntax.</returns>
+    private static HashSet<string> InvocationNamesIn(IReadOnlyList<SyntaxNode> reached)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var node in reached)
+        {
+            foreach (var invocation in node.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+            {
+                if (InvocationNameOf(invocation) is { } name)
+                {
+                    names.Add(name);
+                }
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary>The name an invocation calls, or null when its expression names none.</summary>
+    /// <param name="invocation">The invocation whose called name is wanted.</param>
+    /// <returns>The called method name, or null when the invocation names none.</returns>
+    private static string? InvocationNameOf(InvocationExpressionSyntax invocation) => invocation.Expression switch
+    {
+        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+        IdentifierNameSyntax plain => plain.Identifier.ValueText,
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        _ => null,
+    };
+
+    /// <summary>
+    ///     Whether the test makes a non-trivial assertion and a non-status assertion. An assertion inside a
+    ///     same-file or base-class helper counts through its own inner calls; an empty helper named
+    ///     <c>Assert*</c> and a literal tautology such as <c>Assert.True(true)</c> count for neither.
+    /// </summary>
+    /// <param name="reached">The syntax nodes the test reaches in its own file, including helpers it calls.</param>
+    /// <param name="declared">The declared methods indexed by name, including inherited methods.</param>
+    /// <returns>True for each fact when a qualifying assertion exists; otherwise false.</returns>
+    private static (bool HasNonTrivialAssertion, bool HasNonStatusAssertion) AssertionFacts(
+        IReadOnlyList<SyntaxNode> reached,
+        Dictionary<string, List<MethodDeclarationSyntax>> declared)
+    {
+        var localFunctions = new Dictionary<string, List<LocalFunctionStatementSyntax>>(StringComparer.Ordinal);
+
+        foreach (var node in reached)
+        {
+            foreach (var local in node.DescendantNodesAndSelf().OfType<LocalFunctionStatementSyntax>())
+            {
+                if (!localFunctions.TryGetValue(local.Identifier.ValueText, out var locals))
+                {
+                    locals = [];
+                    localFunctions[local.Identifier.ValueText] = locals;
+                }
+
+                locals.Add(local);
+            }
+        }
+
+        var hasNonTrivialAssertion = false;
+        var hasNonStatusAssertion = false;
+
+        foreach (var node in reached)
+        {
+            foreach (var invocation in node.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+            {
+                if (hasNonTrivialAssertion && hasNonStatusAssertion)
+                {
+                    return (true, true);
+                }
+
+                if (!AssertsThrough(invocation)
+                    || IsAssertionChainInner(invocation)
+                    || IsDeclaredHelperInvocation(invocation, declared, localFunctions)
+                    || IsTautologicalAssertion(invocation))
+                {
+                    continue;
+                }
+
+                hasNonTrivialAssertion = true;
+
+                if (!IsStatusOnlyAssertion(invocation))
+                {
+                    hasNonStatusAssertion = true;
+                }
+            }
+        }
+
+        return (hasNonTrivialAssertion, hasNonStatusAssertion);
+    }
+
+    /// <summary>Whether the invocation calls a helper declared in the same file, a base class, or as a local function.</summary>
+    /// <param name="invocation">The invocation to test for a declared helper call.</param>
+    /// <param name="declared">The declared methods indexed by name, including inherited methods.</param>
+    /// <param name="localFunctions">The local functions in the reached syntax, indexed by name.</param>
+    /// <returns>True when the invocation calls a declared helper; otherwise false.</returns>
+    private static bool IsDeclaredHelperInvocation(
+        InvocationExpressionSyntax invocation,
+        Dictionary<string, List<MethodDeclarationSyntax>> declared,
+        Dictionary<string, List<LocalFunctionStatementSyntax>> localFunctions)
+    {
+        var name = InvocationNameOf(invocation);
+
+        if (name is null)
+        {
+            return false;
+        }
+
+        if (invocation.Expression is MemberAccessExpressionSyntax member
+            && member.Expression is IdentifierNameSyntax receiver
+            && (string.Equals(receiver.Identifier.ValueText, "Assert", StringComparison.Ordinal)
+                || receiver.Identifier.ValueText.EndsWith("Assert", StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        return localFunctions.ContainsKey(name) || declared.ContainsKey(name);
+    }
+
+    /// <summary>Whether the invocation is the inner assertion of a chain such as <c>value.Should().Be(expected)</c>.</summary>
+    /// <param name="invocation">The invocation to test for an assertion chain inner position.</param>
+    /// <returns>True when another assertion invocation chains onto this one; otherwise false.</returns>
+    private static bool IsAssertionChainInner(InvocationExpressionSyntax invocation) =>
+        invocation.Parent is MemberAccessExpressionSyntax access
+        && access.Expression == invocation
+        && access.Parent is InvocationExpressionSyntax outer
+        && AssertsThrough(outer);
+
+    /// <summary>
+    ///     Whether the assertion is a literal tautology: <c>Assert.True(true)</c>, <c>Assert.False(false)</c>,
+    ///     or <c>Assert.Equal</c> with identical literal arguments.
+    /// </summary>
+    /// <param name="invocation">The assertion invocation to test for a literal tautology.</param>
+    /// <returns>True when the assertion compares a literal with itself; otherwise false.</returns>
+    private static bool IsTautologicalAssertion(InvocationExpressionSyntax invocation)
+    {
+        var name = InvocationNameOf(invocation);
+        var arguments = invocation.ArgumentList.Arguments;
+
+        if (name == "True" && arguments.Count > 0 && IsBoolLiteral(arguments[0].Expression, true))
+        {
+            return true;
+        }
+
+        if (name == "False" && arguments.Count > 0 && IsBoolLiteral(arguments[0].Expression, false))
+        {
+            return true;
+        }
+
+        if (name == "Equal" && arguments.Count >= 2 && IsIdenticalLiteral(arguments[0].Expression, arguments[1].Expression))
+        {
+            return true;
+        }
+
+        if (name == "BeTrue" && ChainedSubject(invocation) is { } trueSubject && IsBoolLiteral(trueSubject, true))
+        {
+            return true;
+        }
+
+        return name == "BeFalse" && ChainedSubject(invocation) is { } falseSubject && IsBoolLiteral(falseSubject, false);
+    }
+
+    /// <summary>Whether the expression is the given boolean literal, through parentheses.</summary>
+    /// <param name="expression">The expression to test for the boolean literal.</param>
+    /// <param name="expected">True to test for <c>true</c>; false to test for <c>false</c>.</param>
+    /// <returns>True when the expression is that boolean literal; otherwise false.</returns>
+    private static bool IsBoolLiteral(ExpressionSyntax expression, bool expected) =>
+        Unwrapped(expression) is LiteralExpressionSyntax literal
+        && literal.IsKind(expected ? SyntaxKind.TrueLiteralExpression : SyntaxKind.FalseLiteralExpression);
+
+    /// <summary>Whether two expressions are the same literal token, through parentheses.</summary>
+    /// <param name="left">The first expression to compare.</param>
+    /// <param name="right">The second expression to compare.</param>
+    /// <returns>True when both expressions are identical literals; otherwise false.</returns>
+    private static bool IsIdenticalLiteral(ExpressionSyntax left, ExpressionSyntax right) =>
+        Unwrapped(left) is LiteralExpressionSyntax leftLiteral
+        && Unwrapped(right) is LiteralExpressionSyntax rightLiteral
+        && leftLiteral.Token.IsKind(rightLiteral.Token.Kind())
+        && string.Equals(leftLiteral.Token.ValueText, rightLiteral.Token.ValueText, StringComparison.Ordinal);
+
+    /// <summary>The subject expression of a chained assertion such as <c>value.Should()</c>, or null.</summary>
+    /// <param name="invocation">The outer assertion invocation of the chain.</param>
+    /// <returns>The chained subject expression, or null when the invocation chains onto no assertion.</returns>
+    private static ExpressionSyntax? ChainedSubject(InvocationExpressionSyntax invocation) =>
+        invocation.Expression is MemberAccessExpressionSyntax member
+        && member.Expression is InvocationExpressionSyntax inner
+        && IsAssertion(inner)
+        && inner.Expression is MemberAccessExpressionSyntax innerMember
+            ? innerMember.Expression
+            : null;
+
+    /// <summary>
+    ///     Whether the assertion inspects only an HTTP status: every value it reads names
+    ///     <c>StatusCode</c>, <c>HttpStatusCode</c>, or <c>StatusCodes</c>, or is a literal beside one.
+    /// </summary>
+    /// <param name="invocation">The assertion invocation to test for status-only inspection.</param>
+    /// <returns>True when the assertion reads a status and nothing else; otherwise false.</returns>
+    private static bool IsStatusOnlyAssertion(InvocationExpressionSyntax invocation)
+    {
+        var inspected = new List<ExpressionSyntax>();
+
+        if (ChainedSubject(invocation) is { } subject)
+        {
+            inspected.Add(subject);
+        }
+
+        inspected.AddRange(invocation.ArgumentList.Arguments.Select(argument => argument.Expression));
+
+        if (inspected.Count == 0)
+        {
+            return false;
+        }
+
+        var referencesStatus = inspected.Any(expression => expression.DescendantNodesAndSelf()
+            .OfType<IdentifierNameSyntax>()
+            .Any(identifier => IsStatusTokenName(identifier.Identifier.ValueText)));
+
+        return referencesStatus && inspected.All(ExpressionIsStatusOnly);
+    }
+
+    /// <summary>Whether the expression reads only an HTTP status or a literal beside one.</summary>
+    /// <param name="expression">The expression to test for status-only reading.</param>
+    /// <returns>True when the expression names only a status value or a literal; otherwise false.</returns>
+    private static bool ExpressionIsStatusOnly(ExpressionSyntax expression) => Unwrapped(expression) switch
+    {
+        LiteralExpressionSyntax => true,
+        IdentifierNameSyntax identifier => IsStatusTokenName(identifier.Identifier.ValueText),
+        MemberAccessExpressionSyntax member => IsStatusTokenName(member.Name.Identifier.ValueText)
+            || (ExpressionIsStatusOnly(member.Expression) && IsTypeLikeChain(member.Expression)),
+        InvocationExpressionSyntax invocation => StatusOnlyInvocation(invocation),
+        BinaryExpressionSyntax binary => ExpressionIsStatusOnly(binary.Left) && ExpressionIsStatusOnly(binary.Right),
+        PrefixUnaryExpressionSyntax prefix => ExpressionIsStatusOnly(prefix.Operand),
+        PostfixUnaryExpressionSyntax postfix => ExpressionIsStatusOnly(postfix.Operand),
+        TupleExpressionSyntax tuple => tuple.Arguments.All(argument => ExpressionIsStatusOnly(argument.Expression)),
+        _ => false,
+    };
+
+    /// <summary>Whether the invocation reads only a status, as a call on a status value or a conversion of one.</summary>
+    /// <param name="invocation">The invocation expression to test for status-only reading.</param>
+    /// <returns>True when the invocation receiver or every argument reads only a status; otherwise false.</returns>
+    private static bool StatusOnlyInvocation(InvocationExpressionSyntax invocation)
+    {
+        if (invocation.Expression is not MemberAccessExpressionSyntax member)
+        {
+            return false;
+        }
+
+        if (ExpressionIsStatusOnly(member.Expression))
+        {
+            return true;
+        }
+
+        return IsTypeLikeChain(member.Expression)
+            && invocation.ArgumentList.Arguments.Count > 0
+            && invocation.ArgumentList.Arguments.All(argument => ExpressionIsStatusOnly(argument.Expression));
+    }
+
+    /// <summary>Whether the expression is a plain dotted name chain with no call.</summary>
+    /// <param name="expression">The expression to test for a name chain.</param>
+    /// <returns>True when the expression is an identifier or a member access chain; otherwise false.</returns>
+    private static bool IsTypeLikeChain(ExpressionSyntax expression) => expression switch
+    {
+        IdentifierNameSyntax => true,
+        MemberAccessExpressionSyntax member => IsTypeLikeChain(member.Expression),
+        _ => false,
+    };
+
+    /// <summary>Whether the name reads as an HTTP status name.</summary>
+    /// <param name="name">The identifier name to test.</param>
+    /// <returns>True when the name is or contains a status code token; otherwise false.</returns>
+    private static bool IsStatusTokenName(string name) =>
+        string.Equals(name, "StatusCodes", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("StatusCode", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The expression inside any parentheses and casts around it.</summary>
+    /// <param name="expression">The expression to unwrap.</param>
+    /// <returns>The innermost expression inside parentheses and casts.</returns>
+    private static ExpressionSyntax Unwrapped(ExpressionSyntax expression) => expression switch
+    {
+        ParenthesizedExpressionSyntax parenthesized => Unwrapped(parenthesized.Expression),
+        CastExpressionSyntax cast => Unwrapped(cast.Expression),
+        _ => expression,
+    };
+
+    /// <summary>
+    ///     The message types actually passed to a mediator or harness send or query invocation: created
+    ///     inside an argument, pinned with <c>typeof</c> inside an argument, carried as a type argument,
+    ///     or held by a variable passed as the argument. A bare <c>typeof</c> and an unused creation
+    ///     outside such a call dispatch nothing.
+    /// </summary>
+    /// <param name="reached">The syntax nodes the test reaches in its own file, including helpers it calls.</param>
+    /// <returns>The dotted names of the types passed to send or query invocations.</returns>
+    private static HashSet<string> DispatchedTypesIn(IReadOnlyList<SyntaxNode> reached)
+    {
+        var dispatched = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var node in reached)
+        {
+            var variables = CreatedTypeVariables(node);
+
+            foreach (var invocation in node.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+            {
+                var name = InvocationNameOf(invocation);
+
+                if (name is null || !SendQueryInvocationNames.Contains(name))
+                {
+                    continue;
+                }
+
+                var typeArguments = invocation.Expression switch
+                {
+                    MemberAccessExpressionSyntax member => TypeArguments(member.Name),
+                    GenericNameSyntax generic => TypeArguments(generic),
+                    _ => new List<TypeSyntax>(),
+                };
+
+                foreach (var typeArgument in typeArguments)
+                {
+                    if (QualifiedName(typeArgument) is { Length: > 0 } carried)
+                    {
+                        dispatched.Add(carried);
+                    }
+                }
+
+                foreach (var argument in invocation.ArgumentList.Arguments)
+                {
+                    foreach (var creation in argument.Expression.DescendantNodesAndSelf().OfType<ObjectCreationExpressionSyntax>())
+                    {
+                        if (QualifiedName(creation.Type) is { Length: > 0 } built)
+                        {
+                            dispatched.Add(built);
+                        }
+                    }
+
+                    foreach (var pinned in argument.Expression.DescendantNodesAndSelf().OfType<TypeOfExpressionSyntax>())
+                    {
+                        if (QualifiedName(pinned.Type) is { Length: > 0 } built)
+                        {
+                            dispatched.Add(built);
+                        }
+                    }
+
+                    if (argument.Expression is IdentifierNameSyntax identifier
+                        && variables.TryGetValue(identifier.Identifier.ValueText, out var held))
+                    {
+                        dispatched.Add(held);
+                    }
+                }
+            }
+        }
+
+        return dispatched;
+    }
+
+    /// <summary>The message type each variable in a node is created with, by variable name.</summary>
+    /// <param name="node">The syntax node whose variable creations are read.</param>
+    /// <returns>The created type name by variable name, from declarations and assignments in the node.</returns>
+    private static Dictionary<string, string> CreatedTypeVariables(SyntaxNode node)
+    {
+        var variables = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        void Hold(string name, ExpressionSyntax? value, TypeSyntax? declaredType)
+        {
+            var held = value switch
+            {
+                ObjectCreationExpressionSyntax creation => QualifiedName(creation.Type),
+                ImplicitObjectCreationExpressionSyntax when declaredType is not null => QualifiedName(declaredType),
+                _ => "",
+            };
+
+            if (held.Length > 0 && held != "var")
+            {
+                variables[name] = held;
+            }
+        }
+
+        foreach (var declarator in node.DescendantNodesAndSelf().OfType<VariableDeclaratorSyntax>())
+        {
+            var declaredType = (declarator.Parent as VariableDeclarationSyntax)?.Type;
+            Hold(declarator.Identifier.ValueText, declarator.Initializer?.Value, declaredType);
+        }
+
+        foreach (var assignment in node.DescendantNodesAndSelf().OfType<AssignmentExpressionSyntax>())
+        {
+            if (assignment.Left is IdentifierNameSyntax identifier)
+            {
+                Hold(identifier.Identifier.ValueText, assignment.Right, null);
+            }
+        }
+
+        return variables;
+    }
+
+    /// <summary>
+    ///     The routes actually passed to an HTTP client or driver request invocation, or to an
+    ///     <c>HttpRequestMessage</c> creation: string literals and interpolated paths in the arguments,
+    ///     and route constants the arguments name. An unused route constant requests nothing.
+    /// </summary>
+    /// <param name="reached">The syntax nodes the test reaches in its own file, including helpers it calls.</param>
+    /// <param name="containing">The containing type whose route constants are read, or null when there is none.</param>
+    /// <returns>The requested routes, with each interpolation hole written as one path parameter.</returns>
+    private static List<string> RequestedRoutesIn(IReadOnlyList<SyntaxNode> reached, TypeDeclarationSyntax? containing)
+    {
+        var routes = new SortedSet<string>(StringComparer.Ordinal);
+        var stringVariables = StringVariableRoutes(reached, containing);
+
+        foreach (var node in reached)
+        {
+            foreach (var invocation in node.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+            {
+                var name = InvocationNameOf(invocation);
+
+                if (name is null || !HttpRequestInvocationNames.Contains(name))
+                {
+                    continue;
+                }
+
+                foreach (var argument in invocation.ArgumentList.Arguments)
+                {
+                    AddRoutesFromExpression(argument.Expression, stringVariables, routes);
+                }
+            }
+
+            foreach (var creation in node.DescendantNodesAndSelf().OfType<ObjectCreationExpressionSyntax>())
+            {
+                if (!string.Equals(TypeName(creation.Type), "HttpRequestMessage", StringComparison.Ordinal)
+                    || creation.ArgumentList is null)
+                {
+                    continue;
+                }
+
+                foreach (var argument in creation.ArgumentList.Arguments)
+                {
+                    AddRoutesFromExpression(argument.Expression, stringVariables, routes);
+                }
+            }
+        }
+
+        return [.. routes];
+    }
+
+    /// <summary>The route text each string variable in the reached syntax and the containing type holds, by name.</summary>
+    /// <param name="reached">The syntax nodes the test reaches in its own file, including helpers it calls.</param>
+    /// <param name="containing">The containing type whose fields and properties are read, or null when there is none.</param>
+    /// <returns>The routes by variable, field, and property name.</returns>
+    private static Dictionary<string, HashSet<string>> StringVariableRoutes(
+        IReadOnlyList<SyntaxNode> reached,
+        TypeDeclarationSyntax? containing)
+    {
+        var variables = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+        void Hold(string name, ExpressionSyntax? value)
+        {
+            var text = value is null ? null : RouteTextOf(value);
+
+            if (text is not null && text.StartsWith('/') && text.Length > 1 && !text.Contains(' '))
+            {
+                if (!variables.TryGetValue(name, out var held))
+                {
+                    held = new HashSet<string>(StringComparer.Ordinal);
+                    variables[name] = held;
+                }
+
+                held.Add(text.Split('?')[0]);
+            }
+        }
+
+        foreach (var node in reached)
+        {
+            foreach (var declarator in node.DescendantNodesAndSelf().OfType<VariableDeclaratorSyntax>())
+            {
+                Hold(declarator.Identifier.ValueText, declarator.Initializer?.Value);
+            }
+
+            foreach (var assignment in node.DescendantNodesAndSelf().OfType<AssignmentExpressionSyntax>())
+            {
+                if (assignment.Left is IdentifierNameSyntax identifier)
+                {
+                    Hold(identifier.Identifier.ValueText, assignment.Right);
+                }
+            }
+        }
+
+        if (containing is not null)
+        {
+            foreach (var field in containing.Members.OfType<FieldDeclarationSyntax>())
+            {
+                foreach (var declarator in field.Declaration.Variables)
+                {
+                    Hold(declarator.Identifier.ValueText, declarator.Initializer?.Value);
+                }
+            }
+
+            foreach (var property in containing.Members.OfType<PropertyDeclarationSyntax>())
+            {
+                Hold(property.Identifier.ValueText, property.ExpressionBody?.Expression);
+            }
+        }
+
+        return variables;
+    }
+
+    /// <summary>Adds every route literal, interpolated path, and named route constant in an argument expression.</summary>
+    /// <param name="expression">The request argument expression to read routes from.</param>
+    /// <param name="stringVariables">The routes by variable name, for constants the argument names.</param>
+    /// <param name="routes">The requested routes collected so far, added to in place.</param>
+    private static void AddRoutesFromExpression(
+        ExpressionSyntax expression,
+        Dictionary<string, HashSet<string>> stringVariables,
+        SortedSet<string> routes)
+    {
+        var pending = new Stack<SyntaxNode>([expression]);
+
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            var node = current is ExpressionSyntax syntax ? Unwrapped(syntax) : current;
+
+            switch (node)
+            {
+                case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.StringLiteralExpression):
+                    AddRouteText(literal.Token.ValueText, routes);
+                    break;
+                case InterpolatedStringExpressionSyntax:
+                    AddRouteText(RouteTextOf((ExpressionSyntax)node), routes);
+                    break;
+                case IdentifierNameSyntax identifier:
+                    if (stringVariables.TryGetValue(identifier.Identifier.ValueText, out var held))
+                    {
+                        routes.UnionWith(held);
+                    }
+
+                    break;
+                case MemberAccessExpressionSyntax member:
+                    if (stringVariables.TryGetValue(member.Name.Identifier.ValueText, out var memberHeld))
+                    {
+                        routes.UnionWith(memberHeld);
+                    }
+
+                    pending.Push(member.Expression);
+                    break;
+                default:
+                    foreach (var child in node.ChildNodes())
+                    {
+                        pending.Push(child);
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    /// <summary>The route text of a string literal or interpolated string expression, or null for any other expression.</summary>
+    /// <param name="expression">The expression whose route text is read.</param>
+    /// <returns>The literal or interpolated route text, or null when the expression states none.</returns>
+    private static string? RouteTextOf(ExpressionSyntax expression) => Unwrapped(expression) switch
+    {
+        LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.StringLiteralExpression) => literal.Token.ValueText,
+        InterpolatedStringExpressionSyntax interpolated => string.Concat(interpolated.Contents.Select(part =>
+            part is InterpolatedStringTextSyntax piece ? piece.TextToken.ValueText : "{}")),
+        _ => null,
+    };
+
+    /// <summary>Adds one route text to the requested routes when it states a request path.</summary>
+    /// <param name="text">The route text to add, or null.</param>
+    /// <param name="routes">The requested routes collected so far, added to in place.</param>
+    private static void AddRouteText(string? text, SortedSet<string> routes)
+    {
+        if (text is not null && text.StartsWith('/') && text.Length > 1 && !text.Contains(' '))
+        {
+            routes.Add(text.Split('?')[0]);
+        }
+    }
+
+    /// <summary>Whether a <c>MemberData</c> attribute on the test or a reached helper references the synced data marker.</summary>
+    /// <param name="method">The test method declaration whose attributes are read first.</param>
+    /// <param name="helpers">The helper method declarations the test reaches.</param>
+    /// <param name="marker">The synced data name the attribute argument must reference.</param>
+    /// <returns>True when a MemberData attribute references the marker; otherwise false.</returns>
+    private static bool UsesSyncedData(MethodDeclarationSyntax method, IReadOnlyList<MethodDeclarationSyntax> helpers, string marker)
+    {
+        foreach (var declaration in helpers.Prepend(method))
+        {
+            foreach (var attributeList in declaration.AttributeLists)
+            {
+                foreach (var attribute in attributeList.Attributes)
+                {
+                    var attributeName = RightmostName(attribute.Name);
+
+                    if (attributeName.EndsWith("Attribute", StringComparison.Ordinal)
+                        && attributeName.Length > "Attribute".Length)
+                    {
+                        attributeName = attributeName[..^"Attribute".Length];
+                    }
+
+                    if (string.Equals(attributeName, "MemberData", StringComparison.Ordinal)
+                        && attribute.ToString().Contains(marker, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The rightmost name of a dotted attribute name.</summary>
+    /// <param name="name">The attribute name syntax whose rightmost name is wanted.</param>
+    /// <returns>The rightmost identifier of the name.</returns>
+    private static string RightmostName(NameSyntax name) => name switch
+    {
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        QualifiedNameSyntax qualified => RightmostName(qualified.Right),
+        AliasQualifiedNameSyntax aliasQualified => RightmostName(aliasQualified.Name),
+        _ => "",
+    };
 
     /// <summary>The name an invocation calls, or null when its expression names none.</summary>
     /// <param name="invocation">The invocation whose called name is wanted.</param>

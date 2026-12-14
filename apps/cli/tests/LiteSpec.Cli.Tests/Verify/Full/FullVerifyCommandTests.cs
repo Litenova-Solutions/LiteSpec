@@ -225,8 +225,8 @@ public sealed class FullVerifyCommandTests
               result: result/borrow-copy.borrowed
               probe:
                 request:
-                  method: GET
-                  path: /api/loans
+                  method: POST
+                  path: /api/lending/borrow-copy
                 expect:
                   status: 200
                   fields:
@@ -252,7 +252,7 @@ public sealed class FullVerifyCommandTests
               probe:
                 request:
                   method: POST
-                  path: /api/loans
+                  path: /api/lending/borrow-copy
                   body:
                     amount: 42.5
                 expect:

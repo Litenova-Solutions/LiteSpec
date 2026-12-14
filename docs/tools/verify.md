@@ -9,8 +9,8 @@
 ```bash
 litespec verify [--root <consumer>] [--base-url <url>] [--use-case <id>] [--allow-empty]
 litespec verify --adversarial [--root <consumer>] [--base-url <url>] [--use-case <id>] [--allow-empty]
-litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json]
-litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json]
+litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json]
+litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json]
 ```
 
 ## Description
@@ -35,6 +35,10 @@ The command compares the answered status with the expected status, the refusal w
 
 A failed status, refusal, or field is a `probe-failed` finding. A host or sign-in the command cannot reach is a `probe-unreachable` finding. A failing `verify.cleanup` hook is a `probe-cleanup-failed` finding. A probe `as` naming no cast person is a usage error the command reports before it sends anything.
 
+A probe states its `method`, its `path`, and its expected `status` explicitly. A probe that omits any of the three is invalid: the command sends no request for it and reports the missing field instead of applying a default method or a default status.
+
+The model builder checks each valid probe against its use case record and reports `probe-verb-drift` when the probe method disagrees with the HTTP method the use case declares, including a read-only probe on a mutating command; a multi-step probe satisfies the check when at least one step invokes the declared method. It reports `probe-path-unknown` when the probe path, with `{name}` placeholders and any query string normalized, matches neither the route the use case declares nor any endpoint route declared for it; a multi-step probe satisfies the check when at least one step targets such a route. A report entry with no `result` never counts as a passed probe.
+
 In text, each finding prints as `path:line [S] [code] message`, the same shape `litespec model check` uses, with the scenario file, its line, and the scenario id as the subject. The command writes `.litespec/verify/report.json` with the base address, the probes run, and the findings. The report lists each probe with its scenario, use case, caller, method, path, expected status, and result (`passed`, `failed`, or `unreachable`), each finding with its code, message, path, line, and subject, and the run `date`.
 
 The model builder reads the report as a test run: a passed probe proves its scenario, a failed probe fails it, and an unreachable probe is no run. A passing probe records its run in the proof ledger like a passing test run, so the proof goes stale when code outside the record paths changes.
@@ -45,7 +49,9 @@ In Claimwick, the submit-expense scenario that files a train fare carries a prob
 
 Access replays every probe with `as` that expects 2xx with no session. A 2xx reply is an `access-limit-failed` finding: the use case answers a caller it should refuse. Race sends every write probe (any method but GET, HEAD and OPTIONS) of a command use case whose `idempotency.mode` is `key` or `state` five times at once; a read probe on such a scenario reads back what the command left, so it is not raced. Any 5xx is an `idempotency-failed` finding, and so are two 2xx replies with different bodies: the repeat ran twice instead of returning one result.
 
-Input replays every probe with a JSON object body once per top-level property with that value's JSON type swapped, and once with a 10,000-character string. Text swaps to `12345`, a number swaps to `"x"`, a true or false value swaps to `"x"`, and an object or array swaps to `"x"`. A 5xx is an `input-handling-failed` finding; a 2xx to a swapped type is an `input-validation-failed` finding.
+Input replays every probe with a JSON object body once per top-level property with that value's JSON type swapped, and once with a 10,000-character string. Text swaps to `12345`, a number swaps to `"x"`, a true or false value swaps to `"x"`, and an object or array swaps to `"x"`. A 5xx is an `input-handling-failed` finding; a 2xx to a swapped type is an `input-validation-failed` finding. A property holding `null` does not stop the replay: it still takes part in the wrong-type variants that apply to it, and the same findings judge the answers.
+
+Access also replays every probe that expects success signed in as a second cast person who holds no grant for the use case, where the cast defines such a person. A 2xx reply to that caller is an `access-limit-failed` finding, because the use case answers a signed-in caller its access declaration refuses. In Claimwick, a second cast person without the spending grant replaying the submit-expense probe must be refused; a `201` answer is `access-limit-failed` even though the signed-in claimant probe passes.
 
 Each replay of a probe with `steps` first runs every step but the last one on its own session, capturing the values each setup step saves, and then applies its matrix to the final step with those values resolved. The access replay runs the final step with no session after the setup steps, the race matrix sends the final step five times at once, and the input matrix replays the setup steps fresh for each variant of the final step body. A setup step that fails its expectations or saves no value at a named pointer is a `probe-failed` finding, and that replay sends no final step.
 
@@ -55,8 +61,10 @@ In Claimwick, the submit-expense probe files a train fare as `person/ava` and ex
 
 `litespec verify --full` runs the verification stages in a fixed order against the consumer and continues through every configured stage, so one run returns the complete failure list instead of stopping at the first failed stage. Writing `full` as the first argument after `verify` runs the same stages. `--adversarial` may accompany `--full` or `full`: the full run already includes the adversarial stage, so the flag records that stage explicitly and changes nothing else. `--allow-empty` may also accompany `--full`; a stage with nothing to run still records `skipped`, so the flag changes no stage result. Optional stages (`backend-tests`, `persistence-compat`, `withheld-proofs`) appear in the report only when the project configures them; an unconfigured project reports the six core stages.
 
+`--factory` beside `--full` or `full` runs the same stages with no stage skipped. Any `--skip-*` flag beside `--factory` is a usage error: the command reports it and exits 2 before any stage runs. The run also fails when `verify.tests` is not configured, when the project holds money-risk calculation or refusal rules and `verify.withheld` is not configured, and when the project declares HTTP endpoints but the `scenario-probes` stage collects 0 probes; in that case the stage fails instead of recording `skipped`. A factory run therefore proves a configured test suite, an executed withheld suite where money-risk rules exist, and at least one live probe where HTTP endpoints exist, or it fails.
+
 1. `backend-tests` (when `verify.tests` is set): runs the `verify.tests` shell command from the consumer root before the model builds, so test result files are current for `model-check` (10-minute timeout; `--skip-tests` records `skipped`).
-2. `model-check`: builds the project model and collects the model findings; any open blocking finding fails the stage, including `withheld-proof-missing` (level S, Proof layer) when a money-risk calculation or refusal rule has no held-back proof citing it under `.litespec/proof/withheld/`.
+2. `model-check`: builds the project model and collects the model findings; any open blocking finding fails the stage, including `withheld-proof-missing` (level S, Proof layer) when a money-risk calculation or refusal rule has no held-back proof citing it under `.litespec/proof/withheld/`, and `withheld-execution-missing` (level S, Proof layer) when a project with money-risk calculation or refusal rules holds no configured or executed withheld proof suite or no structured withheld cases.
 3. `sync-check`: builds the sync plan and checks the synced files; any `sync-drift` finding fails the stage.
 4. `persistence-compat` (when `verify.persistence` is set): runs `litespec verify persistence-compat` against the configured persistence harness (`--skip-persistence` records `skipped`).
 5. `withheld-proofs` (when `verify.withheld` is set): runs the `verify.withheld` shell command from the consumer root to execute held-back proofs under `.litespec/proof/withheld/` (5-minute timeout; `--skip-withheld` records `skipped`).
@@ -93,6 +101,7 @@ None.
 | `--adversarial` | off | Replays the probes through the access, race, and input matrices. Beside `--full` or `full` it is accepted and records the adversarial stage the full run already runs. |
 | `--allow-empty` | off | Passes when no probes are collected. Without it, collecting 0 probes exits 1. Beside `--full` it is accepted; stages with nothing to run record `skipped`. |
 | `--full` | off | Runs the configured stages described above in order and writes `.litespec/verify/full-report.json`, continuing through every configured stage after a failed one. The `full` form runs the same stages. |
+| `--factory` | off | Only `--full` reads it. Runs the full stages with no stage skipped: it rejects any `--skip-*` flag with exit 2, and fails the run when `verify.tests` is unconfigured, when `verify.withheld` is unconfigured while money-risk rules exist, or when HTTP endpoints exist and no probes are collected. |
 | `--ui-url <url>` | `verify.uiBaseUrl` | Only `--full` reads it. The web UI host address the `ui-audit` stage opens, overriding `verify.uiBaseUrl` for one run. |
 | `--concurrency <n>` | half the processor count, between 4 and 16 | Only `--full` reads it. The number of browser routes the `ui-audit` stage audits at one time. |
 | `--skip-tests` | off | Only `--full` reads it. Records a configured `backend-tests` stage `skipped` for this run. |
@@ -109,7 +118,7 @@ None.
 |:--|:--|
 | `0` | Every probe passed, or with `--full` every non-skipped stage passed. |
 | `1` | A probe failed, the host could not be reached, or 0 probes were collected without `--allow-empty`, or with `--full` any stage failed. |
-| `2` | The arguments are wrong, the root holds no project file, a record file does not parse, a probe names no cast person, no base address is set, or a `--full` run holds an invalid configuration value. |
+| `2` | The arguments are wrong, the root holds no project file, a record file does not parse, a probe names no cast person, no base address is set, a `--full` run holds an invalid configuration value, or `--factory` stands beside a `--skip-*` flag. |
 
 ## Examples
 
@@ -141,6 +150,12 @@ Run the full chain without the browser stages, and print the report as JSON for 
 
 ```bash
 litespec verify --full --root ../consumer --skip-ui --skip-filmstrip --format json
+```
+
+Run every full-verification stage with none skipped. The run fails until the project file configures `verify.tests` and, while money-risk rules exist, `verify.withheld`:
+
+```bash
+litespec verify --full --factory --root ../consumer
 ```
 
 Set the full-verification keys in `.litespec/project.yaml`:

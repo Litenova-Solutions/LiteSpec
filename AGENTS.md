@@ -26,6 +26,7 @@ LiteSpec stays clean, plain, straightforward and consistent. Every change keeps 
 8. **Completion is computed.** The model computes how much of a thing exists and is proven from code, tests and passing scenarios. Nobody types it.
 9. **Guidance states its strength.** Every provision says whether it is required, a default or advisory, and where it applies.
 10. **Tools stay small.** A command, check, generated file or package exists because the owner approved it. Remove it when nothing uses it.
+11. **A Green Proof Layer Guarantees the Spec.** A passing suite mechanically guarantees the built product satisfies the specification, never merely that agent-authored code agrees with agent-authored assertions. Proof runs on four planes (Domain, Integration, HTTP Contract, Live), takes expected values from the oracle above the code, and stays fast within host CPU and memory. No skipped outbox delivery, stubbed own repository or handler, constant tautology, read-only probe for a mutating command, or prose-only rule citation satisfies a proof gate. (`litespec/core/principles#guarantee-the-spec-with-a-green-proof-layer`, `litespec/core/principles#separate-the-author-from-the-oracle`, `litespec/core/principles#bound-proof-execution-to-the-host`, `litespec/quality/testing#guarantee-the-spec-with-a-green-proof-layer`, `litespec/quality/testing#separate-the-author-from-the-oracle`, `litespec/quality/testing#bound-proof-execution-to-the-host`)
 
 ## Designing LiteSpec
 
@@ -206,9 +207,10 @@ Sources: `litespec/core/model#organize-the-book-by-the-record-layers`, `litespec
 
 ## Tests
 
-Agents write most of this repository, so a test only counts when its expected value comes from somewhere the agent cannot bend: the specification, a fixed data contract, or what a user sees in the running product.
+Agents write most of this repository, so a test only counts when its expected value comes from somewhere the agent cannot bend: the specification, a fixed data contract, or what a user sees in the running product. Keep proof execution fast and bounded to host CPU and memory: clone a migrated template database (`Pooling=False` on SQLite, template clones on PostgreSQL), disable background processors in deterministic runs, isolate use-case tests to one hop, and drain the outbox deterministically instead of polling or sleeping.
 
 - Prove a change by running the real thing: a smoke run of the CLI against an example project, and for the book and the site a browser check of the built pages that asserts what a reader sees after the change, by role and text, never by class names or markup.
+- Never satisfy a proof gate without executing the claimed behavior: deliver the outbox where delivery is the claim, run own repositories and handlers for real, assert the ending the scenario states instead of a constant or a status alone, probe a mutating command with its declared mutating method on its declared route, and back every cited rule with an executable check.
 - Write a unit test only where the expected value is a fixed contract: a parser or the data a second program reads, a security rule such as link sanitizing, or an invariant that holds for every input. Include one negative and one boundary case.
 - Write the expected value from the specification or the contract before reading the implementation, and check that the test fails without the change.
 - Never write a test that pins wording, markup or layout, and never a test that passes against both the old and the new code.

@@ -277,7 +277,11 @@ public sealed class ProbeRunReaderTests
           "given": "A copy sits available on its shelf.",
           "when": "The reader borrows the copy.",
           "result": "result/borrow-copy.borrowed",
-          "then": "{{then}}"
+          "then": "{{then}}",
+          "probe": {
+            "request": { "method": "POST", "path": "/api/loans" },
+            "expect": { "status": 201 }
+          }
         }
         """;
 
@@ -289,7 +293,11 @@ public sealed class ProbeRunReaderTests
           "given": "The library holds the copy.",
           "when": "The reader acts on it.",
           "result": "{{result}}",
-          "then": "The library answers."
+          "then": "The library answers.",
+          "probe": {
+            "request": { "method": "POST", "path": "/api/loans" },
+            "expect": { "status": 201 }
+          }
         }
         """;
 }

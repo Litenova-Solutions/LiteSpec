@@ -141,8 +141,10 @@ internal static class ProbeCollector
         var expect = holder.TryGetProperty("expect", out var wanted) && wanted.ValueKind == JsonValueKind.Object
             ? wanted
             : default;
-        var method = request.ValueKind == JsonValueKind.Object ? TextOf(request, "method") ?? "GET" : "GET";
-        var path = request.ValueKind == JsonValueKind.Object ? TextOf(request, "path") ?? "/" : "/";
+        // A missing method or path stays empty and a missing status stays 0: InvalidReasonOf names the gap.
+        // No default is supplied, so an incomplete probe never runs as though it named GET, /, or 200.
+        var method = request.ValueKind == JsonValueKind.Object ? TextOf(request, "method") ?? "" : "";
+        var path = request.ValueKind == JsonValueKind.Object ? TextOf(request, "path") ?? "" : "";
         JsonNode? body = null;
 
         if (request.ValueKind == JsonValueKind.Object
@@ -153,7 +155,7 @@ internal static class ProbeCollector
             body = JsonNode.Parse(rawBody.GetRawText());
         }
 
-        var status = 200;
+        var status = 0;
 
         if (expect.ValueKind == JsonValueKind.Object
             && expect.TryGetProperty("status", out var rawStatus)
@@ -213,6 +215,41 @@ internal static class ProbeCollector
         }
 
         return new ProbeStep(asPerson, method, path, body, status, refusal, fields, save);
+    }
+
+    /// <summary>The reason one probe cannot run as written, or null when every step names a method, a path, and an expected status.</summary>
+    /// <param name="probe">The probe under inspection.</param>
+    /// <returns>The missing or invalid request or expectation members joined with commas, or null when the probe is complete.</returns>
+    public static string? InvalidReasonOf(ProbeCase probe)
+    {
+        var reasons = new List<string>();
+
+        for (var index = 0; index < probe.Steps.Count; index++)
+        {
+            var step = probe.Steps[index];
+            var prefix = probe.Steps.Count > 1 ? $"step {index + 1}: " : "";
+
+            if (string.IsNullOrWhiteSpace(step.Method))
+            {
+                reasons.Add(prefix + "missing request.method");
+            }
+
+            if (string.IsNullOrWhiteSpace(step.Path))
+            {
+                reasons.Add(prefix + "missing request.path");
+            }
+
+            if (step.Status == 0)
+            {
+                reasons.Add(prefix + "missing expect.status");
+            }
+            else if (step.Status is < 100 or > 599)
+            {
+                reasons.Add(prefix + $"expect.status {step.Status} is outside 100 to 599");
+            }
+        }
+
+        return reasons.Count == 0 ? null : string.Join(", ", reasons);
     }
 
     /// <summary>Reads one string member of a JSON object, or null when it is missing or not a string.</summary>

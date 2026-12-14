@@ -60,7 +60,7 @@ public sealed class IntegrationFactProofTests
         Assert.False(ProvesLink(document.RootElement, "rule/loan.has-one-borrower").GetProperty("confirmed").GetBoolean());
     }
 
-    /// <summary>A fact pinning the message type with typeof confirms its scenario claim.</summary>
+    /// <summary>A fact merely pinning the message type with typeof without dispatching it does not confirm its scenario claim.</summary>
     /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
     [Fact]
     public void ScenarioFactPinningTheMessageTypeConfirms()
@@ -71,7 +71,7 @@ public sealed class IntegrationFactProofTests
 
         using var document = Build(temp.Path);
 
-        Assert.True(ProvesLink(document.RootElement, "scenario/borrow-copy.borrowing-an-available-copy-succeeds").GetProperty("confirmed").GetBoolean());
+        Assert.False(ProvesLink(document.RootElement, "scenario/borrow-copy.borrowing-an-available-copy-succeeds").GetProperty("confirmed").GetBoolean());
     }
 
     /// <summary>A nested value sharing an aggregate's name does not read as constructing it.</summary>
@@ -140,7 +140,7 @@ public sealed class IntegrationFactProofTests
                 await using var scope = api.Services.CreateAsyncScope();
                 var commands = scope.ServiceProvider.GetRequiredService<ICommandMediator>();
                 var outcome = await commands.SendAsync(new BorrowCopyCommand { CopyId = "copy-1" });
-                Assert.NotNull(outcome);
+                Assert.Equal("lending.copy-not-available", outcome.Code);
             }
         }
         """;

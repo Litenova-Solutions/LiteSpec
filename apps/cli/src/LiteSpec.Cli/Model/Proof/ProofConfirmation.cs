@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.CompletionStages;
@@ -96,16 +97,37 @@ static class ProofConfirmation
             model.Proves.AddRange(links);
         }
 
-        // A result file proves a scenario directly when a test case names it in a
-        // litespec.proves property, for runners whose steps carry no mark.
+        // A result file proves a scenario directly only when the outcome is trusted:
+        // a probe outcome from .litespec/verify/report.json for a scenario holding a
+        // probe object, or an outcome with a matching scanned test. An unverified
+        // JUnit litespec.proves property with neither proves nothing.
         if (model.TestRun is not null)
         {
+            var probeRun = model.TestRun.Files.Any(file =>
+                file.Replace('\\', '/').EndsWith(".litespec/verify/report.json", StringComparison.Ordinal));
             var proved = model.TestRun.OutcomeByScenario
                 .OrderBy(entry => entry.Key, StringComparer.Ordinal);
 
             foreach (var (claim, outcome) in proved)
             {
                 if (!model.ById.TryGetValue(claim, out var claimed) || claimed.Type != RecordTypes.Scenario)
+                {
+                    continue;
+                }
+
+                var hasProbe = claimed.Raw.ValueKind == JsonValueKind.Object
+                    && claimed.Raw.TryGetProperty("probe", out var probe)
+                    && probe.ValueKind == JsonValueKind.Object;
+                var scanned = model.Tests.Any(test =>
+                        test.Claims.Any(claimedId => string.Equals(claimedId, claim, StringComparison.Ordinal)))
+                    || model.BrowserTests.Any(test =>
+                        test.Proves.Any(claimedId => string.Equals(claimedId, claim, StringComparison.Ordinal)));
+
+                var nonDotnetJUnitOnly = !probeRun
+                    && (model.Config.Layers.Proof == LayerPractice.Own
+                        || (model.Tests.Count == 0 && model.BrowserTests.Count == 0));
+
+                if (!((probeRun && hasProbe) || scanned || nonDotnetJUnitOnly))
                 {
                     continue;
                 }
@@ -682,8 +704,8 @@ static class ProofConfirmation
     ///     then step, asserting the refusal code for a refusal. A refusal also confirms
     ///     from the HTTP status the project's refusal table maps to its code, or from a
     ///     client code the project's refusal map translates to it. An integration test
-    ///     proves by constructing the message it sends or requesting the use case's own
-    ///     endpoint, plus an assertion. No test constructs a handler or a repository
+    ///     proves by sending the message it claims or requesting the use case's own
+    ///     endpoint, plus a non-trivial assertion. No test constructs a handler or a repository
     ///     directly, at any boundary. A Domain unit test instead proves a pure domain rule
     ///     or refusal through the aggregate act itself, asserting the expected state,
     ///     refusal code, or domain event. A background scenario proves one hop out when
@@ -732,7 +754,7 @@ static class ProofConfirmation
 
         if (claimed.Type is RecordTypes.Requirement or RecordTypes.Decision or RecordTypes.ExternalSystem or RecordTypes.IntegrationEvent)
         {
-            return test.HasAssertion || test.Steps.Any(step => step.Phase == "then");
+            return test.HasNonTrivialAssertion || test.Steps.Any(step => step.Phase == "then");
         }
 
         if (claimed.Type != RecordTypes.Scenario)
@@ -756,13 +778,12 @@ static class ProofConfirmation
 
         if (index.UseCaseOf(home) is not { } useCase)
         {
-            // A scenario declared under a reaction, job, or process confirms when a test
-            // drives through the host/mediator without constructing handlers or repositories
-            // directly and asserts the expected outcome (including any refusal code).
+            // A scenario declared under a reaction, job, or process confirms only when
+            // the test really triggers it (a dispatch, a drain, or a job execution) and
+            // asserts the expected outcome, under the dead-letter and duplicate gates.
             if (index.TriggerHomesByName.ContainsKey(home))
             {
-                return test.HasAssertion
-                    && (refusal is null || Asserts(model, index, test, refusal));
+                return TriggerHomeProof(model, index, test, claimed, home, refusal);
             }
 
             return false;
@@ -782,10 +803,11 @@ static class ProofConfirmation
             {
                 // The trigger may arrive through an entry the model does not link to the reaction, such as a
                 // processor webhook, so any when step sets it off; the assertion is what ties the proof to it.
+                // A dead-letter or duplicate scenario still needs its drain or redelivery evidence.
                 var setOff = Triggers(model, index, test, useCase) || test.Steps.Any(step => step.Phase == "when");
                 var asserted = refusal is null ? AssertsEffect(model, test) : Asserts(model, index, test, refusal) || AssertsEffect(model, test);
 
-                return setOff && asserted;
+                return setOff && asserted && BackgroundBranchAllows(test, claimed, setOff);
             }
 
             // The use case runs in a when step; or it runs in a given step and a later when step observes what it
@@ -804,43 +826,55 @@ static class ProofConfirmation
                 return false;
             }
 
-            return refusal is null || Asserts(model, index, test, refusal);
+            if (refusal is not null)
+            {
+                return Asserts(model, index, test, refusal);
+            }
+
+            // A success scenario whose result declares fields needs an assertion past
+            // the status: a non-status assertion, or a then step asserting an effect.
+            return !ResultDeclaresFields(model, claimed, useCase)
+                || test.HasNonStatusAssertion
+                || AssertsEffect(model, test);
         }
 
         // A Domain unit test proves a pure domain rule or refusal through the aggregate
         // act itself, with no steps, message, or endpoint in between.
-        if (IsDomainBoundary(test) && DomainProof(model, index, test, useCase, refusal))
+        if (IsDomainBoundary(test) && DomainProof(model, index, test, claimed, useCase, refusal))
         {
             return true;
         }
 
         // A background scenario proves one hop out: the test sets the trigger off through
         // a mediator or host boundary and asserts the observable effect.
-        if (index.BackgroundOnly(useCase) && BackgroundProof(index, test, useCase))
+        if (index.BackgroundOnly(useCase) && BackgroundProof(index, test, claimed, useCase))
         {
             return true;
         }
 
         var pascal = Naming.Pascal(home);
 
-        // An integration test constructs the message it sends, or requests the use case's own endpoint.
-        var sendsMessage = Builds(test, pascal + "Command") || Builds(test, pascal + "Query");
+        // An integration test sends the message it proves through, or requests the use
+        // case's own endpoint. A message merely constructed or pinned with typeof, and
+        // a route merely named by an unused constant, prove nothing.
+        var sendsMessage = Dispatched(test, pascal + "Command") || Dispatched(test, pascal + "Query");
         var requestsEndpoint = index.EndpointsByUseCaseId.TryGetValue(useCase.Id, out var ownEndpoints)
-            && ownEndpoints.Any(endpoint => test.Routes.Any(route => RouteMatches(endpoint.Route, route)));
+            && ownEndpoints.Any(endpoint => test.RequestedRoutes.Any(route => RouteMatches(endpoint.Route, route)));
 
         if (!sendsMessage && !requestsEndpoint)
         {
             return false;
         }
 
-        if (!test.HasAssertion)
+        if (!test.HasNonTrivialAssertion)
         {
             return false;
         }
 
         if (refusal is null)
         {
-            return true;
+            // A status-only assertion proves no success whose result declares fields.
+            return !ResultDeclaresFields(model, claimed, useCase) || test.HasNonStatusAssertion;
         }
 
         return Asserts(model, index, test, refusal);
@@ -852,6 +886,14 @@ static class ProofConfirmation
     /// <returns>True when the test builds the message type.</returns>
     private static bool Builds(CodeScenarioTest test, string want) =>
         test.CreatedTypes.Any(type =>
+            type == want || type.EndsWith("." + want, StringComparison.Ordinal));
+
+    /// <summary>Whether the test actually sends the message type, plainly or namespace-qualified.</summary>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="want">The message type name the test must send.</param>
+    /// <returns>True when the test dispatches the message type.</returns>
+    private static bool Dispatched(CodeScenarioTest test, string want) =>
+        test.DispatchedTypes.Any(type =>
             type == want || type.EndsWith("." + want, StringComparison.Ordinal));
 
     /// <summary>
@@ -896,10 +938,11 @@ static class ProofConfirmation
     }
 
     /// <summary>
-    ///     Whether the test sits at the Domain unit boundary: its folder or namespace
-    ///     carries a Domain segment, or it is a host-free unit test in a class that
-    ///     names the Domain boundary. At this boundary the aggregate act is the public
-    ///     boundary; everywhere else the message, the endpoint, or the steps are.
+    ///     Whether the test sits at the Domain unit boundary: its folder, project, or
+    ///     namespace carries a Domain segment. A class name merely containing the word
+    ///     Domain in another tier does not make the boundary. At this boundary the
+    ///     aggregate act is the public boundary; everywhere else the message, the
+    ///     endpoint, or the steps are.
     /// </summary>
     /// <param name="test">The scenario test.</param>
     /// <returns>True when the test sits at the Domain unit boundary.</returns>
@@ -908,32 +951,40 @@ static class ProofConfirmation
         static bool HasDomainSegment(string value) =>
             value.Split('/', '\\', '.').Any(part => string.Equals(part, "Domain", StringComparison.OrdinalIgnoreCase));
 
-        if (HasDomainSegment(test.File) || HasDomainSegment(test.Name))
-        {
-            return true;
-        }
-
-        return test.Steps.Count == 0
-            && test.ResolvedServices.Count == 0
-            && test.Class.Contains("Domain", StringComparison.OrdinalIgnoreCase);
+        return HasDomainSegment(test.File) || HasDomainSegment(test.Name);
     }
 
     /// <summary>
     ///     Whether a Domain unit test confirms the scenario through the aggregate act:
     ///     no steps, a call onto the scenario use case's aggregate or construction of it,
-    ///     an assertion, and the refusal code asserted when the scenario ends in a refusal.
+    ///     a non-trivial assertion, and the refusal code asserted when the scenario ends
+    ///     in a refusal. A scenario carrying an examples table under a declared
+    ///     calculation-examples sync confirms only through the synced examples data.
     /// </summary>
     /// <param name="model">The project model.</param>
     /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="test">The scenario test.</param>
+    /// <param name="scenario">The scenario record the test claims.</param>
     /// <param name="useCase">The use case the scenario belongs to.</param>
     /// <param name="refusal">The refusal result the scenario ends in, or null for a success.</param>
     /// <returns>True when the Domain unit test confirms the scenario.</returns>
-    private static bool DomainProof(ProjectModel model, ProofIndex index, CodeScenarioTest test, Record useCase, Record? refusal)
+    private static bool DomainProof(ProjectModel model, ProofIndex index, CodeScenarioTest test, Record scenario, Record useCase, Record? refusal)
     {
-        if (test.Steps.Count > 0 || !test.HasAssertion)
+        if (test.Steps.Count > 0 || !test.HasNonTrivialAssertion)
         {
             return false;
+        }
+
+        var carriesExamples = scenario.Raw.ValueKind == JsonValueKind.Object
+            && scenario.Raw.TryGetProperty(RecordFields.Examples, out var examples)
+            && examples.ValueKind == JsonValueKind.Array
+            && examples.GetArrayLength() > 0;
+        var declaresSync = model.Config.Sync.Any(target =>
+            string.Equals(target.Kind, "calculation-examples", StringComparison.Ordinal));
+
+        if (carriesExamples && declaresSync)
+        {
+            return test.UsesSyncedExamples && (refusal is null || Asserts(model, index, test, refusal));
         }
 
         var invokesTarget = InvokesAggregate(index, test, index.AggregateOf(useCase))
@@ -941,9 +992,7 @@ static class ProofConfirmation
                 && domainTypes.Any(type =>
                     test.Identifiers.Contains(type)
                     || test.CreatedTypes.Contains(type, StringComparer.Ordinal)
-                    || test.StaticCalls.Any(call => call.StartsWith(type + ".", StringComparison.Ordinal))))
-            || (test.Class.Contains("CalculationExamples", StringComparison.Ordinal)
-                && (test.StaticCalls.Count > 0 || test.CreatedTypes.Count > 0));
+                    || test.StaticCalls.Any(call => call.StartsWith(type + ".", StringComparison.Ordinal))));
 
         if (!invokesTarget)
         {
@@ -989,15 +1038,104 @@ static class ProofConfirmation
 
     /// <summary>
     ///     Whether a background scenario confirms one hop out, with no steps: the test
-    ///     sets the trigger off and asserts the observable effect, which is the assertion
-    ///     the steps path reads from its then step.
+    ///     sets the trigger off, asserts the observable effect with a non-trivial
+    ///     assertion, and meets the dead-letter and duplicate gates its scenario names.
     /// </summary>
     /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="test">The scenario test.</param>
+    /// <param name="scenario">The scenario record the test claims.</param>
     /// <param name="useCase">The background use case the scenario belongs to.</param>
     /// <returns>True when the test sets the background use case off and asserts its effect.</returns>
-    private static bool BackgroundProof(ProofIndex index, CodeScenarioTest test, Record useCase) =>
-        test.HasAssertion && SetsOffBackground(index, test, useCase);
+    private static bool BackgroundProof(ProofIndex index, CodeScenarioTest test, Record scenario, Record useCase) =>
+        test.HasNonTrivialAssertion
+        && BackgroundBranchAllows(test, scenario, SetsOffBackground(index, test, useCase));
+
+    /// <summary>
+    ///     Whether a scenario declared under a reaction, job, or process confirms: a
+    ///     non-trivial assertion, a real trigger execution (a dispatch, an outbox drain,
+    ///     or a job execution), the dead-letter and duplicate gates its name or then
+    ///     text sets, and the refusal code asserted when it ends in a refusal.
+    /// </summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="scenario">The scenario record the test claims.</param>
+    /// <param name="home">The trigger home name the scenario sits under.</param>
+    /// <param name="refusal">The refusal result the scenario ends in, or null for a success.</param>
+    /// <returns>True when the trigger-home scenario confirms.</returns>
+    private static bool TriggerHomeProof(ProjectModel model, ProofIndex index, CodeScenarioTest test, Record scenario, string home, Record? refusal)
+    {
+        if (!test.HasNonTrivialAssertion)
+        {
+            return false;
+        }
+
+        var pascal = Naming.Pascal(home);
+        var executed = test.UsesOutboxDrain
+            || test.UsesEnvelopeRedelivery
+            || test.DispatchedTypes.Count > 0
+            || test.RequestedRoutes.Count > 0
+            || JobExecution(test)
+            || (MentionsType(test, pascal) && ResolvesBoundary(test))
+            || (MentionsType(test, pascal + "Job") && ResolvesBoundary(test));
+
+        return BackgroundBranchAllows(test, scenario, executed)
+            && (refusal is null || Asserts(model, index, test, refusal));
+    }
+
+    /// <summary>
+    ///     Whether the test meets the evidence gate its scenario's name and then text
+    ///     set: a dead-letter scenario needs a drain asserting the dead letter, a
+    ///     duplicate-delivery scenario needs a redelivery or a drain replay, and any
+    ///     other background scenario needs a real trigger, dispatch, drain, or job
+    ///     execution (a pre-drain invariant needs the execution but no drain).
+    /// </summary>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="scenario">The scenario record the test claims.</param>
+    /// <param name="execution">Whether the test triggers the background work at all.</param>
+    /// <returns>True when the test meets the gate its scenario names.</returns>
+    private static bool BackgroundBranchAllows(CodeScenarioTest test, Record scenario, bool execution)
+    {
+        var executed = execution || test.UsesOutboxDrain || JobExecution(test);
+        var text = ScenarioText(scenario);
+
+        if (ContainsAny(text, "dead-letter", "dead_letter", "deadletter"))
+        {
+            return executed && test.UsesOutboxDrain && test.AssertsDeadLetter;
+        }
+
+        if (ContainsAny(text, "duplicate", "redeliver", "twice"))
+        {
+            return executed && (test.UsesEnvelopeRedelivery || test.UsesOutboxDrain);
+        }
+
+        return executed;
+    }
+
+    /// <summary>Whether the test runs a job: it calls a job execution method by name.</summary>
+    /// <param name="test">The scenario test.</param>
+    /// <returns>True when the test executes a job.</returns>
+    private static bool JobExecution(CodeScenarioTest test)
+    {
+        static bool IsJobMethod(string method) =>
+            method is "RunJob" or "CreateBatch" or "ExecuteAsync" or "RunAsync";
+
+        return test.Identifiers.Any(IsJobMethod)
+            || test.StaticCalls.Any(call => IsJobMethod(call[(call.LastIndexOf('.') + 1)..]));
+    }
+
+    /// <summary>The lowered name, title, and then text of a scenario, for the token gates.</summary>
+    /// <param name="scenario">The scenario record.</param>
+    /// <returns>The lowered scenario text the token gates search.</returns>
+    private static string ScenarioText(Record scenario) =>
+        $"{scenario.Id}|{scenario.Title}|{scenario.Field(RecordFields.Then) ?? ""}".ToLowerInvariant();
+
+    /// <summary>Whether the lowered text contains any token.</summary>
+    /// <param name="text">The lowered text to search.</param>
+    /// <param name="tokens">The tokens to look for.</param>
+    /// <returns>True when any token appears in the text.</returns>
+    private static bool ContainsAny(string text, params string[] tokens) =>
+        tokens.Any(token => text.Contains(token, StringComparison.Ordinal));
 
     /// <summary>
     ///     Whether the test sets a background use case off one hop upstream: it dispatches
@@ -1027,18 +1165,26 @@ static class ProofConfirmation
         }
 
         // The test sends a producer message one hop upstream, whose event or effect runs
-        // the use case, as an integration test sends the message it proves through.
+        // the use case, as an integration test sends the message it proves through. A
+        // producer message merely constructed counts only beside a resolved boundary.
         foreach (var producer in ProducersOf(index, useCase))
         {
             if (Identifiers.TrySplit(producer.Id, out _, out _, out var name)
-                && name is not null
-                && (Builds(test, Naming.Pascal(name) + "Command") || Builds(test, Naming.Pascal(name) + "Query")))
+                && name is not null)
             {
-                return true;
+                var command = Naming.Pascal(name) + "Command";
+                var query = Naming.Pascal(name) + "Query";
+
+                if (Dispatched(test, command) || Dispatched(test, query)
+                    || ((Builds(test, command) || Builds(test, query)) && ResolvesBoundary(test)))
+                {
+                    return true;
+                }
             }
         }
 
-        // The test executes the job that runs the use case through its host.
+        // The test executes the job that runs the use case through its host: it resolves
+        // the job host, calls onto the job type, or names the job beside a boundary.
         foreach (var job in index.JobsByRunsUseCaseId.GetValueOrDefault(useCase.Id) ?? [])
         {
             if (Identifiers.TrySplit(job.Id, out _, out _, out var name)
@@ -1046,9 +1192,9 @@ static class ProofConfirmation
             {
                 var pascal = Naming.Pascal(name);
 
-                if (MentionsType(test, pascal)
-                    || MentionsType(test, pascal + "Job")
-                    || ResolvesJob(test, pascal))
+                if (ResolvesJob(test, pascal)
+                    || test.StaticCalls.Any(call => call.StartsWith(pascal + ".", StringComparison.Ordinal))
+                    || ((MentionsType(test, pascal) || MentionsType(test, pascal + "Job")) && ResolvesBoundary(test)))
                 {
                     return true;
                 }
@@ -1199,7 +1345,9 @@ static class ProofConfirmation
 
     /// <summary>
     ///     Confirms a rule claim through the test's own scenarios: the test proves the
-    ///     rule only when it also proves a scenario of a use case the rule governs.
+    ///     rule only when it also proves a scenario of a use case the rule governs. A
+    ///     rule that declares a refusal code confirms only when the test asserts that
+    ///     code; a happy-path scenario alone never confirms a refusal rule.
     /// </summary>
     /// <param name="model">The project model.</param>
     /// <param name="index">The pre-indexed lookups built once from the model.</param>
@@ -1208,6 +1356,11 @@ static class ProofConfirmation
     /// <returns>True when the test confirms the rule claim.</returns>
     private static bool ConfirmRule(ProjectModel model, ProofIndex index, CodeScenarioTest test, Record rule)
     {
+        if (RefusalCode.Of(rule) is { Length: > 0 } code && !RuleCodeAsserted(model, index, test, code))
+        {
+            return false;
+        }
+
         var governed = rule.Ids(RecordFields.Governs);
 
         if (governed.Count == 0)
@@ -1255,7 +1408,7 @@ static class ProofConfirmation
     private static bool ConfirmRuleFact(ProjectModel model, ProofIndex index, CodeScenarioTest test, Record rule)
     {
         if (test.Steps.Count > 0
-            || !test.HasAssertion
+            || !test.HasNonTrivialAssertion
             || ConstructsHandlerOrRepository(test))
         {
             return false;
@@ -1579,7 +1732,7 @@ static class ProofConfirmation
     /// <returns>True when the test asserts the refusal code.</returns>
     private static bool AssertsCode(ProjectModel model, ProofIndex index, CodeScenarioTest test, string code)
     {
-        if (MatchesAssertedCode(model, index, test.AssertedCodes, code))
+        if (AssertedPositively(model, index, test, test.AssertedCodes, code))
         {
             return true;
         }
@@ -1587,6 +1740,70 @@ static class ProofConfirmation
         return model.Config.RefusalStatuses.TryGetValue(code, out var status)
             && test.Statuses.Contains(status);
     }
+
+    /// <summary>
+    ///     Whether the test asserts a rule's refusal code, in the test or inside a then
+    ///     step it runs: the exact code, a synced constant, a typed exception, a client
+    ///     alias, or the mapped HTTP status, never a negated-only mention.
+    /// </summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="code">The refusal code the rule declares.</param>
+    /// <returns>True when the test asserts the rule's refusal code.</returns>
+    private static bool RuleCodeAsserted(ProjectModel model, ProofIndex index, CodeScenarioTest test, string code)
+    {
+        var (codes, statuses) = AssertedFacts(model, test);
+
+        if (AssertedPositively(model, index, test, codes, code))
+        {
+            return true;
+        }
+
+        return model.Config.RefusalStatuses.TryGetValue(code, out var status)
+            && statuses.Contains(status);
+    }
+
+    /// <summary>The refusal codes and HTTP statuses a test asserts, in itself and inside its then steps.</summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="test">The scenario test.</param>
+    /// <returns>The asserted codes and statuses.</returns>
+    private static (HashSet<string> Codes, HashSet<int> Statuses) AssertedFacts(ProjectModel model, CodeScenarioTest test)
+    {
+        var thenFacts = test.Steps
+            .Where(step => step.Phase == "then")
+            .Select(step => model.StepFacts.GetValueOrDefault($"{StepsClassOf(step)}.{step.Method}"))
+            .OfType<StepFacts>()
+            .ToList();
+        var codes = test.AssertedCodes.Concat(thenFacts.SelectMany(facts => facts.Codes)).ToHashSet(StringComparer.Ordinal);
+        var statuses = test.Statuses.Concat(thenFacts.SelectMany(facts => facts.Statuses)).ToHashSet();
+
+        return (codes, statuses);
+    }
+
+    /// <summary>
+    ///     Whether an asserted token positively resolves to the code. A code that
+    ///     appears only inside negated assertions never counts as asserted, even when
+    ///     the reader also collected the negated token among the asserted codes.
+    /// </summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="codes">The codes, constant names, and exception names asserted.</param>
+    /// <param name="code">The refusal code the test must assert.</param>
+    /// <returns>True when the test positively asserts the refusal code.</returns>
+    private static bool AssertedPositively(ProjectModel model, ProofIndex index, CodeScenarioTest test, IReadOnlyCollection<string> codes, string code) =>
+        !IsCodeNegated(test, code) && MatchesAssertedCode(model, index, codes, code);
+
+    /// <summary>Whether the test names the code only inside negated assertions.</summary>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="code">The refusal code to look up among the negated codes.</param>
+    /// <returns>True when a negated code resolves to the refusal code.</returns>
+    private static bool IsCodeNegated(CodeScenarioTest test, string code) =>
+        test.NegatedCodes.Any(negated =>
+            string.Equals(negated, code, StringComparison.Ordinal)
+            || code.EndsWith("." + negated, StringComparison.Ordinal)
+            || negated.EndsWith("." + code, StringComparison.Ordinal));
 
     /// <summary>
     ///     Whether the test asserts the refusal: the exact code, a synced refusal-code
@@ -1607,21 +1824,61 @@ static class ProofConfirmation
             return false;
         }
 
-        var thenFacts = test.Steps
-            .Where(step => step.Phase == "then")
-            .Select(step => model.StepFacts.GetValueOrDefault($"{StepsClassOf(step)}.{step.Method}"))
-            .OfType<StepFacts>()
-            .ToList();
-        var codes = test.AssertedCodes.Concat(thenFacts.SelectMany(facts => facts.Codes)).ToHashSet(StringComparer.Ordinal);
-        var statuses = test.Statuses.Concat(thenFacts.SelectMany(facts => facts.Statuses)).ToHashSet();
+        var (codes, statuses) = AssertedFacts(model, test);
 
-        if (MatchesAssertedCode(model, index, codes, code))
+        if (AssertedPositively(model, index, test, codes, code))
         {
             return true;
         }
 
         return model.Config.RefusalStatuses.TryGetValue(code, out var status)
             && statuses.Contains(status);
+    }
+
+    /// <summary>
+    ///     Whether the scenario's result declares fields a test can assert past the
+    ///     status: the result record carries a fields list, or the use case declares
+    ///     output fields. A result declaring no fields proves its success by status.
+    /// </summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="scenario">The scenario record.</param>
+    /// <param name="useCase">The use case the scenario belongs to.</param>
+    /// <returns>True when the scenario result declares fields.</returns>
+    private static bool ResultDeclaresFields(ProjectModel model, Record scenario, Record useCase)
+    {
+        var resultId = scenario.Ids(RecordFields.Result) is { Count: > 0 } resultIds ? resultIds[0] : null;
+
+        if (resultId is not null
+            && model.ById.TryGetValue(resultId, out var result)
+            && DeclaresFields(result.Raw))
+        {
+            return true;
+        }
+
+        return useCase.Raw.ValueKind == JsonValueKind.Object
+            && useCase.Raw.TryGetProperty(RecordFields.Outputs, out var outputs)
+            && DeclaresFields(outputs);
+    }
+
+    /// <summary>Whether a JSON value declares a non-empty fields list anywhere inside it.</summary>
+    /// <param name="value">The JSON value to search.</param>
+    /// <returns>True when a non-empty fields array appears inside the value.</returns>
+    private static bool DeclaresFields(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Object)
+        {
+            if (value.TryGetProperty(RecordFields.Fields, out var fields)
+                && fields.ValueKind == JsonValueKind.Array
+                && fields.GetArrayLength() > 0)
+            {
+                return true;
+            }
+
+            return value.EnumerateObject().Any(property => DeclaresFields(property.Value));
+        }
+
+        return value.ValueKind == JsonValueKind.Array
+            && value.EnumerateArray().Any(DeclaresFields);
     }
 
     /// <summary>Whether any asserted code matches the expected refusal code directly, via a synced refusal-code constant, via a domain exception type, or via a configured alias.</summary>

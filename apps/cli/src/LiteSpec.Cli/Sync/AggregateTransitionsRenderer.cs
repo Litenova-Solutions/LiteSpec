@@ -9,23 +9,26 @@ namespace LiteSpec.Cli.Sync;
 /// <summary>
 ///     Renders the aggregate transition matrices the records declare: for every stateful
 ///     aggregate, the strongly typed xUnit <c>TheoryData</c> rows of its allowed and
-///     disallowed transitions, the declared state codes, and an <c>IsAllowed</c> check, so
-///     model based transition tests stay locked to the aggregate record.
+///     disallowed transitions, the declared state codes, the exact refusal code every
+///     disallowed row raises when a record maps one to its trigger, and an
+///     <c>IsAllowed</c> check, so model based transition tests stay locked to the
+///     aggregate record and assert the exact refusal instead of catching any exception.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class AggregateTransitionsRenderer
 {
-    /// <summary>One transition row of a matrix: its source state code, its target state code, and the trigger that moves it.</summary>
+    /// <summary>One transition row of a matrix: its source state code, its target state code, the trigger that moves it, and the refusal code a disallowed movement raises.</summary>
     /// <param name="From">The source state code, or the creation marker <c>-</c>.</param>
     /// <param name="To">The target state code, or empty on a disallowed row that forbids a trigger from a state.</param>
     /// <param name="MovedBy">The trigger identifier, or empty when the transition names none.</param>
-    public sealed record Row(string From, string To, string MovedBy);
+    /// <param name="RefusalCode">The exact refusal code a disallowed row raises, or empty when no record maps one to the row.</param>
+    public sealed record Row(string From, string To, string MovedBy, string RefusalCode = "");
 
     /// <summary>The transition matrix of one aggregate: its declared states and its allowed and disallowed rows.</summary>
     /// <param name="Name">The aggregate name in kebab-case, the name segment of its record identifier, such as loan.</param>
     /// <param name="States">Every declared state code in kebab-case, deduplicated in declaration order.</param>
     /// <param name="Allowed">Every declared transition, in declaration order.</param>
-    /// <param name="Disallowed">Every state and trigger combination no declared transition allows.</param>
+    /// <param name="Disallowed">Every state and trigger combination no declared transition allows, each with the refusal code its trigger's records map when exactly one code maps.</param>
     public sealed record Matrix(
         string Name,
         IReadOnlyList<string> States,
@@ -59,7 +62,8 @@ static class AggregateTransitionsRenderer
     /// <summary>
     ///     The allowed rows of an aggregate: every declared transition with its state codes
     ///     in kebab-case, the creation marker <c>-</c> preserved, and its trigger as
-    ///     declared, empty when the transition names none.
+    ///     declared, empty when the transition names none. Allowed rows carry no refusal
+    ///     code.
     /// </summary>
     /// <param name="transitions">The transitions the aggregate declares.</param>
     /// <returns>The allowed rows in declaration order.</returns>
@@ -94,11 +98,18 @@ static class AggregateTransitionsRenderer
     ///     one row per declared state that does not reach it without a trigger. Creation
     ///     transitions (<c>from: "-"</c>) never contribute a trigger or a target, so an
     ///     aggregate whose transitions are creation and self transitions disallows nothing.
+    ///     A named trigger row carries the refusal code the map gives its trigger, empty
+    ///     when the map names none, so a test asserts the exact refusal a disallowed
+    ///     movement raises.
     /// </summary>
     /// <param name="states">The declared state codes, as <see cref="StatesOf"/> returns them.</param>
     /// <param name="transitions">The transitions the aggregate declares.</param>
+    /// <param name="refusalCodesByTrigger">The exact refusal code of each trigger, by trigger identifier, or null for none.</param>
     /// <returns>The disallowed rows: named trigger rows first, then unnamed target rows.</returns>
-    public static IReadOnlyList<Row> DisallowedOf(IReadOnlyList<string> states, IReadOnlyList<TransitionFact> transitions)
+    public static IReadOnlyList<Row> DisallowedOf(
+        IReadOnlyList<string> states,
+        IReadOnlyList<TransitionFact> transitions,
+        IReadOnlyDictionary<string, string>? refusalCodesByTrigger = null)
     {
         var allowed = AllowedOf(transitions);
         var rows = new List<Row>();
@@ -110,7 +121,7 @@ static class AggregateTransitionsRenderer
             {
                 if (!allowed.Any(row => row.From == state && row.MovedBy == trigger))
                 {
-                    rows.Add(new Row(state, "", trigger));
+                    rows.Add(new Row(state, "", trigger, RefusalCodeOf(refusalCodesByTrigger, trigger)));
                 }
             }
         }
@@ -132,18 +143,59 @@ static class AggregateTransitionsRenderer
 
     /// <summary>
     ///     The transition matrix of one aggregate: its state codes, its allowed rows, and
-    ///     the disallowed complement of those rows.
+    ///     the disallowed complement of those rows. Every row endpoint is the exact declared
+    ///     state code of <paramref name="stateNames"/> its kebab form names, so rows and the
+    ///     state list never drift apart. Disallowed rows carry the refusal code their trigger
+    ///     maps, when the map gives one.
     /// </summary>
     /// <param name="name">The aggregate name in kebab-case, the name segment of its record identifier, such as loan.</param>
     /// <param name="stateNames">The declared state names.</param>
     /// <param name="transitions">The transitions the aggregate declares.</param>
+    /// <param name="refusalCodesByTrigger">The exact refusal code of each trigger, by trigger identifier, or null for none.</param>
     /// <returns>The matrix of the aggregate.</returns>
-    public static Matrix MatrixOf(string name, IReadOnlyList<string> stateNames, IReadOnlyList<TransitionFact> transitions)
+    public static Matrix MatrixOf(
+        string name,
+        IReadOnlyList<string> stateNames,
+        IReadOnlyList<TransitionFact> transitions,
+        IReadOnlyDictionary<string, string>? refusalCodesByTrigger = null)
     {
         var states = StatesOf(stateNames);
+        var allowed = AllowedOf(transitions)
+            .Select(row => new Row(
+                CanonicalCodeOf(row.From, states),
+                CanonicalCodeOf(row.To, states),
+                row.MovedBy,
+                row.RefusalCode))
+            .ToList();
 
-        return new Matrix(name, states, AllowedOf(transitions), DisallowedOf(states, transitions));
+        return new Matrix(name, states, allowed, DisallowedOf(states, transitions, refusalCodesByTrigger));
     }
+
+    /// <summary>The exact declared state code of one row endpoint: the declared entry its kebab form names, or the endpoint unchanged when no declared state matches.</summary>
+    /// <param name="code">The row endpoint code.</param>
+    /// <param name="states">The declared state codes.</param>
+    /// <returns>The declared state code, or the endpoint unchanged.</returns>
+    private static string CanonicalCodeOf(string code, IReadOnlyList<string> states)
+    {
+        var kebab = Naming.Kebab(code);
+
+        foreach (var state in states)
+        {
+            if (string.Equals(kebab, state, StringComparison.Ordinal))
+            {
+                return state;
+            }
+        }
+
+        return code;
+    }
+
+    /// <summary>The refusal code mapped to one trigger, or empty when the map names none.</summary>
+    /// <param name="refusalCodesByTrigger">The refusal codes by trigger identifier, or null for none.</param>
+    /// <param name="trigger">The trigger identifier.</param>
+    /// <returns>The mapped refusal code, or empty.</returns>
+    private static string RefusalCodeOf(IReadOnlyDictionary<string, string>? refusalCodesByTrigger, string trigger) =>
+        refusalCodesByTrigger is not null && refusalCodesByTrigger.TryGetValue(trigger, out var code) ? code : "";
 
     /// <summary>The distinct values in first appearance order.</summary>
     /// <param name="values">The values to deduplicate.</param>
@@ -190,8 +242,9 @@ static class AggregateTransitionsRenderer
     /// <summary>
     ///     Renders one module's transition matrices as C#: a public static class holding
     ///     one nested public static class per aggregate, each with its declared state
-    ///     codes, its allowed and disallowed <c>TheoryData</c> rows, and an
-    ///     <c>IsAllowed</c> check over the same rows. Every generated member carries a
+    ///     codes, its allowed and disallowed <c>TheoryData</c> rows, the refusal code
+    ///     each disallowed movement raises, and an <c>IsAllowed</c> check over the same
+    ///     rows. Every generated member carries a
     ///     documentation comment, so a consumer with documentation generation and
     ///     warnings as errors compiles the file without warnings.
     /// </summary>
@@ -260,6 +313,12 @@ static class AggregateTransitionsRenderer
             matrix.Disallowed));
         lines.AddRange(MethodLines("AllowedTransitions", $"the declared {SyncNaming.EscapeXml(kebab)} transitions"));
         lines.AddRange(MethodLines("DisallowedTransitions", $"the disallowed {SyncNaming.EscapeXml(kebab)} state and trigger combinations"));
+        lines.AddRange(RefusalTableLines(
+            "DisallowedRefusalsTable",
+            $"        /// <summary>Every disallowed {SyncNaming.EscapeXml(kebab)} transition with the exact refusal code it raises.</summary>",
+            matrix.Disallowed));
+        lines.AddRange(DisallowedRefusalsLines(kebab));
+        lines.AddRange(RefusalCodeForLines(kebab));
         lines.AddRange(IsAllowedLines(kebab));
         lines.Add("    }");
 
@@ -326,6 +385,82 @@ static class AggregateTransitionsRenderer
             "        }",
         ];
     }
+
+    /// <summary>Builds the lines of one private disallowed transition table with refusal codes.</summary>
+    /// <param name="field">The table field name.</param>
+    /// <param name="docLine">The documentation line of the field.</param>
+    /// <param name="rows">The disallowed rows the table holds.</param>
+    /// <returns>The lines of the table field.</returns>
+    private static List<string> RefusalTableLines(string field, string docLine, IReadOnlyList<Row> rows)
+    {
+        var lines = new List<string> { "", docLine };
+
+        if (rows.Count == 0)
+        {
+            lines.Add($"        private static readonly (string From, string To, string MovedBy, string RefusalCode)[] {field} = [];");
+            return lines;
+        }
+
+        lines.Add($"        private static readonly (string From, string To, string MovedBy, string RefusalCode)[] {field} =");
+        lines.Add("        [");
+
+        foreach (var row in rows)
+        {
+            lines.Add($"            (\"{SyncNaming.EscapeLiteral(row.From)}\", \"{SyncNaming.EscapeLiteral(row.To)}\", \"{SyncNaming.EscapeLiteral(row.MovedBy)}\", \"{SyncNaming.EscapeLiteral(row.RefusalCode)}\"),");
+        }
+
+        lines.Add("        ];");
+
+        return lines;
+    }
+
+    /// <summary>Builds the lines of the DisallowedTransitionRefusals method of a nested matrix class.</summary>
+    /// <param name="kebab">The aggregate name in kebab-case.</param>
+    /// <returns>The lines of the method.</returns>
+    private static List<string> DisallowedRefusalsLines(string kebab) =>
+    [
+        "",
+        $"        /// <summary>Gets the disallowed {SyncNaming.EscapeXml(kebab)} transitions with the exact refusal code each one raises: its source state, target state, trigger, and refusal code.</summary>",
+        "        /// <returns>The disallowed rows with refusal codes as theory data; the code is empty when no record maps one.</returns>",
+        "        public static TheoryData<string, string, string, string> DisallowedTransitionRefusals()",
+        "        {",
+        "            var data = new TheoryData<string, string, string, string>();",
+        "",
+        "            foreach (var transition in DisallowedRefusalsTable)",
+        "            {",
+        "                data.Add(transition.From, transition.To, transition.MovedBy, transition.RefusalCode);",
+        "            }",
+        "",
+        "            return data;",
+        "        }",
+    ];
+
+    /// <summary>Builds the lines of the RefusalCodeFor check of a nested matrix class.</summary>
+    /// <param name="kebab">The aggregate name in kebab-case.</param>
+    /// <returns>The lines of the RefusalCodeFor method.</returns>
+    private static List<string> RefusalCodeForLines(string kebab) =>
+    [
+        "",
+        $"        /// <summary>The exact refusal code one disallowed {SyncNaming.EscapeXml(kebab)} movement raises, or empty when no record maps a code to it.</summary>",
+        "        /// <param name=\"fromState\">The source state code.</param>",
+        "        /// <param name=\"movedBy\">The trigger, empty for a movement that names none.</param>",
+        "        /// <returns>The mapped refusal code, or empty when the movement is allowed or no record maps one.</returns>",
+        "        public static string RefusalCodeFor(string fromState, string movedBy)",
+        "        {",
+        "            foreach (var transition in DisallowedRefusalsTable)",
+        "            {",
+        "                var fromMatches = string.Equals(transition.From, fromState, StringComparison.Ordinal);",
+        "                var movedByMatches = string.Equals(transition.MovedBy, movedBy, StringComparison.Ordinal);",
+        "",
+        "                if (fromMatches && movedByMatches)",
+        "                {",
+        "                    return transition.RefusalCode;",
+        "                }",
+        "            }",
+        "",
+        "            return \"\";",
+        "        }",
+    ];
 
     /// <summary>Builds the lines of the IsAllowed check of a nested matrix class.</summary>
     /// <param name="kebab">The aggregate name in kebab-case.</param>
@@ -395,7 +530,8 @@ static partial class SyncPlan
                 var matrix = AggregateTransitionsRenderer.MatrixOf(
                     name,
                     AggregateTransitionsRenderer.StateNamesOf(record.Objects(RecordFields.States)),
-                    transitions);
+                    transitions,
+                    RefusalCodesByTrigger(model, record, transitions));
 
                 if (matrix.States.Count == 0)
                 {
@@ -417,6 +553,95 @@ static partial class SyncPlan
                 Path.Combine(folder, $"{SyncNaming.ModulePascal(group.Key)}AggregateTransitions.generated.cs"),
                 AggregateTransitionsRenderer.RenderDotnet(group.Key, matrices, fileNamespace)));
         }
+    }
+
+    /// <summary>
+    ///     The refusal codes the records map to the triggers of one aggregate, by trigger
+    ///     identifier: the written refusal results of a trigger use case, the refusal result
+    ///     a scenario of that use case ends in, and the refusal code of a rule that governs
+    ///     the trigger use case or the aggregate. A trigger maps a code only when exactly
+    ///     one distinct code maps to it, so generated metadata never names a code the
+    ///     records leave ambiguous.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="aggregate">The aggregate record.</param>
+    /// <param name="transitions">The transitions the aggregate declares.</param>
+    /// <returns>The single mapped refusal code of each trigger that maps exactly one.</returns>
+    static Dictionary<string, string> RefusalCodesByTrigger(
+        ProjectModel model,
+        Record aggregate,
+        IReadOnlyList<TransitionFact> transitions)
+    {
+        var byTrigger = new Dictionary<string, string>(StringComparer.Ordinal);
+        var triggers = new List<string>();
+        var seenTriggers = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var transition in transitions)
+        {
+            var trigger = transition.MovedBy.Trim();
+
+            if (trigger.Length > 0 && seenTriggers.Add(trigger))
+            {
+                triggers.Add(trigger);
+            }
+        }
+
+        foreach (var trigger in triggers)
+        {
+            var codes = new HashSet<string>(StringComparer.Ordinal);
+
+            if (model.ById.TryGetValue(trigger, out var triggerRecord)
+                && triggerRecord.Type == RecordTypes.UseCase
+                && Identifiers.TrySplit(trigger, out _, out _, out var name)
+                && name is not null)
+            {
+                foreach (var homed in model.RecordsByHome[name])
+                {
+                    if (homed.Type == RecordTypes.Result
+                        && !homed.Derived
+                        && homed.Field(RecordFields.Outcome) == "refusal"
+                        && RefusalCode.Of(homed) is { Length: > 0 } resultCode)
+                    {
+                        codes.Add(resultCode);
+                    }
+                    else if (homed.Type == RecordTypes.Scenario)
+                    {
+                        var resultIds = homed.Ids(RecordFields.Result);
+
+                        if (resultIds.Count > 0
+                            && model.ById.TryGetValue(resultIds[0], out var result)
+                            && result.Field(RecordFields.Outcome) == "refusal"
+                            && RefusalCode.Of(result) is { Length: > 0 } scenarioCode)
+                        {
+                            codes.Add(scenarioCode);
+                        }
+                    }
+                }
+            }
+
+            foreach (var rule in model.RecordsOfType(RecordTypes.Rule))
+            {
+                if (RefusalCode.Of(rule) is not { Length: > 0 } ruleCode)
+                {
+                    continue;
+                }
+
+                var governs = rule.Ids(RecordFields.Governs);
+
+                if (governs.Contains(trigger, StringComparer.Ordinal)
+                    || governs.Contains(aggregate.Id, StringComparer.Ordinal))
+                {
+                    codes.Add(ruleCode);
+                }
+            }
+
+            if (codes.Count == 1)
+            {
+                byTrigger.Add(trigger, codes.First());
+            }
+        }
+
+        return byTrigger;
     }
 }
 #pragma warning restore SA1402
