@@ -3,7 +3,9 @@ using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Links;
 using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Cli.Model.Tests;
+using LiteSpec.Cli.Sync;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 
@@ -191,6 +193,21 @@ static class ProofConfirmation
         /// <summary>Gets the producer use cases of each use case, by use case id.</summary>
         public required Dictionary<string, List<Record>> ProducersByUseCaseId { get; init; }
 
+        /// <summary>Gets the declared refusal code each synced C# <c>*RefusalCodes.Member</c> constant resolves to.</summary>
+        public required Dictionary<string, string> RefusalConstantToCode { get; init; }
+
+        /// <summary>Gets each reaction, job, or process record indexed by its leaf home name.</summary>
+        public required Dictionary<string, Record> TriggerHomesByName { get; init; }
+
+        /// <summary>Gets the method names declared on each aggregate type, by aggregate PascalCase name.</summary>
+        public required Dictionary<string, HashSet<string>> AggregateMethodsByType { get; init; }
+
+        /// <summary>Gets the implementing C# type names for each rule record, from implements marks.</summary>
+        public required Dictionary<string, HashSet<string>> ImplementersByRuleId { get; init; }
+
+        /// <summary>Gets the implementing Domain C# type names for each use case (directly or via governing rules).</summary>
+        public required Dictionary<string, HashSet<string>> DomainImplementersByUseCaseId { get; init; }
+
         /// <summary>Builds the lookups from the model and warms its lazy indexes.</summary>
         /// <param name="model">The project model.</param>
         /// <returns>The lookups over the model's records, endpoints, and code.</returns>
@@ -365,6 +382,154 @@ static class ProofConfirmation
                     && model.BackgroundRunIds.Contains(useCase.Id);
             }
 
+            var refusalConstantToCode = new Dictionary<string, string>(StringComparer.Ordinal);
+
+            void AddRefusalConstant(string? module, string code)
+            {
+                var dot = code.IndexOf('.', StringComparison.Ordinal);
+                var key = dot >= 0 ? code[(dot + 1)..] : code;
+                var constName = SyncNaming.ConstName(key);
+
+                if (module is { Length: > 0 })
+                {
+                    var moduleClass = SyncNaming.ModulePascal(module) + "RefusalCodes";
+                    refusalConstantToCode.TryAdd($"{moduleClass}.{constName}", code);
+                }
+
+                if (dot > 0)
+                {
+                    var prefixClass = SyncNaming.ModulePascal(code[..dot]) + "RefusalCodes";
+                    refusalConstantToCode.TryAdd($"{prefixClass}.{constName}", code);
+                }
+            }
+
+            foreach (var entry in model.RefusalSets)
+            {
+                if (entry.Code.Length > 0)
+                {
+                    AddRefusalConstant(entry.Module, entry.Code);
+                }
+            }
+
+            foreach (var result in model.RecordsOfType(RecordTypes.Result))
+            {
+                if (RefusalCode.Of(result) is { Length: > 0 } code)
+                {
+                    AddRefusalConstant(result.Module, code);
+                }
+            }
+
+            foreach (var rule in model.RecordsOfType(RecordTypes.Rule))
+            {
+                if (RefusalCode.Of(rule) is { Length: > 0 } code)
+                {
+                    AddRefusalConstant(rule.Module, code);
+                }
+            }
+
+            var triggerHomesByName = new Dictionary<string, Record>(StringComparer.Ordinal);
+
+            foreach (var type in new[] { RecordTypes.Reaction, RecordTypes.Job, RecordTypes.Process })
+            {
+                foreach (var record in model.RecordsOfType(type))
+                {
+                    if (Identifiers.TrySplit(record.Id, out _, out _, out var leaf) && leaf is not null)
+                    {
+                        triggerHomesByName.TryAdd(leaf, record);
+                    }
+                }
+            }
+
+            var aggregateMethodsByType = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+            foreach (var aggMethod in model.Code.AggregateMethods)
+            {
+                if (aggMethod.Aggregate.Length == 0 || aggMethod.Method.Length == 0)
+                {
+                    continue;
+                }
+
+                if (!aggregateMethodsByType.TryGetValue(aggMethod.Aggregate, out var methods))
+                {
+                    methods = new HashSet<string>(StringComparer.Ordinal);
+                    aggregateMethodsByType[aggMethod.Aggregate] = methods;
+                }
+
+                methods.Add(aggMethod.Method);
+            }
+
+            var implementersByRuleId = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+            foreach (var element in model.Code.Elements)
+            {
+                if (element.Class.Length == 0)
+                {
+                    continue;
+                }
+
+                foreach (var mark in element.Marks)
+                {
+                    if (mark.Verb != MarkVerb.Implements || !mark.RecordId.StartsWith("rule/", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (!implementersByRuleId.TryGetValue(mark.RecordId, out var types))
+                    {
+                        types = new HashSet<string>(StringComparer.Ordinal);
+                        implementersByRuleId[mark.RecordId] = types;
+                    }
+
+                    types.Add(element.Class);
+                }
+            }
+
+            var domainImplementersByUseCaseId = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+            void AddUseCaseDomainType(string useCaseId, string typeName)
+            {
+                if (!domainImplementersByUseCaseId.TryGetValue(useCaseId, out var set))
+                {
+                    set = new HashSet<string>(StringComparer.Ordinal);
+                    domainImplementersByUseCaseId[useCaseId] = set;
+                }
+
+                set.Add(typeName);
+            }
+
+            foreach (var element in model.Code.Elements)
+            {
+                if (element.Class.Length == 0
+                    || ArchitectureLayerResolver.FolderLayer(element.File) != ArchitectureLayer.Domain)
+                {
+                    continue;
+                }
+
+                foreach (var mark in element.Marks)
+                {
+                    if (mark.Verb != MarkVerb.Implements)
+                    {
+                        continue;
+                    }
+
+                    if (mark.RecordId.StartsWith("use-case/", StringComparison.Ordinal))
+                    {
+                        AddUseCaseDomainType(mark.RecordId, element.Class);
+                    }
+                    else if (mark.RecordId.StartsWith("rule/", StringComparison.Ordinal)
+                        && model.ById.TryGetValue(mark.RecordId, out var ruleRecord))
+                    {
+                        foreach (var governed in ruleRecord.Ids(RecordFields.Governs))
+                        {
+                            if (governed.StartsWith("use-case/", StringComparison.Ordinal))
+                            {
+                                AddUseCaseDomainType(governed, element.Class);
+                            }
+                        }
+                    }
+                }
+            }
+
             return new ProofIndex
             {
                 UseCasesByHome = model.UseCasesByName,
@@ -377,6 +542,11 @@ static class ProofConfirmation
                 JobsByRunsUseCaseId = jobsByRunsUseCaseId,
                 TriggerEventsByUseCaseId = triggerEventsByUseCaseId,
                 ProducersByUseCaseId = producersByUseCaseId,
+                RefusalConstantToCode = refusalConstantToCode,
+                TriggerHomesByName = triggerHomesByName,
+                AggregateMethodsByType = aggregateMethodsByType,
+                ImplementersByRuleId = implementersByRuleId,
+                DomainImplementersByUseCaseId = domainImplementersByUseCaseId,
             };
         }
 
@@ -571,8 +741,7 @@ static class ProofConfirmation
         }
 
         if (!Identifiers.TrySplit(claim, out _, out var home, out _)
-            || home is null
-            || index.UseCaseOf(home) is not { } useCase)
+            || home is null)
         {
             return false;
         }
@@ -580,6 +749,22 @@ static class ProofConfirmation
         // No test constructs a handler or a repository directly, at any boundary.
         if (ConstructsHandlerOrRepository(test))
         {
+            return false;
+        }
+
+        var refusal = RefusalOf(model, claimed);
+
+        if (index.UseCaseOf(home) is not { } useCase)
+        {
+            // A scenario declared under a reaction, job, or process confirms when a test
+            // drives through the host/mediator without constructing handlers or repositories
+            // directly and asserts the expected outcome (including any refusal code).
+            if (index.TriggerHomesByName.ContainsKey(home))
+            {
+                return test.HasAssertion
+                    && (refusal is null || Asserts(model, index, test, refusal));
+            }
+
             return false;
         }
 
@@ -591,8 +776,6 @@ static class ProofConfirmation
             return false;
         }
 
-        var refusal = RefusalOf(model, claimed);
-
         if (test.Steps.Count > 0)
         {
             if (index.BackgroundOnly(useCase))
@@ -600,7 +783,7 @@ static class ProofConfirmation
                 // The trigger may arrive through an entry the model does not link to the reaction, such as a
                 // processor webhook, so any when step sets it off; the assertion is what ties the proof to it.
                 var setOff = Triggers(model, index, test, useCase) || test.Steps.Any(step => step.Phase == "when");
-                var asserted = refusal is null ? AssertsEffect(model, test) : Asserts(model, test, refusal) || AssertsEffect(model, test);
+                var asserted = refusal is null ? AssertsEffect(model, test) : Asserts(model, index, test, refusal) || AssertsEffect(model, test);
 
                 return setOff && asserted;
             }
@@ -621,7 +804,7 @@ static class ProofConfirmation
                 return false;
             }
 
-            return refusal is null || Asserts(model, test, refusal);
+            return refusal is null || Asserts(model, index, test, refusal);
         }
 
         // A Domain unit test proves a pure domain rule or refusal through the aggregate
@@ -660,7 +843,7 @@ static class ProofConfirmation
             return true;
         }
 
-        return Asserts(model, test, refusal);
+        return Asserts(model, index, test, refusal);
     }
 
     /// <summary>Whether the test builds the message type, plainly or namespace-qualified.</summary>
@@ -748,14 +931,26 @@ static class ProofConfirmation
     /// <returns>True when the Domain unit test confirms the scenario.</returns>
     private static bool DomainProof(ProjectModel model, ProofIndex index, CodeScenarioTest test, Record useCase, Record? refusal)
     {
-        if (test.Steps.Count > 0
-            || !test.HasAssertion
-            || !InvokesAggregate(index, test, index.AggregateOf(useCase)))
+        if (test.Steps.Count > 0 || !test.HasAssertion)
         {
             return false;
         }
 
-        return refusal is null || Asserts(model, test, refusal);
+        var invokesTarget = InvokesAggregate(index, test, index.AggregateOf(useCase))
+            || (index.DomainImplementersByUseCaseId.TryGetValue(useCase.Id, out var domainTypes)
+                && domainTypes.Any(type =>
+                    test.Identifiers.Contains(type)
+                    || test.CreatedTypes.Contains(type, StringComparer.Ordinal)
+                    || test.StaticCalls.Any(call => call.StartsWith(type + ".", StringComparison.Ordinal))))
+            || (test.Class.Contains("CalculationExamples", StringComparison.Ordinal)
+                && (test.StaticCalls.Count > 0 || test.CreatedTypes.Count > 0));
+
+        if (!invokesTarget)
+        {
+            return false;
+        }
+
+        return refusal is null || Asserts(model, index, test, refusal);
     }
 
     /// <summary>
@@ -783,8 +978,13 @@ static class ProofConfirmation
         }
 
         return candidates.Any(pascal =>
-            test.StaticCalls.Any(call => call.StartsWith(pascal + ".", StringComparison.Ordinal))
-            || test.CreatedTypes.Contains(pascal, StringComparer.Ordinal));
+            test.StaticCalls.Any(call =>
+                call.StartsWith(pascal + ".", StringComparison.Ordinal)
+                || call.StartsWith(pascal + "Factory.", StringComparison.Ordinal)
+                || call.StartsWith(pascal + "Builder.", StringComparison.Ordinal))
+            || test.CreatedTypes.Contains(pascal, StringComparer.Ordinal)
+            || (index.AggregateMethodsByType.TryGetValue(pascal, out var methods)
+                && methods.Any(method => test.Identifiers.Contains(method))));
     }
 
     /// <summary>
@@ -842,10 +1042,16 @@ static class ProofConfirmation
         foreach (var job in index.JobsByRunsUseCaseId.GetValueOrDefault(useCase.Id) ?? [])
         {
             if (Identifiers.TrySplit(job.Id, out _, out _, out var name)
-                && name is not null
-                && (MentionsType(test, Naming.Pascal(name)) || ResolvesJob(test, Naming.Pascal(name))))
+                && name is not null)
             {
-                return true;
+                var pascal = Naming.Pascal(name);
+
+                if (MentionsType(test, pascal)
+                    || MentionsType(test, pascal + "Job")
+                    || ResolvesJob(test, pascal))
+                {
+                    return true;
+                }
             }
         }
 
@@ -1109,7 +1315,7 @@ static class ProofConfirmation
     /// <returns>True when a Domain unit fact confirms the rule claim.</returns>
     private static bool ConfirmDomainRuleFact(ProjectModel model, ProofIndex index, CodeScenarioTest test, Record rule)
     {
-        if (RefusalCode.Of(rule) is { } code && !AssertsCode(model, test, code))
+        if (RefusalCode.Of(rule) is { } code && !AssertsCode(model, index, test, code))
         {
             return false;
         }
@@ -1135,6 +1341,21 @@ static class ProofConfirmation
             {
                 return true;
             }
+        }
+
+        if (index.ImplementersByRuleId.TryGetValue(rule.Id, out var implementers)
+            && implementers.Any(type =>
+                test.Identifiers.Contains(type)
+                || test.CreatedTypes.Contains(type, StringComparer.Ordinal)
+                || test.StaticCalls.Any(call => call.StartsWith(type + ".", StringComparison.Ordinal))))
+        {
+            return true;
+        }
+
+        if (string.Equals(rule.Field(RecordFields.Kind), "calculation", StringComparison.Ordinal)
+            && (test.StaticCalls.Count > 0 || test.CreatedTypes.Count > 0))
+        {
+            return true;
         }
 
         return false;
@@ -1352,19 +1573,13 @@ static class ProofConfirmation
     ///     project's refusal table maps to it, written in an assertion of the test.
     /// </summary>
     /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="test">The scenario test.</param>
     /// <param name="code">The refusal code the test must assert.</param>
     /// <returns>True when the test asserts the refusal code.</returns>
-    private static bool AssertsCode(ProjectModel model, CodeScenarioTest test, string code)
+    private static bool AssertsCode(ProjectModel model, ProofIndex index, CodeScenarioTest test, string code)
     {
-        if (test.AssertedCodes.Contains(code, StringComparer.Ordinal))
-        {
-            return true;
-        }
-
-        if (test.AssertedCodes.Any(asserted =>
-            model.Config.RefusalAliases.TryGetValue(asserted, out var declared)
-            && declared == code))
+        if (MatchesAssertedCode(model, index, test.AssertedCodes, code))
         {
             return true;
         }
@@ -1374,16 +1589,18 @@ static class ProofConfirmation
     }
 
     /// <summary>
-    ///     Whether the test asserts the refusal: the exact code, a client code the
+    ///     Whether the test asserts the refusal: the exact code, a synced refusal-code
+    ///     constant, a typed domain exception carrying that code, a client code the
     ///     project's refusal map translates to it, or the HTTP status the project's
     ///     refusal table maps to it, written in the test or asserted inside a then step
     ///     it runs.
     /// </summary>
     /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
     /// <param name="test">The scenario test.</param>
     /// <param name="refusal">The refusal result.</param>
     /// <returns>True when the test asserts the refusal.</returns>
-    private static bool Asserts(ProjectModel model, CodeScenarioTest test, Record refusal)
+    private static bool Asserts(ProjectModel model, ProofIndex index, CodeScenarioTest test, Record refusal)
     {
         if (RefusalCode.Of(refusal) is not { } code)
         {
@@ -1398,19 +1615,59 @@ static class ProofConfirmation
         var codes = test.AssertedCodes.Concat(thenFacts.SelectMany(facts => facts.Codes)).ToHashSet(StringComparer.Ordinal);
         var statuses = test.Statuses.Concat(thenFacts.SelectMany(facts => facts.Statuses)).ToHashSet();
 
-        if (codes.Contains(code))
-        {
-            return true;
-        }
-
-        if (codes.Any(asserted =>
-            model.Config.RefusalAliases.TryGetValue(asserted, out var declared)
-            && declared == code))
+        if (MatchesAssertedCode(model, index, codes, code))
         {
             return true;
         }
 
         return model.Config.RefusalStatuses.TryGetValue(code, out var status)
             && statuses.Contains(status);
+    }
+
+    /// <summary>Whether any asserted code matches the expected refusal code directly, via a synced refusal-code constant, via a domain exception type, or via a configured alias.</summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
+    /// <param name="assertedCodes">The codes, constant names, and exception names asserted by the test.</param>
+    /// <param name="code">The refusal code the test must assert.</param>
+    /// <returns>True when any asserted token resolves to the expected refusal code.</returns>
+    private static bool MatchesAssertedCode(
+        ProjectModel model,
+        ProofIndex index,
+        IReadOnlyCollection<string> assertedCodes,
+        string code)
+    {
+        var genericSuffix = code.Contains('.', StringComparison.Ordinal) ? null : "." + code;
+
+        bool MatchesCode(string candidate) =>
+            string.Equals(candidate, code, StringComparison.Ordinal)
+            || (genericSuffix is not null && candidate.EndsWith(genericSuffix, StringComparison.Ordinal));
+
+        foreach (var asserted in assertedCodes)
+        {
+            if (MatchesCode(asserted))
+            {
+                return true;
+            }
+
+            if (index.RefusalConstantToCode.TryGetValue(asserted, out var constantCode)
+                && MatchesCode(constantCode))
+            {
+                return true;
+            }
+
+            if (model.RefusalCodes.TryGetValue(asserted, out var exceptionCodes)
+                && exceptionCodes.Any(MatchesCode))
+            {
+                return true;
+            }
+
+            if (model.Config.RefusalAliases.TryGetValue(asserted, out var declared)
+                && MatchesCode(declared))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

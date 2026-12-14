@@ -49,7 +49,8 @@ internal static class TestPlacementChecks
                     continue;
                 }
 
-                if (!CheckTestFolder(model, element, mark, path, findings))
+                if (!CheckTestFolder(model, element, mark, path, findings)
+                    && !InExemptTestSubfolder(model.Config, element.File))
                 {
                     CheckTestNamespace(model, element, mark, path, namespaces, findings);
                 }
@@ -168,12 +169,24 @@ internal static class TestPlacementChecks
         findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(model.Config.Root, child)}' names no declared aggregate or module-level use case of module '{moduleName}'.", child, 1, null));
     }
 
-    /// <summary>Whether a test folder is exempt from the mirror: shared support, or adapter tests under their Infrastructure path.</summary>
+    /// <summary>Whether a test folder is exempt from the aggregate/use-case mirror: shared support, adapter tests under Infrastructure, synced Generated suites, or trigger suites under Reactions, Jobs, and Processes.</summary>
     /// <param name="name">The folder name as written on disk.</param>
-    /// <returns>True for a Support or Infrastructure folder; otherwise false.</returns>
+    /// <returns>True for an exempt test folder; otherwise false.</returns>
     private static bool ExemptTestFolder(string name) =>
         string.Equals(name, "Support", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(name, "Infrastructure", StringComparison.OrdinalIgnoreCase);
+        || string.Equals(name, "Infrastructure", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "Generated", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "Reactions", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "Jobs", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "Processes", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether the test file sits inside an exempt test folder (such as Support, Infrastructure, Generated, Reactions, Jobs, or Processes).</summary>
+    /// <param name="config">The consumer configuration that locates the test roots.</param>
+    /// <param name="file">The full path of the test file.</param>
+    /// <returns>True when the test file sits under an exempt folder.</returns>
+    private static bool InExemptTestSubfolder(ConsumerConfig config, string file) =>
+        TestSegments(config, file) is { Length: >= 2 } segments
+        && (ExemptTestFolder(segments[0]) || ExemptTestFolder(segments[1]));
 
     /// <summary>The child folders of one folder in ordinal order, or an empty list when the folder cannot be read.</summary>
     /// <param name="folder">The absolute folder to read.</param>
@@ -216,7 +229,7 @@ internal static class TestPlacementChecks
             return true;
         }
 
-        if (segments.Length == 2)
+        if (segments.Length == 2 || ExemptTestFolder(segments[1]))
         {
             return false;
         }

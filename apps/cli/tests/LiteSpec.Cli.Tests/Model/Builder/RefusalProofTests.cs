@@ -85,6 +85,34 @@ public sealed class RefusalProofTests
         Assert.True(ProvesLink(document.RootElement, "scenario/borrow-copy.borrowing-an-unavailable-copy-refuses").GetProperty("confirmed").GetBoolean());
     }
 
+    /// <summary>An integration fact asserting a synced refusal-code constant confirms.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void RefusalSyncedConstantConfirmsAnIntegrationFact()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/refusal-scenario.yaml", RefusalScenarioJson);
+        Write(temp.Path, "apps/api/tests/Library.Integration.Tests/Strength/SyncedConstantRefusalTests.cs", SyncedConstantFile);
+
+        using var document = Build(temp.Path);
+
+        Assert.True(ProvesLink(document.RootElement, "scenario/borrow-copy.borrowing-an-unavailable-copy-refuses").GetProperty("confirmed").GetBoolean());
+    }
+
+    /// <summary>An integration fact asserting a different synced refusal-code constant does not confirm.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void RefusalWrongSyncedConstantDoesNotConfirm()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/refusal-scenario.yaml", RefusalScenarioJson);
+        Write(temp.Path, "apps/api/tests/Library.Integration.Tests/Strength/WrongSyncedConstantRefusalTests.cs", WrongSyncedConstantFile);
+
+        using var document = Build(temp.Path);
+
+        Assert.False(ProvesLink(document.RootElement, "scenario/borrow-copy.borrowing-an-unavailable-copy-refuses").GetProperty("confirmed").GetBoolean());
+    }
+
     static JsonElement ProvesLink(JsonElement root, string claim)
     {
         foreach (var link in root.GetProperty("links").GetProperty("proves").EnumerateArray())
@@ -205,6 +233,38 @@ public sealed class RefusalProofTests
                 var command = new BorrowCopyCommand { CopyId = "copy-1" };
                 var outcome = await gateway.SendAsync(command);
                 Assert.Equal(System.Net.HttpStatusCode.Conflict, outcome.Status);
+            }
+        }
+        """;
+
+    const string SyncedConstantFile = """
+        namespace Library.Integration.Tests.Strength;
+
+        public sealed class SyncedConstantRefusalTests
+        {
+            /// <proves>scenario/borrow-copy.borrowing-an-unavailable-copy-refuses</proves>
+            [Fact]
+            public async Task BorrowingAnUnavailableCopyRefusesWithConstant()
+            {
+                var command = new BorrowCopyCommand { CopyId = "copy-1" };
+                var outcome = await gateway.SendAsync(command);
+                Assert.Equal(LendingRefusalCodes.CopyNotAvailable, outcome.Code);
+            }
+        }
+        """;
+
+    const string WrongSyncedConstantFile = """
+        namespace Library.Integration.Tests.Strength;
+
+        public sealed class WrongSyncedConstantRefusalTests
+        {
+            /// <proves>scenario/borrow-copy.borrowing-an-unavailable-copy-refuses</proves>
+            [Fact]
+            public async Task BorrowingAnUnavailableCopyRefusesWithAnotherConstant()
+            {
+                var command = new BorrowCopyCommand { CopyId = "copy-1" };
+                var outcome = await gateway.SendAsync(command);
+                Assert.Equal(LendingRefusalCodes.CopyAlreadyReturned, outcome.Code);
             }
         }
         """;

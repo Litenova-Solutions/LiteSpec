@@ -281,7 +281,12 @@ sealed class DotnetScenarioReader : IScenarioReader
             }
         }
 
-        foreach (var method in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
+        var allMethods = root.DescendantNodes().OfType<MethodDeclarationSyntax>().ToList();
+        var declared = allMethods
+            .GroupBy(method => method.Identifier.ValueText, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
+
+        foreach (var method in allMethods)
         {
             var read = MarkReader.Read(method);
 
@@ -371,7 +376,7 @@ sealed class DotnetScenarioReader : IScenarioReader
 
             // An integration test often sends its message from a helper declared in the same file, on its own
             // class or on a world type nested beside it, so what those helpers name counts for the test.
-            var reached = ReachedInFile(scope, root);
+            var reached = ReachedInFile(scope, declared);
 
             foreach (var node in reached)
             {
@@ -472,6 +477,8 @@ sealed class DotnetScenarioReader : IScenarioReader
             {
                 AddCodes(token, asserted);
             }
+
+            AddMemberCodes(body, asserted);
         }
 
         foreach (var node in reached)
@@ -487,10 +494,73 @@ sealed class DotnetScenarioReader : IScenarioReader
                 {
                     AddCodes(token, asserted);
                 }
+
+                AddMemberCodes(invocation.ArgumentList, asserted);
+                AddThrownExceptionTypes(invocation, asserted);
             }
         }
 
         return [.. asserted];
+    }
+
+    /// <summary>
+    ///     Adds generated refusal-code constant references (<c>*RefusalCodes.Member</c>) found
+    ///     in an assertion argument or then-step body, so tests that assert through synced constants
+    ///     confirm the refusal just as string literals do.
+    /// </summary>
+    /// <param name="node">The syntax node whose member accesses are inspected.</param>
+    /// <param name="asserted">The asserted codes collected so far, added to in place.</param>
+    private static void AddMemberCodes(SyntaxNode node, SortedSet<string> asserted)
+    {
+        foreach (var access in node.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>())
+        {
+            if (ReceiverName(access.Expression) is not { Length: > 0 } receiver)
+            {
+                continue;
+            }
+
+            if (receiver.EndsWith("RefusalCodes", StringComparison.Ordinal))
+            {
+                asserted.Add($"{receiver}.{access.Name.Identifier.ValueText}");
+            }
+            else if (string.Equals(access.Name.Identifier.ValueText, "RefusalCode", StringComparison.Ordinal)
+                && char.IsUpper(receiver[0]))
+            {
+                asserted.Add(receiver);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Adds exception type names asserted through <c>Throws&lt;T&gt;</c>, <c>ThrowsAsync&lt;T&gt;</c>,
+    ///     or a refusal helper such as <c>RefusalAsync&lt;T&gt;</c>, so domain and application tests
+    ///     that assert a typed domain exception confirm its refusal code.
+    /// </summary>
+    /// <param name="invocation">The assertion invocation to inspect for a thrown exception type argument.</param>
+    /// <param name="asserted">The asserted codes collected so far, added to in place.</param>
+    private static void AddThrownExceptionTypes(InvocationExpressionSyntax invocation, SortedSet<string> asserted)
+    {
+        var (name, arguments) = invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax member => (member.Name.Identifier.ValueText, TypeArguments(member.Name)),
+            GenericNameSyntax generic => (generic.Identifier.ValueText, TypeArguments(generic)),
+            _ => ((string?)null, new List<TypeSyntax>()),
+        };
+
+        if (name is null
+            || !(name is "Throws" or "ThrowsAsync" or "ThrowsAny" or "ThrowsAnyAsync"
+                || name.Contains("Refusal", StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        foreach (var argument in arguments)
+        {
+            if (TypeName(argument) is { Length: > 0 } exceptionType)
+            {
+                asserted.Add(exceptionType);
+            }
+        }
     }
 
     /// <summary>A client refusal code: upper snake case, such as the generated client's vocabulary.</summary>
@@ -793,13 +863,10 @@ sealed class DotnetScenarioReader : IScenarioReader
     ///     directly or through a member access, followed transitively.
     /// </summary>
     /// <param name="scope">The node whose own body and called helpers are collected.</param>
-    /// <param name="root">The file root that declares the helpers.</param>
+    /// <param name="declared">The methods declared in the same file, indexed by name.</param>
     /// <returns>The scope body together with the bodies of same-file methods it calls, followed transitively.</returns>
-    private static List<SyntaxNode> ReachedInFile(SyntaxNode scope, SyntaxNode root)
+    private static List<SyntaxNode> ReachedInFile(SyntaxNode scope, Dictionary<string, List<MethodDeclarationSyntax>> declared)
     {
-        var declared = root.DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .GroupBy(method => method.Identifier.ValueText, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
         var reached = new List<SyntaxNode> { scope };
         var seen = new HashSet<SyntaxNode> { scope };
         var pending = new Queue<SyntaxNode>([scope]);

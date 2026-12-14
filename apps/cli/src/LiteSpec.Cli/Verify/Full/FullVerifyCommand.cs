@@ -190,6 +190,13 @@ namespace LiteSpec.Cli.Verify.Full
 
             var model = ModelBuilder.Build(config);
             var probes = ProbeCollector.Collect(model, null, out _);
+
+            // Start the independent withheld-proofs shell stage while in-process model, sync,
+            // and persistence-compat checks run, then record results in deterministic order.
+            var withheldTask = !string.IsNullOrWhiteSpace(config.Verify.Withheld)
+                ? Task.Run(() => RunStage(WithheldProofsStage, () => WithheldProofs(config, skipWithheld)))
+                : null;
+
             stages.Add(RunStage(ModelCheckStage, () => ModelCheck(model, config)));
             stages.Add(RunStage(SyncCheckStage, () => SyncCheck(model)));
 
@@ -198,18 +205,23 @@ namespace LiteSpec.Cli.Verify.Full
                 stages.Add(RunStage(PersistenceCompatStage, () => PersistenceCompat(config, skipPersistence, json)));
             }
 
-            if (!string.IsNullOrWhiteSpace(config.Verify.Withheld))
+            if (withheldTask is not null)
             {
-                stages.Add(RunStage(WithheldProofsStage, () => WithheldProofs(config, skipWithheld)));
+                stages.Add(withheldTask.GetAwaiter().GetResult());
             }
 
             stages.Add(RunStage(ScenarioProbesStage, () => ScenarioProbes(config, probes, baseUrl, json)));
             stages.Add(RunStage(AdversarialProbesStage, () => AdversarialProbes(config, probes, baseUrl, json)));
 
-            // Run UI audit and filmstrip sequentially so both browser pools do not
-            // saturate a single-threaded local dev server at the same time.
+            // Run the read-only filmstrip child process concurrently with the UI audit browser
+            // pool so both browser sweeps overlap on multi-core hosts, then append in order.
+            var filmstripTask = !skipFilmstrip && !string.IsNullOrWhiteSpace(config.Verify.Filmstrip)
+                ? Task.Run(() => RunStage(FilmstripStage, () => Filmstrip(config, skipFilmstrip)))
+                : null;
             stages.Add(RunStage(UiAuditStage, () => UiAudit(model, config, uiUrl, concurrency, skipUi, json)));
-            stages.Add(RunStage(FilmstripStage, () => Filmstrip(config, skipFilmstrip)));
+            stages.Add(filmstripTask is not null
+                ? filmstripTask.GetAwaiter().GetResult()
+                : RunStage(FilmstripStage, () => Filmstrip(config, skipFilmstrip)));
 
             var reportPath = FullVerifyReport.Write(config, stages);
 
