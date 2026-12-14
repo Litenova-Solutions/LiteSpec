@@ -146,12 +146,20 @@
     }
 
     trigger.setAttribute('data-litespec-audit-trigger', 'active');
-    if (typeof trigger.focus === 'function') {
-      trigger.focus();
+    if (typeof trigger.scrollIntoView === 'function') {
+      trigger.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     }
-    trigger.click();
+    const rect = trigger.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    if (config.dispatchClick !== false) {
+      if (typeof trigger.focus === 'function') {
+        trigger.focus();
+      }
+      trigger.click();
+    }
 
-    return JSON.stringify({ clicked: true, selector: selectorOf(trigger) });
+    return JSON.stringify({ clicked: true, selector: selectorOf(trigger), x, y });
   }
 
   if (mode === 'overlay-open-check') {

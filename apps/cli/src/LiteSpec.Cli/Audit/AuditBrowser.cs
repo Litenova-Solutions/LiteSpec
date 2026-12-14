@@ -387,8 +387,7 @@ static class AuditBrowser
                     await SetCookiesAsync(cdp, sessionId, storage.Cookies).ConfigureAwait(false);
                 }
 
-                await NavigateAsync(cdp, sessionId, url).ConfigureAwait(false);
-                await WaitForSettledAsync(cdp, sessionId).ConfigureAwait(false);
+                await NavigateAndSettleAsync(cdp, sessionId, url).ConfigureAwait(false);
 
                 if (storage is not null)
                 {
@@ -613,7 +612,7 @@ static class AuditBrowser
                 cdp,
                 sessionId,
                 script,
-                new JsonObject { ["mode"] = "overlay-click", ["triggerIndex"] = index }).ConfigureAwait(false);
+                new JsonObject { ["mode"] = "overlay-click", ["triggerIndex"] = index, ["dispatchClick"] = false }).ConfigureAwait(false);
 
             if (JsonNode.Parse(clickJson) is not JsonObject clickObj
                 || clickObj["clicked"] is not JsonValue clickedValue
@@ -626,6 +625,21 @@ static class AuditBrowser
             var triggerSelector = clickObj["selector"] is JsonValue selectorValue && selectorValue.TryGetValue<string>(out var sel)
                 ? sel
                 : "[data-dialog-trigger]";
+
+            if (clickObj["x"] is JsonValue xValue && xValue.TryGetValue<double>(out var clickX)
+                && clickObj["y"] is JsonValue yValue && yValue.TryGetValue<double>(out var clickY)
+                && clickX >= 0 && clickY >= 0)
+            {
+                await DispatchTrustedClickAsync(cdp, sessionId, clickX, clickY).ConfigureAwait(false);
+            }
+            else
+            {
+                await EvaluateScriptAsync(
+                    cdp,
+                    sessionId,
+                    script,
+                    new JsonObject { ["mode"] = "overlay-click", ["triggerIndex"] = index, ["dispatchClick"] = true }).ConfigureAwait(false);
+            }
 
             await WaitForOverlaySettledAsync(cdp, sessionId).ConfigureAwait(false);
 
@@ -749,8 +763,7 @@ static class AuditBrowser
         foreach (var state in route.DeclaredStates)
         {
             var separator = url.Contains('?', StringComparison.Ordinal) ? "&" : "?";
-            await NavigateAsync(cdp, sessionId, $"{url}{separator}{StateParameter}={Uri.EscapeDataString(state)}").ConfigureAwait(false);
-            await WaitForSettledAsync(cdp, sessionId).ConfigureAwait(false);
+            await NavigateAndSettleAsync(cdp, sessionId, $"{url}{separator}{StateParameter}={Uri.EscapeDataString(state)}").ConfigureAwait(false);
 
             var drawn = await ReadStateMarkersAsync(cdp, sessionId, script).ConfigureAwait(false);
 
@@ -1252,30 +1265,43 @@ static class AuditBrowser
 
         setter.Append("})()");
         await cdp.SendAsync("Runtime.evaluate", new JsonObject { ["expression"] = setter.ToString(), ["returnByValue"] = true }, sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
-        await NavigateAsync(cdp, sessionId, url).ConfigureAwait(false);
-        await WaitForSettledAsync(cdp, sessionId).ConfigureAwait(false);
+        await NavigateAndSettleAsync(cdp, sessionId, url).ConfigureAwait(false);
     }
 
-    /// <summary>Navigates one target to its address.</summary>
+    /// <summary>Dispatches a trusted left mouse click at the given viewport coordinates via CDP so pointerdown-driven menus and popovers open identically to a real user click.</summary>
+    /// <param name="cdp">The connected protocol client.</param>
+    /// <param name="sessionId">The target session.</param>
+    /// <param name="x">Viewport x coordinate in CSS pixels.</param>
+    /// <param name="y">Viewport y coordinate in CSS pixels.</param>
+    /// <returns>A task that completes after the press and release events are dispatched.</returns>
+    static async Task DispatchTrustedClickAsync(AuditCdp cdp, string sessionId, double x, double y)
+    {
+        await cdp.SendAsync(
+            "Input.dispatchMouseEvent",
+            new JsonObject { ["type"] = "mouseMoved", ["x"] = x, ["y"] = y },
+            sessionId,
+            CommandTimeout,
+            CancellationToken.None).ConfigureAwait(false);
+        await cdp.SendAsync(
+            "Input.dispatchMouseEvent",
+            new JsonObject { ["type"] = "mousePressed", ["x"] = x, ["y"] = y, ["button"] = "left", ["clickCount"] = 1 },
+            sessionId,
+            CommandTimeout,
+            CancellationToken.None).ConfigureAwait(false);
+        await cdp.SendAsync(
+            "Input.dispatchMouseEvent",
+            new JsonObject { ["type"] = "mouseReleased", ["x"] = x, ["y"] = y, ["button"] = "left", ["clickCount"] = 1 },
+            sessionId,
+            CommandTimeout,
+            CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>Navigates one target to its address and waits for the load event plus a quiet document, subscribing before navigation so fast cached loads never miss loadEventFired.</summary>
     /// <param name="cdp">The connected protocol client.</param>
     /// <param name="sessionId">The target session.</param>
     /// <param name="url">The address to visit.</param>
-    /// <returns>A task that completes when the navigation starts.</returns>
-    static async Task NavigateAsync(AuditCdp cdp, string sessionId, string url)
-    {
-        var navigated = await cdp.SendAsync("Page.navigate", new JsonObject { ["url"] = url }, sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
-
-        if (navigated["errorText"] is JsonValue error && error.TryGetValue<string>(out var text) && text.Length > 0)
-        {
-            throw new InvalidOperationException(text);
-        }
-    }
-
-    /// <summary>Waits for the load event plus a quiet network, capped at the settle timeout.</summary>
-    /// <param name="cdp">The connected protocol client.</param>
-    /// <param name="sessionId">The target session.</param>
-    /// <returns>A task that completes when the page settles or the timeout passes.</returns>
-    static async Task WaitForSettledAsync(AuditCdp cdp, string sessionId)
+    /// <returns>A task that completes when navigation and settle finish.</returns>
+    static async Task NavigateAndSettleAsync(AuditCdp cdp, string sessionId, string url)
     {
         var state = new SettleState();
         var start = DateTimeOffset.UtcNow;
@@ -1310,7 +1336,14 @@ static class AuditBrowser
 
         try
         {
-            var deadline = start + SettleTimeout;
+            var navigated = await cdp.SendAsync("Page.navigate", new JsonObject { ["url"] = url }, sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
+
+            if (navigated["errorText"] is JsonValue error && error.TryGetValue<string>(out var text) && text.Length > 0)
+            {
+                throw new InvalidOperationException(text);
+            }
+
+            var deadline = DateTimeOffset.UtcNow + SettleTimeout;
 
             while (DateTimeOffset.UtcNow < deadline)
             {
@@ -1331,6 +1364,8 @@ static class AuditBrowser
 
                 await Task.Delay(50).ConfigureAwait(false);
             }
+
+            await WaitForQuietDocumentAsync(cdp, sessionId).ConfigureAwait(false);
         }
         finally
         {
