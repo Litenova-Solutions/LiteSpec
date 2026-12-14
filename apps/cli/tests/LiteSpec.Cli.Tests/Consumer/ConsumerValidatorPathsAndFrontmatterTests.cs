@@ -1,10 +1,11 @@
 using System.Text.Json.Nodes;
+using static LiteSpec.Cli.Tests.Consumer.ConsumerValidatorTests;
 using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Consumer;
 
 /// <summary>Consumer validator cases for documentation paths and page frontmatter.</summary>
-public sealed partial class ConsumerValidatorTests
+public sealed class ConsumerValidatorPathsAndFrontmatterTests
 {
     /// <summary>Documentation root that is on disk.</summary>
     /// <proves>litespec/core/model#classify-every-specification-file</proves>
@@ -36,13 +37,6 @@ public sealed partial class ConsumerValidatorTests
         ConsumerFixture.MutateProject(folder.Path, project => project["stacks"] = new JsonArray("dotnet", "cobol"));
         AssertProblem(RunConsumer(folder.Path), "stack 'cobol' is not a stack the pinned LiteSpec release ships");
     }
-
-    internal static TempFolder HomeWithDotnetScopedExtension() =>
-        ConsumerFixture.CreateHome(manifest =>
-        {
-            var extensions = (JsonObject)manifest["extensions"]!;
-            extensions["fixture-scoped"] = new JsonObject { ["path"] = "docs/packs/dotnet/fixture.md" };
-        });
 
     /// <summary>Stack-scoped extension with its stack.</summary>
     /// <proves>litespec/core/scope#record-selected-extensions</proves>

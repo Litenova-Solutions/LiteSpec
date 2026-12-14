@@ -5,7 +5,7 @@ namespace LiteSpec.Cli.Tests.Ui;
 /// <summary>
 /// The Svelte source cases.
 /// </summary>
-public sealed partial class UiValidatorTests
+public sealed class UiValidatorSvelteTests
 {
     /// <summary>Second Svelte Visual System In The Workspace Root.</summary>
     /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>

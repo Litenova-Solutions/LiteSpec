@@ -3,7 +3,7 @@ namespace LiteSpec.Cli.Tests.Ui;
 /// <summary>
 /// The application boundary cases.
 /// </summary>
-public sealed partial class UiValidatorTests
+public sealed class UiValidatorBoundaryTests
 {
     // Application boundary (litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks).
 

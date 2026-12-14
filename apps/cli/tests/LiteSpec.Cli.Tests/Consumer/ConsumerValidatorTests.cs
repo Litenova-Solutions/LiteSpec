@@ -9,7 +9,7 @@ namespace LiteSpec.Cli.Tests.Consumer;
 /// consumer, asserting the expected diagnostics. Each test owns its own folder
 /// because tests run in parallel.
 /// </summary>
-public sealed partial class ConsumerValidatorTests
+public sealed class ConsumerValidatorTests
 {
     /// <summary>One <c>model check</c> finding line: its path, line, level, code and message.</summary>
     internal static readonly Regex FindingLine = new(
@@ -128,6 +128,163 @@ public sealed partial class ConsumerValidatorTests
     }
 
     internal static JsonObject PathsOf(JsonObject project) => (JsonObject)project["paths"]!;
+
+    /// <summary>The fixture use case carrying each access shape under test.</summary>
+    internal const string AccessUseCasePath = ".litespec/behavior/modules/orders/aggregates/order-claims/use-cases/cancel-order/cancel-order.yaml";
+
+    /// <summary>The access block of the fixture use case as written.</summary>
+    internal const string BaseAccess = """"access":{"grant":"permission/cancel-order","tenant":"own"}"""";
+
+    /// <summary>The inputs array of the fixture use case as written.</summary>
+    internal const string BaseInput = """"inputs":[{"name":"orderId","meaning":"The order the customer cancels.","type":"id","identifies":"aggregate/orders.order-claim","required":true,"origin":"caller","classification":"internal"}]"""";
+
+    /// <summary>The fixture use case as written, with its access block and input array replaced per case.</summary>
+    internal const string BaseUseCase = """{"type":"use-case","id":"use-case/orders.cancel-order","title":"Cancel order","kind":"command","summary":"A customer cancels an order claim before shipment.","access":{"grant":"permission/cancel-order","tenant":"own"},"via":["entry-point/web"],"inputs":[{"name":"orderId","meaning":"The order the customer cancels.","type":"id","identifies":"aggregate/orders.order-claim","required":true,"origin":"caller","classification":"internal"}],"writes":["aggregate/orders.order-claim"],"idempotency":{"mode":"key","key":"{orderId}","scope":"tenant","replay":"returns-first-result"},"audit":{"level":"required","category":"monetary-action","targetKind":"order claim"},"raises":["domain-event/order-claim.order-canceled"],"fulfills":["requirement/pricing.flat-fee"],"steps":[{"statement":"The customer sends the order identifier.","cites":["aggregate/orders.order-claim"]},{"statement":"Orders checks the cancel rule against the shipment.","cites":["rule/order-claim.cancel-before-shipment-only"]},{"statement":"Orders refuses the cancel with `orders.cancel-refused` when the shipment already left.","cites":["result/cancel-order.cancel-refused","rule/order-claim.cancel-before-shipment-only"]},{"statement":"Orders cancels the claim and raises the canceled event.","cites":["result/cancel-order.order-canceled","domain-event/order-claim.order-canceled","aggregate/orders.order-claim"]}],"results":[{"id":"result/cancel-order.order-canceled","title":"Order canceled","outcome":"success","meaning":"The order claim was canceled."},{"id":"result/cancel-order.cancel-refused","title":"Cancel refused","outcome":"refusal","refusal":"refusal/orders.cancel-refused","message":"The shipment already left, so the cancel is refused."}]}""";
+
+    /// <summary>The fixture use case with its access block replaced, and its inputs array replaced when one is given.</summary>
+    /// <param name="access">The access block JSON with its property name.</param>
+    /// <param name="input">The inputs array JSON with its property name, or null to keep the fixture inputs.</param>
+    /// <returns>The use case fields JSON carrying the access block.</returns>
+    internal static string UseCaseWith(string access, string? input = null)
+    {
+        var fields = BaseUseCase.Replace(BaseAccess, access, StringComparison.Ordinal);
+
+        return input is null ? fields : fields.Replace(BaseInput, input, StringComparison.Ordinal);
+    }
+
+    internal const string GlossaryFile = ".litespec/glossary.yaml";
+
+    /// <summary>Appends a scenario entry ending in the result id to the use case page.</summary>
+    /// <param name="meta">The use-case page fields to append the scenario to.</param>
+    /// <param name="result">The result id the appended scenario ends in.</param>
+    internal static void ScenarioResult(JsonObject meta, string result)
+    {
+        var entry = (JsonObject)ConsumerFixture.Meta("""{"id":"scenario/cancel-order.canceling-after-shipment-is-refused","title":"Canceling After Shipment Is Refused","given":"The shipment already left the shop.","when":"The customer asks to cancel the claim.","then":"The cancel is refused.","result":"result/cancel-order.forbidden"}""");
+        entry["result"] = result;
+        ((JsonArray)(meta["scenarios"] ??= new JsonArray())).Add(entry);
+    }
+
+    /// <summary>Turns the pricing requirement into a quality requirement missing the named fields.</summary>
+    /// <param name="meta">The requirement record fields to mutate.</param>
+    /// <param name="missing">The scenario fields to omit from the record.</param>
+    internal static void QualityRecord(JsonObject meta, string[] missing)
+    {
+        var record = meta;
+        record["kind"] = "quality";
+        record.Remove("values");
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["stimulus"] = "Ten thousand shoppers check out in the last hour of the sale.",
+            ["environment"] = "Normal operation, one application instance down.",
+            ["response"] = "Each order is stored and acknowledged.",
+            ["measure"] = "Share of orders acknowledged within two seconds: at least 99 percent.",
+        };
+
+        foreach (var (name, value) in fields)
+        {
+            if (!missing.Contains(name, StringComparer.Ordinal))
+            {
+                record[name] = value;
+            }
+        }
+    }
+
+    internal const string BriefPage = ".litespec/product.yaml";
+
+    internal const string RequirementPage = ".litespec/intent/problems/slow-delivery/features/pricing/pricing.yaml";
+
+    internal const string RequirementExplanation = ".litespec/intent/problems/slow-delivery/features/pricing/pricing.md";
+
+    internal const string DecisionPage = ".litespec/intent/decisions/0001-launch/0001-launch.yaml";
+
+    internal const string DecisionExplanation = ".litespec/intent/decisions/0001-launch/0001-launch.md";
+
+    internal const string ActorPage = ".litespec/intent/actors/customer/customer.yaml";
+
+    internal const string TutorialPage = ".litespec/implementation/first-run.md";
+
+    internal const string HowToPage = ".litespec/implementation/add-a-pack.md";
+
+    internal const string CommandPage = ".litespec/implementation/fixture-up.md";
+
+    internal const string ReferencePage = ".litespec/implementation/ports.md";
+
+    internal const string ConfigurationPage = ".litespec/implementation/configuration.md";
+
+    internal const string UseCasePage = ".litespec/behavior/modules/orders/aggregates/order-claims/use-cases/cancel-order/cancel-order.yaml";
+
+    internal const string RulePage = ".litespec/behavior/modules/orders/aggregates/order-claims/rules/cancel-before-shipment-only/cancel-before-shipment-only.yaml";
+
+    internal const string RuleExplanation = ".litespec/behavior/modules/orders/aggregates/order-claims/rules/cancel-before-shipment-only/cancel-before-shipment-only.md";
+
+    internal const string AggregateExplanation = ".litespec/behavior/modules/orders/aggregates/order-claims/aggregate.md";
+
+    internal const string ModuleExplanation = ".litespec/behavior/modules/orders/module.md";
+
+    internal static string ReplaceFirst(string raw, string oldValue, string newValue)
+    {
+        var index = raw.IndexOf(oldValue, StringComparison.Ordinal);
+        return string.Concat(raw.AsSpan(0, index), newValue, raw.AsSpan(index + oldValue.Length));
+    }
+
+    internal static string WithoutSection(string raw, string name)
+    {
+        return ReplaceFirst(raw, $"## {name}", "## Notes");
+    }
+
+    /// <summary>Makes the page a query with an immediate output group.</summary>
+    /// <param name="meta">The page record fields to mutate.</param>
+    internal static void AsQuery(JsonObject meta)
+    {
+        meta["kind"] = "query";
+        meta["outputs"] = ConsumerFixture.Meta("""{"include":{"rows":{"fields":[{"name":"claims","meaning":"One row per order claim."}],"classification":"internal","reads":["aggregate/orders.order-claim"],"freshness":{"mode":"immediate"}}}}""");
+    }
+
+    /// <summary>Drops every refusal result from the page's records, leaving successes.</summary>
+    /// <param name="meta">The page record fields to mutate.</param>
+    internal static void DropRefusals(JsonObject meta)
+    {
+        if (meta["results"] is not JsonArray records)
+        {
+            return;
+        }
+
+        for (var index = records.Count - 1; index >= 0; index--)
+        {
+            if (records[index] is JsonObject entry
+                && (string?)entry["outcome"] == "refusal")
+            {
+                records.RemoveAt(index);
+            }
+        }
+    }
+
+    internal static TempFolder HomeWithDotnetScopedExtension() =>
+        ConsumerFixture.CreateHome(manifest =>
+        {
+            var extensions = (JsonObject)manifest["extensions"]!;
+            extensions["fixture-scoped"] = new JsonObject { ["path"] = "docs/packs/dotnet/fixture.md" };
+        });
+
+    internal static TempFolder HomeRequiringDotnetForSvelte() =>
+        ConsumerFixture.CreateHome(manifest =>
+        {
+            var svelte = (JsonObject)((JsonObject)manifest["stacks"]!)["svelte"]!;
+            svelte["requires"] = new JsonArray("dotnet");
+        });
+
+    internal static TempFolder HomePairingSvelteWith(params string[] backends) =>
+        ConsumerFixture.CreateHome(manifest =>
+        {
+            var svelte = (JsonObject)((JsonObject)manifest["stacks"]!)["svelte"]!;
+            var pairs = new JsonArray();
+            foreach (var backend in backends)
+            {
+                pairs.Add(backend);
+            }
+
+            svelte["pairsWith"] = pairs;
+        });
 
     /// <summary>Fixture validates as written.</summary>
     /// <proves>litespec/core/model#hold-every-record-file-and-frontmatter-block-to-the-schema</proves>

@@ -1,31 +1,12 @@
 using System.Text.Json.Nodes;
+using static LiteSpec.Cli.Tests.Consumer.ConsumerValidatorTests;
 using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Consumer;
 
 /// <summary>Consumer validator cases for project shape and stack selection.</summary>
-public sealed partial class ConsumerValidatorTests
+public sealed class ConsumerValidatorShapeAndStacksTests
 {
-    internal static TempFolder HomeRequiringDotnetForSvelte() =>
-        ConsumerFixture.CreateHome(manifest =>
-        {
-            var svelte = (JsonObject)((JsonObject)manifest["stacks"]!)["svelte"]!;
-            svelte["requires"] = new JsonArray("dotnet");
-        });
-
-    internal static TempFolder HomePairingSvelteWith(params string[] backends) =>
-        ConsumerFixture.CreateHome(manifest =>
-        {
-            var svelte = (JsonObject)((JsonObject)manifest["stacks"]!)["svelte"]!;
-            var pairs = new JsonArray();
-            foreach (var backend in backends)
-            {
-                pairs.Add(backend);
-            }
-
-            svelte["pairsWith"] = pairs;
-        });
-
     /// <summary>Server project with a backend and a frontend.</summary>
     /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
     [Fact(DisplayName = "server project with a backend and a frontend")]

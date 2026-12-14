@@ -101,6 +101,8 @@ export interface ReaderResponse {
 export interface ReaderContext {
   root: string;
   cacheDir: string | null;
+  factsCache?: Map<string, unknown>;
+  importCache?: Map<string, string | null>;
   diagnose(absPath: string, kind: "typescript" | "svelte"): void;
 }
 

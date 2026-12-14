@@ -61,24 +61,33 @@ static class ModelFixture
                 .OrderBy(file => Path.GetRelativePath(source, file), StringComparer.Ordinal)
                 .Select(file => (Path.GetRelativePath(source, file), File.ReadAllBytes(file)))]);
 
-    /// <summary>Writes one snapshot into a folder: its subfolders first, then every file's bytes in parallel.</summary>
+    /// <summary>Writes one snapshot into a folder: its subfolders first, then every file's bytes.</summary>
     /// <param name="snapshot">The snapshot to write.</param>
     /// <param name="target">The folder to write into.</param>
     static void WriteSnapshot(Snapshot snapshot, string target)
     {
+        var created = new HashSet<string>(StringComparer.Ordinal) { target };
+
         foreach (var directory in snapshot.Directories)
         {
-            Directory.CreateDirectory(Path.Combine(target, directory));
+            var path = Path.Combine(target, directory);
+            Directory.CreateDirectory(path);
+            created.Add(path);
         }
 
-        Parallel.ForEach(
-            snapshot.Files,
-            file =>
+        foreach (var file in snapshot.Files)
+        {
+            var destination = Path.Combine(target, file.RelativePath);
+            var parent = Path.GetDirectoryName(destination);
+
+            if (parent is not null && !created.Contains(parent))
             {
-                var destination = Path.Combine(target, file.RelativePath);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                File.WriteAllBytes(destination, file.Bytes);
-            });
+                Directory.CreateDirectory(parent);
+                created.Add(parent);
+            }
+
+            File.WriteAllBytes(destination, file.Bytes);
+        }
     }
 
     // Copies the overlay files over the fixture, skipping DELETES.txt itself,
@@ -87,9 +96,13 @@ static class ModelFixture
     {
         var snapshot = For($"broken/{overlayName}", TestCli.Fixture($"Model/broken/{overlayName}"));
 
+        var created = new HashSet<string>(StringComparer.Ordinal) { target };
+
         foreach (var directory in snapshot.Directories)
         {
-            Directory.CreateDirectory(Path.Combine(target, directory));
+            var path = Path.Combine(target, directory);
+            Directory.CreateDirectory(path);
+            created.Add(path);
         }
 
         foreach (var (relative, bytes) in snapshot.Files)
@@ -100,7 +113,14 @@ static class ModelFixture
             }
 
             var destination = Path.Combine(target, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            var parent = Path.GetDirectoryName(destination);
+
+            if (parent is not null && !created.Contains(parent))
+            {
+                Directory.CreateDirectory(parent);
+                created.Add(parent);
+            }
+
             File.WriteAllBytes(destination, bytes);
         }
 

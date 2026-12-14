@@ -23,7 +23,9 @@ public sealed class VerifySliceProbeTests
         AddAnonymousProbe(prepared.Path);
 
         using var server = TestProbeServer.Start((request, body) => (200, """{"state":"lent"}"""));
-        var script = "node -e \"setTimeout(()=>{require('fs').writeFileSync('values-from-marker.txt','done')},4500)\"";
+        var script = OperatingSystem.IsWindows()
+            ? "node -e \"setTimeout(()=>{require('fs').writeFileSync('values-from-marker.txt','done')},1600)\""
+            : "sleep 1.6; printf done > values-from-marker.txt";
         var quoted = script.Replace("'", "''", StringComparison.Ordinal);
         AppendProjectYaml(prepared.Path, $"\nverify:\n  baseUrl: {server.BaseUrl}\n  valuesFrom: '{quoted}'\n");
         using var state = OpenState(prepared);
@@ -31,7 +33,7 @@ public sealed class VerifySliceProbeTests
         var isError = false;
 
         ServeTools.AppendVerifySliceExecution(state, BorrowId, true, lines, ref isError, TimeSpan.FromSeconds(1));
-        Thread.Sleep(TimeSpan.FromMilliseconds(1200));
+        Thread.Sleep(TimeSpan.FromMilliseconds(750));
 
         Assert.True(isError);
         Assert.Contains(lines, line => line.StartsWith("- probes: timed out after 1 seconds.", StringComparison.Ordinal));
@@ -98,7 +100,7 @@ public sealed class VerifySliceProbeTests
     [Fact]
     public void OwnedPathUsesModuleAndAggregateContext()
     {
-        using var prepared = ModelFixture.Prepare("small");
+        using var prepared = TestCli.Temp("owned-path");
         var ownedFolders = new List<string>
         {
             Path.GetDirectoryName(BorrowFile(prepared.Path))!,

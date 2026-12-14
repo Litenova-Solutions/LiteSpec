@@ -1256,13 +1256,21 @@ export function markValues(marks: MarkSite[]): string[] {
 // The cached facts of one file, or null when the file cannot be read or parsed.
 // An unparseable file is diagnosed once through the context.
 export function readFacts(absPath: string, kind: FileKind, context: ReaderContext): FileFacts | null {
+  const memoKey = `${kind}\n${absPath}`;
+  if (context.factsCache?.has(memoKey)) {
+    return (context.factsCache.get(memoKey) as FileFacts | null) ?? null;
+  }
   const text = readText(absPath);
-  if (text === null) return null;
+  if (text === null) {
+    context.factsCache?.set(memoKey, null);
+    return null;
+  }
   // The namespace versions the fact shape, so entries written by a reader
   // whose facts lack the binding fields are never served to this one.
   const facts = withCache<FileFacts | null>(context.cacheDir, `${kind}-facts-v3`, text, () =>
     kind === "svelte" ? extractSvelte(text) : extractTypeScript(text, absPath),
   );
+  context.factsCache?.set(memoKey, facts);
   if (facts === null) context.diagnose(absPath, kind === "svelte" ? "svelte" : "typescript");
   return facts;
 }

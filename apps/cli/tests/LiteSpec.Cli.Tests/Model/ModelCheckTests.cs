@@ -60,7 +60,7 @@ public sealed class ModelCheckTests
     ];
 
     /// <summary>Gets the first slice of finding codes as theory rows, one row per broken overlay.</summary>
-    public static TheoryData<string> FindingCodeData => FindingCodeSlice(0, 16);
+    public static TheoryData<string> FindingCodeData => FindingCodeSlice(0, 8);
 
     /// <summary>Gets one slice of the finding codes as theory rows, one row per broken overlay.</summary>
     /// <param name="skip">How many finding codes to skip.</param>

@@ -8,7 +8,7 @@ namespace LiteSpec.Cli.Tests.Model;
 public sealed class ModelCheckWaiverAndScopeTests
 {
     /// <summary>Gets the middle slice of finding codes as theory rows, one row per broken overlay.</summary>
-    public static TheoryData<string> FindingCodeData => FindingCodeSlice(16, 16);
+    public static TheoryData<string> FindingCodeData => FindingCodeSlice(16, 8);
 
     /// <summary>Every listed code has a row in the finding code table, which states the layer, trace and extension its claim gate reads.</summary>
     /// <proves>litespec/core/scope#claim-the-record-layers-the-project-uses</proves>

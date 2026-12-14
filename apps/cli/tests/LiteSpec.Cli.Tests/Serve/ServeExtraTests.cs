@@ -1,3 +1,6 @@
+// The shared-fixture tests and the rebuild tests share one file; xUnit runs each class as its own collection.
+#pragma warning disable SA1402
+
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -43,6 +46,110 @@ public sealed class ServeExtraTests : IClassFixture<ServeTests.ServeFixture>
         Assert.Equal(2, responses.Count);
     }
 
+    /// <summary>A project with no frontends watches no frontend root.</summary>
+    [Fact]
+    public void WatchedRootsIncludeNoFrontendRootWithoutFrontends()
+    {
+        var routes = Path.Combine("src", "routes");
+
+        Assert.DoesNotContain(state.WatchedRoots(), root => root.Contains(routes, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Capping leaves lines that fit unchanged, with no cut footer.</summary>
+    [Fact]
+    public void CapItemsLeavesFittingLinesUnchanged()
+    {
+        var lines = new List<string> { "one", "two" };
+        var capped = ServeTools.CapItems(lines, 40000);
+
+        var expected = new StringBuilder();
+
+        foreach (var line in lines)
+        {
+            expected.AppendLine(line);
+        }
+
+        Assert.Equal(expected.ToString(), capped);
+        Assert.DoesNotContain("[cut:", capped, StringComparison.Ordinal);
+    }
+
+    /// <summary>Lines that fill the cap exactly stay unchanged: the boundary is inclusive.</summary>
+    [Fact]
+    public void CapItemsLeavesExactCapUnchanged()
+    {
+        var lines = Enumerable.Range(0, 10).Select(index => $"line-{index:0000}").ToList();
+        var full = new StringBuilder();
+
+        foreach (var line in lines)
+        {
+            full.AppendLine(line);
+        }
+
+        var capped = ServeTools.CapItems(lines, full.Length);
+
+        Assert.Equal(full.ToString(), capped);
+    }
+
+    /// <summary>One character over the cap cuts items and states the hidden count in the footer.</summary>
+    [Fact]
+    public void CapItemsOneOverCapStatesHiddenCount()
+    {
+        var lines = Enumerable.Range(0, 10).Select(index => $"line-{index:0000}").ToList();
+        lines[^1] += "x";
+        var full = new StringBuilder();
+
+        foreach (var line in lines)
+        {
+            full.AppendLine(line);
+        }
+
+        var cap = full.Length - 1;
+        var capped = ServeTools.CapItems(lines, cap);
+
+        Assert.True(capped.Length <= cap);
+        Assert.DoesNotContain("line-0009x", capped, StringComparison.Ordinal);
+        var footer = Regex.Match(capped, @"\[cut: (\d+) of 10 items not shown\]$");
+        Assert.True(footer.Success, capped);
+        var hidden = int.Parse(footer.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var kept = lines.Count(line => capped.Contains(line, StringComparison.Ordinal));
+        Assert.Equal(lines.Count, kept + hidden);
+    }
+
+    /// <summary>A large output keeps the longest fitting head and names every hidden item in the footer.</summary>
+    [Fact]
+    public void CapItemsFooterNamesRemainingItemCount()
+    {
+        var lines = Enumerable.Range(0, 30).Select(index => $"line-{index:00}").ToList();
+        var capped = ServeTools.CapItems(lines, 100);
+
+        Assert.True(capped.Length <= 100);
+        var footer = Regex.Match(capped, @"\[cut: (\d+) of 30 items not shown\]$");
+        Assert.True(footer.Success, capped);
+        var hidden = int.Parse(footer.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var kept = lines.Count(line => capped.Contains(line, StringComparison.Ordinal));
+        Assert.Equal(lines.Count, kept + hidden);
+        Assert.True(hidden > 0);
+    }
+
+    /// <summary>The output cap is 40,000 characters and every capped tool stays inside it.</summary>
+    [Fact]
+    public void OutputCapBoundsCheckImpactAndVerifySlice()
+    {
+        Assert.Equal(40000, ServeTools.OutputCap);
+
+        var (check, _) = ServeTools.CheckText(state, []);
+        var (impact, _) = ServeTools.ImpactText(state, BorrowId);
+        var (slice, _) = ServeTools.VerifySliceText(state, BorrowId);
+
+        Assert.True(check.Length <= ServeTools.OutputCap);
+        Assert.True(impact.Length <= ServeTools.OutputCap);
+        Assert.True(slice.Length <= ServeTools.OutputCap);
+    }
+}
+
+/// <summary>Proves serve watches the frontend roots and rebuilds its warm model on watched changes inside the settle window, and drops the cached judgment bundle on rebuild.</summary>
+public sealed class ServeRebuildTests
+{
     /// <summary>Every configured frontend root is a watched root, so a frontend edit marks the model dirty.</summary>
     [Fact]
     public void WatchedRootsIncludeEveryFrontendRoot()
@@ -78,17 +185,6 @@ public sealed class ServeExtraTests : IClassFixture<ServeTests.ServeFixture>
 
         Assert.Contains(Path.GetFullPath(frontend.Client!.Generated), roots);
         Assert.Contains(Path.GetDirectoryName(Path.GetFullPath(frontend.Client.Generated))!, roots);
-    }
-
-    /// <summary>A project with no frontends watches no frontend root.</summary>
-    [Fact]
-    public void WatchedRootsIncludeNoFrontendRootWithoutFrontends()
-    {
-        using var prepared = Model.ModelFixture.Prepare("small");
-        using var state = OpenState(prepared);
-        var routes = Path.Combine("src", "routes");
-
-        Assert.DoesNotContain(state.WatchedRoots(), root => root.Contains(routes, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>A file written under a frontend routes root rebuilds the warm model.</summary>
@@ -199,99 +295,5 @@ public sealed class ServeExtraTests : IClassFixture<ServeTests.ServeFixture>
         Assert.False(thirdError);
         Assert.NotNull(state.JudgmentCatalog);
         Assert.NotSame(catalog, state.JudgmentCatalog);
-    }
-
-    /// <summary>Capping leaves lines that fit unchanged, with no cut footer.</summary>
-    [Fact]
-    public void CapItemsLeavesFittingLinesUnchanged()
-    {
-        var lines = new List<string> { "one", "two" };
-        var capped = ServeTools.CapItems(lines, 40000);
-
-        var expected = new StringBuilder();
-
-        foreach (var line in lines)
-        {
-            expected.AppendLine(line);
-        }
-
-        Assert.Equal(expected.ToString(), capped);
-        Assert.DoesNotContain("[cut:", capped, StringComparison.Ordinal);
-    }
-
-    /// <summary>Lines that fill the cap exactly stay unchanged: the boundary is inclusive.</summary>
-    [Fact]
-    public void CapItemsLeavesExactCapUnchanged()
-    {
-        var lines = Enumerable.Range(0, 10).Select(index => $"line-{index:0000}").ToList();
-        var full = new StringBuilder();
-
-        foreach (var line in lines)
-        {
-            full.AppendLine(line);
-        }
-
-        var capped = ServeTools.CapItems(lines, full.Length);
-
-        Assert.Equal(full.ToString(), capped);
-    }
-
-    /// <summary>One character over the cap cuts items and states the hidden count in the footer.</summary>
-    [Fact]
-    public void CapItemsOneOverCapStatesHiddenCount()
-    {
-        var lines = Enumerable.Range(0, 10).Select(index => $"line-{index:0000}").ToList();
-        lines[^1] += "x";
-        var full = new StringBuilder();
-
-        foreach (var line in lines)
-        {
-            full.AppendLine(line);
-        }
-
-        var cap = full.Length - 1;
-        var capped = ServeTools.CapItems(lines, cap);
-
-        Assert.True(capped.Length <= cap);
-        Assert.DoesNotContain("line-0009x", capped, StringComparison.Ordinal);
-        var footer = Regex.Match(capped, @"\[cut: (\d+) of 10 items not shown\]$");
-        Assert.True(footer.Success, capped);
-        var hidden = int.Parse(footer.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-        var kept = lines.Count(line => capped.Contains(line, StringComparison.Ordinal));
-        Assert.Equal(lines.Count, kept + hidden);
-    }
-
-    /// <summary>A large output keeps the longest fitting head and names every hidden item in the footer.</summary>
-    [Fact]
-    public void CapItemsFooterNamesRemainingItemCount()
-    {
-        var lines = Enumerable.Range(0, 30).Select(index => $"line-{index:00}").ToList();
-        var capped = ServeTools.CapItems(lines, 100);
-
-        Assert.True(capped.Length <= 100);
-        var footer = Regex.Match(capped, @"\[cut: (\d+) of 30 items not shown\]$");
-        Assert.True(footer.Success, capped);
-        var hidden = int.Parse(footer.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-        var kept = lines.Count(line => capped.Contains(line, StringComparison.Ordinal));
-        Assert.Equal(lines.Count, kept + hidden);
-        Assert.True(hidden > 0);
-    }
-
-    /// <summary>The output cap is 40,000 characters and every capped tool stays inside it.</summary>
-    [Fact]
-    public void OutputCapBoundsCheckImpactAndVerifySlice()
-    {
-        Assert.Equal(40000, ServeTools.OutputCap);
-
-        using var prepared = Model.ModelFixture.Prepare("small");
-        using var state = OpenState(prepared);
-
-        var (check, _) = ServeTools.CheckText(state, []);
-        var (impact, _) = ServeTools.ImpactText(state, BorrowId);
-        var (slice, _) = ServeTools.VerifySliceText(state, BorrowId);
-
-        Assert.True(check.Length <= ServeTools.OutputCap);
-        Assert.True(impact.Length <= ServeTools.OutputCap);
-        Assert.True(slice.Length <= ServeTools.OutputCap);
     }
 }

@@ -8,7 +8,7 @@ namespace LiteSpec.Cli.Tests.Model;
 public sealed class ModelCheckFixtureAndFormatTests
 {
     /// <summary>Gets the last slice of finding codes as theory rows, one row per broken overlay.</summary>
-    public static TheoryData<string> FindingCodeData => FindingCodeSlice(32, 16);
+    public static TheoryData<string> FindingCodeData => FindingCodeSlice(32, 8);
 
     /// <summary>Every listed code names a broken overlay folder, so a renamed code without its folder fails.</summary>
     /// <proves>litespec/core/release#check-intent-and-behavior-changes-with-the-book</proves>

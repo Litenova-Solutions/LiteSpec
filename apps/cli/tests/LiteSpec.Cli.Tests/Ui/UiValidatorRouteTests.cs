@@ -3,7 +3,7 @@ namespace LiteSpec.Cli.Tests.Ui;
 /// <summary>
 /// The route suite coverage cases.
 /// </summary>
-public sealed partial class UiValidatorTests
+public sealed class UiValidatorRouteTests
 {
     // Route suite coverage (litespec/core/ui-verification#run-route-health-on-every-route).
 

@@ -18,6 +18,9 @@ static class RecordReader
     /// <summary>The From of a transition that creates the instance.</summary>
     public const string Creation = "-";
 
+    /// <summary>The file count at or above which the record read runs in parallel.</summary>
+    const int ParallelThreshold = 64;
+
     /// <summary>Reads every record under the configured roots.</summary>
     /// <param name="config">The consumer configuration holding the record roots and glossary.</param>
     /// <returns>The records, bodies, provisions and problems the read found, each sorted by file and line.</returns>
@@ -41,35 +44,37 @@ static class RecordReader
         var records = new List<Record>();
         var bodies = new List<PageBody>();
         var problems = new List<Finding>();
-        var gate = new object();
 
-        System.Threading.Tasks.Parallel.ForEach(
-            files,
-            () => (Records: new List<Record>(), Bodies: new List<PageBody>(), Problems: new List<Finding>()),
-            (file, _, local) =>
+        if (files.Count < ParallelThreshold)
+        {
+            foreach (var file in files)
             {
-                // SourceTree matches extensions without regard to case: a record file in any
-                // casing still reads as one.
-                if (file.EndsWith(RecordFiles.Extension, StringComparison.OrdinalIgnoreCase))
-                {
-                    ReadRecordFile(config, file, local.Records, local.Bodies, local.Problems);
-                }
-                else
-                {
-                    ReadDocument(config, file, local.Bodies, local.Problems);
-                }
+                ReadFile(config, file, records, bodies, problems);
+            }
+        }
+        else
+        {
+            var gate = new object();
 
-                return local;
-            },
-            local =>
-            {
-                lock (gate)
+            System.Threading.Tasks.Parallel.ForEach(
+                files,
+                () => (Records: new List<Record>(), Bodies: new List<PageBody>(), Problems: new List<Finding>()),
+                (file, _, local) =>
                 {
-                    records.AddRange(local.Records);
-                    bodies.AddRange(local.Bodies);
-                    problems.AddRange(local.Problems);
-                }
-            });
+                    ReadFile(config, file, local.Records, local.Bodies, local.Problems);
+
+                    return local;
+                },
+                local =>
+                {
+                    lock (gate)
+                    {
+                        records.AddRange(local.Records);
+                        bodies.AddRange(local.Bodies);
+                        problems.AddRange(local.Problems);
+                    }
+                });
+        }
 
         records.Sort((left, right) =>
         {
@@ -89,6 +94,35 @@ static class RecordReader
         DeriveResults(config, records, config.ForbiddenCode, config.InvalidInputCode);
 
         return new RecordRead(records, bodies, ReadProvisions(), problems);
+    }
+
+    /// <summary>
+    ///     Reads one file into records, bodies and problems, all appended in place: a record
+    ///     file through <see cref="ReadRecordFile"/>, any other file through
+    ///     <see cref="ReadDocument"/>.
+    /// </summary>
+    /// <param name="config">The consumer configuration holding the record roots.</param>
+    /// <param name="file">The absolute path of the file to read.</param>
+    /// <param name="records">The records read so far, appended in place.</param>
+    /// <param name="bodies">The explanation and document bodies read so far, appended in place.</param>
+    /// <param name="problems">The problems found so far, appended in place.</param>
+    private static void ReadFile(
+        ConsumerConfig config,
+        string file,
+        List<Record> records,
+        List<PageBody> bodies,
+        List<Finding> problems)
+    {
+        // SourceTree matches extensions without regard to case: a record file in any
+        // casing still reads as one.
+        if (file.EndsWith(RecordFiles.Extension, StringComparison.OrdinalIgnoreCase))
+        {
+            ReadRecordFile(config, file, records, bodies, problems);
+        }
+        else
+        {
+            ReadDocument(config, file, bodies, problems);
+        }
     }
 
     /// <summary>Whether the document opens with a frontmatter fence line, so a parse failure is reported.</summary>

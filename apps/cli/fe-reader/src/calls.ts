@@ -277,6 +277,18 @@ export function resolveImport(specifier: string, importerDirAbs: string, aliases
   return probeCandidates(resolved);
 }
 
+// Per-frontend memoised wrapper around resolveImport so repeated walks across
+// routes do not re-stat shared imports.
+function resolveImportCached(specifier: string, importerDirAbs: string, aliases: Record<string, string>, context: ReaderContext): string | null {
+  const cache = context.importCache;
+  if (cache === undefined) return resolveImport(specifier, importerDirAbs, aliases);
+  const key = `${importerDirAbs}\n${specifier}`;
+  if (cache.has(key)) return cache.get(key) ?? null;
+  const target = resolveImport(specifier, importerDirAbs, aliases);
+  cache.set(key, target);
+  return target;
+}
+
 export interface RouteEntry {
   absPath: string;
   dirAbs: string;
@@ -340,7 +352,7 @@ function walkRouteFiles(entries: RouteEntry[], scope: CallScope, context: Reader
     if (current === undefined) break;
     found.push(current);
     for (const specifier of current.facts.imports) {
-      const target = resolveImport(specifier, current.dirAbs, scope.aliases);
+      const target = resolveImportCached(specifier, current.dirAbs, scope.aliases, context);
       if (target === null || !inScope(target)) continue;
       const facts = readFacts(target, kindOf(target), context);
       if (facts === null) continue;
@@ -350,7 +362,7 @@ function walkRouteFiles(entries: RouteEntry[], scope: CallScope, context: Reader
       if (Object.keys(facts.reexports ?? {}).length > 0 && names !== undefined && !names.includes("*")) {
         for (const name of names) {
           const from = ownEntry(facts.reexports, name);
-          const sliceTarget = from === undefined ? null : resolveImport(from, parentDir(target), scope.aliases);
+          const sliceTarget = from === undefined ? null : resolveImportCached(from, parentDir(target), scope.aliases, context);
           if (sliceTarget === null || visited.has(canonical(sliceTarget)) || !inScope(sliceTarget)) continue;
           const sliceFacts = readFacts(sliceTarget, kindOf(sliceTarget), context);
           if (sliceFacts === null || readsOnlyConstants([name], sliceFacts)) continue;
@@ -397,7 +409,7 @@ function walkLayoutFiles(entries: RouteEntry[], scope: LayoutScope, context: Rea
     if (current === undefined) break;
     found.push(current);
     for (const specifier of current.facts.imports) {
-      const target = resolveImport(specifier, current.dirAbs, scope.aliases);
+      const target = resolveImportCached(specifier, current.dirAbs, scope.aliases, context);
       if (target === null || visited.has(canonical(target)) || !inScope(target)) continue;
       const facts = readFacts(target, kindOf(target), context);
       const names = ownEntry(current.facts.namedImports, specifier);
@@ -474,13 +486,13 @@ function exportedOperationOf(fileAbs: string, exportedName: string, trailing: st
   }
   const reexported = ownEntry(facts.reexportBindings, exportedName);
   if (reexported !== undefined) {
-    const target = resolveImport(reexported.specifier, dirAbs, lookup.aliases);
+    const target = resolveImportCached(reexported.specifier, dirAbs, lookup.aliases, lookup.context);
     if (target === null) return unresolvedPackageOperation(reexported.specifier, reexported.sourceName, trailing, lookup.operations);
     return exportedOperationOf(target, reexported.sourceName, trailing, lookup, seen);
   }
   const pureReexport = ownEntry(facts.reexports, exportedName);
   if (pureReexport !== undefined) {
-    const target = resolveImport(pureReexport, dirAbs, lookup.aliases);
+    const target = resolveImportCached(pureReexport, dirAbs, lookup.aliases, lookup.context);
     if (target === null) return unresolvedPackageOperation(pureReexport, exportedName, trailing, lookup.operations);
     return exportedOperationOf(target, exportedName, trailing, lookup, seen);
   }
@@ -497,12 +509,12 @@ function exportedOperationOf(fileAbs: string, exportedName: string, trailing: st
     }
     const binding = ownEntry(facts.bindings, localName);
     if (binding === undefined) return undefined;
-    const target = resolveImport(binding.specifier, dirAbs, lookup.aliases);
+    const target = resolveImportCached(binding.specifier, dirAbs, lookup.aliases, lookup.context);
     if (target === null) return unresolvedPackageOperation(binding.specifier, binding.exportedName, effective, lookup.operations);
     return exportedOperationOf(target, binding.exportedName, effective, lookup, seen);
   }
   for (const specifier of facts.reexportStars ?? []) {
-    const target = resolveImport(specifier, dirAbs, lookup.aliases);
+    const target = resolveImportCached(specifier, dirAbs, lookup.aliases, lookup.context);
     if (target === null) continue;
     const operation = exportedOperationOf(target, exportedName, trailing, lookup, seen);
     if (operation !== undefined) return operation;
@@ -538,7 +550,7 @@ function siteOperation(site: CallSite, facts: FileFacts, dirAbs: string, lookup:
     hops++;
   }
   if (binding === undefined) return undefined;
-  const target = resolveImport(binding.specifier, dirAbs, lookup.aliases);
+  const target = resolveImportCached(binding.specifier, dirAbs, lookup.aliases, lookup.context);
   if (target === null) return unresolvedPackageOperation(binding.specifier, binding.exportedName, properties, lookup.operations);
   return exportedOperationOf(target, binding.exportedName, properties, lookup, new Set<string>());
 }

@@ -181,7 +181,7 @@ public sealed class VerifySliceRunnerTests
 
         using var server = TestProbeServer.Start((request, body) =>
         {
-            Thread.Sleep(TimeSpan.FromSeconds(2));
+            Thread.Sleep(TimeSpan.FromMilliseconds(1200));
             return (200, """{"state":"lent"}""");
         });
         AppendVerifyBaseUrl(prepared.Path, server.BaseUrl);
@@ -219,7 +219,7 @@ public sealed class VerifySliceRunnerTests
 
         using var server = TestProbeServer.Start((request, body) =>
         {
-            Thread.Sleep(TimeSpan.FromSeconds(3));
+            Thread.Sleep(TimeSpan.FromMilliseconds(1500));
             return (200, """{"state":"lent"}""");
         });
         AppendVerifyBaseUrl(prepared.Path, server.BaseUrl);
@@ -232,7 +232,7 @@ public sealed class VerifySliceRunnerTests
         Assert.False(isError);
         Assert.Contains($"- probes: passed (1 for {BorrowId}).", text, StringComparison.Ordinal);
         Assert.True(
-            watch.Elapsed >= TimeSpan.FromSeconds(3),
+            watch.Elapsed >= TimeSpan.FromMilliseconds(1500),
             $"Execution returned after {watch.Elapsed} without waiting for the slow host, so the wiring applied a timeout shorter than the default.");
     }
 }

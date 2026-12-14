@@ -20,6 +20,9 @@ static class PageChecks
     /// <summary>The Example word bound.</summary>
     const int ExampleLimit = 120;
 
+    /// <summary>The file count at or above which the page scan runs in parallel.</summary>
+    const int ParallelThreshold = 64;
+
     // A document keeps the sections its page style always required: a document never held
     // a record, so nothing about it changed when records moved to files.
     /// <summary>The H2 sections each document page style requires.</summary>
@@ -59,10 +62,12 @@ static class PageChecks
 
     /// <summary>
     ///     Validates each record file and each Markdown file. Files are independent, so the
-    ///     scan runs in parallel and merges in file order, keeping every finding exactly
-    ///     where the sequential scan reported it. The record schema and its gate messages
-    ///     are read once for the whole scan: the release reader re-reads a schema file
-    ///     whose size or write time changed, so a run never validates against a stale parse.
+    ///     scan runs in parallel at <see cref="ParallelThreshold"/> files or more and merges in
+    ///     file order, keeping every finding exactly where the sequential scan reported it;
+    ///     below that count it runs sequentially in file order. The record schema and its
+    ///     gate messages are read once for the whole scan: the release reader re-reads a
+    ///     schema file whose size or write time changed, so a run never validates against a
+    ///     stale parse.
     /// </summary>
     /// <param name="run">The state of the run.</param>
     public static void CheckPages(ConsumerRun run)
@@ -80,7 +85,7 @@ static class PageChecks
         }
 
 
-        Parallel.For(0, count, index =>
+        void CheckFile(int index)
         {
             var file = run.Files[index];
             var relative = PathText.Relative(run.Root, file);
@@ -95,7 +100,19 @@ static class PageChecks
             {
                 isPage[index] = CheckMarkdownFile(run, schema, gateMessages, file, relative, raw, add);
             }
-        });
+        }
+
+        if (count < ParallelThreshold)
+        {
+            for (var index = 0; index < count; index++)
+            {
+                CheckFile(index);
+            }
+        }
+        else
+        {
+            Parallel.For(0, count, CheckFile);
+        }
 
 
         for (var index = 0; index < count; index++)

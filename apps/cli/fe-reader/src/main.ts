@@ -29,6 +29,8 @@ function readFrontend(request: FrontendRequest, cacheDir: string | null): Fronte
   const context: ReaderContext = {
     root,
     cacheDir,
+    factsCache: new Map<string, unknown>(),
+    importCache: new Map<string, string | null>(),
     diagnose: (absPath: string, kind: "typescript" | "svelte"): void => {
       if (attempted.has(canonical(absPath))) return;
       attempted.add(canonical(absPath));
