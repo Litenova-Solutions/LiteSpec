@@ -1871,6 +1871,7 @@ sealed class DotnetScenarioReader : IScenarioReader
     {
         ParenthesizedExpressionSyntax parenthesized => Unwrapped(parenthesized.Expression),
         CastExpressionSyntax cast => Unwrapped(cast.Expression),
+        PostfixUnaryExpressionSyntax postfix when postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression) => Unwrapped(postfix.Operand),
         _ => expression,
     };
 

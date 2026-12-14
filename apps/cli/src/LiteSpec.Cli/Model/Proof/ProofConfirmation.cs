@@ -1421,7 +1421,7 @@ static class ProofConfirmation
             return true;
         }
 
-        if (test.ResolvedServices.Count == 0 || ConstructsInside(test, index))
+        if ((test.ResolvedServices.Count == 0 && test.DispatchedTypes.Count == 0) || ConstructsInside(test, index))
         {
             return false;
         }
@@ -1436,8 +1436,11 @@ static class ProofConfirmation
             if (target.Type == RecordTypes.UseCase
                 && Identifiers.TrySplit(governed, out _, out _, out var operation)
                 && operation is not null
-                && (Builds(test, Naming.Pascal(operation) + "Command")
-                    || Builds(test, Naming.Pascal(operation) + "Query")))
+                && (Dispatched(test, Naming.Pascal(operation) + "Command")
+                    || Dispatched(test, Naming.Pascal(operation) + "Query")
+                    || (test.ResolvedServices.Count > 0
+                        && (Builds(test, Naming.Pascal(operation) + "Command")
+                            || Builds(test, Naming.Pascal(operation) + "Query")))))
             {
                 return true;
             }
