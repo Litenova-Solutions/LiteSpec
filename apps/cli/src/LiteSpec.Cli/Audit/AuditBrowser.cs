@@ -557,7 +557,7 @@ static class AuditBrowser
                 finishAnimations();
                 const elapsed = Date.now() - started;
                 const quiet = animationsSettled() && Date.now() - last >= quietFor;
-                if ((quiet && (scrollReleased() || elapsed >= 500)) || elapsed >= cap) {
+                if ((quiet && (scrollReleased() || elapsed >= 1200)) || elapsed >= cap) {
                   observer.disconnect();
                   resolve(true);
                 } else {

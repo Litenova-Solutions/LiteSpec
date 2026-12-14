@@ -105,6 +105,9 @@ sealed class AuditBrowserProcess : IDisposable
         start.ArgumentList.Add($"--user-data-dir={tempDir}");
         start.ArgumentList.Add("--no-first-run");
         start.ArgumentList.Add("--no-default-browser-check");
+        start.ArgumentList.Add("--disable-background-timer-throttling");
+        start.ArgumentList.Add("--disable-backgrounding-occluded-windows");
+        start.ArgumentList.Add("--disable-renderer-backgrounding");
 
         Process? process;
 
