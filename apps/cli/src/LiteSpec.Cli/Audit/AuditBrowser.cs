@@ -81,59 +81,60 @@ static class AuditBrowser
             ? [.. declaredStates.Select(state => (string?)state)]
             : [null];
 
-        var jobCountPerState = routes.Count * options.Schemes.Count;
-        var maxConcurrency = AuditOptions.ResolveConcurrency(options.Concurrency, jobCountPerState);
-        var browserCount = AuditOptions.BrowserCount(maxConcurrency);
+        var jobs = new List<(string? StateTag, AuditStorage.State? Storage, bool IsAnonymous, AuditRoute Route, string Scheme)>();
+
+        foreach (var stateTag in statesToRun)
+        {
+            var effectiveStorage = StorageForState(storage, stateTag);
+            var isAnonymous = string.Equals(stateTag, "anonymous", StringComparison.Ordinal)
+                || (stateTag is null && effectiveStorage is null);
+
+            foreach (var route in routes)
+            {
+                foreach (var scheme in options.Schemes)
+                {
+                    jobs.Add((stateTag, effectiveStorage, isAnonymous, route, scheme));
+                }
+            }
+        }
+
+        var limit = AuditOptions.ResolveConcurrency(options.Concurrency, jobs.Count);
+        var browserCount = AuditOptions.BrowserCount(limit);
         var pool = await LaunchBrowserPoolAsync(browserPath, browserCount).ConfigureAwait(false);
 
         try
         {
+            // Pages audit in parallel on separate targets behind one bounded gate, sharded
+            // round-robin across the browser pool: each (state, route, scheme) opens one target,
+            // navigates once, injects axe-core once, and sweeps every configured width via
+            // Emulation.setDeviceMetricsOverride so the dev server and renderer avoid
+            // redundant full page loads across widths while keeping full per-width checks.
+            using var gate = new SemaphoreSlim(limit, limit);
+            var pageTasks = jobs.Select(async (job, jobIndex) =>
+            {
+                var cdp = pool[jobIndex % pool.Count].Cdp;
+                await gate.WaitAsync().ConfigureAwait(false);
+
+                try
+                {
+                    return await AuditRouteSchemeAsync(
+                        cdp, options, job.Storage, job.Route, job.Scheme, job.StateTag, job.IsAnonymous, script, outDir, axeScript, notes).ConfigureAwait(false);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            });
+
+            var pageResults = await Task.WhenAll(pageTasks).ConfigureAwait(false);
+
+            foreach (var pageFindings in pageResults)
+            {
+                raw.AddRange(pageFindings);
+            }
+
             foreach (var stateTag in statesToRun)
             {
-                var effectiveStorage = StorageForState(storage, stateTag);
-                var isAnonymous = string.Equals(stateTag, "anonymous", StringComparison.Ordinal)
-                    || (stateTag is null && effectiveStorage is null);
-
-                var routeSchemeJobs = new List<(AuditRoute Route, string Scheme)>();
-
-                foreach (var route in routes)
-                {
-                    foreach (var scheme in options.Schemes)
-                    {
-                        routeSchemeJobs.Add((route, scheme));
-                    }
-                }
-
-                // Pages audit in parallel on separate targets behind one bounded gate, sharded
-                // round-robin across the browser pool: each (route, scheme) opens one target,
-                // navigates once, injects axe-core once, and sweeps every configured width via
-                // Emulation.setDeviceMetricsOverride so the dev server and renderer avoid
-                // redundant full page loads across widths while keeping full per-width checks.
-                var limit = AuditOptions.ResolveConcurrency(options.Concurrency, routeSchemeJobs.Count);
-                using var gate = new SemaphoreSlim(limit, limit);
-                var pageTasks = routeSchemeJobs.Select(async (job, jobIndex) =>
-                {
-                    var cdp = pool[jobIndex % pool.Count].Cdp;
-                    await gate.WaitAsync().ConfigureAwait(false);
-
-                    try
-                    {
-                        return await AuditRouteSchemeAsync(
-                            cdp, options, effectiveStorage, job.Route, job.Scheme, stateTag, isAnonymous, script, outDir, axeScript, notes).ConfigureAwait(false);
-                    }
-                    finally
-                    {
-                        gate.Release();
-                    }
-                });
-
-                var pageResults = await Task.WhenAll(pageTasks).ConfigureAwait(false);
-
-                foreach (var pageFindings in pageResults)
-                {
-                    raw.AddRange(pageFindings);
-                }
-
                 foreach (var route in routes)
                 {
                     foreach (var width in options.Widths)
@@ -405,9 +406,14 @@ static class AuditBrowser
                     expectedLang = options.DefaultLanguage;
                 }
 
+                var landedPathname = await ReadPathnameAsync(cdp, sessionId).ConfigureAwait(false);
+                var redirectedAway = landedPathname is { Length: > 0 }
+                    && !MatchesRequestedRoute(PathOf(url), landedPathname);
+                var skipRedirectedDeepChecks = isAnonymous && redirectedAway;
+
                 var axeInjected = false;
 
-                if (axeScript is { Length: > 0 } && SensorEnabled(options.Policy, AxeSensor))
+                if (!skipRedirectedDeepChecks && axeScript is { Length: > 0 } && SensorEnabled(options.Policy, AxeSensor))
                 {
                     await cdp.SendAsync(
                         "Runtime.evaluate",
@@ -420,8 +426,8 @@ static class AuditBrowser
 
                 var findings = new List<AuditRawFinding>();
                 var shouldAuditStates = false;
-                var stateRedirected = false;
-                string? stateLandedPathname = null;
+                var stateRedirected = redirectedAway;
+                var stateLandedPathname = landedPathname;
                 IReadOnlyList<string> stateDefaultMarkers = [];
                 var stateWidth = initialWidth;
 
@@ -449,25 +455,25 @@ static class AuditBrowser
                             CancellationToken.None).ConfigureAwait(false);
                     }
 
-                    var offers = new JsonArray([.. route.OfferedIds.Select(offer => (JsonNode)offer)]);
-                    var scriptInput = new JsonObject
+                    if (!skipRedirectedDeepChecks || widthIndex == 0)
                     {
-                        ["expectedLang"] = isAnonymous ? expectedLang : null,
-                        ["isAnonymous"] = isAnonymous,
-                        ["policy"] = options.Policy?.DeepClone(),
-                        ["offers"] = offers,
-                    };
+                        var offers = new JsonArray([.. route.OfferedIds.Select(offer => (JsonNode)offer)]);
+                        var scriptInput = new JsonObject
+                        {
+                            ["expectedLang"] = isAnonymous ? expectedLang : null,
+                            ["isAnonymous"] = isAnonymous,
+                            ["policy"] = options.Policy?.DeepClone(),
+                            ["offers"] = offers,
+                        };
 
-                    var json = await EvaluateScriptAsync(cdp, sessionId, script, scriptInput).ConfigureAwait(false);
-                    findings.AddRange(ReadScriptFindings(json, route.Path, scheme, width, stateTag, notes));
+                        var json = await EvaluateScriptAsync(cdp, sessionId, script, scriptInput).ConfigureAwait(false);
+                        findings.AddRange(ReadScriptFindings(json, route.Path, scheme, width, stateTag, notes));
+                    }
 
                     if (ShouldCheckStates(route, options, width, scheme, isAnonymous))
                     {
                         shouldAuditStates = true;
                         stateWidth = width;
-                        stateLandedPathname = await ReadPathnameAsync(cdp, sessionId).ConfigureAwait(false);
-                        stateRedirected = stateLandedPathname is { Length: > 0 }
-                            && !MatchesRequestedRoute(PathOf(url), stateLandedPathname);
                         stateDefaultMarkers = !stateRedirected
                             ? await ReadStateMarkersAsync(cdp, sessionId, script).ConfigureAwait(false)
                             : [];
@@ -480,10 +486,40 @@ static class AuditBrowser
                     {
                         await RunAxeAsync(cdp, sessionId, route.Path, scheme, width, stateTag, findings).ConfigureAwait(false);
                     }
+                }
 
-                    if (widthIndex == 0 || widthIndex == options.Widths.Count - 1)
+                // Exercise interactive overlays AFTER all widths complete their static and axe
+                // checks so trusted mouse clicks never switch Chromium's :focus-visible heuristic
+                // into pointer mode or leave residual dialog state for later widths.
+                if (!skipRedirectedDeepChecks && options.Widths.Count > 0)
+                {
+                    int[] overlayWidths = options.Widths.Count == 1
+                        ? [options.Widths[0]]
+                        : [options.Widths[^1], options.Widths[0]];
+
+                    foreach (var overlayWidth in overlayWidths)
                     {
-                        await AuditOverlaysAsync(cdp, sessionId, route.Path, scheme, width, stateTag, script, findings).ConfigureAwait(false);
+                        if (overlayWidth != options.Widths[^1])
+                        {
+                            await cdp.SendAsync(
+                                "Emulation.setDeviceMetricsOverride",
+                                new JsonObject { ["width"] = overlayWidth, ["height"] = ViewportHeightForWidth(overlayWidth), ["deviceScaleFactor"] = 1, ["mobile"] = overlayWidth < 600 },
+                                sessionId,
+                                CommandTimeout,
+                                CancellationToken.None).ConfigureAwait(false);
+                            await cdp.SendAsync(
+                                "Runtime.evaluate",
+                                new JsonObject
+                                {
+                                    ["expression"] = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))",
+                                    ["awaitPromise"] = true,
+                                },
+                                sessionId,
+                                CommandTimeout,
+                                CancellationToken.None).ConfigureAwait(false);
+                        }
+
+                        await AuditOverlaysAsync(cdp, sessionId, route.Path, scheme, overlayWidth, stateTag, script, findings).ConfigureAwait(false);
                     }
                 }
 
