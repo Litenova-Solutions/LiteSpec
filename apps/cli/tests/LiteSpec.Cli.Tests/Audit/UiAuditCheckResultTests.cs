@@ -173,6 +173,46 @@ public sealed class UiAuditCheckResultTests
         Assert.Equal(expected, AuditBrowser.MatchesRequestedRoute(routePath, landedPathname));
     }
 
+    /// <summary>Domain state checking skips anonymous passes when a non-anonymous session state also runs, while still checking anonymous-only and authenticated passes.</summary>
+    /// <param name="states">The configured session states, comma-separated, or null.</param>
+    /// <param name="isAnonymous">Whether the current pass is anonymous.</param>
+    /// <param name="width">The current viewport width.</param>
+    /// <param name="scheme">The current color scheme.</param>
+    /// <param name="hasDeclaredStates">Whether the route declares domain states.</param>
+    /// <param name="expected">Whether domain state checking should run.</param>
+    /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
+    [Theory(DisplayName = "domain state check skips anonymous pass only when a non-anonymous state also runs")]
+    [InlineData("anonymous,authenticated", true, 390, "light", true, false)]
+    [InlineData("anonymous,authenticated", false, 390, "light", true, true)]
+    [InlineData("anonymous", true, 390, "light", true, true)]
+    [InlineData(null, true, 390, "light", true, true)]
+    [InlineData("anonymous,authenticated", false, 1440, "light", true, false)]
+    [InlineData("anonymous,authenticated", false, 390, "dark", true, false)]
+    [InlineData("anonymous,authenticated", false, 390, "light", false, false)]
+    public void ShouldCheckStatesSkipsAnonymousWhenAuthenticatedRuns(
+        string? states,
+        bool isAnonymous,
+        int width,
+        string scheme,
+        bool hasDeclaredStates,
+        bool expected)
+    {
+        var route = new AuditRoute("/loans", "screen/library-app.loan-list", StateNames: hasDeclaredStates ? ["empty", "error"] : null);
+        var options = new AuditOptions(
+            "http://localhost:4173",
+            null,
+            [390, 1440],
+            ["light", "dark"],
+            null,
+            "ui-audit",
+            "blocking",
+            null,
+            null,
+            states?.Split(','));
+
+        Assert.Equal(expected, AuditBrowser.ShouldCheckStates(route, options, width, scheme, isAnonymous));
+    }
+
     /// <summary>Writes a routes file with one route.</summary>
     /// <param name="root">The consumer root.</param>
     /// <returns>The routes file path.</returns>

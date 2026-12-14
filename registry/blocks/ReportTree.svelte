@@ -216,7 +216,7 @@
 		<div class="mb-2 flex flex-wrap items-center justify-between gap-tight print:hidden">
 			<div class="flex flex-wrap items-center gap-2">
 				{#if showZeroToggle}
-					<label class="flex items-center gap-1.5 text-sm">
+					<label class="inline-flex min-h-11 min-w-11 cursor-pointer items-center gap-1.5 text-sm md:min-h-6 md:min-w-6">
 						<input
 							type="checkbox"
 							class="size-4 accent-primary"
