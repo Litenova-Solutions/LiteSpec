@@ -37,8 +37,8 @@ static class AuditBrowser
     /// <summary>How long a page may take to load and settle: fifteen seconds.</summary>
     static readonly TimeSpan SettleTimeout = TimeSpan.FromSeconds(15);
 
-    /// <summary>The quiet network window after the load event and last finished request: 150 ms with zero in-flight requests before document settle.</summary>
-    static readonly TimeSpan QuietWait = TimeSpan.FromMilliseconds(150);
+    /// <summary>The quiet network window after the load event and last finished request: 120 ms with zero in-flight requests before document settle.</summary>
+    static readonly TimeSpan QuietWait = TimeSpan.FromMilliseconds(120);
 
     /// <summary>Runs the audit script over every route, state, width and scheme in a bounded parallel pool, screenshotting each page.</summary>
     /// <param name="options">The parsed audit options.</param>
@@ -71,6 +71,7 @@ static class AuditBrowser
         var raw = new List<AuditRawFinding>();
         var shots = new List<string>();
         var notes = new ConcurrentBag<string>();
+        var pendingWrites = new ConcurrentBag<Task>();
 
         // The axe-core script comes from the consumer's own node_modules: when the sensor runs
         // and the consumer has no axe-core, the audit fails naming the package to install.
@@ -116,7 +117,7 @@ static class AuditBrowser
                 try
                 {
                     return await AuditRouteAsync(
-                        cdp, options, job.Storage, job.Route, job.StateTag, job.IsAnonymous, script, outDir, axeScript, notes).ConfigureAwait(false);
+                        cdp, options, job.Storage, job.Route, job.StateTag, job.IsAnonymous, script, outDir, axeScript, notes, pendingWrites).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -125,6 +126,7 @@ static class AuditBrowser
             });
 
             var pageResults = await Task.WhenAll(pageTasks).ConfigureAwait(false);
+            await Task.WhenAll(pendingWrites).ConfigureAwait(false);
 
             foreach (var pageFindings in pageResults)
             {
@@ -264,6 +266,7 @@ static class AuditBrowser
     /// <param name="outDir">The folder receiving the screenshots.</param>
     /// <param name="axeScript">The axe-core script text, or null when the sensor does not run.</param>
     /// <param name="notes">The run's notes; the page appends the checks it could not run.</param>
+    /// <param name="pendingWrites">Background screenshot disk writes awaited before the run returns.</param>
     /// <returns>The raw findings across every configured scheme and width for this route.</returns>
     static async Task<List<AuditRawFinding>> AuditRouteAsync(
         AuditCdp cdp,
@@ -275,7 +278,8 @@ static class AuditBrowser
         string script,
         string outDir,
         string? axeScript,
-        ConcurrentBag<string> notes)
+        ConcurrentBag<string> notes,
+        ConcurrentBag<Task> pendingWrites)
     {
         var url = options.BaseUrl + (route.Path.StartsWith('/') ? route.Path : "/" + route.Path);
         string? targetId = null;
@@ -483,7 +487,7 @@ static class AuditBrowser
                                 "Runtime.evaluate",
                                 new JsonObject
                                 {
-                                    ["expression"] = "new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 50))",
+                                    ["expression"] = "new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 25))",
                                     ["awaitPromise"] = true,
                                 },
                                 sessionId,
@@ -516,7 +520,7 @@ static class AuditBrowser
                         }
 
                         var file = AuditReport.FileName(route.Path, scheme, width, stateTag);
-                        await CaptureScreenshotAsync(cdp, sessionId, Path.Combine(outDir, file)).ConfigureAwait(false);
+                        await CaptureScreenshotAsync(cdp, sessionId, Path.Combine(outDir, file), pendingWrites).ConfigureAwait(false);
 
                         if (axeInjected && (widthIndex == 0 || widthIndex == options.Widths.Count - 1))
                         {
@@ -563,7 +567,7 @@ static class AuditBrowser
                                 "Runtime.evaluate",
                                 new JsonObject
                                 {
-                                    ["expression"] = "new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 100))",
+                                    ["expression"] = "new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 40))",
                                     ["awaitPromise"] = true,
                                 },
                                 sessionId,
@@ -769,7 +773,7 @@ static class AuditBrowser
             : "(hasVisibleOverlay() || elapsed >= 1000)";
         var settled = $$"""
             new Promise((resolve) => {
-              const quietFor = 70;
+              const quietFor = 40;
               const cap = 2000;
               const started = Date.now();
               let last = Date.now();
@@ -803,7 +807,7 @@ static class AuditBrowser
                   observer.disconnect();
                   resolve(true);
                 } else {
-                  setTimeout(tick, 20);
+                  setTimeout(tick, 10);
                 }
               };
               tick();
@@ -1536,10 +1540,10 @@ static class AuditBrowser
     {
         const string Quiet = """
             new Promise((resolve) => {
-              const quietFor = 200;
+              const quietFor = 100;
               const cap = 10000;
               const fontsCap = 1000;
-              const busyCap = 2500;
+              const busyCap = 5000;
               const started = Date.now();
               let last = Date.now();
               let frames = 0;
@@ -1565,7 +1569,7 @@ static class AuditBrowser
                   cancelAnimationFrame(rafId);
                   resolve(true);
                 } else {
-                  setTimeout(tick, 50);
+                  setTimeout(tick, 25);
                 }
               };
               tick();
@@ -1584,8 +1588,9 @@ static class AuditBrowser
     /// <param name="cdp">The connected protocol client.</param>
     /// <param name="sessionId">The target session.</param>
     /// <param name="filePath">The screenshot file path.</param>
-    /// <returns>A task that completes when the screenshot is written.</returns>
-    static async Task CaptureScreenshotAsync(AuditCdp cdp, string sessionId, string filePath)
+    /// <param name="pendingWrites">Background screenshot disk writes awaited before the run returns.</param>
+    /// <returns>A task that completes when the screenshot capture finishes and its write is queued.</returns>
+    static async Task CaptureScreenshotAsync(AuditCdp cdp, string sessionId, string filePath, ConcurrentBag<Task> pendingWrites)
     {
         var contentWidth = 0.0;
         var contentHeight = 0.0;
@@ -1631,25 +1636,28 @@ static class AuditBrowser
             throw new InvalidOperationException("The browser returned no screenshot.");
         }
 
-        byte[] bytes;
+        pendingWrites.Add(Task.Run(async () =>
+        {
+            byte[] bytes;
 
-        try
-        {
-            bytes = Convert.FromBase64String(data);
-        }
-        catch (FormatException exception)
-        {
-            throw new InvalidOperationException("The browser returned no screenshot.", exception);
-        }
+            try
+            {
+                bytes = Convert.FromBase64String(data);
+            }
+            catch (FormatException exception)
+            {
+                throw new InvalidOperationException("The browser returned no screenshot.", exception);
+            }
 
-        try
-        {
-            await File.WriteAllBytesAsync(filePath, bytes, CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            throw new InvalidOperationException($"Cannot write '{filePath}': {exception.Message}", exception);
-        }
+            try
+            {
+                await File.WriteAllBytesAsync(filePath, bytes, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                throw new InvalidOperationException($"Cannot write '{filePath}': {exception.Message}", exception);
+            }
+        }));
     }
 
     /// <summary>Closes one target, ignoring a target that is already gone.</summary>

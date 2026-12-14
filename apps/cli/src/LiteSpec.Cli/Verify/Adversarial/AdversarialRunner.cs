@@ -354,7 +354,10 @@ internal static class AdversarialRunner
     {
         var final = probe.Steps[^1];
 
-        if (!raceOwners.Contains(probe.OwnerId) || ProbeSession.IsReadMethod(final.Method))
+        // Only a succeeding write can race for idempotency: a read or a refusal (4xx) does not produce a replayable success.
+        if (!raceOwners.Contains(probe.OwnerId)
+            || ProbeSession.IsReadMethod(final.Method)
+            || final.Status is < 200 or > 299)
         {
             return true;
         }
@@ -748,9 +751,11 @@ internal static class AdversarialRunner
         ProbeCase probe,
         IReadOnlySet<string> raceOwners)
     {
-        // Only a write can run twice: a read probe on a command's scenario reads back what the command left, and a
-        // read whose answer names its read moment differs per call by design.
-        if (!raceOwners.Contains(probe.OwnerId) || ProbeSession.IsReadMethod(probe.Method))
+        // Only a succeeding write can run twice for idempotency: a read probe on a command's scenario reads back what
+        // the command left, and a refusal (4xx) probe does not test idempotent success replay.
+        if (!raceOwners.Contains(probe.OwnerId)
+            || ProbeSession.IsReadMethod(probe.Method)
+            || probe.Status is < 200 or > 299)
         {
             return true;
         }

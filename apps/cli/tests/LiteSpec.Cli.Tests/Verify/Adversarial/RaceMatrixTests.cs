@@ -75,6 +75,22 @@ public sealed class RaceMatrixTests
         Assert.Equal(["idempotency-failed"], AdversarialFixture.ReportCodes(temp.Path));
     }
 
+    /// <summary>A refusal (4xx) probe on an idempotent command is not raced: only a succeeding write tests idempotent replay.</summary>
+    [Fact]
+    public void RefusalProbeIsNotRaced()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AdversarialFixture.PatchIdempotencyKey(temp.Path, "borrow-copy");
+        AdversarialFixture.AddProbe(temp.Path, "borrow-copy", "scenario/borrow-copy.adversarial-race-refusal", null, "POST", "/api/loans", null, 409);
+
+        using var server = TestProbeServer.Start((request, body) => (409, """{"code":"lending.already-lent"}"""));
+        var result = AdversarialFixture.RunAdversarial(temp.Path, server.BaseUrl);
+
+        Assert.Equal(0, result.Status);
+        Assert.Empty(AdversarialFixture.ReportCodes(temp.Path));
+        Assert.True(server.Paths.Count < 5, "the refusal probe was raced");
+    }
+
     /// <summary>A command without key or state idempotency is skipped by the race matrix.</summary>
     [Fact]
     public void CommandWithoutKeyOrStateSkipsTheRaceMatrix()
