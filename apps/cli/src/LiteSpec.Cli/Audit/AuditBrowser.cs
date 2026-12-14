@@ -552,9 +552,12 @@ static class AuditBrowser
                 }
               };
               const animationsSettled = () => document.getAnimations().every((animation) => animation.playState === 'finished' || animation.playState === 'idle');
+              const scrollReleased = () => document.body?.style.overflow !== 'hidden' && document.documentElement?.style.overflow !== 'hidden';
               const tick = () => {
                 finishAnimations();
-                if ((animationsSettled() && Date.now() - last >= quietFor) || Date.now() - started >= cap) {
+                const elapsed = Date.now() - started;
+                const quiet = animationsSettled() && Date.now() - last >= quietFor;
+                if ((quiet && (scrollReleased() || elapsed >= 500)) || elapsed >= cap) {
                   observer.disconnect();
                   resolve(true);
                 } else {
