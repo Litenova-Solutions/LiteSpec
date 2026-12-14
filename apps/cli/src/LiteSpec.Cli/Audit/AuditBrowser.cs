@@ -924,9 +924,8 @@ static class AuditBrowser
         foreach (var state in route.DeclaredStates)
         {
             var separator = url.Contains('?', StringComparison.Ordinal) ? "&" : "?";
-            await NavigateAndSettleAsync(cdp, sessionId, $"{url}{separator}{StateParameter}={Uri.EscapeDataString(state)}").ConfigureAwait(false);
-
-            var drawn = await ReadStateMarkersAsync(cdp, sessionId, script).ConfigureAwait(false);
+            var drawn = await NavigateAndWaitForStateAsync(
+                cdp, sessionId, $"{url}{separator}{StateParameter}={Uri.EscapeDataString(state)}", state, script).ConfigureAwait(false);
 
             if (!drawn.Contains(state, StringComparer.Ordinal))
             {
@@ -940,6 +939,82 @@ static class AuditBrowser
                     stateTag,
                     "state-missing"));
             }
+        }
+    }
+
+    /// <summary>Navigates to one declared-state URL and polls state markers until the requested state draws (or the settle cap elapses), avoiding the full aria-busy wait that blocks <c>loading</c> states.</summary>
+    /// <param name="cdp">The browser connection.</param>
+    /// <param name="sessionId">The page session.</param>
+    /// <param name="url">The route address with the <c>litespec-state</c> query parameter.</param>
+    /// <param name="expectedState">The state name expected to appear in <c>data-state</c>.</param>
+    /// <param name="script">The audit script text.</param>
+    /// <returns>The visible state markers observed once the expected state appears or the cap passes.</returns>
+    static async Task<IReadOnlyList<string>> NavigateAndWaitForStateAsync(
+        AuditCdp cdp,
+        string sessionId,
+        string url,
+        string expectedState,
+        string script)
+    {
+        var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        void OnLoad(AuditCdp.CdpEvent evt)
+        {
+            if (string.Equals(evt.SessionId, sessionId, StringComparison.Ordinal) && evt.Method == "Page.loadEventFired")
+            {
+                loaded.TrySetResult(true);
+            }
+        }
+
+        Action<AuditCdp.CdpEvent> onLoad = OnLoad;
+        cdp.Received += onLoad;
+
+        try
+        {
+            var navigated = await cdp.SendAsync(
+                "Page.navigate", new JsonObject { ["url"] = url }, sessionId, CommandTimeout, CancellationToken.None).ConfigureAwait(false);
+
+            if (navigated["errorText"] is JsonValue errorValue
+                && errorValue.TryGetValue<string>(out var errorText)
+                && errorText.Length > 0)
+            {
+                throw new InvalidOperationException($"Cannot load '{url}': {errorText}.");
+            }
+
+            try
+            {
+                await loaded.Task.WaitAsync(SettleTimeout).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // Fall through to poll state markers; a slow load may still have drawn the state.
+            }
+        }
+        finally
+        {
+            cdp.Received -= onLoad;
+        }
+
+        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(3);
+        IReadOnlyList<string> drawn = [];
+
+        while (true)
+        {
+            try
+            {
+                drawn = await ReadStateMarkersAsync(cdp, sessionId, script).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException)
+            {
+                drawn = [];
+            }
+
+            if (drawn.Contains(expectedState, StringComparer.Ordinal) || DateTimeOffset.UtcNow >= deadline)
+            {
+                return drawn;
+            }
+
+            await Task.Delay(40).ConfigureAwait(false);
         }
     }
 

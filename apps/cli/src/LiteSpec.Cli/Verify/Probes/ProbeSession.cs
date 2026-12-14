@@ -245,7 +245,9 @@ internal sealed class ProbeSession : IDisposable
             message.Headers.TryAddWithoutValidation("Cookie", header);
         }
 
-        var response = Client.Send(message, HttpCompletionOption.ResponseHeadersRead);
+        // Buffer the full response body before returning so callers that inspect only the status
+        // code (such as sign-in) still drain the HTTP/1.1 keep-alive connection cleanly back to the pool.
+        var response = Client.Send(message, HttpCompletionOption.ResponseContentRead);
 
         if (response.Headers.TryGetValues("Set-Cookie", out var setCookies))
         {
