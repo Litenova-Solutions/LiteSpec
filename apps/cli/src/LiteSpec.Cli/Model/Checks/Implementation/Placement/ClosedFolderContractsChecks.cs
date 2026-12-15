@@ -76,7 +76,7 @@ internal static partial class ClosedFolderChecks
         foreach (var file in ChildFiles(contracts))
         {
             // The Contracts project file lives at the project root.
-            if (Path.GetFileName(file).EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            if (IsProjectBuildFile(Path.GetFileName(file)))
             {
                 continue;
             }
@@ -115,6 +115,12 @@ internal static partial class ClosedFolderChecks
             if (string.Equals(childName, "Events", StringComparison.OrdinalIgnoreCase))
             {
                 CheckContractsEvents(config, child, owner, name, aggregates, facts, findings);
+                continue;
+            }
+
+            if (string.Equals(childName, "Identifiers", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckContractsIdentifiers(config, child, name, findings);
                 continue;
             }
 
@@ -164,7 +170,7 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no public use case and no Events/ folder of aggregate '{name}'.", child, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no public use case, Events/ or Identifiers/ folder of aggregate '{name}'.", child, 1, null));
         }
 
         foreach (var file in ChildFiles(aggregate))
@@ -352,6 +358,31 @@ internal static partial class ClosedFolderChecks
             {
                 findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, aggregate)}' holds no event file for declared {fact.Kind} event '{fact.Id}' in 'Events/'.", aggregate, 1, fact.Id));
             }
+        }
+    }
+
+    /// <summary>Reports every subfolder and every non-identifier file under one Contracts aggregate Identifiers folder: Identifiers holds typed identifier files only.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="identifiers">The absolute Identifiers folder under the aggregate in Contracts.</param>
+    /// <param name="aggregateName">The aggregate folder name in Contracts.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
+    private static void CheckContractsIdentifiers(ConsumerConfig config, string identifiers, string aggregateName, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(identifiers))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in '{aggregateName}/Identifiers/', which holds typed identifier files only.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(identifiers))
+        {
+            var fileName = Path.GetFileName(file);
+            if (fileName.EndsWith("Id.cs", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{aggregateName}/Identifiers/', which holds typed identifier files ('*Id.cs') only.", file, 1, null));
         }
     }
 

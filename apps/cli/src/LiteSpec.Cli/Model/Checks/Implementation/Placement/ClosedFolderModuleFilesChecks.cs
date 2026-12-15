@@ -30,7 +30,7 @@ internal static partial class ClosedFolderChecks
         {
             var fileName = Path.GetFileName(file);
 
-            if (fileName.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+            if (IsProjectBuildFile(fileName)
                 || string.Equals(fileName, entry, StringComparison.OrdinalIgnoreCase)
                 || IsGeneratedSyncFile(moduleName, fileName))
             {

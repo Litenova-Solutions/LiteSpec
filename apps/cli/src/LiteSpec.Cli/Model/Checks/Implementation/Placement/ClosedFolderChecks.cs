@@ -449,6 +449,13 @@ internal static partial class ClosedFolderChecks
         }
     }
 
+    /// <summary>Whether the file name at a project root is a project build or dependency lock file rather than application code.</summary>
+    /// <param name="fileName">The file name as written on disk.</param>
+    /// <returns>True for a project file or NuGet lock file; otherwise false.</returns>
+    private static bool IsProjectBuildFile(string fileName) =>
+        fileName.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(fileName, "packages.lock.json", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The files directly in one folder in ordinal order, or an empty list when the folder cannot be read.</summary>
     /// <param name="folder">The absolute folder to read.</param>
     /// <returns>The files directly in the folder in ordinal order.</returns>

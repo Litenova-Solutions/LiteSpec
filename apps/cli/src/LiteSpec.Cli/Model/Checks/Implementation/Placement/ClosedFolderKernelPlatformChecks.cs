@@ -30,7 +30,7 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in ChildFiles(config.KernelRoot))
         {
-            if (Path.GetFileName(file).EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            if (IsProjectBuildFile(Path.GetFileName(file)))
             {
                 continue;
             }
@@ -59,7 +59,7 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in ChildFiles(config.PlatformRoot))
         {
-            if (Path.GetFileName(file).EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            if (IsProjectBuildFile(Path.GetFileName(file)))
             {
                 continue;
             }
@@ -135,7 +135,7 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in ChildFiles(rulebooks))
         {
-            if (Path.GetFileName(file).EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            if (IsProjectBuildFile(Path.GetFileName(file)))
             {
                 continue;
             }

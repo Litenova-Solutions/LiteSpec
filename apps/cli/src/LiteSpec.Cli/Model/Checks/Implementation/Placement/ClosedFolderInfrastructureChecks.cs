@@ -279,7 +279,7 @@ internal static partial class ClosedFolderChecks
             if (string.Equals(fileName, storeSetup, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, modelSetup, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, dbContext, StringComparison.OrdinalIgnoreCase)
-                || fileName.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+                || IsProjectBuildFile(fileName)
                 || MessageUseCaseModelSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal))
                 || AdapterSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
             {

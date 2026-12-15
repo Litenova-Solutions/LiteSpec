@@ -56,6 +56,10 @@ internal static class PersistenceMappingChecks
         {
             var matched = declared.FirstOrDefault(index => index.Root == fact.Root && FieldsMatch(fact.Fields, index.Fields));
             var mapped = (fact.Name is not null && conflictTokens.Contains(fact.Name))
+                || (fact.Name is null
+                    && fact.Fields.Count > 0
+                    && (conflictTokens.Contains(string.Join(", ", fact.Fields))
+                        || fact.Fields.All(field => conflictTokens.Any(token => token.Contains(field, StringComparison.OrdinalIgnoreCase)))))
                 || (matched is not null && conflictTokens.Contains(matched.RefusalSegment));
 
             if (!mapped)
@@ -320,7 +324,7 @@ internal static class PersistenceMappingChecks
         return configured;
     }
 
-    /// <summary>Returns the string literal tokens of every file whose name or path names a conflict map.</summary>
+    /// <summary>Returns the string literal tokens of every file whose name or path names a conflict or constraint-refusal map.</summary>
     /// <param name="model">The loaded project model that holds the parsed backend trees.</param>
     /// <returns>The literal tokens the conflict map carries.</returns>
     private static HashSet<string> ConflictMapTokens(ProjectModel model)
@@ -330,7 +334,9 @@ internal static class PersistenceMappingChecks
         foreach (var source in ReviewSources.Trees(model))
         {
             var unified = source.File.Replace('\\', '/');
-            if (!unified.Contains("Conflict", StringComparison.OrdinalIgnoreCase))
+            if (!unified.Contains("Conflict", StringComparison.OrdinalIgnoreCase)
+                && !unified.Contains("Constraint", StringComparison.OrdinalIgnoreCase)
+                && !unified.Contains("Refusal", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
