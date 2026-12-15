@@ -495,7 +495,7 @@ internal sealed class CodeMap
     /// <returns>True when the file sits under a module Contracts folder or a sibling Contracts project; otherwise false.</returns>
     public static bool IsContracts(string? filePath)
     {
-        if (filePath is null || filePath.Length == 0)
+        if (filePath is null || filePath.Length == 0 || IsPlatformPath(filePath))
         {
             return false;
         }
@@ -503,6 +503,28 @@ internal sealed class CodeMap
         foreach (var segment in filePath.Split('/', '\\'))
         {
             if (segment.Equals("Contracts", StringComparison.Ordinal) || IsContractsProjectName(segment))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when any path segment names the Platform project (Platform or *.Platform); otherwise false.</summary>
+    /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
+    /// <returns>True when the path sits under a Platform project folder.</returns>
+    internal static bool IsPlatformPath(string? filePath)
+    {
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return false;
+        }
+
+        foreach (var segment in filePath!.Split('/', '\\'))
+        {
+            if (segment.Equals("Platform", StringComparison.Ordinal)
+                || segment.EndsWith(".Platform", StringComparison.Ordinal))
             {
                 return true;
             }
@@ -643,6 +665,11 @@ internal sealed class CodeMap
         var modules = new HashSet<string>(StringComparer.Ordinal);
         foreach (var path in paths)
         {
+            if (IsPlatformPath(path))
+            {
+                continue;
+            }
+
             var folder = FolderOf(path);
             if (folder is null)
             {
