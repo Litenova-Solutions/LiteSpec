@@ -230,6 +230,31 @@ public sealed class TestClassSizeChecksTests
         Assert.Empty(Run(model));
     }
 
+    /// <summary>Plumbing File Proving Two Use Cases Reports.</summary>
+    [Fact]
+    public void PlumbingFileProvingTwoUseCasesReports()
+    {
+        using var temp = TestCli.Temp("review");
+        WriteProject(temp.Path);
+        var model = Model(
+            temp.Path,
+            UseCase(temp.Path, "use-case/lending.borrow-copy"),
+            UseCase(temp.Path, "use-case/lending.return-copy"),
+            Scenario(temp.Path, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"),
+            Scenario(temp.Path, "scenario/return-copy.returning-a-loaned-copy-succeeds"));
+        var file = WriteTestFile(temp.Path, Path.Combine("tests", "Plumbing"), "LoanPlumbingTests.cs", 12);
+        Prove(model, file, "BorrowingAnAvailableCopySucceeds", "scenario/borrow-copy.borrowing-an-available-copy-succeeds");
+        Prove(model, file, "ReturningALoanedCopySucceeds", "scenario/return-copy.returning-a-loaned-copy-succeeds");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("test-class-oversized", finding.Code);
+        Assert.Contains("2 distinct targets", finding.Message);
+        Assert.Contains("use-case/lending.borrow-copy", finding.Message);
+        Assert.Contains("use-case/lending.return-copy", finding.Message);
+        Assert.Equal(file, finding.Path);
+        Assert.Null(finding.Subject);
+    }
+
     /// <summary>Runs the test class size check and keeps its findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The test class size findings.</returns>

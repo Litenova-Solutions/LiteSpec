@@ -498,4 +498,69 @@ public sealed class TestNamingConventionAnalyzerTests
 
             public sealed class FactAttribute : Attribute;
             """, assemblyName: "Shop.Orders", path: "Shop.Orders/Domain/SubmitExpenseTests.cs");
+
+    /// <summary>LS4009 reports a support type that ends in the bare harness suffix.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/testing#use-test-and-support-role-suffixes</proves>
+    [Fact(DisplayName = "LS4009 reports a support type ending in the bare harness suffix")]
+    public Task ReportsASupportTypeEndingInTheBareHarnessSuffix() =>
+        Verify.AnalyzerAsync<TestNamingConventionAnalyzer>("""
+            namespace Shop.Orders.Tests.Support;
+
+            public sealed class {|LS4009:FooHarness|}
+            {
+            }
+            """, assemblyName: "Shop.Acceptance.Tests", path: "Support/FooHarness.cs");
+
+    /// <summary>LS4009 accepts a support type that ends in the closed outbox test harness suffix.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/testing#use-test-and-support-role-suffixes</proves>
+    [Fact(DisplayName = "LS4009 accepts a support type ending in the closed outbox test harness suffix")]
+    public Task AcceptsASupportTypeEndingInTheClosedOutboxTestHarnessSuffix() =>
+        Verify.AnalyzerAsync<TestNamingConventionAnalyzer>("""
+            namespace Shop.Orders.Tests.Support;
+
+            public sealed class ClaimwickOutboxTestHarness
+            {
+            }
+            """, assemblyName: "Shop.Acceptance.Tests", path: "Support/ClaimwickOutboxTestHarness.cs");
+
+    /// <summary>LS4009 reports an interface whose name carries the helpers word.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/testing#use-test-and-support-role-suffixes</proves>
+    [Fact(DisplayName = "LS4009 reports an interface whose name carries the helpers word")]
+    public Task ReportsAnInterfaceWhoseNameCarriesTheHelpersWord() =>
+        Verify.AnalyzerAsync<TestNamingConventionAnalyzer>("""
+            namespace Shop.Orders.Tests.Support;
+
+            public interface {|LS4009:IOrderHelpers|}
+            {
+            }
+            """, assemblyName: "Shop.Acceptance.Tests", path: "Support/IOrderHelpers.cs");
+
+    /// <summary>LS4009 reports an interface-prefixed support class that ends in no closed support suffix.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/testing#use-test-and-support-role-suffixes</proves>
+    [Fact(DisplayName = "LS4009 reports an interface-prefixed support class with no closed support suffix")]
+    public Task ReportsAnInterfacePrefixedSupportClassWithNoClosedSupportSuffix() =>
+        Verify.AnalyzerAsync<TestNamingConventionAnalyzer>("""
+            namespace Shop.Orders.Tests.Support;
+
+            public sealed class {|LS4009:InternalStubThing|}
+            {
+            }
+            """, assemblyName: "Shop.Acceptance.Tests", path: "Support/InternalStubThing.cs");
+
+    /// <summary>LS4009 reports a file-scoped class whose name carries the helpers word.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/testing#use-test-and-support-role-suffixes</proves>
+    [Fact(DisplayName = "LS4009 reports a file-scoped class whose name carries the helpers word")]
+    public Task ReportsAFileScopedClassWhoseNameCarriesTheHelpersWord() =>
+        Verify.AnalyzerAsync<TestNamingConventionAnalyzer>("""
+            namespace Shop.Orders.Tests.Support;
+
+            file class {|LS4009:OrderHelpers|}
+            {
+            }
+            """, assemblyName: "Shop.Acceptance.Tests", path: "Support/OrderHelpers.cs");
 }

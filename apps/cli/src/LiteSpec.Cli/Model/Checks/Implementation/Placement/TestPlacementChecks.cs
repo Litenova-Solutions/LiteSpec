@@ -37,7 +37,7 @@ internal static class TestPlacementChecks
     private static readonly string[] SupportSuffixes =
     [
         "AssemblyFixture", "Fixture", "TemplateDatabase", "WebAppFactory", "Collection",
-        "OutboxTestHarness", "Harness", "Scenario", "Extensions", "PortStub", "Faults",
+        "OutboxTestHarness", "Scenario", "Extensions", "PortStub", "Faults",
         "WorldBuilder", "TestData", "HttpDriver", "Loader", "Spec", "Case", "FlowSteps",
     ];
 
@@ -126,6 +126,18 @@ internal static class TestPlacementChecks
         var placement = PlacementOf(model, element.File);
         var owner = OwnerOf(model, scenario);
 
+        if (owner is not null && (owner.Type is RecordTypes.Reaction or RecordTypes.Job))
+        {
+            CheckTriggerFolder(model, element, mark, owner, placement, namespaces, findings);
+            return;
+        }
+
+        if (owner is not null && owner.Type == RecordTypes.Process)
+        {
+            CheckProcessFolder(model, element, mark, owner, placement, namespaces, findings);
+            return;
+        }
+
         if (placement is { } shared
             && (IsSharedHome(shared.RawSegments) || IsSharedHome(shared.Segments)))
         {
@@ -143,13 +155,6 @@ internal static class TestPlacementChecks
 
         switch (owner?.Type)
         {
-            case RecordTypes.Reaction:
-            case RecordTypes.Job:
-                CheckTriggerFolder(model, element, mark, owner, placement, namespaces, findings);
-                break;
-            case RecordTypes.Process:
-                CheckProcessFolder(model, element, mark, owner, placement, namespaces, findings);
-                break;
             case RecordTypes.Flow:
                 CheckFlowOwnerFolder(model, element, mark, owner, placement, namespaces, findings);
                 break;
@@ -187,8 +192,7 @@ internal static class TestPlacementChecks
         }
 
         if (owner?.Type == RecordTypes.UseCase
-            && !UseCaseServesFlow(model, owner, flow)
-            && !UseCaseServesAnyStep(owner))
+            && !UseCaseServesFlow(model, owner, flow))
         {
             var belongs = UseCaseHomeOf(model, scenario, owner);
             findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in flow folder '{folder}', but marks '{mark.RecordId}'" + (belongs is null ? ", and its use case serves no step of that flow." : $", so it belongs in '{belongs}'."), mark.File, mark.Line, mark.RecordId));
@@ -764,12 +768,6 @@ internal static class TestPlacementChecks
             && useCase.Ids(RecordFields.Serves).Any(id => steps.Contains(Identifiers.BaseId(id)));
     }
 
-    /// <summary>Whether a use case serves any flow step in the model, by the step identifiers its serves field names.</summary>
-    /// <param name="useCase">The use case that may serve a step.</param>
-    /// <returns>True when the use case serves a step; otherwise false.</returns>
-    private static bool UseCaseServesAnyStep(Record useCase) =>
-        useCase.Ids(RecordFields.Serves).Any(id => id.StartsWith(RecordTypes.Step + "/", StringComparison.Ordinal));
-
     /// <summary>Where a test file sits under its test project, with a per-module Domain test project module restored first, or null when the file sits outside every test root or in a project root.</summary>
     /// <param name="model">The loaded project model that holds the test roots and declared modules.</param>
     /// <param name="file">The full path of the test file.</param>
@@ -841,7 +839,7 @@ internal static class TestPlacementChecks
         element.Kind == CodeKind.Test
         && ArchitectureLayerResolver.FolderLayer(element.File) != ArchitectureLayer.Infrastructure;
 
-    /// <summary>Reports every test or support file under a test root or the withheld proof folder whose stem carries a banned fragment, and every file in a recognized V7 test project whose stem carries no closed role suffix for its home.</summary>
+    /// <summary>Reports every test or support file under a test root or the withheld proof folder whose stem carries a banned fragment, every file in a recognized V7 test project whose stem carries no closed role suffix for its home, and every adapter or seam contract test file outside its adapter or seam folder.</summary>
     /// <param name="model">The loaded project model that holds the consumer root and test roots.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckTestFileNames(ProjectModel model, List<Finding> findings)
@@ -894,7 +892,29 @@ internal static class TestPlacementChecks
                 continue;
             }
 
-            var inSupport = SegmentsOf(roots, file).Any(segment => SameName(segment, "Support"))
+            var segments = SegmentsOf(roots, file);
+            var folders = segments.Length > 1 ? segments.Skip(1).ToArray() : [];
+            var effective = PerModuleModule(model, project) is { } module
+                ? new[] { module }.Concat(folders).ToArray()
+                : folders;
+
+            if (fileName.EndsWith("AdapterTests.cs", StringComparison.OrdinalIgnoreCase)
+                && !IsAdapterTestHome(folders)
+                && !IsAdapterTestHome(effective))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{relative}' ends in 'AdapterTests.cs' but sits outside a module Adapters folder; adapter tests sit in '{{Module}}/Adapters/{{ExternalSystem}}/'.", file, 1, null));
+                continue;
+            }
+
+            if (fileName.EndsWith("SeamContractTests.cs", StringComparison.OrdinalIgnoreCase)
+                && !IsSeamContractTestHome(folders)
+                && !IsSeamContractTestHome(effective))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{relative}' ends in 'SeamContractTests.cs' but sits outside a seam folder; seam contract tests sit in 'Seams/{{Producer}}To{{Consumer}}/'.", file, 1, null));
+                continue;
+            }
+
+            var inSupport = segments.Any(segment => SameName(segment, "Support"))
                 || IsTestKitProject(project);
             var closed = inSupport
                 ? SupportSuffixes.Any(suffix => stem.EndsWith(suffix, StringComparison.Ordinal))
@@ -905,6 +925,37 @@ internal static class TestPlacementChecks
                 findings.Add(new Finding("code-placement-drift", $"File '{relative}' carries no closed {(inSupport ? "support" : "test")} suffix in '{stem}'; rename it with a closed {(inSupport ? "support" : "test")} role suffix.", file, 1, null));
             }
         }
+    }
+
+    /// <summary>Whether the folders under a test project state an adapter test home: a module folder, its Adapters folder and one external system folder, or, in a per-module project, the Adapters and external system folders at its root.</summary>
+    /// <param name="folders">The path segments under the test project folder, file name last.</param>
+    /// <returns>True when the folders state an adapter test home; otherwise false.</returns>
+    private static bool IsAdapterTestHome(string[] folders) =>
+        (folders.Length == 4 && SameName(folders[1], "Adapters") && folders[2].Length > 0)
+        || (folders.Length == 3 && SameName(folders[0], "Adapters") && folders[1].Length > 0);
+
+    /// <summary>Whether the folders under a test project state a seam contract test home: a Seams folder and one producer to consumer folder under it.</summary>
+    /// <param name="folders">The path segments under the test project folder, file name last.</param>
+    /// <returns>True when the folders state a seam contract test home; otherwise false.</returns>
+    private static bool IsSeamContractTestHome(string[] folders) =>
+        folders.Length == 3
+        && SameName(folders[0], "Seams")
+        && IsProducerToConsumerFolder(folders[1]);
+
+    /// <summary>Whether a folder name spells one producer to one consumer: a To between two names that each start with a capital letter.</summary>
+    /// <param name="name">The folder name as written on disk.</param>
+    /// <returns>True when the name spells a producer to consumer pair; otherwise false.</returns>
+    private static bool IsProducerToConsumerFolder(string name)
+    {
+        for (var at = name.IndexOf("To", StringComparison.Ordinal); at >= 0; at = name.IndexOf("To", at + 1, StringComparison.Ordinal))
+        {
+            if (at > 0 && at + 2 < name.Length && char.IsUpper(name[0]) && char.IsUpper(name[at + 2]))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Every C# file under one folder in path order, without build output and tool folders, or the files read before the folder could not be read further.</summary>

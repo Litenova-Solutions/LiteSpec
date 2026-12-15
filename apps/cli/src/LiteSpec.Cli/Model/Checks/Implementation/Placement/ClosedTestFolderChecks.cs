@@ -153,6 +153,12 @@ internal static class ClosedTestFolderChecks
             return;
         }
 
+        if (classified.Kind != "Withheld")
+        {
+            CheckProjectRootFiles(context, project);
+            CheckAdapterAndSeamFiles(context, project);
+        }
+
         switch (classified.Kind)
         {
             case "SingleDomain":
@@ -276,6 +282,128 @@ internal static class ClosedTestFolderChecks
     private static string? DeclaredModuleOf(Context context, string name) =>
         context.Modules.FirstOrDefault(module => SameName(name, module));
 
+    /// <summary>Reports every hand-written C# file directly at one test project root, outside the framework files the project root may hold.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    /// <param name="project">The absolute test project folder.</param>
+    private static void CheckProjectRootFiles(Context context, string project)
+    {
+        foreach (var file in ChildFiles(project))
+        {
+            var name = Path.GetFileName(file);
+
+            if (!name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || IsExcludedProjectRootFile(name))
+            {
+                continue;
+            }
+
+            Drift(context, file, $"File '{Relative(context, file)}' sits at the top of its test project, which holds no hand-written C# files at its root; move it into the module, trigger, seam, flow, adapter or support folder that states its home.");
+        }
+    }
+
+    /// <summary>Whether a file name at a test project root is framework-owned or generated and so carries no test home: GlobalUsings, AssemblyInfo, ModuleInitializer, an AssemblyAttributes file, or a generated file.</summary>
+    /// <param name="name">The file name as written on disk.</param>
+    /// <returns>True for an excluded project root file; otherwise false.</returns>
+    private static bool IsExcludedProjectRootFile(string name) =>
+        string.Equals(name, "GlobalUsings.cs", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "AssemblyInfo.cs", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "ModuleInitializer.cs", StringComparison.OrdinalIgnoreCase)
+        || name.EndsWith(".AssemblyAttributes.cs", StringComparison.OrdinalIgnoreCase)
+        || name.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+        || name.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Reports every adapter test file outside a module Adapters folder and every seam contract test file outside a seam folder in one test project. A file at the project root is reported by the project root check instead.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    /// <param name="project">The absolute test project folder.</param>
+    private static void CheckAdapterAndSeamFiles(Context context, string project)
+    {
+        foreach (var file in CsFilesUnder(project))
+        {
+            var name = Path.GetFileName(file);
+            var folders = Path.GetRelativePath(project, file).Replace('\\', '/').Split('/');
+
+            if (folders.Length == 1)
+            {
+                continue;
+            }
+
+            if (name.EndsWith("AdapterTests.cs", StringComparison.OrdinalIgnoreCase) && !IsAdapterTestHome(folders))
+            {
+                Drift(context, file, $"File '{Relative(context, file)}' ends in 'AdapterTests.cs' but sits outside a module Adapters folder; adapter tests sit in '{{Module}}/Adapters/{{ExternalSystem}}/'.");
+            }
+
+            if (name.EndsWith("SeamContractTests.cs", StringComparison.OrdinalIgnoreCase) && !IsSeamContractTestHome(folders))
+            {
+                Drift(context, file, $"File '{Relative(context, file)}' ends in 'SeamContractTests.cs' but sits outside a seam folder; seam contract tests sit in 'Seams/{{Producer}}To{{Consumer}}/'.");
+            }
+        }
+    }
+
+    /// <summary>Whether the folders under a test project state an adapter test home: a module folder, its Adapters folder and one external system folder, or, in a per-module project, the Adapters and external system folders at its root.</summary>
+    /// <param name="folders">The path segments under the test project folder, file name last.</param>
+    /// <returns>True when the folders state an adapter test home; otherwise false.</returns>
+    private static bool IsAdapterTestHome(string[] folders) =>
+        (folders.Length == 4 && SameName(folders[1], "Adapters") && folders[2].Length > 0)
+        || (folders.Length == 3 && SameName(folders[0], "Adapters") && folders[1].Length > 0);
+
+    /// <summary>Whether the folders under a test project state a seam contract test home: a Seams folder and one producer to consumer folder under it.</summary>
+    /// <param name="folders">The path segments under the test project folder, file name last.</param>
+    /// <returns>True when the folders state a seam contract test home; otherwise false.</returns>
+    private static bool IsSeamContractTestHome(string[] folders) =>
+        folders.Length == 3
+        && SameName(folders[0], "Seams")
+        && IsProducerToConsumerFolder(folders[1]);
+
+    /// <summary>Whether a folder name spells one producer to one consumer: a To between two names that each start with a capital letter.</summary>
+    /// <param name="name">The folder name as written on disk.</param>
+    /// <returns>True when the name spells a producer to consumer pair; otherwise false.</returns>
+    private static bool IsProducerToConsumerFolder(string name)
+    {
+        for (var at = name.IndexOf("To", StringComparison.Ordinal); at >= 0; at = name.IndexOf("To", at + 1, StringComparison.Ordinal))
+        {
+            if (at > 0 && at + 2 < name.Length && char.IsUpper(name[0]) && char.IsUpper(name[at + 2]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Every C# file under one folder in path order, without build output and tool folders, or the files read before the folder could not be read further.</summary>
+    /// <param name="folder">The absolute folder to walk.</param>
+    /// <returns>The C# files under the folder.</returns>
+    private static List<string> CsFilesUnder(string folder)
+    {
+        var files = new List<string>();
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories))
+            {
+                if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var relative = Path.GetRelativePath(folder, file);
+
+                if (relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    .Any(segment => SourceTree.SkippedFolders.Contains(segment)))
+                {
+                    continue;
+                }
+
+                files.Add(file);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return files;
+        }
+
+        return files;
+    }
+
     /// <summary>Reports every top-level folder of the single Domain test project outside its closed set: one folder per declared module, Kernel, Rulebooks and Support.</summary>
     /// <param name="context">The declared records and findings of the run.</param>
     /// <param name="project">The absolute single Domain test project folder.</param>
@@ -310,7 +438,7 @@ internal static class ClosedTestFolderChecks
         }
     }
 
-    /// <summary>Reports every top-level folder of the Kernel Domain test project outside its closed set: Domain, Values, Auditing, Generated and Support.</summary>
+    /// <summary>Reports every top-level folder of the Kernel Domain test project outside its closed set: Domain, Values, Auditing and Support.</summary>
     /// <param name="context">The declared records and findings of the run.</param>
     /// <param name="project">The absolute Kernel Domain test project folder.</param>
     private static void CheckKernelDomain(Context context, string project)
@@ -332,13 +460,7 @@ internal static class ClosedTestFolderChecks
                 continue;
             }
 
-            if (string.Equals(name, "Generated", StringComparison.OrdinalIgnoreCase))
-            {
-                CheckGenerated(context, child);
-                continue;
-            }
-
-            Drift(context, child, $"Folder '{Relative(context, child)}' sits at the top of the Kernel Domain test project, which holds Domain/, Values/, Auditing/, Generated/ and Support/.");
+            Drift(context, child, $"Folder '{Relative(context, child)}' sits at the top of the Kernel Domain test project, which holds Domain/, Values/, Auditing/ and Support/.");
         }
     }
 
@@ -779,7 +901,7 @@ internal static class ClosedTestFolderChecks
                 continue;
             }
 
-            if (wantedSet.Count > 0 && !wantedSet.Contains(name))
+            if (context.Modules.Count > 0 && !wantedSet.Contains(name))
             {
                 Drift(context, child, $"Folder '{Relative(context, child)}' names no declared {container} folder of module '{module}'.");
                 continue;
@@ -858,7 +980,7 @@ internal static class ClosedTestFolderChecks
 
         foreach (var child in ChildFolders(folder))
         {
-            if (wanted.Count > 0 && !wanted.Contains(Path.GetFileName(child)))
+            if (context.Modules.Count > 0 && !wanted.Contains(Path.GetFileName(child)))
             {
                 Drift(context, child, $"Folder '{Relative(context, child)}' sits in Flows/, which holds only one folder per declared flow.");
                 continue;

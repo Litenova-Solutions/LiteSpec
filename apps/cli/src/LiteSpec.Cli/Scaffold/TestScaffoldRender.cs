@@ -12,9 +12,11 @@ namespace LiteSpec.Cli.Scaffold;
 ///     production files of one use case, reaction, job, or process: a scenario test
 ///     class in the application test project, an HTTP contract test class in the web
 ///     test project for a use case a web entry point reaches, and the reaction, job,
-///     and process test classes in their trigger homes. A use-case or process test is
-///     written only when its test project already exists under a declared test root,
-///     so a project with no such project folder keeps its production scaffold alone.
+///     and process test classes in their trigger homes. A use-case test is written
+///     under its existing test project when one exists under a declared test root,
+///     and otherwise under the canonical test project folder below the first declared
+///     test root, as reaction and job tests already are. A process test is written
+///     only when its application test project already exists.
 /// </summary>
 /// <follows>litespec/core/backend-application#organize-application-by-use-case</follows>
 internal static class TestScaffoldRender
@@ -22,7 +24,7 @@ internal static class TestScaffoldRender
     /// <summary>Renders the scenario and, when a web entry point reaches it, HTTP test files of one use case.</summary>
     /// <param name="model">The built project model the files render from.</param>
     /// <param name="resolved">The resolved use case scaffold.</param>
-    /// <returns>The rendered test files in write order; empty when no matching test project exists.</returns>
+    /// <returns>The rendered test files in write order; empty when no product names a test project.</returns>
     public static IReadOnlyList<ScaffoldPlan.ScaffoldFile> RenderUseCaseTests(ProjectModel model, ScaffoldPlan.ScaffoldedUseCase resolved)
     {
         var files = new List<ScaffoldPlan.ScaffoldFile>();
@@ -33,7 +35,7 @@ internal static class TestScaffoldRender
         var aggregates = resolved.AggregateName is null ? null : Naming.PluralPascal(resolved.AggregateName);
         var stem = resolved.Stem;
 
-        if (FindTestProject(model, ".Application.Tests", product) is { } applicationProject)
+        if (PlannedTestProject(model, ".Application.Tests", product) is { } applicationProject)
         {
             var assembly = AssemblyOf(applicationProject);
             var segments = TestSegments(moduleFolder, aggregates, stem);
@@ -44,14 +46,14 @@ internal static class TestScaffoldRender
             files.Add(new ScaffoldPlan.ScaffoldFile(Path.Combine(directory, stem + "ScenarioTests.cs"), content));
         }
 
-        if (resolved.WriteEndpoint && FindTestProject(model, ".WebApi.Tests", product) is { } webProject)
+        if (resolved.WriteEndpoint && PlannedTestProject(model, ".WebApi.Tests", product) is { } webProject)
         {
             var assembly = AssemblyOf(webProject);
             var segments = TestSegments(moduleFolder, aggregates, stem);
             var directory = Path.Combine([RelativeOf(model, webProject), .. segments]);
             var space = $"{assembly}.{moduleFolder}{(aggregates is null ? "" : $".{aggregates}")}.{stem}";
             var title = TitleOf(resolved.Title, stem + "HttpTests");
-            var content = HttpFile(space, stem + "HttpTests", title, scenarios, resolved.HttpMethod, resolved.HttpRoute);
+            var content = HttpFile(space, stem + "HttpTests", title, ProductScenarioOf(assembly), scenarios, resolved.HttpMethod, resolved.HttpRoute);
             files.Add(new ScaffoldPlan.ScaffoldFile(Path.Combine(directory, stem + "HttpTests.cs"), content));
         }
 
@@ -306,6 +308,32 @@ internal static class TestScaffoldRender
         return Path.Combine(model.Config.TestRoots[0], product + ".Application.Tests");
     }
 
+    /// <summary>Finds an existing test project, or plans the canonical test project folder when none exists yet.</summary>
+    /// <param name="model">The built project model holding the test roots.</param>
+    /// <param name="suffix">The project folder suffix, such as <c>.Application.Tests</c>.</param>
+    /// <param name="product">The product name starting the folder name.</param>
+    /// <returns>The absolute test project folder under the first test root, or under the canonical test root when none is declared, or null when no product names one.</returns>
+    private static string? PlannedTestProject(ProjectModel model, string suffix, string product)
+    {
+        if (FindTestProject(model, suffix, product) is { } existing)
+        {
+            return existing;
+        }
+
+        var resolvedProduct = product.Length > 0 ? product : ProductOf(model, null);
+
+        if (resolvedProduct.Length == 0)
+        {
+            return null;
+        }
+
+        var root = model.Config.TestRoots.Count > 0 && model.Config.TestRoots[0].Length > 0
+            ? model.Config.TestRoots[0]
+            : Path.Combine(model.Config.Root, "apps", "api", "tests");
+
+        return Path.Combine(root, resolvedProduct + suffix);
+    }
+
     /// <summary>The product name starting a namespace base or the configured roots, such as Library for Library.Lending.</summary>
     /// <param name="model">The built project model holding the consumer configuration.</param>
     /// <param name="namespaceBase">The namespace root from a module project folder name, or null.</param>
@@ -494,11 +522,12 @@ internal static class TestScaffoldRender
     /// <param name="space">The namespace of the test class.</param>
     /// <param name="className">The test class name.</param>
     /// <param name="title">The class summary title.</param>
+    /// <param name="scenarioType">The scenario entry type name the acts run against.</param>
     /// <param name="scenarios">The declared scenario identifiers.</param>
     /// <param name="httpMethod">The endpoint HTTP method as written in the record.</param>
     /// <param name="httpRoute">The endpoint route as written in the record.</param>
     /// <returns>The file text with LF line endings.</returns>
-    private static string HttpFile(string space, string className, string title, List<string> scenarios, string httpMethod, string httpRoute)
+    private static string HttpFile(string space, string className, string title, string scenarioType, List<string> scenarios, string httpMethod, string httpRoute)
     {
         var lines = new List<string>
         {
@@ -518,13 +547,13 @@ internal static class TestScaffoldRender
 
         if (scenarios.Count == 0)
         {
-            lines.AddRange(HttpMethodLines(null, "SucceedsWithValidInput", httpMethod, httpRoute, used));
+            lines.AddRange(HttpMethodLines(null, "SucceedsWithValidInput", scenarioType, httpMethod, httpRoute, used));
         }
         else
         {
             foreach (var scenario in scenarios)
             {
-                lines.AddRange(HttpMethodLines(scenario, PascalScenarioSlug(scenario), httpMethod, httpRoute, used));
+                lines.AddRange(HttpMethodLines(scenario, PascalScenarioSlug(scenario), scenarioType, httpMethod, httpRoute, used));
             }
         }
 
@@ -564,26 +593,35 @@ internal static class TestScaffoldRender
         return lines;
     }
 
-    /// <summary>Writes one HTTP fact: its proves mark, then the Arrange, Act, and Assert phases in order.</summary>
+    /// <summary>Writes one HTTP fact: its proves mark, then the Arrange, Act, and Assert phases of one ScenarioRunner run in order.</summary>
     /// <param name="scenarioId">The scenario the fact proves, or null for the starter fact.</param>
     /// <param name="methodName">The method name before uniqueness is applied.</param>
+    /// <param name="scenarioType">The scenario entry type name the acts run against.</param>
     /// <param name="httpMethod">The endpoint HTTP method as written in the record.</param>
     /// <param name="httpRoute">The endpoint route as written in the record.</param>
     /// <param name="used">The method names already written in the class.</param>
     /// <returns>The method lines.</returns>
-    private static List<string> HttpMethodLines(string? scenarioId, string methodName, string httpMethod, string httpRoute, HashSet<string> used)
+    private static List<string> HttpMethodLines(string? scenarioId, string methodName, string scenarioType, string httpMethod, string httpRoute, HashSet<string> used)
     {
         var lines = MethodHeader(scenarioId, UniqueMethodName(methodName, used));
         lines.Add("    {");
-        lines.Add("        // Arrange");
-        lines.Add("        using var client = new HttpClient();");
-        lines.Add($"        var request = new HttpRequestMessage({HttpMethodName(httpMethod)}, \"{ScaffoldNaming.Escape(httpRoute)}\");");
+        lines.Add($"        var scenario = new {scenarioType}();");
+        lines.Add("        await ScenarioRunner.RunAsync(scenario.World, scenario.Outbox, async context =>");
+        lines.Add("        {");
+        lines.Add("            // Arrange");
+        lines.Add("            await context.Given(given => given.World.SeedAsync());");
         lines.Add("");
-        lines.Add("        // Act");
-        lines.Add("        var response = await client.SendAsync(request);");
+        lines.Add("            // Act");
+        lines.Add($"            var outcome = await context.When(when => when.World.SendHttpAsync({HttpMethodName(httpMethod)}, \"{ScaffoldNaming.Escape(httpRoute)}\"));");
         lines.Add("");
-        lines.Add("        // Assert");
-        lines.Add("        response.StatusCode.Should().Be(HttpStatusCode.OK);");
+        lines.Add("            // Assert");
+        lines.Add("            await context.Then(async then =>");
+        lines.Add("            {");
+        lines.Add("                await then.World.AssertOutcomeAsync(outcome);");
+        lines.Add("                outcome.Should().NotBeNull();");
+        lines.Add("                outcome.StatusCode.Should().Be(HttpStatusCode.OK);");
+        lines.Add("            });");
+        lines.Add("        });");
         lines.Add("    }");
 
         return lines;

@@ -104,7 +104,7 @@ public sealed class ScaffoldCommandTests
         Assert.Contains("session.ReaderId", endpoint);
         Assert.DoesNotContain("CopyId", borrowRequest);
         Assert.Contains("internal sealed record BorrowCopyResponse(LoanId LoanId);", Read(temp.Path, expected, "BorrowCopyResponse.cs"));
-        Assert.Contains("11 files written, 0 files skipped.", result.Stdout);
+        Assert.Contains("13 files written, 0 files skipped.", result.Stdout);
     }
 
     /// <summary>Scaffold writes the fourteen list-loans files with row models and no validator.</summary>
@@ -396,7 +396,7 @@ public sealed class ScaffoldCommandTests
         var result = Run("use-case/lending.borrow-copy", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
-        Assert.Contains("10 files written, 0 files skipped.", result.Stdout);
+        Assert.Contains("12 files written, 0 files skipped.", result.Stdout);
         Assert.DoesNotContain("Validator", result.Stdout);
     }
 
@@ -437,7 +437,7 @@ public sealed class ScaffoldCommandTests
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Skipped (exists)", result.Stdout);
-        Assert.Contains("0 files written, 11 files skipped.", result.Stdout);
+        Assert.Contains("0 files written, 13 files skipped.", result.Stdout);
         Assert.DoesNotContain("Created", result.Stdout);
     }
 
@@ -470,7 +470,7 @@ public sealed class ScaffoldCommandTests
         Assert.Equal(0, result.Status);
         var web = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi");
         Assert.False(Directory.Exists(web), "no WebApi folder");
-        Assert.Contains("8 files written, 0 files skipped.", result.Stdout);
+        Assert.Contains("9 files written, 0 files skipped.", result.Stdout);
     }
 
     /// <summary>--help prints the usage text, and bad input is a usage or scaffold error.</summary>

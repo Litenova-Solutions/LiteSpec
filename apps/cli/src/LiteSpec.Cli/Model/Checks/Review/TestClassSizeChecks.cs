@@ -17,10 +17,10 @@ internal static class TestClassSizeChecks
     /// </summary>
     internal const int MaxTestFileLines = 500;
 
-    /// <summary>The folder names whose test files may prove several targets: flow, seam, plumbing, security and surface suites span the subjects they join.</summary>
+    /// <summary>The folder names whose test files may prove several targets: flow and seam suites span the subjects they join.</summary>
     private static readonly HashSet<string> MultiTargetFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Flows", "Seams", "Plumbing", "Security", "Surface",
+        "Flows", "Seams",
     };
 
     /// <summary>Reports each test file past the line budget, and each test file outside the multi-target folders proving more than one target, in ordinal path order.</summary>

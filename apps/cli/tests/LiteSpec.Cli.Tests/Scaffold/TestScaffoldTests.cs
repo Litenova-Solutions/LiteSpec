@@ -55,7 +55,16 @@ public sealed class TestScaffoldTests
         Assert.Contains("/// <proves>scenario/borrow-copy.missing-copy-refused</proves>", http);
         Assert.Contains("public async Task BorrowingSucceeds()", http);
         Assert.Contains("public async Task MissingCopyRefused()", http);
-        Assert.Contains("response.StatusCode.Should().Be(HttpStatusCode.OK);", http);
+        Assert.Contains("ScenarioRunner", http);
+        Assert.Contains("await ScenarioRunner.RunAsync", http);
+        Assert.Contains("LibraryScenario", http);
+        Assert.Contains("// Arrange", http);
+        Assert.Contains("// Act", http);
+        Assert.Contains("// Assert", http);
+        Assert.Contains("outcome.Should().NotBeNull();", http);
+        Assert.Contains("outcome.StatusCode.Should().Be(HttpStatusCode.OK);", http);
+        Assert.DoesNotContain("new HttpClient()", http);
+        Assert.DoesNotContain("HttpClient", http);
         AssertPhaseOrder(http);
         AssertParses(httpFile);
 
@@ -91,23 +100,48 @@ public sealed class TestScaffoldTests
             "no HTTP test file");
     }
 
-    /// <summary>Without application and web test projects, scaffold writes only the production files.</summary>
+    /// <summary>Without application and web test projects, scaffold writes the use-case test files under the canonical test project folders.</summary>
     [Fact]
-    public void ScaffoldWithoutTestProjectsWritesNoTestFiles()
+    public void ScaffoldWithoutTestProjectsWritesUseCaseTestsUnderCanonicalTestRoots()
     {
         using var temp = ModelFixture.Prepare("small");
         RemoveStaleScaffoldOutputs(temp.Path);
+        AddBorrowCopyScenarios(temp.Path);
 
         var result = Run("use-case/lending.borrow-copy", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
+        Assert.Contains("13 files written, 0 files skipped.", result.Stdout);
+
+        var scenarioFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs");
+        var httpFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.WebApi.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyHttpTests.cs");
+        Assert.True(File.Exists(scenarioFile), $"scaffolded file {scenarioFile}");
+        Assert.True(File.Exists(httpFile), $"scaffolded file {httpFile}");
+        Assert.Contains("namespace Library.Application.Tests.Lending.Loans.BorrowCopy;", File.ReadAllText(scenarioFile));
+        Assert.Contains("namespace Library.WebApi.Tests.Lending.Loans.BorrowCopy;", File.ReadAllText(httpFile));
+        Assert.Contains("await ScenarioRunner.RunAsync", File.ReadAllText(httpFile));
+        Assert.DoesNotContain("new HttpClient()", File.ReadAllText(httpFile));
+        AssertParses(scenarioFile);
+        AssertParses(httpFile);
+    }
+
+    /// <summary>Passing --no-tests without test projects writes the production files and no test files.</summary>
+    [Fact]
+    public void ScaffoldWithNoTestsAndNoTestProjectsWritesNoTestFiles()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        RemoveStaleScaffoldOutputs(temp.Path);
+
+        var result = Run("use-case/lending.borrow-copy", "--root", temp.Path, "--no-tests");
+
+        Assert.Equal(0, result.Status);
         Assert.Contains("11 files written, 0 files skipped.", result.Stdout);
         Assert.False(
-            Directory.Exists(Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests")),
-            "no application test project created");
+            File.Exists(Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs")),
+            "no scenario test file");
         Assert.False(
-            Directory.Exists(Path.Combine(temp.Path, "apps", "api", "tests", "Library.WebApi.Tests")),
-            "no web test project created");
+            File.Exists(Path.Combine(temp.Path, "apps", "api", "tests", "Library.WebApi.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyHttpTests.cs")),
+            "no HTTP test file");
     }
 
     /// <summary>A use case with no declared scenarios gets one starter fact in each test file.</summary>
@@ -139,7 +173,13 @@ public sealed class TestScaffoldTests
 
         var http = File.ReadAllText(httpFile);
         Assert.Contains("public async Task SucceedsWithValidInput()", http);
-        Assert.Contains("response.StatusCode.Should().Be(HttpStatusCode.OK);", http);
+        Assert.Contains("using AwesomeAssertions;", http);
+        Assert.Contains("await ScenarioRunner.RunAsync", http);
+        Assert.Contains("outcome.Should().NotBeNull();", http);
+        Assert.Contains("outcome.StatusCode.Should().Be(HttpStatusCode.OK);", http);
+        Assert.DoesNotContain("new HttpClient()", http);
+        Assert.DoesNotContain("HttpClient", http);
+        Assert.DoesNotContain("<proves>use-case/", http);
         AssertPhaseOrder(http);
         AssertParses(httpFile);
     }

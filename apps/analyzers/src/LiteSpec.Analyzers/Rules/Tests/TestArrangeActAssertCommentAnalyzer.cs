@@ -72,12 +72,38 @@ public sealed class TestArrangeActAssertCommentAnalyzer : LayerAnalyzer
             return;
         }
 
-        int? firstArrange = null;
-        int? firstAct = null;
-        int? firstAssert = null;
+        var localFunctionSpans = new List<(int Start, int End)>();
+        foreach (var node in body.DescendantNodes())
+        {
+            if (node is LocalFunctionStatementSyntax localFunction)
+            {
+                localFunctionSpans.Add((localFunction.SpanStart, localFunction.Span.End));
+            }
+        }
+
+        var hasArrange = false;
+        var hasAct = false;
+        var hasAssert = false;
+        var highestPhase = -1;
+        var outOfOrder = false;
         foreach (var trivia in body.DescendantTrivia())
         {
             if (!trivia.IsKind(SyntaxKind.SingleLineCommentTrivia))
+            {
+                continue;
+            }
+
+            var insideLocalFunction = false;
+            foreach (var (start, end) in localFunctionSpans)
+            {
+                if (trivia.SpanStart >= start && trivia.Span.End <= end)
+                {
+                    insideLocalFunction = true;
+                    break;
+                }
+            }
+
+            if (insideLocalFunction)
             {
                 continue;
             }
@@ -88,33 +114,46 @@ public sealed class TestArrangeActAssertCommentAnalyzer : LayerAnalyzer
                 continue;
             }
 
-            var start = trivia.SpanStart;
+            int phase;
             if (match.Groups[1].Value == "Arrange")
             {
-                firstArrange ??= start;
+                hasArrange = true;
+                phase = 0;
             }
             else if (match.Groups[1].Value == "Act")
             {
-                firstAct ??= start;
+                hasAct = true;
+                phase = 1;
             }
             else
             {
-                firstAssert ??= start;
+                hasAssert = true;
+                phase = 2;
+            }
+
+            if (phase < highestPhase)
+            {
+                outOfOrder = true;
+            }
+
+            if (phase > highestPhase)
+            {
+                highestPhase = phase;
             }
         }
 
         var missing = new List<string>();
-        if (firstArrange is null)
+        if (!hasArrange)
         {
             missing.Add("// Arrange");
         }
 
-        if (firstAct is null)
+        if (!hasAct)
         {
             missing.Add("// Act");
         }
 
-        if (firstAssert is null)
+        if (!hasAssert)
         {
             missing.Add("// Assert");
         }
@@ -129,10 +168,7 @@ public sealed class TestArrangeActAssertCommentAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (firstArrange is int arrange
-            && firstAct is int act
-            && firstAssert is int assert
-            && !(arrange < act && act < assert))
+        if (outOfOrder)
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 Descriptors.LS4010,

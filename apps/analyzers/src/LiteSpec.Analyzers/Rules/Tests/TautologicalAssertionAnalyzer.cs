@@ -181,7 +181,7 @@ public sealed class TautologicalAssertionAnalyzer : LayerAnalyzer
 
         if (name is "NotEqual" or "DoesNotContain" or "NotBe" or "ShouldNotBe" or "NotContain" or "ShouldNotContain" or "NotBeEquivalentTo")
         {
-            return arguments.Any(argument => ContainsRefusalCode(argument.Expression));
+            return arguments.Any(argument => IsNegatedRefusalArgument(invocation, argument.Expression));
         }
 
         if (name == "BeTrue")
@@ -281,6 +281,78 @@ public sealed class TautologicalAssertionAnalyzer : LayerAnalyzer
     private static bool ContainsRefusalCode(ExpressionSyntax expression) =>
         expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
             .Any(identifier => identifier.Identifier.ValueText.IndexOf("RefusalCodes", StringComparison.Ordinal) >= 0);
+
+    /// <summary>Returns true when a negated assertion argument names a refusal code; otherwise false.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <param name="argument">The argument under inspection.</param>
+    /// <returns>True when the argument names a refusal code through a refusal-code constant or a code-member literal; otherwise false.</returns>
+    private static bool IsNegatedRefusalArgument(InvocationExpressionSyntax invocation, ExpressionSyntax argument)
+    {
+        var unwrapped = Unwrap(argument);
+        if (ContainsRefusalCode(unwrapped))
+        {
+            return true;
+        }
+
+        if (unwrapped is MemberAccessExpressionSyntax member)
+        {
+            if (member.Name.Identifier.ValueText == "RefusalCode")
+            {
+                return true;
+            }
+
+            if (RightmostIdentifier(member.Expression) is { } receiverName
+                && receiverName.EndsWith("Codes", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        if (!IsRefusalLikeStringLiteral(unwrapped))
+        {
+            return false;
+        }
+
+        if (ChainedSubject(invocation) is { } subject && AccessesCode(subject))
+        {
+            return true;
+        }
+
+        foreach (var sibling in invocation.ArgumentList.Arguments)
+        {
+            if (AccessesCode(sibling.Expression))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns the rightmost identifier of an expression, or null when it carries none.</summary>
+    /// <param name="expression">The expression under inspection.</param>
+    /// <returns>The rightmost identifier text, or null.</returns>
+    private static string? RightmostIdentifier(ExpressionSyntax expression) => Unwrap(expression) switch
+    {
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+        _ => null,
+    };
+
+    /// <summary>Returns true when the expression accesses a Code or RefusalCode member; otherwise false.</summary>
+    /// <param name="expression">The expression under inspection.</param>
+    /// <returns>True when the outermost member name is Code or RefusalCode; otherwise false.</returns>
+    private static bool AccessesCode(ExpressionSyntax expression) =>
+        Unwrap(expression) is MemberAccessExpressionSyntax member
+        && member.Name.Identifier.ValueText is "Code" or "RefusalCode";
+
+    /// <summary>Returns true when the expression is a string literal shaped like a refusal code; otherwise false.</summary>
+    /// <param name="expression">The expression under inspection.</param>
+    /// <returns>True when the literal text holds a hyphen or a dot; otherwise false.</returns>
+    private static bool IsRefusalLikeStringLiteral(ExpressionSyntax expression) =>
+        Unwrap(expression) is LiteralExpressionSyntax literal
+        && literal.Token.Value is string text
+        && (text.Contains('-') || text.Contains('.'));
 
     /// <summary>Returns the expression inside any parentheses; otherwise the expression itself.</summary>
     /// <param name="expression">The expression under inspection.</param>

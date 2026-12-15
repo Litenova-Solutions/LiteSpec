@@ -298,6 +298,105 @@ public sealed class TestPlacementChecksV7Tests
         Assert.Empty(Run(model));
     }
 
+    /// <summary>A reaction scenario test in the plumbing folder reports its Reactions home.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void ReactionScenarioInPlumbingFolderReportsPlacementDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BaseModel(temp.Path);
+        AddBorrowCopy(model, temp.Path);
+        model.Records.Add(Rec(RecordTypes.Reaction, "reaction/lending.send-due-notice", "lending/reaction/send-due-notice", temp.Path,
+            """{"status": "reviewed", "triggeredBy": ["domain-event/loan.loan-borrowed"]}""", "reaction/lending.send-due-notice"));
+        model.Records.Add(Rec(RecordTypes.Scenario, "scenario/send-due-notice.reminder-sends", "lending/reaction/send-due-notice/scenario/reminder-sends", temp.Path, pageId: "reaction/lending.send-due-notice"));
+        var file = TestFile(temp.Path, "Library.Application.Tests", "Plumbing", "SendDueNoticeReactionTests.cs");
+        WriteCode(file, "Library.Application.Tests.Plumbing", "SendDueNoticeReactionTests");
+        model.Code.Elements.Add(TestElement("SendDueNoticeReactionTests", "Reminder_sends", file, "scenario/send-due-notice.reminder-sends"));
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal("Test 'SendDueNoticeReactionTests.Reminder_sends' sits in module folder 'Plumbing', but marks 'scenario/send-due-notice.reminder-sends'.", finding.Message);
+        Assert.Equal("scenario/send-due-notice.reminder-sends", finding.Subject);
+    }
+
+    /// <summary>An adapter test file in a use case folder reports the module Adapters home for adapter tests.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void AdapterTestInUseCaseFolderReportsPlacementDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BaseModel(temp.Path);
+        AddBorrowCopy(model, temp.Path);
+        var file = TestFile(temp.Path, "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "PayoutGatewayAdapterTests.cs");
+        WriteCode(file, "Library.Application.Tests.Lending.Loans.BorrowCopy", "PayoutGatewayAdapterTests");
+        model.Code.Elements.Add(TestElement("PayoutGatewayAdapterTests", "Borrowing_an_available_copy_succeeds", file, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"));
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+        Assert.Null(finding.Subject);
+        Assert.Contains("ends in 'AdapterTests.cs'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("PayoutGatewayAdapterTests.cs", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A seam contract test file in a use case folder reports the seam home for seam contract tests.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void SeamContractTestInUseCaseFolderReportsPlacementDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BaseModel(temp.Path);
+        AddBorrowCopy(model, temp.Path);
+        var file = TestFile(temp.Path, "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "ExpenseApprovedSeamContractTests.cs");
+        WriteCode(file, "Library.Application.Tests.Lending.Loans.BorrowCopy", "ExpenseApprovedSeamContractTests");
+        model.Code.Elements.Add(TestElement("ExpenseApprovedSeamContractTests", "Borrowing_an_available_copy_succeeds", file, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"));
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+        Assert.Null(finding.Subject);
+        Assert.Contains("ends in 'SeamContractTests.cs'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("ExpenseApprovedSeamContractTests.cs", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A use case scenario test in the flow folder of another flow reports its use case home, even though the use case serves a step of a different flow.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void UseCaseScenarioInOtherFlowFolderReportsPlacementDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BaseModel(temp.Path);
+        AddBorrowCopy(model, temp.Path, """{"status": "reviewed", "serves": ["step/return-a-copy.return"]}""");
+        model.Records.Add(Rec(RecordTypes.Flow, "flow/borrow-a-copy", "borrow-a-copy", temp.Path,
+            """{"status": "reviewed", "steps": [{"id": "step/borrow-a-copy.borrow", "title": "Borrow"}]}"""));
+        model.Records.Add(Rec(RecordTypes.Flow, "flow/return-a-copy", "return-a-copy", temp.Path,
+            """{"status": "reviewed", "steps": [{"id": "step/return-a-copy.return", "title": "Return"}]}"""));
+        var file = TestFile(temp.Path, "Library.WebApi.Tests", "Flows", "BorrowACopy", "BorrowCopyHttpTests.cs");
+        WriteCode(file, "Library.WebApi.Tests.Flows.BorrowACopy", "BorrowCopyHttpTests");
+        model.Code.Elements.Add(TestElement("BorrowCopyHttpTests", "Borrowing_over_http_succeeds", file, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"));
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal("scenario/borrow-copy.borrowing-an-available-copy-succeeds", finding.Subject);
+        Assert.Contains("sits in flow folder 'BorrowACopy'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("belongs in 'Lending/Loans/BorrowCopy/'", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A support file whose name ends in the bare harness suffix reports the closed support suffixes.</summary>
+    /// <proves>litespec/packs/dotnet/testing#use-test-and-support-role-suffixes</proves>
+    [Fact]
+    public void BareHarnessSupportFileReportsPlacementDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BaseModel(temp.Path);
+        AddBorrowCopy(model, temp.Path);
+        WriteCode(TestFile(temp.Path, "Library.Application.Tests", "Support", "FooHarness.cs"), "Library.Application.Tests.Support", "FooHarness");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Contains("no closed support suffix in 'FooHarness'", finding.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>Runs only the test placement check and keeps its findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The code placement findings.</returns>

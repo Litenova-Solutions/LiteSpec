@@ -138,6 +138,11 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
         }
 
         var target = invocation.TargetMethod;
+        if (target.Name == "Should")
+        {
+            return false;
+        }
+
         var hasSourceBody = GetSourceBodies(target, cancellationToken, out var bodies);
         if (IsAssertionLibraryType(target.ContainingType) && (!hasSourceBody || !IsAssertionName(target.Name)))
         {
@@ -187,7 +192,7 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
                             return true;
                         }
                     }
-                    else if (IsAssertionCall(call.Expression) && !IsLiteralTautology(call))
+                    else if (IsAssertionCall(call.Expression) && !IsBareShouldCall(call) && !IsLiteralTautology(call))
                     {
                         return true;
                     }
@@ -549,6 +554,17 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
     /// <returns>True when the invocation chains onto an assertion call; otherwise false.</returns>
     private static bool IsAssertionChain(IInvocationOperation invocation) =>
         invocation.Syntax is InvocationExpressionSyntax call && IsAssertionCall(call.Expression);
+
+    /// <summary>Returns true when the call is a bare Should call; otherwise false.</summary>
+    /// <param name="call">The invocation syntax under inspection.</param>
+    /// <returns>True when the called method name is exactly Should; otherwise false.</returns>
+    private static bool IsBareShouldCall(InvocationExpressionSyntax call) => call.Expression switch
+    {
+        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == "Should",
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText == "Should",
+        GenericNameSyntax generic => generic.Identifier.ValueText == "Should",
+        _ => false,
+    };
 
     /// <summary>Returns true when the expression is assertion call; otherwise false.</summary>
     /// <param name="expression">The expression under inspection.</param>

@@ -627,4 +627,76 @@ public sealed class TestArrangeActAssertCommentAnalyzerTests
                 }
             }
             """, assemblyName: "Shop.Acceptance.Tests");
+
+    /// <summary>LS4010 reports a Fact test with a second Act phase comment after the Assert phase comment.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/testing#mark-arrange-act-assert-in-every-test</proves>
+    [Fact(DisplayName = "LS4010 reports a Fact test with a second Act after Assert")]
+    public Task ReportsAFactTestWithASecondActAfterAssert() =>
+        Verify.AnalyzerAsync<TestArrangeActAssertCommentAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void {|LS4010:PlaceWhenDraftMarksPlaced|}()
+                {
+                    // Arrange
+                    var placed = false;
+
+                    // Act
+                    placed = true;
+
+                    // Assert
+                    if (!placed)
+                    {
+                        throw new InvalidOperationException("The order was not placed.");
+                    }
+
+                    // Act
+                    placed = false;
+                }
+            }
+            """, assemblyName: "Shop.Acceptance.Tests");
+
+    /// <summary>LS4010 reports a Fact test whose phase comments sit inside a nested local function.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/testing#mark-arrange-act-assert-in-every-test</proves>
+    [Fact(DisplayName = "LS4010 reports a Fact test with phase comments inside a nested local function")]
+    public Task ReportsAFactTestWhosePhaseCommentsAreInsideANestedLocalFunction() =>
+        Verify.AnalyzerAsync<TestArrangeActAssertCommentAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void {|LS4010:PlaceWhenDraftMarksPlaced|}()
+                {
+                    Place();
+
+                    static void Place()
+                    {
+                        // Arrange
+                        var placed = false;
+
+                        // Act
+                        placed = true;
+
+                        // Assert
+                        if (!placed)
+                        {
+                            throw new InvalidOperationException("The order was not placed.");
+                        }
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Acceptance.Tests");
 }

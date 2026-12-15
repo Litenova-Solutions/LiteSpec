@@ -782,4 +782,161 @@ public sealed class TautologicalAssertionAnalyzerTests
                 }
             }
             """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4007 reports a fluent NotBe on a code member against a refusal-like string literal.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4007 reports NotBe on a code member against a refusal-like literal")]
+    public Task ReportsNotBeOnACodeMemberAgainstARefusalLikeLiteral() =>
+        Verify.AnalyzerAsync<TautologicalAssertionAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class StringAssertions
+            {
+                public void NotBe(string expected) { }
+            }
+
+            public static class StringAssertionExtensions
+            {
+                public static StringAssertions Should(this string value) => new StringAssertions();
+            }
+
+            public sealed class OrderRefusedException : Exception
+            {
+                public string Code => "order-refused";
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenPlacedIsRefused()
+                {
+                    var ex = new OrderRefusedException();
+                    {|LS4007:ex.Code.Should().NotBe("receipt-missing")|};
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4007 reports a fluent NotBe on a code member against a member of a codes type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4007 reports NotBe on a code member against a codes type member")]
+    public Task ReportsNotBeOnACodeMemberAgainstACodesTypeMember() =>
+        Verify.AnalyzerAsync<TautologicalAssertionAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class StringAssertions
+            {
+                public void NotBe(string expected) { }
+            }
+
+            public static class StringAssertionExtensions
+            {
+                public static StringAssertions Should(this string value) => new StringAssertions();
+            }
+
+            public static class Codes
+            {
+                public const string ReceiptMissing = "receipt-missing";
+            }
+
+            public sealed class OrderRefusedException : Exception
+            {
+                public string Code => "order-refused";
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenPlacedIsRefused()
+                {
+                    var ex = new OrderRefusedException();
+                    {|LS4007:ex.Code.Should().NotBe(Codes.ReceiptMissing)|};
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4007 accepts a fluent NotBe on a code member against a single-word literal.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4007 accepts NotBe on a code member against a single-word literal")]
+    public Task AcceptsNotBeOnACodeMemberAgainstASingleWordLiteral() =>
+        Verify.AnalyzerAsync<TautologicalAssertionAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class StringAssertions
+            {
+                public void NotBe(string expected) { }
+            }
+
+            public static class StringAssertionExtensions
+            {
+                public static StringAssertions Should(this string value) => new StringAssertions();
+            }
+
+            public sealed class OrderState
+            {
+                public string Code { get; set; } = "draft";
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var state = new OrderState();
+                    state.Code.Should().NotBe("open");
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4007 accepts a fluent NotBeNullOrWhiteSpace on a code member.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4007 accepts NotBeNullOrWhiteSpace on a code member")]
+    public Task AcceptsNotBeNullOrWhiteSpaceOnACodeMember() =>
+        Verify.AnalyzerAsync<TautologicalAssertionAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class StringAssertions
+            {
+                public void NotBeNullOrWhiteSpace() { }
+            }
+
+            public static class StringAssertionExtensions
+            {
+                public static StringAssertions Should(this string value) => new StringAssertions();
+            }
+
+            public sealed class OrderRefusedException : Exception
+            {
+                public string Code => "order-refused";
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenPlacedIsRefused()
+                {
+                    var ex = new OrderRefusedException();
+                    ex.Code.Should().NotBeNullOrWhiteSpace();
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
 }

@@ -6,6 +6,26 @@ namespace LiteSpec.Analyzers.Tests.Tests;
 /// <summary>Tests for LS4001, assertion presence in tests.</summary>
 public sealed class TestAssertionAnalyzerTests
 {
+    /// <summary>The AwesomeAssertions int assertions the bare Should tests reference as metadata.</summary>
+    private static readonly Verify.ReferencedAssembly IntAssertionsModel = new(
+        "AwesomeAssertions",
+        [
+            ("AwesomeAssertions/IntAssertions.cs", """
+                namespace AwesomeAssertions;
+
+                public sealed class IntAssertions
+                {
+                    public void Be(int expected)
+                    {
+                    }
+                }
+
+                public static class IntAssertionExtensions
+                {
+                    public static IntAssertions Should(this int value) => new IntAssertions();
+                }
+                """),
+        ]);
     /// <summary>LS4001 reports a test without an assertion.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
@@ -1133,4 +1153,62 @@ public sealed class TestAssertionAnalyzerTests
                 }
             }
             """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4001 reports a test whose only call is a bare Should with no chained assertion.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4001 reports a test whose only call is a bare Should")]
+    public Task ReportsATestWithOnlyABareShouldCall() =>
+        Verify.AnalyzerWithMetadataAsync<TestAssertionAnalyzer>(
+            [
+                ("Shop.Domain.Tests/OrderTests.cs", """
+                    using System;
+                    using AwesomeAssertions;
+
+                    namespace Shop.Orders.Tests;
+
+                    public sealed class FactAttribute : Attribute;
+
+                    public sealed class OrderTests
+                    {
+                        [Fact]
+                        public void {|LS4001:PlaceWhenDraftMarksPlaced|}()
+                        {
+                            var result = 41;
+                            result.Should();
+                        }
+                    }
+                    """),
+            ],
+            [IntAssertionsModel],
+            assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4001 accepts a test that calls Should then Be on the result.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4001 accepts a test that calls Should then Be on the result")]
+    public Task AcceptsATestThatCallsShouldThenBeOnTheResult() =>
+        Verify.AnalyzerWithMetadataAsync<TestAssertionAnalyzer>(
+            [
+                ("Shop.Domain.Tests/OrderTests.cs", """
+                    using System;
+                    using AwesomeAssertions;
+
+                    namespace Shop.Orders.Tests;
+
+                    public sealed class FactAttribute : Attribute;
+
+                    public sealed class OrderTests
+                    {
+                        [Fact]
+                        public void PlaceWhenDraftMarksPlaced()
+                        {
+                            var result = 41;
+                            result.Should().Be(42);
+                        }
+                    }
+                    """),
+            ],
+            [IntAssertionsModel],
+            assemblyName: "Shop.Domain.Tests");
 }

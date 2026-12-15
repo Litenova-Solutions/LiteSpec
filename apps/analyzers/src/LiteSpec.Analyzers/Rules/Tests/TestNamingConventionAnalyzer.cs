@@ -50,7 +50,6 @@ public sealed class TestNamingConventionAnalyzer : LayerAnalyzer
         "WebAppFactory",
         "Collection",
         "OutboxTestHarness",
-        "Harness",
         "Scenario",
         "Extensions",
         "PortStub",
@@ -157,7 +156,7 @@ public sealed class TestNamingConventionAnalyzer : LayerAnalyzer
         foreach (var type in candidates)
         {
             var name = type.Identifier.ValueText;
-            if (name.Length == 0 || type is InterfaceDeclarationSyntax)
+            if (name.Length == 0)
             {
                 continue;
             }
@@ -179,16 +178,18 @@ public sealed class TestNamingConventionAnalyzer : LayerAnalyzer
                 continue;
             }
 
+            var isExemptInterface = type is InterfaceDeclarationSyntax && IsInterfaceStyleName(name);
             if (inSupport
                 && IsSupportChecked(type)
-                && !IsInterfaceStyleName(name)
+                && !isExemptInterface
                 && !EndsWithAny(name, SupportRoleSuffixes))
             {
                 Report(context, type, name, "support type must end with a closed support suffix");
             }
         }
 
-        ReportFileNameMismatch(context, fileName, candidates);
+        var primaryCandidates = candidates.Where(type => !IsFileScoped(type)).ToList();
+        ReportFileNameMismatch(context, fileName, primaryCandidates);
     }
 
     /// <summary>Reports the LS4009 diagnostic on the type name.</summary>
@@ -205,6 +206,11 @@ public sealed class TestNamingConventionAnalyzer : LayerAnalyzer
     /// <param name="candidates">The top-level types the file holds.</param>
     private static void ReportFileNameMismatch(SemanticModelAnalysisContext context, string fileName, List<TypeDeclarationSyntax> candidates)
     {
+        if (candidates.Count == 0)
+        {
+            return;
+        }
+
         var stem = FileStem(fileName);
         if (stem is null)
         {
@@ -289,7 +295,7 @@ public sealed class TestNamingConventionAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Collects the top-level types of a syntax tree, file-scoped types excluded.</summary>
+    /// <summary>Collects the top-level types of a syntax tree, file-scoped types included.</summary>
     /// <param name="root">The root node of the tree under inspection.</param>
     /// <returns>The top-level type declarations in source order.</returns>
     private static List<TypeDeclarationSyntax> TopLevelTypes(SyntaxNode root)
@@ -297,7 +303,7 @@ public sealed class TestNamingConventionAnalyzer : LayerAnalyzer
         var types = new List<TypeDeclarationSyntax>();
         foreach (var node in root.DescendantNodes())
         {
-            if (node is TypeDeclarationSyntax type && IsTopLevel(type) && !IsFileScoped(type))
+            if (node is TypeDeclarationSyntax type && IsTopLevel(type))
             {
                 types.Add(type);
             }
@@ -500,9 +506,9 @@ public sealed class TestNamingConventionAnalyzer : LayerAnalyzer
 
     /// <summary>Returns true when the declaration kind takes a support role suffix; otherwise false.</summary>
     /// <param name="type">The type declaration under inspection.</param>
-    /// <returns>True for a class, record, or struct declaration; otherwise false.</returns>
+    /// <returns>True for a class, record, struct, or interface declaration; otherwise false.</returns>
     private static bool IsSupportChecked(TypeDeclarationSyntax type) =>
-        type is ClassDeclarationSyntax or RecordDeclarationSyntax or StructDeclarationSyntax;
+        type is ClassDeclarationSyntax or RecordDeclarationSyntax or StructDeclarationSyntax or InterfaceDeclarationSyntax;
 
     /// <summary>Returns true when the name opens with I and an uppercase letter; otherwise false.</summary>
     /// <param name="name">The declared type name under inspection.</param>

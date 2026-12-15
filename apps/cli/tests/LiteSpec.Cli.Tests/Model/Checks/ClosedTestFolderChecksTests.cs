@@ -46,7 +46,7 @@ public sealed class ClosedTestFolderChecksTests
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A Kernel Domain test project with Domain, Values, Auditing, Generated and Support folders reports nothing.</summary>
+    /// <summary>A Kernel Domain test project with Domain, Values, Auditing and Support folders reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
     public void KernelDomainValidLayoutPasses()
@@ -56,10 +56,24 @@ public sealed class ClosedTestFolderChecksTests
         TestFile(temp.Path, "Library.Kernel.Domain.Tests", "Domain", "DomainExceptionTests.cs");
         TestFile(temp.Path, "Library.Kernel.Domain.Tests", "Values", "MoneyTests.cs");
         TestFile(temp.Path, "Library.Kernel.Domain.Tests", "Auditing", "AuditEntryTests.cs");
-        TestFile(temp.Path, "Library.Kernel.Domain.Tests", "Generated", "KernelExamples.generated.cs");
         TestFile(temp.Path, "Library.Kernel.Domain.Tests", "Support", "Outbox", "OutboxDrain.cs");
 
         Assert.Empty(Run(model));
+    }
+
+    /// <summary>A Generated folder at the top of the Kernel Domain test project reports drift on that folder.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void KernelDomainGeneratedFolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("closed-test-folders");
+        var model = TestModel(temp.Path);
+        var folder = TestFolder(temp.Path, "Library.Kernel.Domain.Tests", "Generated");
+        TestFile(temp.Path, "Library.Kernel.Domain.Tests", "Generated", "KernelExamples.generated.cs");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(folder, finding.Path);
     }
 
     /// <summary>A rulebook Domain test project with one folder per jurisdiction folder under Rulebooks reports nothing.</summary>
@@ -569,6 +583,81 @@ public sealed class ClosedTestFolderChecksTests
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
         Assert.Equal(folder, finding.Path);
+    }
+
+    /// <summary>A test file directly at a test project root reports drift on that file.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void ProjectRootTestFileReportsDrift()
+    {
+        using var temp = TestCli.Temp("closed-test-folders");
+        var model = TestModel(temp.Path);
+        var file = TestFile(temp.Path, "Library.Application.Tests", "BorrowCopyTests.cs");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+    }
+
+    /// <summary>Framework files directly at a test project root report nothing.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void ProjectRootFrameworkFilesReportNothing()
+    {
+        using var temp = TestCli.Temp("closed-test-folders");
+        var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.Application.Tests", "GlobalUsings.cs");
+        TestFile(temp.Path, "Library.Application.Tests", "AssemblyInfo.cs");
+        TestFile(temp.Path, "Library.Application.Tests", "ModuleInitializer.cs");
+        TestFile(temp.Path, "Library.Application.Tests", "Library.AssemblyAttributes.cs");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A job folder in a module that declares no jobs reports drift on that folder.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void JobFolderWithNoDeclaredJobsReportsDrift()
+    {
+        using var temp = TestCli.Temp("closed-test-folders");
+        var model = TestModel(temp.Path);
+        model.Records.RemoveAll(record => record.Type == RecordTypes.Job);
+        var folder = TestFolder(temp.Path, "Library.Application.Tests", "Lending", "Jobs", "NightlyFeeRun");
+        TestFile(temp.Path, "Library.Application.Tests", "Lending", "Jobs", "NightlyFeeRun", "NightlyFeeRunTests.cs");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(folder, finding.Path);
+    }
+
+    /// <summary>A flow folder in a product that declares no flows reports drift on that folder.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void FlowFolderWithNoDeclaredFlowsReportsDrift()
+    {
+        using var temp = TestCli.Temp("closed-test-folders");
+        var model = TestModel(temp.Path);
+        model.Records.RemoveAll(record => record.Type == RecordTypes.Flow);
+        var folder = TestFolder(temp.Path, "Library.WebApi.Tests", "Flows", "BorrowAndReturn");
+        TestFile(temp.Path, "Library.WebApi.Tests", "Flows", "BorrowAndReturn", "BorrowAndReturnFlowTests.cs");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(folder, finding.Path);
+    }
+
+    /// <summary>An adapter test file in a use case folder reports drift on that file.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void AdapterTestInUseCaseFolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("closed-test-folders");
+        var model = TestModel(temp.Path);
+        var file = TestFile(temp.Path, "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "PayoutGatewayAdapterTests.cs");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
     }
 
     /// <summary>Runs the closed test folder check and keeps its findings.</summary>
