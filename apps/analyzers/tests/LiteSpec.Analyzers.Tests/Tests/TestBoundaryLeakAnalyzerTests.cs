@@ -349,4 +349,292 @@ public sealed class TestBoundaryLeakAnalyzerTests
                 public PlaceOrderHandler CreateHandler() => new PlaceOrderHandler();
             }
             """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS4004 reports a test that substitutes a repository.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4004 reports a test that substitutes a repository")]
+    public Task ReportsATestThatSubstitutesARepository() =>
+        Verify.AnalyzerAsync<TestBoundaryLeakAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public static class Substitute
+            {
+                public static T For<T>() where T : class => throw new NotImplementedException();
+
+                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+
+                public static object For(params Type[] types) => throw new NotImplementedException();
+            }
+
+            public interface IExpenseRepository
+            {
+                void Add();
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var repository = Substitute.For<{|LS4004:IExpenseRepository|}>();
+                    repository.Add();
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4004 reports a test that substitutes a handler.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4004 reports a test that substitutes a handler")]
+    public Task ReportsATestThatSubstitutesAHandler() =>
+        Verify.AnalyzerAsync<TestBoundaryLeakAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public static class Substitute
+            {
+                public static T For<T>() where T : class => throw new NotImplementedException();
+
+                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+
+                public static object For(params Type[] types) => throw new NotImplementedException();
+            }
+
+            public sealed class SubmitExpenseCommandHandler
+            {
+                public void Handle() { }
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var handler = Substitute.For<{|LS4004:SubmitExpenseCommandHandler|}>();
+                    handler.Handle();
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4004 reports a test that substitutes a DbContext.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4004 reports a test that substitutes a DbContext")]
+    public Task ReportsATestThatSubstitutesADbContext() =>
+        Verify.AnalyzerAsync<TestBoundaryLeakAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public static class Substitute
+            {
+                public static T For<T>() where T : class => throw new NotImplementedException();
+
+                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+
+                public static object For(params Type[] types) => throw new NotImplementedException();
+            }
+
+            public sealed class ExpenseDbContext
+            {
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var context = Substitute.For<{|LS4004:ExpenseDbContext|}>();
+                    _ = context;
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4004 reports a test that substitutes a document session.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4004 reports a test that substitutes a document session")]
+    public Task ReportsATestThatSubstitutesADocumentSession() =>
+        Verify.AnalyzerAsync<TestBoundaryLeakAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public static class Substitute
+            {
+                public static T For<T>() where T : class => throw new NotImplementedException();
+
+                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+
+                public static object For(params Type[] types) => throw new NotImplementedException();
+            }
+
+            public interface IDocumentSession
+            {
+                void Save();
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var session = Substitute.For<{|LS4004:IDocumentSession|}>();
+                    session.Save();
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4004 reports a test that substitutes a handler through ForPartsOf.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4004 reports a test that substitutes a handler through ForPartsOf")]
+    public Task ReportsATestThatSubstitutesAHandlerThroughForPartsOf() =>
+        Verify.AnalyzerAsync<TestBoundaryLeakAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public static class Substitute
+            {
+                public static T For<T>() where T : class => throw new NotImplementedException();
+
+                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+
+                public static object For(params Type[] types) => throw new NotImplementedException();
+            }
+
+            public sealed class SubmitExpenseCommandHandler
+            {
+                public void Handle() { }
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var handler = Substitute.ForPartsOf<{|LS4004:SubmitExpenseCommandHandler|}>();
+                    handler.Handle();
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4004 reports a test that substitutes a handler by typeof.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4004 reports a test that substitutes a handler by typeof")]
+    public Task ReportsATestThatSubstitutesAHandlerByTypeof() =>
+        Verify.AnalyzerAsync<TestBoundaryLeakAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public static class Substitute
+            {
+                public static T For<T>() where T : class => throw new NotImplementedException();
+
+                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+
+                public static object For(params Type[] types) => throw new NotImplementedException();
+            }
+
+            public sealed class SubmitExpenseCommandHandler
+            {
+                public void Handle() { }
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var handler = Substitute.For(new[] { typeof({|LS4004:SubmitExpenseCommandHandler|}) });
+                    _ = handler;
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4004 accepts a test that substitutes an outside port.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4004 accepts a test that substitutes an outside port")]
+    public Task AcceptsATestThatSubstitutesAnOutsidePort() =>
+        Verify.AnalyzerAsync<TestBoundaryLeakAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public static class Substitute
+            {
+                public static T For<T>() where T : class => throw new NotImplementedException();
+
+                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+
+                public static object For(params Type[] types) => throw new NotImplementedException();
+            }
+
+            public interface IPaymentGateway
+            {
+                void Charge();
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var gateway = Substitute.For<IPaymentGateway>();
+                    gateway.Charge();
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4004 accepts a substitute created by a harness type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4004 accepts a substitute created by a harness type")]
+    public Task AcceptsASubstituteCreatedByAHarnessType() =>
+        Verify.AnalyzerAsync<TestBoundaryLeakAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public static class Substitute
+            {
+                public static T For<T>() where T : class => throw new NotImplementedException();
+
+                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+
+                public static object For(params Type[] types) => throw new NotImplementedException();
+            }
+
+            public sealed class SubmitExpenseCommandHandler
+            {
+                public void Handle() { }
+            }
+
+            public sealed class OrderTestHarness
+            {
+                public SubmitExpenseCommandHandler CreateSubstitute() => Substitute.For<SubmitExpenseCommandHandler>();
+            }
+            """, assemblyName: "Shop.Domain.Tests");
 }

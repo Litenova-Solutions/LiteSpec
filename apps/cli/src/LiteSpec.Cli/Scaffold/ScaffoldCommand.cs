@@ -17,8 +17,10 @@ public static class ScaffoldCommand
 {
     /// <summary>The usage text for the scaffold command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec scaffold <use-case-id> [--root <consumer>] [--diff] [--help]
-               litespec scaffold process/<module>.<name> [--root <consumer>] [--diff] [--help]
+        Usage: litespec scaffold <use-case-id> [--root <consumer>] [--diff] [--no-tests] [--help]
+               litespec scaffold reaction/<module>.<name> [--root <consumer>] [--diff] [--no-tests] [--help]
+               litespec scaffold job/<module>.<name> [--root <consumer>] [--diff] [--no-tests] [--help]
+               litespec scaffold process/<module>.<name> [--root <consumer>] [--diff] [--no-tests] [--help]
                litespec scaffold screen/<id> [--root <consumer>] [--diff] [--help]
 
         Writes the code files of one use case from its record: the command or query
@@ -28,13 +30,23 @@ public static class ScaffoldCommand
         file each for authorization, audit, tenancy and, for a command, idempotency in
         the Definitions subfolder, plus the endpoint with its request models in Requests
         and its response models in Responses when a web entry point reaches the use
-        case. An existing file is skipped and listed. With --diff it writes nothing and
-        prints each file it would create with its full content.
+        case. Unless --no-tests is passed, it also writes the scenario test file in
+        the application test project and, when a web entry point reaches the use
+        case, the HTTP test file in the web test project, each with one fact per
+        declared scenario. An existing file is skipped and listed. With --diff it
+        writes nothing and prints each file it would create with its full content.
+
+        With reaction/<module>.<name> it writes the reaction test file in the
+        application test project under Reactions/On{Fact}/, and with
+        job/<module>.<name> it writes the job test file under Jobs/{Job}/, unless
+        --no-tests is passed. Each file holds one fact per declared scenario.
 
         With process/<module>.<name> it writes the orchestrator of one process under the
         driving module's Application/Processes folder: the process orchestrator class
         driving the record steps through the saga contract with one saga step per record
-        step, and the process state record it carries between steps. An existing file is
+        step, and the process state record it carries between steps. Unless
+        --no-tests is passed, it also writes the process test file in the
+        application test project. An existing file is
         never overwritten: it is skipped and listed.
 
         With screen/<id> it writes the starting route stub of one screen under the
@@ -43,13 +55,16 @@ public static class ScaffoldCommand
         never overwritten: it is skipped and listed.
 
           <use-case-id>  The use case to scaffold, with or without the use-case/ prefix.
+          reaction/<module>.<name>   The reaction whose test file to write.
+          job/<module>.<name>   The job whose test file to write.
           process/<module>.<name>   The process whose orchestrator to write.
           screen/<id>   The screen whose starting route to write, with or without the screen/ prefix.
           --root      The consumer repository to read. Defaults to the working directory.
           --diff      Write nothing; print each file it would create with its full content.
+          --no-tests  Write no test files.
           --help      Print this text and exit.
 
-        Exit codes: 0 the files are written, 1 the use case, process or screen cannot scaffold or a file cannot be written, 2 the options are invalid, the project file is missing, or a record file does not parse.
+        Exit codes: 0 the files are written, 1 the use case, reaction, job, process or screen cannot scaffold or a file cannot be written, 2 the options are invalid, the project file is missing, or a record file does not parse.
         """;
 
     /// <summary>Runs the scaffold command.</summary>
@@ -72,7 +87,7 @@ public static class ScaffoldCommand
 
         var parsed = CliArgs.Parse(
             args,
-            ["--diff"],
+            ["--diff", "--no-tests"],
             ["--root"],
             maxPositionals: 1);
 
@@ -121,14 +136,26 @@ public static class ScaffoldCommand
             return 2;
         }
 
+        var includeTests = !parsed.Has("--no-tests");
+
         if (parsed.Positionals[0].StartsWith("screen/", StringComparison.Ordinal))
         {
             return RunScreen(config, model, parsed.Positionals[0], parsed.Has("--diff"), stdout, stderr);
         }
 
+        if (parsed.Positionals[0].StartsWith("reaction/", StringComparison.Ordinal))
+        {
+            return RunReaction(config, model, parsed.Positionals[0], parsed.Has("--diff"), includeTests, stdout, stderr);
+        }
+
+        if (parsed.Positionals[0].StartsWith("job/", StringComparison.Ordinal))
+        {
+            return RunJob(config, model, parsed.Positionals[0], parsed.Has("--diff"), includeTests, stdout, stderr);
+        }
+
         if (parsed.Positionals[0].StartsWith("process/", StringComparison.Ordinal))
         {
-            return RunProcess(config, model, parsed.Positionals[0], parsed.Has("--diff"), stdout, stderr);
+            return RunProcess(config, model, parsed.Positionals[0], parsed.Has("--diff"), includeTests, stdout, stderr);
         }
 
         var screenId = parsed.Positionals[0].Contains('/') ? parsed.Positionals[0] : $"screen/{parsed.Positionals[0]}";
@@ -140,7 +167,23 @@ public static class ScaffoldCommand
             return RunScreen(config, model, parsed.Positionals[0], parsed.Has("--diff"), stdout, stderr);
         }
 
-        if (!ScaffoldPlan.TryBuild(model, parsed.Positionals[0], out var plan, out var planError) || plan is null)
+        if (!parsed.Positionals[0].Contains('/')
+            && model.ById.TryGetValue($"reaction/{parsed.Positionals[0]}", out var reactionRecord)
+            && !reactionRecord.Derived
+            && reactionRecord.Type == RecordTypes.Reaction)
+        {
+            return RunReaction(config, model, parsed.Positionals[0], parsed.Has("--diff"), includeTests, stdout, stderr);
+        }
+
+        if (!parsed.Positionals[0].Contains('/')
+            && model.ById.TryGetValue($"job/{parsed.Positionals[0]}", out var jobRecord)
+            && !jobRecord.Derived
+            && jobRecord.Type == RecordTypes.Job)
+        {
+            return RunJob(config, model, parsed.Positionals[0], parsed.Has("--diff"), includeTests, stdout, stderr);
+        }
+
+        if (!ScaffoldPlan.TryBuild(model, parsed.Positionals[0], out var plan, out var planError, includeTests: includeTests) || plan is null)
         {
             stderr.WriteLine(planError ?? $"Use case '{parsed.Positionals[0]}' not found.");
             return 1;
@@ -202,17 +245,80 @@ public static class ScaffoldCommand
         return WriteFiles(config.Root, plan.Files, stdout, stderr);
     }
 
+    /// <summary>Runs the scaffold of one reaction: its test file under its fact folder.</summary>
+    /// <param name="config">The consumer configuration holding the root the files resolve under.</param>
+    /// <param name="model">The built project model the files render from.</param>
+    /// <param name="rawId">The reaction id, with or without the reaction prefix.</param>
+    /// <param name="diff">Whether to print the files without writing them.</param>
+    /// <param name="includeTests">Whether test files are included.</param>
+    /// <param name="stdout">The writer receiving the command output.</param>
+    /// <param name="stderr">The writer receiving the command errors.</param>
+    /// <returns>The exit code: 0 written, 1 unscaffoldable or unwritable, 2 unused here.</returns>
+    private static int RunReaction(ConsumerConfig config, ProjectModel model, string rawId, bool diff, bool includeTests, TextWriter stdout, TextWriter stderr)
+    {
+        if (!TestScaffoldRender.TryBuildReaction(model, rawId, includeTests, out var files, out var planError))
+        {
+            stderr.WriteLine(planError ?? $"Reaction '{rawId}' not found.");
+            return 1;
+        }
+
+        if (diff)
+        {
+            foreach (var file in files.Where(file => !File.Exists(Path.Combine(config.Root, file.RelativePath))))
+            {
+                stdout.WriteLine($"--- {Display(config.Root, file.RelativePath)}");
+                stdout.Write(file.Content);
+            }
+
+            return 0;
+        }
+
+        return WriteFiles(config.Root, files, stdout, stderr);
+    }
+
+    /// <summary>Runs the scaffold of one job: its test file under its job folder.</summary>
+    /// <param name="config">The consumer configuration holding the root the files resolve under.</param>
+    /// <param name="model">The built project model the files render from.</param>
+    /// <param name="rawId">The job id, with or without the job prefix.</param>
+    /// <param name="diff">Whether to print the files without writing them.</param>
+    /// <param name="includeTests">Whether test files are included.</param>
+    /// <param name="stdout">The writer receiving the command output.</param>
+    /// <param name="stderr">The writer receiving the command errors.</param>
+    /// <returns>The exit code: 0 written, 1 unscaffoldable or unwritable, 2 unused here.</returns>
+    private static int RunJob(ConsumerConfig config, ProjectModel model, string rawId, bool diff, bool includeTests, TextWriter stdout, TextWriter stderr)
+    {
+        if (!TestScaffoldRender.TryBuildJob(model, rawId, includeTests, out var files, out var planError))
+        {
+            stderr.WriteLine(planError ?? $"Job '{rawId}' not found.");
+            return 1;
+        }
+
+        if (diff)
+        {
+            foreach (var file in files.Where(file => !File.Exists(Path.Combine(config.Root, file.RelativePath))))
+            {
+                stdout.WriteLine($"--- {Display(config.Root, file.RelativePath)}");
+                stdout.Write(file.Content);
+            }
+
+            return 0;
+        }
+
+        return WriteFiles(config.Root, files, stdout, stderr);
+    }
+
     /// <summary>Runs the scaffold of one process: the orchestrator driving the record steps.</summary>
     /// <param name="config">The consumer configuration holding the root the files resolve under.</param>
     /// <param name="model">The built project model the files render from.</param>
     /// <param name="rawId">The process id, with the process prefix.</param>
     /// <param name="diff">Whether to print the files without writing them.</param>
+    /// <param name="includeTests">Whether test files are included.</param>
     /// <param name="stdout">The writer receiving the command output.</param>
     /// <param name="stderr">The writer receiving the command errors.</param>
     /// <returns>The exit code: 0 written, 1 unscaffoldable or unwritable, 2 unused here.</returns>
-    private static int RunProcess(ConsumerConfig config, ProjectModel model, string rawId, bool diff, TextWriter stdout, TextWriter stderr)
+    private static int RunProcess(ConsumerConfig config, ProjectModel model, string rawId, bool diff, bool includeTests, TextWriter stdout, TextWriter stderr)
     {
-        if (!ProcessScaffoldPlan.TryBuild(model, rawId, out var plan, out var planError) || plan is null)
+        if (!ProcessScaffoldPlan.TryBuild(model, rawId, out var plan, out var planError, includeTests: includeTests) || plan is null)
         {
             stderr.WriteLine(planError ?? $"Process '{rawId}' not found.");
             return 1;

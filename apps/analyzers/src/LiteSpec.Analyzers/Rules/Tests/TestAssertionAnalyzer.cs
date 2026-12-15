@@ -139,7 +139,7 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
 
         var target = invocation.TargetMethod;
         var hasSourceBody = GetSourceBodies(target, cancellationToken, out var bodies);
-        if (IsAssertionLibraryType(target.ContainingType?.Name) && (!hasSourceBody || !IsAssertionName(target.Name)))
+        if (IsAssertionLibraryType(target.ContainingType) && (!hasSourceBody || !IsAssertionName(target.Name)))
         {
             return true;
         }
@@ -239,13 +239,36 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
     private static bool IsAssertionLibraryType(string? typeName) =>
         typeName == "Assert" || (typeName?.EndsWith("Assertions", StringComparison.Ordinal) ?? false);
 
+    /// <summary>Returns true when the type is an assertion library type by name or by AwesomeAssertions or FluentAssertions namespace; otherwise false.</summary>
+    /// <param name="type">The containing type under inspection, or null when the target has none.</param>
+    /// <returns>True when the type belongs to an assertion library; otherwise false.</returns>
+    private static bool IsAssertionLibraryType(INamedTypeSymbol? type) =>
+        type is not null
+        && (IsAssertionLibraryType(type.Name) || IsAssertionLibraryNamespace(type.ContainingNamespace));
+
+    /// <summary>Returns true when the namespace is or sits under AwesomeAssertions or FluentAssertions; otherwise false.</summary>
+    /// <param name="namespaceSymbol">The namespace under inspection, or null.</param>
+    /// <returns>True when the namespace belongs to an assertion library; otherwise false.</returns>
+    private static bool IsAssertionLibraryNamespace(INamespaceSymbol? namespaceSymbol)
+    {
+        for (var current = namespaceSymbol; current is { IsGlobalNamespace: false }; current = current.ContainingNamespace)
+        {
+            if (current.Name is "AwesomeAssertions" or "FluentAssertions")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Returns true when the invocation asserts a compile-time constant against itself; otherwise false.</summary>
     /// <param name="invocation">The invocation under inspection.</param>
     /// <returns>True when the invocation is a literal tautology; otherwise false.</returns>
     private static bool IsTautologicalAssertion(IInvocationOperation invocation)
     {
         var target = invocation.TargetMethod;
-        if (IsAssertionLibraryType(target.ContainingType?.Name))
+        if (IsAssertionLibraryType(target.ContainingType))
         {
             if (target.Name == "True" && ConstantBool(ArgumentValue(invocation, "condition")) is true)
             {
@@ -261,6 +284,28 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
                 && TryConstant(ArgumentValue(invocation, "expected"), out var expected)
                 && TryConstant(ArgumentValue(invocation, "actual"), out var actual)
                 && Equals(expected, actual))
+            {
+                return true;
+            }
+        }
+
+        if (IsAssertionLibraryType(target.ContainingType) || FluentSubject(invocation) is not null)
+        {
+            var subject = FluentSubject(invocation);
+            if (target.Name == "BeTrue" && ConstantBool(subject) is true)
+            {
+                return true;
+            }
+
+            if (target.Name == "BeFalse" && ConstantBool(subject) is false)
+            {
+                return true;
+            }
+
+            if (target.Name == "Be"
+                && TryConstant(subject, out var fluentSubject)
+                && TryConstant(FirstArgumentValue(invocation), out var fluentExpected)
+                && Equals(fluentSubject, fluentExpected))
             {
                 return true;
             }
@@ -282,12 +327,27 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
     /// <returns>True when the call is a literal tautology; otherwise false.</returns>
     private static bool IsLiteralTautology(InvocationExpressionSyntax call)
     {
-        if (call.Expression is not MemberAccessExpressionSyntax member || call.ArgumentList.Arguments.Count == 0)
+        if (call.Expression is not MemberAccessExpressionSyntax member)
         {
             return false;
         }
 
         var name = member.Name.Identifier.ValueText;
+        if (name == "BeTrue")
+        {
+            return TryLiteral(ChainRoot(member.Expression), out var trueSubject) && trueSubject is true;
+        }
+
+        if (name == "BeFalse")
+        {
+            return TryLiteral(ChainRoot(member.Expression), out var falseSubject) && falseSubject is false;
+        }
+
+        if (call.ArgumentList.Arguments.Count == 0)
+        {
+            return false;
+        }
+
         var first = call.ArgumentList.Arguments[0].Expression;
         if (IsAssertReceiver(member.Expression))
         {
@@ -329,6 +389,18 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
     {
         IdentifierNameSyntax identifier => identifier.Identifier.ValueText == "Assert",
         MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == "Assert",
+        _ => false,
+    };
+
+    /// <summary>Returns true when the expression names Assert or an Assertions type; otherwise false.</summary>
+    /// <param name="expression">The expression under inspection.</param>
+    /// <returns>True when the expression names an assertion receiver; otherwise false.</returns>
+    private static bool IsAssertionsReceiver(ExpressionSyntax expression) => expression switch
+    {
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText == "Assert"
+            || identifier.Identifier.ValueText.EndsWith("Assertions", StringComparison.Ordinal),
+        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == "Assert"
+            || member.Name.Identifier.ValueText.EndsWith("Assertions", StringComparison.Ordinal),
         _ => false,
     };
 
@@ -437,6 +509,34 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
     private static bool? ConstantBool(IOperation? operation) =>
         TryConstant(operation, out var value) && value is bool boolean ? boolean : null;
 
+    /// <summary>Returns the subject operation of a fluent Should chain, or null when the invocation chains onto none.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <returns>The subject operation, or null.</returns>
+    private static IOperation? FluentSubject(IInvocationOperation invocation)
+    {
+        if (UnwrapConversion(invocation.Instance) is not IInvocationOperation inner
+            || !inner.TargetMethod.Name.StartsWith("Should", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return UnwrapConversion(inner.Instance);
+    }
+
+    /// <summary>Returns the operation inside any conversions, or the operation itself.</summary>
+    /// <param name="operation">The operation under inspection, or null.</param>
+    /// <returns>The unwrapped operation, or null.</returns>
+    private static IOperation? UnwrapConversion(IOperation? operation)
+    {
+        var current = operation;
+        while (current is IConversionOperation conversion)
+        {
+            current = conversion.Operand;
+        }
+
+        return current;
+    }
+
     /// <summary>Returns true when the name is assertion name; otherwise false.</summary>
     /// <param name="name">The name to convert or match.</param>
     /// <returns>True when the name is assertion name; otherwise false.</returns>
@@ -457,6 +557,7 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
     {
         MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "Assert" } } => true,
         MemberAccessExpressionSyntax member => IsAssertionName(member.Name.Identifier.ValueText)
+            || IsAssertionsReceiver(member.Expression)
             || IsAssertionCall(member.Expression),
         InvocationExpressionSyntax inner => IsAssertionCall(inner.Expression),
         IdentifierNameSyntax identifier => IsAssertionName(identifier.Identifier.ValueText),

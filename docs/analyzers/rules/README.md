@@ -1,6 +1,6 @@
 # Overview
 
-When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 108 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
+When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 111 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
 
 ## Domain Rules
 
@@ -111,15 +111,18 @@ Rules `LS3001` to `LS3008` run in every production layer.
 
 ## Test Rules
 
-Rules `LS4001` to `LS4007` run in test projects only, and only in a project that claims the proof layer.
+Rules `LS4001` to `LS4010` run in test projects only, and only in a project that claims the proof layer.
 
 - [LS4001: Test Contains No Assertion](ls4001.md): reports a test that asserts nothing.
 - [LS4002: Scenario Phase Violates Its Role](ls4002.md): reports an assertion in `Given` or `When`, a dispatch in `Then`, or setup in `When`.
 - [LS4003: Scenario When Phase Executes More Than One Proved Act](ls4003.md): reports a `When` phase that executes more than one proved act.
-- [LS4004: Test Constructs or Resolves a Handler or Repository Directly](ls4004.md): reports a test that constructs or resolves a handler or repository directly.
+- [LS4004: Test Constructs or Resolves a Handler or Repository Directly](ls4004.md): reports a test that constructs or resolves a handler or repository directly, or substitutes for a handler, repository, `DbContext`, or `DocumentSession` type.
 - [LS4005: Scenario Test Accesses Persistence Context Directly](ls4005.md): reports a scenario test that accesses a persistence context directly.
 - [LS4006: Test Uses Polling or Sleep Wait Instead of Deterministic Drain](ls4006.md): reports a test that sleeps or polls instead of draining deterministically.
 - [LS4007: Test Contains a Tautological or Negated Refusal Assertion](ls4007.md): reports a tautological assertion or a negated refusal assertion.
+- [LS4008: Test Method Declared Inside a Support Folder](ls4008.md): reports a test method declared inside a `Support/` folder.
+- [LS4009: Test or Support Type Violates Naming Conventions](ls4009.md): reports a test or support type that breaks the naming conventions for its role.
+- [LS4010: Test Method Missing Arrange, Act, or Assert Comment](ls4010.md): reports a test method missing an `Arrange`, `Act`, or `Assert` comment, or placing them out of order.
 
 ## Traceability Rules
 

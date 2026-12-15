@@ -18,7 +18,7 @@ static partial class SyncPlan
 
         files.Add(new SyncedFile(
             Path.Combine(folder, "ScenarioHarness.generated.cs"),
-            ScenarioHarnessRenderer.RenderDotnet(harnessNamespace)));
+            ScenarioHarnessRenderer.RenderDotnet(harnessNamespace, target.AssertionScope)));
     }
 }
 #pragma warning restore SA1649

@@ -10,4 +10,5 @@ namespace LiteSpec.Cli.Model.Configuration;
 /// <param name="Path">The folder the target writes into, relative to the consumer root with forward slashes, with {module} or {Module} for the module name on a .NET stack.</param>
 /// <param name="Namespace">The C# namespace of the synced files, with {module} or {Module} for the module name; empty when the declaration names none.</param>
 /// <param name="DbContext">The optional qualified EF Core DbContext type name for <c>efcore-repositories</c> targets; null when omitted.</param>
-sealed record SyncTarget(string Kind, string Stack, string Path, string Namespace, string? DbContext = null);
+/// <param name="AssertionScope">Whether a <c>scenario-harness</c> target wraps its Then assertions in an AwesomeAssertions assertion scope; false when omitted.</param>
+sealed record SyncTarget(string Kind, string Stack, string Path, string Namespace, string? DbContext = null, bool AssertionScope = false);

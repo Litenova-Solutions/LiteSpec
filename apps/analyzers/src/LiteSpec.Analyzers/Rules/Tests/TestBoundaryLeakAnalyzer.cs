@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
@@ -9,7 +10,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace LiteSpec.Analyzers.Rules.Tests;
 
-/// <summary>LS4004: a test constructs or resolves a handler or repository directly outside the test harness.</summary>
+/// <summary>LS4004: a test constructs, resolves, or substitutes a handler, repository, DbContext, or document session directly outside the test harness.</summary>
 /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
@@ -47,7 +48,7 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
         }
 
         var creation = (IObjectCreationOperation)context.Operation;
-        if (creation.Type == null || !IsHandlerOrRepositoryName(creation.Type.Name))
+        if (creation.Type == null || !IsBoundaryTypeName(creation.Type.Name))
         {
             return;
         }
@@ -71,6 +72,12 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
         }
 
         var invocation = (IInvocationOperation)context.Operation;
+        if (IsSubstituteCall(invocation))
+        {
+            ReportSubstituteTypeArguments(context, invocation);
+            return;
+        }
+
         if (!IsResolutionMethod(invocation.TargetMethod.Name)
             || !TryGetResolvedType(invocation, out var typeName, out var location))
         {
@@ -80,6 +87,122 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
         context.ReportDiagnostic(Diagnostic.Create(
             Descriptors.LS4004, location, TestName(context.ContainingSymbol), typeName));
     }
+
+    /// <summary>Returns true when the invocation calls Substitute.For or Substitute.ForPartsOf; otherwise false.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <returns>True when the invocation substitutes a type through NSubstitute; otherwise false.</returns>
+    private static bool IsSubstituteCall(IInvocationOperation invocation)
+    {
+        var target = invocation.TargetMethod;
+        if (target.ContainingType?.Name == "Substitute"
+            && target.Name is "For" or "ForPartsOf")
+        {
+            return true;
+        }
+
+        return IsSubstituteSyntax(invocation);
+    }
+
+    /// <summary>Returns true when the invocation syntax calls For or ForPartsOf on a receiver named Substitute; otherwise false.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <returns>True when the syntax names a Substitute creation call; otherwise false.</returns>
+    private static bool IsSubstituteSyntax(IInvocationOperation invocation)
+    {
+        if (invocation.Syntax is not InvocationExpressionSyntax call
+            || call.Expression is not MemberAccessExpressionSyntax access)
+        {
+            return false;
+        }
+
+        if (access.Name.Identifier.ValueText is not ("For" or "ForPartsOf"))
+        {
+            return false;
+        }
+
+        return access.Expression switch
+        {
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText == "Substitute",
+            MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == "Substitute",
+            _ => false,
+        };
+    }
+
+    /// <summary>Reports LS4004 for every substituted type argument or typeof operand that names a handler, repository, DbContext, or document session.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="invocation">The Substitute invocation under inspection.</param>
+    private static void ReportSubstituteTypeArguments(OperationAnalysisContext context, IInvocationOperation invocation)
+    {
+        var reported = new HashSet<string>(StringComparer.Ordinal);
+
+        void Report(string typeName, Location location)
+        {
+            var key = $"{location.SourceTree?.FilePath}:{location.SourceSpan.Start}:{location.SourceSpan.Length}";
+            if (reported.Add(key))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Descriptors.LS4004, location, TestName(context.ContainingSymbol), typeName));
+            }
+        }
+
+        var method = invocation.TargetMethod;
+        for (var index = 0; index < method.TypeArguments.Length; index++)
+        {
+            var typeArgument = method.TypeArguments[index];
+            if (IsBoundaryTypeName(typeArgument.Name))
+            {
+                Report(typeArgument.Name, GenericTypeArgumentLocation(invocation, index) ?? invocation.Syntax.GetLocation());
+            }
+        }
+
+        var pending = new Stack<IOperation>();
+        pending.Push(invocation);
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            if (current is ITypeOfOperation typeOf
+                && typeOf.TypeOperand is { } resolved
+                && IsBoundaryTypeName(resolved.Name))
+            {
+                var location = typeOf.Syntax is TypeOfExpressionSyntax typeOfSyntax
+                    ? typeOfSyntax.Type.GetLocation()
+                    : typeOf.Syntax.GetLocation();
+                Report(resolved.Name, location);
+            }
+
+            foreach (var child in current.ChildOperations)
+            {
+                pending.Push(child);
+            }
+        }
+
+        if (reported.Count > 0
+            || invocation.Syntax is not InvocationExpressionSyntax call
+            || call.Expression is not MemberAccessExpressionSyntax { Name: GenericNameSyntax generic })
+        {
+            return;
+        }
+
+        for (var index = 0; index < generic.TypeArgumentList.Arguments.Count; index++)
+        {
+            var argument = generic.TypeArgumentList.Arguments[index];
+            if (SimpleTypeName(argument) is { } name && IsBoundaryTypeName(name))
+            {
+                Report(name, argument.GetLocation());
+            }
+        }
+    }
+
+    /// <summary>Returns the simple name a type syntax writes, or null when it writes none.</summary>
+    /// <param name="type">The type syntax under inspection.</param>
+    /// <returns>The simple type name, or null.</returns>
+    private static string? SimpleTypeName(TypeSyntax type) => type switch
+    {
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        QualifiedNameSyntax qualified => SimpleTypeName(qualified.Right),
+        NullableTypeSyntax nullable => SimpleTypeName(nullable.ElementType),
+        _ => null,
+    };
 
     /// <summary>Returns true when the name is a dependency resolution method; otherwise false.</summary>
     /// <param name="name">The method name under inspection.</param>
@@ -98,7 +221,7 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
         typeName = string.Empty;
         location = invocation.Syntax.GetLocation();
         var method = invocation.TargetMethod;
-        if (method.TypeArguments.Length == 1 && IsHandlerOrRepositoryName(method.TypeArguments[0].Name))
+        if (method.TypeArguments.Length == 1 && IsBoundaryTypeName(method.TypeArguments[0].Name))
         {
             typeName = method.TypeArguments[0].Name;
             location = GenericTypeArgumentLocation(invocation) ?? location;
@@ -108,7 +231,7 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
         foreach (var argument in invocation.Arguments)
         {
             if (argument.Value is ITypeOfOperation typeOf && typeOf.TypeOperand is { } resolved
-                && IsHandlerOrRepositoryName(resolved.Name))
+                && IsBoundaryTypeName(resolved.Name))
             {
                 typeName = resolved.Name;
                 location = TypeOfLocation(argument) ?? location;
@@ -116,7 +239,7 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
             }
         }
 
-        if (invocation.Type is { } returnType && IsHandlerOrRepositoryName(returnType.Name))
+        if (invocation.Type is { } returnType && IsBoundaryTypeName(returnType.Name))
         {
             typeName = returnType.Name;
             location = MemberLocation(invocation);
@@ -126,12 +249,14 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the name ends in Handler or Repository; otherwise false.</summary>
+    /// <summary>Returns true when the name ends in Handler, Repository, DbContext, or DocumentSession; otherwise false.</summary>
     /// <param name="name">The type name under inspection.</param>
-    /// <returns>True when the name is a handler or repository name; otherwise false.</returns>
-    private static bool IsHandlerOrRepositoryName(string name) =>
+    /// <returns>True when the name is a boundary type name; otherwise false.</returns>
+    private static bool IsBoundaryTypeName(string name) =>
         name.EndsWith("Handler", StringComparison.Ordinal)
-        || name.EndsWith("Repository", StringComparison.Ordinal);
+        || name.EndsWith("Repository", StringComparison.Ordinal)
+        || name.EndsWith("DbContext", StringComparison.Ordinal)
+        || name.EndsWith("DocumentSession", StringComparison.Ordinal);
 
     /// <summary>Returns true when the symbol sits in Support or in a harness type; otherwise false.</summary>
     /// <param name="symbol">The symbol declared by the element under inspection.</param>
@@ -229,10 +354,11 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
         return null;
     }
 
-    /// <summary>Returns the location of the generic type argument, or null when the call names none.</summary>
+    /// <summary>Returns the location of the generic type argument at the index, or null when the call names none.</summary>
     /// <param name="invocation">The invocation under inspection.</param>
+    /// <param name="index">The type argument index to locate.</param>
     /// <returns>The location, or null when none applies.</returns>
-    private static Location? GenericTypeArgumentLocation(IInvocationOperation invocation)
+    private static Location? GenericTypeArgumentLocation(IInvocationOperation invocation, int index = 0)
     {
         if (invocation.Syntax is not InvocationExpressionSyntax call)
         {
@@ -253,8 +379,8 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
             generic = binding;
         }
 
-        return generic != null && generic.TypeArgumentList.Arguments.Count == 1
-            ? generic.TypeArgumentList.Arguments[0].GetLocation()
+        return generic != null && generic.TypeArgumentList.Arguments.Count > index
+            ? generic.TypeArgumentList.Arguments[index].GetLocation()
             : null;
     }
 

@@ -198,6 +198,84 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
     }
 
+    /// <summary>With the assertion scope requested, the render imports the execution namespace, opens one assertion scope in Then, parses cleanly, and renders identically twice.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void RenderWithAssertionScopeWrapsThenAssertionsAndParsesCleanly()
+    {
+        var text = ScenarioHarnessRenderer.RenderDotnet("Library.Tests.Support.Outbox", useAssertionScope: true);
+        var again = ScenarioHarnessRenderer.RenderDotnet("Library.Tests.Support.Outbox", useAssertionScope: true);
+
+        Assert.Equal(text, again);
+        Assert.Contains("using System.Threading.Tasks;\nusing AwesomeAssertions.Execution;", text);
+        Assert.Contains("using var scope = new AssertionScope();", text);
+        Assert.DoesNotContain('\r', text);
+
+        var then = SectionBetween(text, "public async Task Then(Func<IThenScope<TWorld>, Task> assert)", "public async ValueTask DisposeAsync()");
+        Assert.Contains("using var scope = new AssertionScope();", then);
+        Assert.Contains("await assert(new ThenScope<TWorld>(World, _outbox, _result, _hasResult)).ConfigureAwait(false);", then);
+
+        var errors = CSharpSyntaxTree.ParseText(text, cancellationToken: TestContext.Current.CancellationToken)
+            .GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToList();
+
+        Assert.True(errors.Count == 0, string.Join("; ", errors.Select(error => error.ToString())));
+    }
+
+    /// <summary>Without the assertion scope, the render carries no assertion-scope import or scope, and matches the explicit false form.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void RenderWithoutAssertionScopeKeepsPlainThenPhase()
+    {
+        var text = ScenarioHarnessRenderer.RenderDotnet("Library.Tests.Support.Outbox");
+        var explicitFalse = ScenarioHarnessRenderer.RenderDotnet("Library.Tests.Support.Outbox", useAssertionScope: false);
+
+        Assert.Equal(text, explicitFalse);
+        Assert.DoesNotContain("AwesomeAssertions", text);
+        Assert.DoesNotContain("AssertionScope", text);
+    }
+
+    /// <summary>A scenario-harness target declaring assertionScope renders the assertion-scope harness through the sync plan.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanRendersAssertionScopeWhenProjectDeclaresIt()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendScenarioHarnessTarget(temp.Path, "dotnet", "apps/api/tests/Library.Tests/Support", "Library.Tests.Support", assertionScope: true);
+        var model = TestModel.Model(TestModel.Config(temp.Path));
+
+        var plan = SyncPlan.Build(model);
+        var files = plan.Files
+            .Where(file => file.AbsolutePath.EndsWith("ScenarioHarness.generated.cs", StringComparison.Ordinal))
+            .ToList();
+
+        Assert.Empty(plan.Errors);
+        Assert.Single(files);
+        Assert.Contains("using AwesomeAssertions.Execution;", files[0].Content);
+        Assert.Contains("using var scope = new AssertionScope();", files[0].Content);
+    }
+
+    /// <summary>A scenario-harness target that omits assertionScope keeps the plain harness through the sync plan.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanKeepsPlainHarnessWhenAssertionScopeIsOmitted()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendScenarioHarnessTarget(temp.Path, "dotnet", "apps/api/tests/Library.Tests/Support", "Library.Tests.Support");
+        var model = TestModel.Model(TestModel.Config(temp.Path));
+
+        var plan = SyncPlan.Build(model);
+        var files = plan.Files
+            .Where(file => file.AbsolutePath.EndsWith("ScenarioHarness.generated.cs", StringComparison.Ordinal))
+            .ToList();
+
+        Assert.Empty(plan.Errors);
+        Assert.Single(files);
+        Assert.DoesNotContain("AwesomeAssertions", files[0].Content);
+        Assert.DoesNotContain("AssertionScope", files[0].Content);
+    }
+
     /// <summary>The text between two markers of the rendered harness, as printed.</summary>
     /// <param name="text">The rendered harness text.</param>
     /// <param name="start">The marker that opens the section.</param>
@@ -217,7 +295,8 @@ public sealed class ScenarioHarnessRendererTests
     /// <param name="stack">The stack the target declares.</param>
     /// <param name="path">The folder pattern the target declares.</param>
     /// <param name="namespace">The namespace the target declares.</param>
-    static void AppendScenarioHarnessTarget(string root, string stack, string path, string @namespace) =>
+    /// <param name="assertionScope">Whether the target declares the assertion scope.</param>
+    static void AppendScenarioHarnessTarget(string root, string stack, string path, string @namespace, bool assertionScope = false) =>
         File.AppendAllText(
             Path.Combine(root, ".litespec", "project.yaml"),
             $$"""
@@ -226,6 +305,7 @@ public sealed class ScenarioHarnessRendererTests
               stack: {{stack}}
               path: {{path}}
               namespace: {{@namespace}}
+            {{(assertionScope ? "  assertionScope: true" : "")}}
             """);
 }
 

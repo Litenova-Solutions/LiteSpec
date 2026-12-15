@@ -111,6 +111,12 @@ internal static class Descriptors
     private static readonly Provision TypedIdentifierDocumentLoads = Provision.Of("packs/dotnet/persistence", "load-documents-keyed-by-typed-identifiers-one-at-a-time");
     /// <summary>The provision the related descriptors enforce: mark the test that proves each scenario (litespec/quality/testing#prove-each-scenario-through-the-public-boundary).</summary>
     private static readonly Provision ScenarioProof = Provision.Of("quality/testing", "prove-each-scenario-through-the-public-boundary");
+    /// <summary>The provision the related descriptors enforce: keep support folders free of tests (litespec/packs/dotnet/testing#keep-support-folders-free-of-tests).</summary>
+    private static readonly Provision TestSupportNoTests = Provision.Of("packs/dotnet/testing", "keep-support-folders-free-of-tests");
+    /// <summary>The provision the related descriptors enforce: use test and support role suffixes (litespec/packs/dotnet/testing#use-test-and-support-role-suffixes).</summary>
+    private static readonly Provision TestNamingConventions = Provision.Of("packs/dotnet/testing", "use-test-and-support-role-suffixes");
+    /// <summary>The provision the related descriptors enforce: mark arrange act assert in every test (litespec/packs/dotnet/testing#mark-arrange-act-assert-in-every-test).</summary>
+    private static readonly Provision TestArrangeActAssert = Provision.Of("packs/dotnet/testing", "mark-arrange-act-assert-in-every-test");
     /// <summary>The provision the related descriptors enforce: keep command handlers to load, call and stage (litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage).</summary>
     private static readonly Provision CommandHandlerStages = Provision.Of("core/backend-application", "keep-command-handlers-to-load-call-and-stage");
     /// <summary>The provision the related descriptors enforce: emit declared integration events after commit (litespec/core/backend-application#stage-declared-module-and-integration-events-in-the-commit).</summary>
@@ -746,7 +752,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS4004 = Create("LS4004", TestsCategory, ScenarioProof,
         "Test constructs or resolves a handler or repository directly",
         "Test '{0}' directly accesses '{1}' outside the test harness",
-        "Drive behavior through the mediator, endpoint, or Domain entry point and observe state through public queries or the test harness.");
+        "Drive behavior through the mediator, endpoint, or Domain entry point and observe state through public queries or the test harness; do not construct or resolve handlers or repositories directly, access persistence contexts such as DbContext or DocumentSession directly, or use Substitute.For mocks of handlers, repositories, or persistence contexts.");
 
     /// <summary>The LS4005 descriptor: Scenario test accesses persistence context directly.</summary>
     public static readonly DiagnosticDescriptor LS4005 = Create("LS4005", TestsCategory, ScenarioProof,
@@ -765,6 +771,24 @@ internal static class Descriptors
         "Test contains a tautological or negated refusal assertion",
         "Test '{0}' uses a tautological or negated refusal assertion '{1}'",
         "Assert real observable outputs and assert refusal codes positively rather than with constant tautologies or negated refusal comparisons.");
+
+    /// <summary>The LS4008 descriptor: Test method declared inside a Support folder.</summary>
+    public static readonly DiagnosticDescriptor LS4008 = Create("LS4008", TestsCategory, TestSupportNoTests,
+        "Test method declared inside a Support folder",
+        "Test '{0}' is declared inside a Support folder; move tests into their mirrored feature or plumbing folder",
+        "Keep Support folders strictly for fixtures, harnesses, builders, drivers, and stubs with zero Fact, Theory, or Scenario test methods.");
+
+    /// <summary>The LS4009 descriptor: Test or support type violates naming conventions.</summary>
+    public static readonly DiagnosticDescriptor LS4009 = Create("LS4009", TestsCategory, TestNamingConventions,
+        "Test or support type violates naming conventions",
+        "Type '{0}' violates test naming conventions: {1}",
+        "Every test and support type uses a closed role suffix, avoids banned batch or vague fragments, and matches its file name.");
+
+    /// <summary>The LS4010 descriptor: Test method is missing Arrange, Act, or Assert phase comment.</summary>
+    public static readonly DiagnosticDescriptor LS4010 = Create("LS4010", TestsCategory, TestArrangeActAssert,
+        "Test method is missing Arrange, Act, or Assert phase comment",
+        "Test '{0}' {1}",
+        "Every non-generated Fact or Theory method marks its three phases with // Arrange, // Act, and // Assert comments in ascending order.");
 
     /// <summary>The LS5003 descriptor: Code element carries the wrong number of marks.</summary>
     public static readonly DiagnosticDescriptor LS5003 = Create("LS5003", TraceabilityCategory, PointToRecords,

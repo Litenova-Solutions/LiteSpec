@@ -160,6 +160,7 @@ packages:
     Microsoft.Extensions.Http.Resilience: 11.x
     Microsoft.Extensions.Logging.Abstractions: 11.x
     Microsoft.Extensions.ServiceDiscovery: 11.x
+    Microsoft.Extensions.TimeProvider.Testing: 11.x
     Microsoft.OpenApi: 2.x
     Microsoft.Testing.Extensions.CodeCoverage: 18.x
     Microsoft.Testing.Extensions.TrxReport: 2.x

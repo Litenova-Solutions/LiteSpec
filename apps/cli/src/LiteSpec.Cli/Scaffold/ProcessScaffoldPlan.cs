@@ -66,8 +66,9 @@ static class ProcessScaffoldPlan
     /// <param name="rawId">The process id, with or without the process prefix.</param>
     /// <param name="plan">The resolved plan, or null when the id cannot scaffold.</param>
     /// <param name="error">Why the id cannot scaffold, or null when it can.</param>
+    /// <param name="includeTests">Whether the process test file is included when its test project exists; true by default.</param>
     /// <returns>True when the plan built; otherwise false.</returns>
-    public static bool TryBuild(ProjectModel model, string rawId, out ScaffoldedProcess? plan, out string? error)
+    public static bool TryBuild(ProjectModel model, string rawId, out ScaffoldedProcess? plan, out string? error, bool includeTests = true)
     {
         plan = null;
         error = null;
@@ -160,6 +161,12 @@ static class ProcessScaffoldPlan
             files);
 
         files.AddRange(ProcessScaffoldRender.Render(resolved, model.Config.Root));
+
+        if (includeTests)
+        {
+            files.AddRange(TestScaffoldRender.RenderProcessTests(model, resolved));
+        }
+
         plan = resolved;
 
         return true;

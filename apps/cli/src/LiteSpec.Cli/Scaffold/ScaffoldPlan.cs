@@ -139,8 +139,9 @@ static class ScaffoldPlan
     /// <param name="rawId">The use case id, with or without the use-case prefix.</param>
     /// <param name="plan">The resolved plan, or null when the id cannot scaffold.</param>
     /// <param name="error">Why the id cannot scaffold, or null when it can.</param>
+    /// <param name="includeTests">Whether test files are included when their test projects exist; true by default.</param>
     /// <returns>True when the plan built; otherwise false.</returns>
-    public static bool TryBuild(ProjectModel model, string rawId, out ScaffoldedUseCase? plan, out string? error)
+    public static bool TryBuild(ProjectModel model, string rawId, out ScaffoldedUseCase? plan, out string? error, bool includeTests = true)
     {
         plan = null;
         error = null;
@@ -251,6 +252,12 @@ static class ScaffoldPlan
             model.Config.DotnetPersistenceProvider);
 
         files.AddRange(ScaffoldRender.Render(resolved, model.Config.Root));
+
+        if (includeTests)
+        {
+            files.AddRange(TestScaffoldRender.RenderUseCaseTests(model, resolved));
+        }
+
         plan = resolved;
 
         return true;

@@ -205,7 +205,8 @@ public sealed class ScenarioPhaseRoleAnalyzer : LayerAnalyzer
             var containingType = target.ContainingType;
             if (containingType is not null
                 && (containingType.Name == "Assert"
-                    || containingType.Name.EndsWith("Assertions", StringComparison.Ordinal)))
+                    || containingType.Name.EndsWith("Assertions", StringComparison.Ordinal)
+                    || IsAssertionLibraryNamespace(containingType.ContainingNamespace)))
             {
                 return true;
             }
@@ -220,8 +221,60 @@ public sealed class ScenarioPhaseRoleAnalyzer : LayerAnalyzer
             || invocation.Expression is MemberAccessExpressionSyntax
             {
                 Expression: IdentifierNameSyntax { Identifier.ValueText: "Assert" }
-            };
+            }
+            || IsFluentAssertionChain(invocation, name);
     }
+
+    /// <summary>Returns true when the namespace is or sits under AwesomeAssertions or FluentAssertions; otherwise false.</summary>
+    /// <param name="namespaceSymbol">The namespace under inspection, or null.</param>
+    /// <returns>True when the namespace belongs to an assertion library; otherwise false.</returns>
+    private static bool IsAssertionLibraryNamespace(INamespaceSymbol? namespaceSymbol)
+    {
+        for (var current = namespaceSymbol; current is { IsGlobalNamespace: false }; current = current.ContainingNamespace)
+        {
+            if (current.Name is "AwesomeAssertions" or "FluentAssertions")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The terminal method names a fluent assertion chain may end with.</summary>
+    private static readonly HashSet<string> FluentAssertionNames = new(StringComparer.Ordinal)
+    {
+        "Be", "BeTrue", "BeFalse", "BeEquivalentTo", "NotBe", "NotBeEquivalentTo",
+        "ContainSingle", "Throw", "ThrowAsync", "ThrowExactly", "ThrowExactlyAsync", "Where",
+    };
+
+    /// <summary>Returns true when a fluent assertion name chains onto a Should or Assert entry; otherwise false.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <param name="name">The name the invocation writes.</param>
+    /// <returns>True when the invocation is a fluent assertion call; otherwise false.</returns>
+    private static bool IsFluentAssertionChain(InvocationExpressionSyntax invocation, string name)
+    {
+        if (!FluentAssertionNames.Contains(name)
+            || invocation.Expression is not MemberAccessExpressionSyntax member)
+        {
+            return false;
+        }
+
+        return ChainHasAssertionEntry(member.Expression);
+    }
+
+    /// <summary>Returns true when the expression chain reaches a Should or Assert entry or an Assertions receiver; otherwise false.</summary>
+    /// <param name="expression">The receiver expression under inspection.</param>
+    /// <returns>True when the chain holds an assertion entry; otherwise false.</returns>
+    private static bool ChainHasAssertionEntry(ExpressionSyntax expression) => expression switch
+    {
+        MemberAccessExpressionSyntax member => IsAssertionName(member.Name.Identifier.ValueText)
+            || ChainHasAssertionEntry(member.Expression),
+        InvocationExpressionSyntax invocation => ChainHasAssertionEntry(invocation.Expression),
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText == "Assert"
+            || identifier.Identifier.ValueText.EndsWith("Assertions", StringComparison.Ordinal),
+        _ => false,
+    };
 
     /// <summary>Returns true when the name is an assertion name; otherwise false.</summary>
     /// <param name="name">The name to convert or match.</param>

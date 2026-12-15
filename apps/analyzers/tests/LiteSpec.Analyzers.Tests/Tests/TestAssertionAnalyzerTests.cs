@@ -751,4 +751,386 @@ public sealed class TestAssertionAnalyzerTests
                 }
             }
             """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4001 accepts a test that asserts through AwesomeAssertions Should().Be.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4001 accepts a test that asserts through AwesomeAssertions Should().Be")]
+    public Task AcceptsATestThatAssertsThroughAwesomeAssertionsShouldBe() =>
+        Verify.AnalyzerAsync<TestAssertionAnalyzer>("""
+            using System;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class StringAssertions
+                {
+                    public void Be(string expected) { }
+
+                    public void BeEquivalentTo(string expected) { }
+                }
+
+                public static class StringAssertionExtensions
+                {
+                    public static StringAssertions Should(this string value) => new StringAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class Order
+                {
+                    public string Status { get; private set; } = "draft";
+
+                    public void Place() => Status = "placed";
+                }
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void PlaceWhenDraftMarksPlaced()
+                    {
+                        var order = new Order();
+                        order.Place();
+                        order.Status.Should().Be("placed");
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4001 accepts a test that asserts through AwesomeAssertions ContainSingle and BeEquivalentTo.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4001 accepts a test that asserts through AwesomeAssertions ContainSingle and BeEquivalentTo")]
+    public Task AcceptsATestThatAssertsThroughAwesomeAssertionsCollectionAssertions() =>
+        Verify.AnalyzerAsync<TestAssertionAnalyzer>("""
+            using System;
+            using System.Collections.Generic;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class CollectionAssertions
+                {
+                    public void ContainSingle() { }
+
+                    public void BeEquivalentTo(IEnumerable<string> expected) { }
+                }
+
+                public static class CollectionAssertionExtensions
+                {
+                    public static CollectionAssertions Should(this List<string> value) => new CollectionAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void PlaceWhenDraftAddsOneCode()
+                    {
+                        var codes = new List<string> { "placed" };
+                        codes.Should().ContainSingle();
+                        codes.Should().BeEquivalentTo(new[] { "placed" });
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4001 accepts a test that asserts through AwesomeAssertions ThrowAsync().Where().</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4001 accepts a test that asserts through AwesomeAssertions ThrowAsync().Where()")]
+    public Task AcceptsATestThatAssertsThroughAwesomeAssertionsThrowAsyncWhere() =>
+        Verify.AnalyzerAsync<TestAssertionAnalyzer>("""
+            using System;
+            using System.Threading.Tasks;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class AsyncFunctionAssertions
+                {
+                    public TaskExceptionAssertions<TException> ThrowAsync<TException>()
+                        where TException : Exception => new TaskExceptionAssertions<TException>();
+                }
+
+                public sealed class TaskExceptionAssertions<TException>
+                    where TException : Exception
+                {
+                    public TaskExceptionAssertions<TException> Where(Func<TException, bool> predicate) => this;
+                }
+
+                public static class AsyncFunctionAssertionExtensions
+                {
+                    public static AsyncFunctionAssertions Should(this Func<Task> act) => new AsyncFunctionAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class OrderRefusedException : Exception
+                {
+                    public string Code => "order-refused";
+                }
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void PlaceWhenPlacedIsRefused()
+                    {
+                        Func<Task> act = () => Task.CompletedTask;
+                        act.Should().ThrowAsync<OrderRefusedException>().Where(exception => exception.Code == "order-refused");
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4001 accepts a test that asserts through AwesomeAssertions ThrowExactly().Which.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4001 accepts a test that asserts through AwesomeAssertions ThrowExactly().Which")]
+    public Task AcceptsATestThatAssertsThroughAwesomeAssertionsThrowExactlyWhich() =>
+        Verify.AnalyzerAsync<TestAssertionAnalyzer>("""
+            using System;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class FunctionAssertions
+                {
+                    public ExceptionAssertions<TException> ThrowExactly<TException>()
+                        where TException : Exception => new ExceptionAssertions<TException>();
+                }
+
+                public sealed class ExceptionAssertions<TException>
+                    where TException : Exception
+                {
+                    public TException Which => throw new NotImplementedException();
+                }
+
+                public sealed class StringAssertions
+                {
+                    public void Be(string expected) { }
+                }
+
+                public static class FunctionAssertionExtensions
+                {
+                    public static FunctionAssertions Should(this Action act) => new FunctionAssertions();
+
+                    public static StringAssertions Should(this string value) => new StringAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class OrderRefusedException : Exception
+                {
+                    public string Code => "order-refused";
+                }
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void PlaceWhenPlacedIsRefused()
+                    {
+                        Action act = () => { };
+                        act.Should().ThrowExactly<OrderRefusedException>().Which.Code.Should().Be("order-refused");
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4001 accepts a test that asserts inside an AwesomeAssertions AssertionScope.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4001 accepts a test that asserts inside an AwesomeAssertions AssertionScope")]
+    public Task AcceptsATestThatAssertsInsideAnAwesomeAssertionsAssertionScope() =>
+        Verify.AnalyzerAsync<TestAssertionAnalyzer>("""
+            using System;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class StringAssertions
+                {
+                    public void Be(string expected) { }
+                }
+
+                public static class StringAssertionExtensions
+                {
+                    public static StringAssertions Should(this string value) => new StringAssertions();
+                }
+            }
+
+            namespace AwesomeAssertions.Execution
+            {
+                public sealed class AssertionScope : IDisposable
+                {
+                    public void Dispose() { }
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+                using AwesomeAssertions.Execution;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class Order
+                {
+                    public string Status { get; private set; } = "draft";
+
+                    public void Place() => Status = "placed";
+                }
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void PlaceWhenDraftMarksPlaced()
+                    {
+                        using var scope = new AssertionScope();
+                        var order = new Order();
+                        order.Place();
+                        order.Status.Should().Be("placed");
+                        _ = scope;
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4001 reports a test whose only assertion is true.Should().BeTrue().</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4001 reports a test whose only assertion is true.Should().BeTrue()")]
+    public Task ReportsATestWithOnlyATrueShouldBeTrueTautology() =>
+        Verify.AnalyzerAsync<TestAssertionAnalyzer>("""
+            using System;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class BooleanAssertions
+                {
+                    public void BeTrue() { }
+
+                    public void BeFalse() { }
+
+                    public void Be(bool expected) { }
+                }
+
+                public static class BooleanAssertionExtensions
+                {
+                    public static BooleanAssertions Should(this bool value) => new BooleanAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void {|LS4001:PlaceWhenDraftMarksPlaced|}()
+                    {
+                        true.Should().BeTrue();
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4001 reports a test whose only assertion is false.Should().BeFalse().</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4001 reports a test whose only assertion is false.Should().BeFalse()")]
+    public Task ReportsATestWithOnlyAFalseShouldBeFalseTautology() =>
+        Verify.AnalyzerAsync<TestAssertionAnalyzer>("""
+            using System;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class BooleanAssertions
+                {
+                    public void BeTrue() { }
+
+                    public void BeFalse() { }
+
+                    public void Be(bool expected) { }
+                }
+
+                public static class BooleanAssertionExtensions
+                {
+                    public static BooleanAssertions Should(this bool value) => new BooleanAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void {|LS4001:PlaceWhenDraftMarksPlaced|}()
+                    {
+                        false.Should().BeFalse();
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4001 reports a test whose only assertion is 1.Should().Be(1).</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4001 reports a test whose only assertion is 1.Should().Be(1)")]
+    public Task ReportsATestWithOnlyAOneShouldBeOneTautology() =>
+        Verify.AnalyzerAsync<TestAssertionAnalyzer>("""
+            using System;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class IntAssertions
+                {
+                    public void Be(int expected) { }
+                }
+
+                public static class IntAssertionExtensions
+                {
+                    public static IntAssertions Should(this int value) => new IntAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void {|LS4001:PlaceWhenDraftMarksPlaced|}()
+                    {
+                        1.Should().Be(1);
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
 }

@@ -669,10 +669,14 @@ sealed class ConsumerConfig
                 && JsonValues.PropString(target, "path") is { Length: > 0 } path)
             {
                 var dbContext = JsonValues.PropString(target, "dbContext");
+                var assertionScope = target["assertionScope"] is JsonValue scopeValue
+                    && scopeValue.TryGetValue<bool>(out var scopeEnabled)
+                    && scopeEnabled;
                 found.Add(new SyncTarget(
                     kind, stack, path,
                     JsonValues.PropString(target, "namespace") ?? "",
-                    dbContext is { Length: > 0 } ? dbContext : null));
+                    dbContext is { Length: > 0 } ? dbContext : null,
+                    assertionScope));
             }
         }
 

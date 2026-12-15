@@ -50,6 +50,57 @@ Each architectural role carries a fixed suffix: a command handler ends in `Comma
 
 Full suffixes keep coordination apart from projection, and boundary data apart from business objects. The top folder states the layer of the file, and inside a layer folder the suffix states its role: a type whose name ends in `Endpoint`, `Request`, or `Response` is a WebApi file, and one ending in `Command`, `Query`, `Result`, `Handler`, or `Validator` is an Application file.
 
+### Test Role Suffixes
+
+Each test role carries a fixed suffix and a fixed folder. The folder states which plane the test proves, and the suffix states that role in the type name. The table lists each role with its folder, pattern, and one example:
+
+| Role | Folder | Pattern | Example |
+|:---|:---|:---|:---|
+| Domain use-case tests | `{Module}/{Aggregates}/{UseCase}/` | `{UseCase}DomainTests` | `SubmitExpenseDomainTests` |
+| Domain calculation examples | `{Module}/{Aggregates}/{UseCase}/` | `{UseCase}CalculationExamplesTests` | `CalculatePerDiemCalculationExamplesTests` |
+| Aggregate state transitions | `{Module}/{Aggregates}/` | `{Aggregate}TransitionsTests` | `ExpenseTransitionsTests` |
+| Domain rule tests | `{Module}/{Aggregates}/Rules/` or `{Module}/Rules/` | `{Rule}RuleTests` | `ReceiptThresholdRuleTests` |
+| Kernel or rulebook tests | `Kernel/{Group}/` or `{Jurisdiction}/` | `{Concept}DomainTests` | `MoneyDomainTests` |
+| Use-case integration scenarios | `{Module}/{Aggregates}/{UseCase}/` | `{UseCase}ScenarioTests` | `ApproveExpenseScenarioTests` |
+| Use-case pipeline proofs | `{Module}/{Aggregates}/{UseCase}/` | `{UseCase}PipelineTests` | `ApproveExpensePipelineTests` |
+| Reaction tests | `{Module}/Reactions/On{Fact}/` | `{Action}On{Fact}ReactionTests` | `SchedulePayoutOnExpenseApprovedReactionTests` |
+| Job tests | `{Module}/Jobs/{Job}/` | `{Job}JobTests` | `ExpirePendingApprovalsJobTests` |
+| Process or saga tests | `{Module}/Processes/{Process}/` | `{Process}ProcessTests` | `ExpenseReimbursementProcessTests` |
+| Cross-module seam contract | `Seams/{Producer}To{Consumer}/` | `{Event}SeamContractTests` | `ExpenseApprovedSeamContractTests` |
+| External adapter tests | `{Module}/Adapters/{ExternalSystem}/` | `{ExternalSystem}AdapterTests` | `PayoutGatewayAdapterTests` |
+| Single-use-case HTTP contract | `{Module}/{Aggregates}/{UseCase}/` | `{UseCase}HttpTests` | `SubmitExpenseHttpTests` |
+| Multi-step HTTP flow | `Flows/{Flow}/` | `{Flow}HttpTests` or `{Flow}FlowFeatureTests` | `SubmitAndApproveExpenseHttpTests` |
+| HTTP security contract | `Security/` | `{Topic}HttpTests` | `AuthorizationMatrixHttpTests` |
+| HTTP or MCP surface contract | `Surface/` | `{Topic}HttpTests` | `ProblemDetailsHttpTests` |
+| Schema parity plumbing | `Plumbing/` | `{Topic}ParityTests` | `MigrationSchemaParityTests` |
+| Concurrency plumbing | `Plumbing/` | `{Topic}ConcurrencyPlumbingTests` | `PersistenceConcurrencyPlumbingTests` |
+| Host or persistence plumbing | `Plumbing/` | `{Topic}PlumbingTests` | `TenantIsolationPlumbingTests` |
+| Withheld money-risk runner | `{Withheld}/{Module}/` | `{Aggregate}WithheldTests` or `{Module}WithheldTests` | `ExpenseWithheldTests` |
+
+### Test Support Suffixes
+
+Each test support type carries the suffix its role assigns and holds zero `[Fact]` or `[Theory]` methods. Support code provides hosting, building, driving, and fault injection for the tests that use it, and a support type that proves behavior belongs in the test role tables instead. The closed table lists each support role with its folder, pattern, and one example:
+
+| Role | Folder | Pattern | Example |
+|:---|:---|:---|:---|
+| Assembly-wide fixture | `Support/Host/` | `{Product}TestAssemblyFixture` | `ClaimwickTestAssemblyFixture` |
+| Class-level integration fixture | `Support/Host/` | `{Product}ApplicationFixture` | `ClaimwickApplicationFixture` |
+| Template database manager | `Support/Host/` | `{Product}TemplateDatabase` | `ClaimwickTemplateDatabase` |
+| ASP.NET Core test host | `Support/Host/` | `{Product}WebAppFactory` | `ClaimwickWebAppFactory` |
+| xUnit collection definition | `Support/Host/` | `{Topic}Collection` | `ExpensesHttpCollection` |
+| Outbox harness implementation | `Support/Outbox/` | `{Product}OutboxTestHarness` | `ClaimwickOutboxTestHarness` |
+| Scenario entry wrapper | `Support/Outbox/` | `{Product}Scenario` | `ClaimwickScenario` |
+| Clock or harness extensions | `Support/Outbox/` | `{Subject}Extensions` | `FakeTimeProviderExtensions` |
+| External port stub | `Support/Ports/` | `{ExternalSystem}PortStub` | `IdentityProviderPortStub` |
+| Fault injection decorator | `Support/Ports/` | `{Aspect}Faults` | `CommandDispatchFaults` |
+| Integration world builder | Lowest common `Support/` | `{Scope}WorldBuilder` | `ExpenseWorldBuilder` |
+| Pure domain test data factory | Lowest common `Support/` | `{Aggregate}TestData` | `ExpenseTestData` |
+| Typed HTTP test driver | `WebApi.Tests/Support/Drivers/` | `{Module}HttpDriver` | `ExpensesHttpDriver` |
+| Optional LightBDD step partial | `Flows/{Flow}/` | `{Flow}FlowSteps` | `SubmitAndApproveExpenseFlowSteps` |
+| Withheld YAML loader or spec model | `Withheld.Tests/Support/` | `WithheldYamlLoader`, `WithheldCaseSpec` | `WithheldYamlLoader` |
+
+Batch sharding artifacts (`Part1`, `CoreScenario`, `EntriesA`, `Batch1`, `Slice1`, `Wave1`, `Temp`, `V2`, `Old`) and vague bucket names (`Helpers`, `Helper`, `Utils`, `Utility`, `Common`, `Shared`, `Misc`, `Other`, `General`, `Base`, `TestBase`, `Manager`, `Stuff`) are not used in test and support type names.
+
 ### Exceptions, Booleans, and Language Shape
 
 An exception name states the rule that failed on which type. The Domain form puts both in the name: `{Root}{Refusal}DomainException`, ending in `DomainException` and starting with the aggregate root, as `ExpenseReceiptMissingDomainException` shows for the expense root.

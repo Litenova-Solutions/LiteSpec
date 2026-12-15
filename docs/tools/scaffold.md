@@ -2,13 +2,15 @@
 
 ## Name
 
-`litespec scaffold` writes the code files of one use case from its record, into the folders the .NET pack states, the orchestrator of one process from its record, or the starting route of one screen from its record.
+`litespec scaffold` writes the code files of one use case from its record, into the folders the .NET pack states, the test files for a use case, reaction, job, or process, the orchestrator of one process from its record, or the starting route of one screen from its record.
 
 ## Synopsis
 
 ```bash
-litespec scaffold <use-case-id> [--root <consumer>] [--diff]
-litespec scaffold process/<module>.<name> [--root <consumer>] [--diff]
+litespec scaffold <use-case-id> [--root <consumer>] [--diff] [--no-tests]
+litespec scaffold reaction/<module>.<name> [--root <consumer>] [--diff] [--no-tests]
+litespec scaffold job/<module>.<name> [--root <consumer>] [--diff] [--no-tests]
+litespec scaffold process/<module>.<name> [--root <consumer>] [--diff] [--no-tests]
 litespec scaffold screen/<id> [--root <consumer>] [--diff]
 ```
 
@@ -20,9 +22,15 @@ For the use case the command writes the command or query message, its handler, a
 
 A message with more than six fields takes init properties instead of a wide positional record. When a web entry point reaches the use case, it also writes the endpoint with its request and response models. A query with no output groups gets an empty result, and a command with no outputs gets a result carrying the aggregate identity.
 
+Unless `--no-tests` is passed, the command also writes `{UseCase}ScenarioTests.cs` in `{Product}.Application.Tests/{Module}/{Aggregates}/{UseCase}/` or `{Module}/{UseCase}/`, and `{UseCase}HttpTests.cs` in `{Product}.WebApi.Tests/{Module}/{Aggregates}/{UseCase}/` when a web entry point reaches the use case. Each file holds `ScenarioRunner` steps, `// Arrange`, `// Act`, and `// Assert` comments, `AwesomeAssertions` assertions, and `<proves>` marks, with one PascalCase scenario-slug method for every scenario the record declares.
+
+With `reaction/<module>.<name>`, the command writes `{Action}On{Fact}ReactionTests.cs` under `{Product}.Application.Tests/{Module}/Reactions/On{Fact}/`, unless `--no-tests` is passed. The file holds `// Arrange`, `// Act`, and `// Assert` sections, `ScenarioRunner` steps, `<proves>` marks, and one PascalCase scenario-slug method for every scenario the reaction declares.
+
+With `job/<module>.<name>`, the command writes `{Job}JobTests.cs` under `{Product}.Application.Tests/{Module}/Jobs/{Job}/`, unless `--no-tests` is passed. The file holds `// Arrange`, `// Act`, and `// Assert` sections, `ScenarioRunner` steps, `<proves>` marks, and one PascalCase scenario-slug method for every scenario the job declares.
+
 The definition files are starting copies. A consumer that configures the `pipeline-definitions` sync target regenerates the authorization, audit, tenancy and idempotency definitions from the record with `litespec sync` (see [Sync](sync.md)), so a later record change updates the declarations; a generated definitions file is never hand-edited.
 
-With `process/<module>.<name>`, the command writes the orchestrator of one process under the driving module's `Application/Processes/` folder: the orchestrator class driving the record steps through the saga contract, with one saga step per record step. Each step sends its participant public command and reports done, and the orchestrator sends the completion command last. The driving module needs a project under `stackConfig.dotnet.modules`; without one the command names the module and writes nothing, as it does for a use case without a project. When a step, the completion, the trigger, or the correlation key names nothing the records hold, the command names it and writes nothing.
+With `process/<module>.<name>`, the command writes the orchestrator of one process under the driving module's `Application/Processes/` folder: the orchestrator class driving the record steps through the saga contract, with one saga step per record step. Each step sends its participant public command and reports done, and the orchestrator sends the completion command last. The driving module needs a project under `stackConfig.dotnet.modules`; without one the command names the module and writes nothing, as it does for a use case without a project. When a step, the completion, the trigger, or the correlation key names nothing the records hold, the command names it and writes nothing. In addition, unless `--no-tests` is passed, it writes `{Process}ProcessTests.cs` under `{Product}.Application.Tests/{Module}/Processes/{Process}/`.
 
 With `screen/<id>`, the command writes the page template that the screen's archetype maps to, filled from the screen's record. The `screen/` prefix is optional: a bare id that names a screen record scaffolds that screen. The template is the `template` the screen's contract in `screen-contracts.generated.ts` names: `ListPage` for `list`, `FormPage` for `form`, and `PageFrame` for `custom` or for a screen with no archetype. The command prints the template name as `Template: <name>` and writes the route file at `src/routes/<route>/+page.svelte`.
 
@@ -38,14 +46,16 @@ The bodies are minimal: a command handler loads the aggregate, calls the act nam
 
 Rendering is deterministic: files order by layer and concern, so two runs write byte-identical files. With `--diff` the command writes nothing and prints each file it would create with its full content, one `---` header line per file.
 
-When a record file does not parse, the command writes nothing, names each invalid file, and exits 2, so a scaffolded file is never quietly short. When the use case id lists no use case, the process id lists no process, or the consumer declares no module project for the module, the command writes nothing and exits 1.
+When a record file does not parse, the command writes nothing, names each invalid file, and exits 2, so a scaffolded file is never quietly short. When the use case id lists no use case, the reaction id lists no reaction, the job id lists no job, the process id lists no process, or the consumer declares no module project for the module, the command writes nothing and exits 1.
 
 ## Arguments
 
 | Argument | Required | Effect |
 |:---|:---|:---|
 | `<use-case-id>` | yes | The use case to scaffold, with or without the `use-case/` prefix. |
-| `process/<module>.<name>` | yes | The process whose orchestrator to write. |
+| `reaction/<module>.<name>` | yes | The reaction whose test file to write, with or without the `reaction/` prefix when the id names a reaction. |
+| `job/<module>.<name>` | yes | The job whose test file to write, with or without the `job/` prefix when the id names a job. |
+| `process/<module>.<name>` | yes | The process whose orchestrator and test file to write. |
 | `screen/<id>` | yes | The screen whose starting route to write, with or without the `screen/` prefix. |
 
 ## Options
@@ -54,6 +64,7 @@ When a record file does not parse, the command writes nothing, names each invali
 |:---|:---|:---|
 | `--root <consumer>` | the working directory | The folder to start from. The command uses the first folder at or above it that holds `.litespec/project.yaml`. |
 | `--diff` | off | Writes nothing, prints each file it would create with its full content, and exits 0. |
+| `--no-tests` | off | Skips generating test files when scaffolding a use case or process. |
 | `--help` | off | Prints the usage text and exits 0. |
 
 ## Exit Codes
@@ -61,7 +72,7 @@ When a record file does not parse, the command writes nothing, names each invali
 | Code | Meaning |
 |:--|:--|
 | `0` | The files are written, or `--diff` printed the files it would create. A second run skips every file and exits 0. |
-| `1` | The target names no use case, process or screen, the consumer declares no module project for the module, a step names no command use case, a screen cannot be drawn from its record (including a screen whose archetype no UI Registry item maps to a default page template), or a file cannot be written. |
+| `1` | The target names no use case, reaction, job, process or screen, the consumer declares no module project for the module, a step names no command use case, a screen cannot be drawn from its record (including a screen whose archetype no UI Registry item maps to a default page template), or a file cannot be written. |
 | `2` | The arguments are wrong, the root holds no project file, or a record file does not parse. |
 
 ## Examples
@@ -78,7 +89,31 @@ Print the files a scaffold would create, without writing:
 litespec scaffold use-case/lending.borrow-copy --root ../consumer --diff
 ```
 
-Scaffold one process orchestrator from its record. The driving module needs a project under `stackConfig.dotnet.modules`:
+Scaffold one use case and its scenario and HTTP test files from its record. The library example names the module `library`:
+
+```bash
+litespec scaffold use-case/library.borrow-copy --root ../consumer
+```
+
+Scaffold one use case without its test files:
+
+```bash
+litespec scaffold use-case/lending.borrow-copy --root ../consumer --no-tests
+```
+
+Scaffold the test file of one reaction from its record:
+
+```bash
+litespec scaffold reaction/spending.schedule-payout --root ../consumer
+```
+
+Scaffold the test file of one job from its record:
+
+```bash
+litespec scaffold job/spending.expire-pending-approvals --root ../consumer
+```
+
+Scaffold one process orchestrator and its test file from its record. The driving module needs a project under `stackConfig.dotnet.modules`:
 
 ```bash
 litespec scaffold process/closure.account-closure --root ../consumer

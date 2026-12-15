@@ -455,4 +455,331 @@ public sealed class TautologicalAssertionAnalyzerTests
                 }
             }
             """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS4007 reports true.Should().BeTrue() through AwesomeAssertions.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4007 reports true.Should().BeTrue() through AwesomeAssertions")]
+    public Task ReportsTrueShouldBeTrueThroughAwesomeAssertions() =>
+        Verify.AnalyzerAsync<TautologicalAssertionAnalyzer>("""
+            using System;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class BooleanAssertions
+                {
+                    public void BeTrue() { }
+
+                    public void BeFalse() { }
+
+                    public void Be(bool expected) { }
+                }
+
+                public static class BooleanAssertionExtensions
+                {
+                    public static BooleanAssertions Should(this bool value) => new BooleanAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void PlaceWhenDraftMarksPlaced()
+                    {
+                        {|LS4007:true.Should().BeTrue()|};
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4007 reports false.Should().BeFalse() through AwesomeAssertions.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4007 reports false.Should().BeFalse() through AwesomeAssertions")]
+    public Task ReportsFalseShouldBeFalseThroughAwesomeAssertions() =>
+        Verify.AnalyzerAsync<TautologicalAssertionAnalyzer>("""
+            using System;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class BooleanAssertions
+                {
+                    public void BeTrue() { }
+
+                    public void BeFalse() { }
+
+                    public void Be(bool expected) { }
+                }
+
+                public static class BooleanAssertionExtensions
+                {
+                    public static BooleanAssertions Should(this bool value) => new BooleanAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void PlaceWhenPlacedIsRejected()
+                    {
+                        {|LS4007:false.Should().BeFalse()|};
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4007 reports 1.Should().Be(1) through AwesomeAssertions.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4007 reports 1.Should().Be(1) through AwesomeAssertions")]
+    public Task ReportsOneShouldBeOneThroughAwesomeAssertions() =>
+        Verify.AnalyzerAsync<TautologicalAssertionAnalyzer>("""
+            using System;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class IntAssertions
+                {
+                    public void Be(int expected) { }
+                }
+
+                public static class IntAssertionExtensions
+                {
+                    public static IntAssertions Should(this int value) => new IntAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void PlaceWhenDraftMarksPlaced()
+                    {
+                        {|LS4007:1.Should().Be(1)|};
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4007 reports a fluent NotBe against a refusal code through AwesomeAssertions.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4007 reports a fluent NotBe against a refusal code through AwesomeAssertions")]
+    public Task ReportsAnAwesomeAssertionsNotBeAgainstARefusalCode() =>
+        Verify.AnalyzerAsync<TautologicalAssertionAnalyzer>("""
+            using System;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class StringAssertions
+                {
+                    public void Be(string expected) { }
+
+                    public void NotBe(string expected) { }
+                }
+
+                public static class StringAssertionExtensions
+                {
+                    public static StringAssertions Should(this string value) => new StringAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public static class OrderRefusalCodes
+                {
+                    public const string AlreadyPlaced = "order-already-placed";
+                }
+
+                public sealed class OrderRefusedException : Exception
+                {
+                    public string Code => "order-refused";
+                }
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void PlaceWhenPlacedIsRefused()
+                    {
+                        var exception = new OrderRefusedException();
+                        {|LS4007:exception.Code.Should().NotBe(OrderRefusalCodes.AlreadyPlaced)|};
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4007 accepts a positive fluent refusal code assertion through AwesomeAssertions.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4007 accepts a positive fluent refusal code assertion through AwesomeAssertions")]
+    public Task AcceptsAPositiveFluentRefusalCodeAssertionThroughAwesomeAssertions() =>
+        Verify.AnalyzerAsync<TautologicalAssertionAnalyzer>("""
+            using System;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class StringAssertions
+                {
+                    public void Be(string expected) { }
+
+                    public void NotBe(string expected) { }
+                }
+
+                public static class StringAssertionExtensions
+                {
+                    public static StringAssertions Should(this string value) => new StringAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public static class OrderRefusalCodes
+                {
+                    public const string AlreadyPlaced = "order-already-placed";
+                }
+
+                public sealed class OrderRefusedException : Exception
+                {
+                    public string Code => "order-refused";
+                }
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void PlaceWhenPlacedIsRefused()
+                    {
+                        var exception = new OrderRefusedException();
+                        exception.Code.Should().Be(OrderRefusalCodes.AlreadyPlaced);
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4007 accepts AwesomeAssertions assertions on observed state.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4007 accepts AwesomeAssertions assertions on observed state")]
+    public Task AcceptsAwesomeAssertionsAssertionsOnObservedState() =>
+        Verify.AnalyzerAsync<TautologicalAssertionAnalyzer>("""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class BooleanAssertions
+                {
+                    public void BeTrue() { }
+
+                    public void Be(bool expected) { }
+                }
+
+                public sealed class StringAssertions
+                {
+                    public void Be(string expected) { }
+                }
+
+                public sealed class CollectionAssertions
+                {
+                    public void ContainSingle() { }
+
+                    public void BeEquivalentTo(IEnumerable<string> expected) { }
+                }
+
+                public sealed class AsyncFunctionAssertions
+                {
+                    public TaskExceptionAssertions<TException> ThrowAsync<TException>()
+                        where TException : Exception => new TaskExceptionAssertions<TException>();
+                }
+
+                public sealed class TaskExceptionAssertions<TException>
+                    where TException : Exception
+                {
+                    public TaskExceptionAssertions<TException> Where(Func<TException, bool> predicate) => this;
+                }
+
+                public static class AssertionExtensions
+                {
+                    public static BooleanAssertions Should(this bool value) => new BooleanAssertions();
+
+                    public static StringAssertions Should(this string value) => new StringAssertions();
+
+                    public static CollectionAssertions Should(this List<string> value) => new CollectionAssertions();
+
+                    public static AsyncFunctionAssertions Should(this Func<Task> act) => new AsyncFunctionAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public static class OrderRefusalCodes
+                {
+                    public const string AlreadyPlaced = "order-already-placed";
+                }
+
+                public sealed class OrderRefusedException : Exception
+                {
+                    public string Code = "order-refused";
+                }
+
+                public sealed class Order
+                {
+                    public bool Placed { get; private set; }
+
+                    public string Status { get; private set; } = "draft";
+
+                    public void Place()
+                    {
+                        Placed = true;
+                        Status = "placed";
+                    }
+                }
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void PlaceWhenDraftMarksPlaced()
+                    {
+                        var order = new Order();
+                        order.Place();
+                        order.Placed.Should().BeTrue();
+                        order.Status.Should().Be("placed");
+                        var codes = new List<string> { "placed" };
+                        codes.Should().ContainSingle();
+                        codes.Should().BeEquivalentTo(new[] { "placed" });
+                        Func<Task> act = () => Task.CompletedTask;
+                        act.Should().ThrowAsync<OrderRefusedException>().Where(exception => exception.Code == OrderRefusalCodes.AlreadyPlaced);
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
 }

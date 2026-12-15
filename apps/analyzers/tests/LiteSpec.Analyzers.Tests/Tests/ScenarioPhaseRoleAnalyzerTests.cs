@@ -778,4 +778,375 @@ public sealed class ScenarioPhaseRoleAnalyzerTests
                 }
             }
             """, assemblyName: "Shop.Spending", path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS4002 reports an AwesomeAssertions BeEquivalentTo assertion inside the Given lambda.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4002 reports an AwesomeAssertions BeEquivalentTo assertion inside the Given lambda")]
+    public Task ReportsAnAwesomeAssertionsBeEquivalentToInsideTheGivenLambda() =>
+        Verify.AnalyzerAsync<ScenarioPhaseRoleAnalyzer>("""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class CollectionAssertions
+                {
+                    public void BeEquivalentTo(IEnumerable<string> expected) { }
+                }
+
+                public static class CollectionAssertionExtensions
+                {
+                    public static CollectionAssertions Should(this List<string> value) => new CollectionAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class World
+                {
+                }
+
+                public sealed class GivenScope<TWorld>
+                {
+                }
+
+                public sealed class WhenScope<TWorld>
+                {
+                }
+
+                public sealed class ThenScope<TWorld>
+                {
+                }
+
+                public sealed class ScenarioContext<TWorld>
+                {
+                    public Task Given(Func<GivenScope<TWorld>, Task> given) => Task.CompletedTask;
+
+                    public Task When(Func<WhenScope<TWorld>, Task> when) => Task.CompletedTask;
+
+                    public Task Then(Func<ThenScope<TWorld>, Task> then) => Task.CompletedTask;
+                }
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public async Task PlaceWhenDraftMarksPlaced()
+                    {
+                        var scenario = new ScenarioContext<World>();
+                        var codes = new List<string>();
+                        await scenario.Given(async given =>
+                        {
+                            codes.Should().{|LS4002:BeEquivalentTo|}(new[] { "placed" });
+                        });
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Orders.Tests");
+
+    /// <summary>LS4002 reports an AwesomeAssertions ThrowAsync().Where() assertion inside the When lambda.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4002 reports an AwesomeAssertions ThrowAsync().Where() assertion inside the When lambda")]
+    public Task ReportsAnAwesomeAssertionsThrowAsyncWhereInsideTheWhenLambda() =>
+        Verify.AnalyzerAsync<ScenarioPhaseRoleAnalyzer>("""
+            using System;
+            using System.Threading.Tasks;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class AsyncFunctionAssertions
+                {
+                    public TaskExceptionAssertions<TException> ThrowAsync<TException>()
+                        where TException : Exception => new TaskExceptionAssertions<TException>();
+                }
+
+                public sealed class TaskExceptionAssertions<TException>
+                    where TException : Exception
+                {
+                    public TaskExceptionAssertions<TException> Where(Func<TException, bool> predicate) => this;
+                }
+
+                public static class AsyncFunctionAssertionExtensions
+                {
+                    public static AsyncFunctionAssertions Should(this Func<Task> act) => new AsyncFunctionAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class OrderRefusedException : Exception
+                {
+                    public string Code => "order-refused";
+                }
+
+                public sealed class World
+                {
+                }
+
+                public sealed class GivenScope<TWorld>
+                {
+                }
+
+                public sealed class WhenScope<TWorld>
+                {
+                }
+
+                public sealed class ThenScope<TWorld>
+                {
+                }
+
+                public sealed class ScenarioContext<TWorld>
+                {
+                    public Task Given(Func<GivenScope<TWorld>, Task> given) => Task.CompletedTask;
+
+                    public Task When(Func<WhenScope<TWorld>, Task> when) => Task.CompletedTask;
+
+                    public Task Then(Func<ThenScope<TWorld>, Task> then) => Task.CompletedTask;
+                }
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public async Task PlaceWhenPlacedIsRefused()
+                    {
+                        var scenario = new ScenarioContext<World>();
+                        Func<Task> act = () => Task.CompletedTask;
+                        await scenario.When(async when =>
+                        {
+                            act.Should().ThrowAsync<OrderRefusedException>().{|LS4002:Where|}(exception => exception.Code == "order-refused");
+                        });
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Orders.Tests");
+
+    /// <summary>LS4002 reports an AwesomeAssertions BeTrue assertion inside the Given lambda.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4002 reports an AwesomeAssertions BeTrue assertion inside the Given lambda")]
+    public Task ReportsAnAwesomeAssertionsBeTrueInsideTheGivenLambda() =>
+        Verify.AnalyzerAsync<ScenarioPhaseRoleAnalyzer>("""
+            using System;
+            using System.Threading.Tasks;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class BooleanAssertions
+                {
+                    public void BeTrue() { }
+                }
+
+                public static class BooleanAssertionExtensions
+                {
+                    public static BooleanAssertions Should(this bool value) => new BooleanAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class World
+                {
+                }
+
+                public sealed class GivenScope<TWorld>
+                {
+                }
+
+                public sealed class WhenScope<TWorld>
+                {
+                }
+
+                public sealed class ThenScope<TWorld>
+                {
+                }
+
+                public sealed class ScenarioContext<TWorld>
+                {
+                    public Task Given(Func<GivenScope<TWorld>, Task> given) => Task.CompletedTask;
+
+                    public Task When(Func<WhenScope<TWorld>, Task> when) => Task.CompletedTask;
+
+                    public Task Then(Func<ThenScope<TWorld>, Task> then) => Task.CompletedTask;
+                }
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public async Task PlaceWhenDraftMarksPlaced()
+                    {
+                        var scenario = new ScenarioContext<World>();
+                        var placed = false;
+                        await scenario.Given(async given =>
+                        {
+                            placed.Should().{|LS4002:BeTrue|}();
+                        });
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Orders.Tests");
+
+    /// <summary>LS4002 reports an AwesomeAssertions ThrowExactly assertion inside a When step method.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4002 reports an AwesomeAssertions ThrowExactly assertion inside a When step method")]
+    public Task ReportsAnAwesomeAssertionsThrowExactlyInsideAWhenStepMethod() =>
+        Verify.AnalyzerAsync<ScenarioPhaseRoleAnalyzer>("""
+            using System;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class FunctionAssertions
+                {
+                    public ExceptionAssertions<TException> ThrowExactly<TException>()
+                        where TException : Exception => new ExceptionAssertions<TException>();
+                }
+
+                public sealed class ExceptionAssertions<TException>
+                    where TException : Exception
+                {
+                    public TException Which => throw new NotImplementedException();
+                }
+
+                public static class FunctionAssertionExtensions
+                {
+                    public static FunctionAssertions Should(this Action act) => new FunctionAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class OrderRefusedException : Exception
+                {
+                    public string Code => "order-refused";
+                }
+
+                public sealed class OrderSteps
+                {
+                    public void When_the_order_is_placed()
+                    {
+                        Action act = () => { };
+                        act.Should().{|LS4002:ThrowExactly<OrderRefusedException>|}();
+                    }
+                }
+
+                public sealed class PlaceOrderScenarios
+                {
+                    private readonly OrderSteps _steps = new OrderSteps();
+
+                    [Fact]
+                    public void Placing_a_draft_order_succeeds()
+                    {
+                        _steps.When_the_order_is_placed();
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Acceptance.Tests");
+
+    /// <summary>LS4002 accepts AwesomeAssertions assertions inside an AssertionScope in the Then lambda.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4002 accepts AwesomeAssertions assertions inside an AssertionScope in the Then lambda")]
+    public Task AcceptsAwesomeAssertionsAssertionsInsideAnAssertionScopeInTheThenLambda() =>
+        Verify.AnalyzerAsync<ScenarioPhaseRoleAnalyzer>("""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class StringAssertions
+                {
+                    public void Be(string expected) { }
+                }
+
+                public sealed class CollectionAssertions
+                {
+                    public void ContainSingle() { }
+                }
+
+                public static class AssertionExtensions
+                {
+                    public static StringAssertions Should(this string value) => new StringAssertions();
+
+                    public static CollectionAssertions Should(this List<string> value) => new CollectionAssertions();
+                }
+            }
+
+            namespace AwesomeAssertions.Execution
+            {
+                public sealed class AssertionScope : IDisposable
+                {
+                    public void Dispose() { }
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+                using AwesomeAssertions.Execution;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class World
+                {
+                }
+
+                public sealed class GivenScope<TWorld>
+                {
+                }
+
+                public sealed class WhenScope<TWorld>
+                {
+                }
+
+                public sealed class ThenScope<TWorld>
+                {
+                }
+
+                public sealed class ScenarioContext<TWorld>
+                {
+                    public Task Given(Func<GivenScope<TWorld>, Task> given) => Task.CompletedTask;
+
+                    public Task When(Func<WhenScope<TWorld>, Task> when) => Task.CompletedTask;
+
+                    public Task Then(Func<ThenScope<TWorld>, Task> then) => Task.CompletedTask;
+                }
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public async Task PlaceWhenDraftMarksPlaced()
+                    {
+                        var scenario = new ScenarioContext<World>();
+                        var status = "placed";
+                        var codes = new List<string> { "placed" };
+                        await scenario.Then(async then =>
+                        {
+                            using var scope = new AssertionScope();
+                            status.Should().Be("placed");
+                            codes.Should().ContainSingle();
+                            _ = scope;
+                        });
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Orders.Tests");
 }

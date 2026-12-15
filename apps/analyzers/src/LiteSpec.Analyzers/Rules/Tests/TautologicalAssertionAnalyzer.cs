@@ -179,12 +179,47 @@ public sealed class TautologicalAssertionAnalyzer : LayerAnalyzer
                 && Normalized(arguments[0].Expression) == Normalized(arguments[1].Expression);
         }
 
-        if (name is "NotEqual" or "DoesNotContain" or "NotBe" or "ShouldNotBe" or "NotContain" or "ShouldNotContain")
+        if (name is "NotEqual" or "DoesNotContain" or "NotBe" or "ShouldNotBe" or "NotContain" or "ShouldNotContain" or "NotBeEquivalentTo")
         {
             return arguments.Any(argument => ContainsRefusalCode(argument.Expression));
         }
 
+        if (name == "BeTrue")
+        {
+            return ChainedSubject(invocation) is { } trueSubject && IsLiteralBool(trueSubject, "true");
+        }
+
+        if (name == "BeFalse")
+        {
+            return ChainedSubject(invocation) is { } falseSubject && IsLiteralBool(falseSubject, "false");
+        }
+
+        if (name == "Be")
+        {
+            return ChainedSubject(invocation) is { } subject
+                && arguments.Count > 0
+                && IsConstantOperand(subject)
+                && IsConstantOperand(arguments[0].Expression)
+                && Normalized(subject) == Normalized(arguments[0].Expression);
+        }
+
         return false;
+    }
+
+    /// <summary>Returns the subject expression of a fluent Should chain, or null when the invocation chains onto none.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <returns>The subject expression, or null.</returns>
+    private static ExpressionSyntax? ChainedSubject(InvocationExpressionSyntax invocation)
+    {
+        if (invocation.Expression is not MemberAccessExpressionSyntax member
+            || member.Expression is not InvocationExpressionSyntax inner
+            || InvocationName(inner) is not { } innerName
+            || !innerName.StartsWith("Should", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return inner.Expression is MemberAccessExpressionSyntax access ? access.Expression : null;
     }
 
     /// <summary>Returns the name the invocation calls, or null when the invocation names no method.</summary>

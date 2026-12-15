@@ -860,7 +860,7 @@ sealed class DotnetScenarioReader : IScenarioReader
 
     /// <summary>
     ///     Adds exception type names asserted through <c>Throws&lt;T&gt;</c>, <c>ThrowsAsync&lt;T&gt;</c>,
-    ///     or a refusal helper such as <c>RefusalAsync&lt;T&gt;</c>, so domain and application tests
+    ///     a fluent <c>ThrowAsync&lt;T&gt;</c> or <c>ThrowExactly&lt;T&gt;</c>, or a refusal helper such as <c>RefusalAsync&lt;T&gt;</c>, so domain and application tests
     ///     that assert a typed domain exception confirm its refusal code.
     /// </summary>
     /// <param name="invocation">The assertion invocation to inspect for a thrown exception type argument.</param>
@@ -876,6 +876,7 @@ sealed class DotnetScenarioReader : IScenarioReader
 
         if (name is null
             || !(name is "Throws" or "ThrowsAsync" or "ThrowsAny" or "ThrowsAnyAsync"
+                or "Throw" or "ThrowAsync" or "ThrowAny" or "ThrowAnyAsync" or "ThrowExactly" or "ThrowExactlyAsync"
                 || name.Contains("Refusal", StringComparison.Ordinal)))
         {
             return;
@@ -1165,7 +1166,7 @@ sealed class DotnetScenarioReader : IScenarioReader
 
         return invocation.Expression is MemberAccessExpressionSyntax member
             && member.Expression is InvocationExpressionSyntax inner
-            && IsAssertion(inner);
+            && AssertsThrough(inner);
     }
 
     /// <summary>Whether the invocation is an assertion entry point, by the name it calls.</summary>
@@ -1177,6 +1178,7 @@ sealed class DotnetScenarioReader : IScenarioReader
         {
             MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
             IdentifierNameSyntax plain => plain.Identifier.ValueText,
+            GenericNameSyntax generic => generic.Identifier.ValueText,
             _ => null,
         };
 
@@ -1191,7 +1193,8 @@ sealed class DotnetScenarioReader : IScenarioReader
         return invocation.Expression is MemberAccessExpressionSyntax access
             && access.Expression is IdentifierNameSyntax receiver
             && (receiver.Identifier.ValueText is "Assert"
-                || receiver.Identifier.ValueText.EndsWith("Assert", StringComparison.Ordinal));
+                || receiver.Identifier.ValueText.EndsWith("Assert", StringComparison.Ordinal)
+                || receiver.Identifier.ValueText.EndsWith("Assertions", StringComparison.Ordinal));
     }
 
     /// <summary>The constructed type's simple name, without arguments or qualification.</summary>
@@ -1574,11 +1577,11 @@ sealed class DotnetScenarioReader : IScenarioReader
         return negated.ToHashSet(StringComparer.Ordinal);
     }
 
-    /// <summary>Whether the invocation is a negated assertion: <c>NotEqual</c>, <c>DoesNotContain</c>, or <c>NotBe</c>.</summary>
+    /// <summary>Whether the invocation is a negated assertion: <c>NotEqual</c>, <c>DoesNotContain</c>, <c>NotBe</c>, or <c>NotBeEquivalentTo</c>.</summary>
     /// <param name="invocation">The invocation to test for a negated assertion.</param>
     /// <returns>True when the invocation negates an expected value; otherwise false.</returns>
     private static bool IsNegatedAssertion(InvocationExpressionSyntax invocation) =>
-        InvocationNameOf(invocation) is "NotEqual" or "DoesNotContain" or "NotBe"
+        InvocationNameOf(invocation) is "NotEqual" or "DoesNotContain" or "NotBe" or "NotBeEquivalentTo" or "ShouldNotBe" or "NotContain"
         && AssertsThrough(invocation);
 
     /// <summary>The argument spans of every negated assertion under a node, so their codes stay out of asserted codes.</summary>
@@ -1740,6 +1743,11 @@ sealed class DotnetScenarioReader : IScenarioReader
         }
 
         if (name == "Equal" && arguments.Count >= 2 && IsIdenticalLiteral(arguments[0].Expression, arguments[1].Expression))
+        {
+            return true;
+        }
+
+        if (name == "Be" && ChainedSubject(invocation) is { } beSubject && arguments.Count > 0 && IsIdenticalLiteral(beSubject, arguments[0].Expression))
         {
             return true;
         }

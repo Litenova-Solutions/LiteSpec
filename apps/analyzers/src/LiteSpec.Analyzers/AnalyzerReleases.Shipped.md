@@ -125,6 +125,9 @@ LS4004 | LiteSpec.Tests | Error | Descriptors
 LS4005 | LiteSpec.Tests | Error | Descriptors
 LS4006 | LiteSpec.Tests | Error | Descriptors
 LS4007 | LiteSpec.Tests | Error | Descriptors
+LS4008 | LiteSpec.Tests | Error | Descriptors
+LS4009 | LiteSpec.Tests | Error | Descriptors
+LS4010 | LiteSpec.Tests | Error | Descriptors
 LS5013 | LiteSpec.Traceability | Error | GeneratorDiagnostics
 LS5014 | LiteSpec.Traceability | Error | Descriptors
 

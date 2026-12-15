@@ -193,6 +193,7 @@ A finding code has the form `<subject>-<problem>`: the subject is a record type,
 | `count` | more of a thing in one view than its rule allows | `primary-action-count` |
 | `zone` | offered commands spread over more than one region | `command-zone` |
 | `height` | cards in one grid row of differing heights | `card-row-height` |
+| `oversized` | a file or class exceeds its size or scope limit | `test-class-oversized` |
 
 A finding message states one present-tense fact: it opens with the subject title and its quoted identifier and says what is true, not what to do. What to do appears in the finding table on the [model command page](../tools/model.md), in its own column. Analyzer diagnostics keep their `LS` numbers and follow the same message rule.
 

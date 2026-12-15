@@ -186,6 +186,7 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | nuget | `Microsoft.Extensions.Http.Resilience` | `11.x` |
 | nuget | `Microsoft.Extensions.Logging.Abstractions` | `11.x` |
 | nuget | `Microsoft.Extensions.ServiceDiscovery` | `11.x` |
+| nuget | `Microsoft.Extensions.TimeProvider.Testing` | `11.x` |
 | nuget | `Microsoft.OpenApi` | `2.x` |
 | nuget | `Microsoft.Testing.Extensions.CodeCoverage` | `18.x` |
 | nuget | `Microsoft.Testing.Extensions.TrxReport` | `2.x` |

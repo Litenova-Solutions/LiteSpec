@@ -1249,6 +1249,42 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls4008.md",
+      "path": "analyzers/rules/ls4008",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS4008: Test Method Declared Inside a Support Folder",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls4009.md",
+      "path": "analyzers/rules/ls4009",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS4009: Test or Support Type Violates Naming Conventions",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls4010.md",
+      "path": "analyzers/rules/ls4010",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS4010: Test Method Missing Arrange, Act, or Assert Comment",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
       "file": "docs/analyzers/rules/ls5003.md",
       "path": "analyzers/rules/ls5003",
       "style": "reference",
@@ -5448,7 +5484,7 @@
       "style": "command",
       "area": "tools",
       "title": "Scaffold",
-      "intent": "\u0060litespec scaffold\u0060 writes the code files of one use case from its record, into the folders the .NET pack states, the orchestrator of one process from its record, or the starting route of one screen from its record.",
+      "intent": "\u0060litespec scaffold\u0060 writes the code files of one use case from its record, into the folders the .NET pack states, the test files for a use case, reaction, job, or process, the orchestrator of one process from its record, or the starting route of one screen from its record.",
       "sections": [
         "Name",
         "Synopsis",
