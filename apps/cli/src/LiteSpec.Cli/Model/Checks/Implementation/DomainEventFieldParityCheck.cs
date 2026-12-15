@@ -55,9 +55,13 @@ internal static class DomainEventFieldParityCheck
 
             var parts = new List<string>();
 
-            foreach (var field in declared)
+            foreach (var (field, isId) in declared)
             {
-                if (!properties.Contains(Naming.Pascal(field)))
+                var pascal = Naming.Pascal(field);
+                var matched = properties.Contains(pascal)
+                    || (isId && !pascal.EndsWith("Id", StringComparison.Ordinal) && properties.Contains(pascal + "Id"));
+
+                if (!matched)
                 {
                     parts.Add($"declares field '{field}' but no property implements it");
                 }
@@ -65,7 +69,19 @@ internal static class DomainEventFieldParityCheck
 
             foreach (var property in properties.OrderBy(name => name, StringComparer.Ordinal))
             {
-                if (!declared.Any(field => Naming.Pascal(field) == property))
+                if (property is "OccurredAt" or "EventId" or "Classification")
+                {
+                    continue;
+                }
+
+                var matched = declared.Any(entry =>
+                {
+                    var pascal = Naming.Pascal(entry.Name);
+                    return pascal == property
+                        || (entry.IsId && !pascal.EndsWith("Id", StringComparison.Ordinal) && pascal + "Id" == property);
+                });
+
+                if (!matched)
                 {
                     parts.Add($"property '{property}' implements a field no declared field names");
                 }
@@ -104,19 +120,22 @@ internal static class DomainEventFieldParityCheck
         return null;
     }
 
-    /// <summary>The fields a domain-event record declares, each as written, in declaration order.</summary>
+    /// <summary>The fields a domain-event record declares, each as written with whether it is an identifier, in declaration order.</summary>
     /// <param name="domainEvent">The domain-event record whose fields array is read.</param>
-    /// <returns>Each declared field name once, in declaration order.</returns>
-    private static List<string> DeclaredFields(Record domainEvent)
+    /// <returns>Each declared field name and identifier flag once, in declaration order.</returns>
+    private static List<(string Name, bool IsId)> DeclaredFields(Record domainEvent)
     {
-        var declared = new List<string>();
+        var declared = new List<(string Name, bool IsId)>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var entry in domainEvent.Objects(RecordFields.Fields))
         {
             if (Str(entry, RecordFields.Name) is { Length: > 0 } written
-                && !declared.Contains(written, StringComparer.Ordinal))
+                && seen.Add(written))
             {
-                declared.Add(written);
+                var isId = entry.TryGetProperty(RecordFields.Identifies, out _)
+                    || string.Equals(Str(entry, RecordFields.Type), "id", StringComparison.Ordinal);
+                declared.Add((written, isId));
             }
         }
 

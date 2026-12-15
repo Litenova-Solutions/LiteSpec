@@ -24,7 +24,7 @@ internal static class HttpContractChecks
             }
 
             CheckContract(model, useCase, findings);
-            CheckRouteDrift(useCase, findings);
+            CheckRouteDrift(model, useCase, findings);
         }
     }
 
@@ -67,9 +67,10 @@ internal static class HttpContractChecks
     }
 
     /// <summary>Reports route placeholders no declared input holds, and created tokens no declared output holds. Every route placeholder must name a declared input, but a declared input need not appear in the route, because body and query inputs do not sit in it.</summary>
+    /// <param name="model">The loaded project model that holds the tenant term configuration.</param>
     /// <param name="useCase">The use case record whose route, created template, inputs and outputs are inspected.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckRouteDrift(Record useCase, List<Finding> findings)
+    private static void CheckRouteDrift(ProjectModel model, Record useCase, List<Finding> findings)
     {
         if (HttpObject(useCase) is not { } http)
         {
@@ -79,6 +80,21 @@ internal static class HttpContractChecks
         if (Str(http, RecordFields.Route) is { Length: > 0 } route)
         {
             var inputs = InputNames(useCase);
+
+            if (model.Config.TenancyTenantTerm.Length > 0
+                && useCase.Field(RecordFields.Tenant) != "none")
+            {
+                var stem = Naming.UseCaseStem(model.Config.TenancyTenantTerm);
+
+                if (stem.Length > 0)
+                {
+                    var camel = Naming.Camel(stem);
+                    inputs.Add(stem);
+                    inputs.Add(camel);
+                    inputs.Add(camel + "Id");
+                }
+            }
+
             var unmatched = Placeholders(route).Where(placeholder => !inputs.Contains(placeholder)).Order(StringComparer.Ordinal).ToList();
 
             if (unmatched.Count > 0)
@@ -162,6 +178,16 @@ internal static class HttpContractChecks
                     && Str(input, RecordFields.Name) is { Length: > 0 } name)
                 {
                     names.Add(name);
+                    var camel = Naming.Camel(name);
+                    names.Add(camel);
+
+                    if ((input.TryGetProperty(RecordFields.Identifies, out _)
+                            || string.Equals(Str(input, RecordFields.Type), "id", StringComparison.Ordinal))
+                        && !camel.EndsWith("Id", StringComparison.Ordinal))
+                    {
+                        names.Add(name + "Id");
+                        names.Add(camel + "Id");
+                    }
                 }
             }
         }
@@ -197,6 +223,16 @@ internal static class HttpContractChecks
                     && element.TryGetProperty(RecordFields.Type, out _))
                 {
                     names.Add(name);
+                    var camel = Naming.Camel(name);
+                    names.Add(camel);
+
+                    if ((element.TryGetProperty(RecordFields.Identifies, out _)
+                            || string.Equals(Str(element, RecordFields.Type), "id", StringComparison.Ordinal))
+                        && !camel.EndsWith("Id", StringComparison.Ordinal))
+                    {
+                        names.Add(name + "Id");
+                        names.Add(camel + "Id");
+                    }
                 }
 
                 foreach (var property in element.EnumerateObject())
