@@ -434,10 +434,50 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
     /// <summary>Returns true when the compilation or any referenced assembly declares an AggregateRoot generic base type; otherwise false.</summary>
     /// <param name="compilation">The compilation under analysis.</param>
     /// <returns>True when a real AggregateRoot base exists in the compilation graph.</returns>
-    private static bool HasAggregateRootBase(Compilation compilation) =>
-        compilation.GetSymbolsWithName("AggregateRoot", SymbolFilter.Type)
+    private static bool HasAggregateRootBase(Compilation compilation)
+    {
+        if (compilation.GetSymbolsWithName("AggregateRoot", SymbolFilter.Type)
             .OfType<INamedTypeSymbol>()
-            .Any(symbol => symbol.Arity == 1);
+            .Any(symbol => symbol.Arity == 1))
+        {
+            return true;
+        }
+
+        foreach (var reference in compilation.References)
+        {
+            if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly
+                && ContainsAggregateRootBase(assembly.GlobalNamespace))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the namespace subtree contains a generic AggregateRoot type with one type parameter; otherwise false.</summary>
+    /// <param name="space">The namespace to inspect.</param>
+    /// <returns>True when AggregateRoot&lt;T&gt; is declared under the namespace.</returns>
+    private static bool ContainsAggregateRootBase(INamespaceSymbol space)
+    {
+        foreach (var type in space.GetTypeMembers("AggregateRoot"))
+        {
+            if (type.Arity == 1)
+            {
+                return true;
+            }
+        }
+
+        foreach (var child in space.GetNamespaceMembers())
+        {
+            if (ContainsAggregateRootBase(child))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Returns true when the type can serve as a loaded aggregate root; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
