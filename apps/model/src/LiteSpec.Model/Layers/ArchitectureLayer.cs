@@ -19,8 +19,14 @@ public enum ArchitectureLayer
     Infrastructure,
     /// <summary>HTTP hosting: endpoints, request and response models, transport mappings, host projects.</summary>
     WebApi,
+    /// <summary>MCP adapter surface: tool adapters and their input/output contracts under a module's Mcp folder or MCP host.</summary>
+    Mcp,
+    /// <summary>Rulebook variant sets and rulebook models outside modules.</summary>
+    RulebookSet,
     /// <summary>Background hosting: the Worker host project.</summary>
     Worker,
     /// <summary>Test code, mirroring the module tree.</summary>
     Test,
+    /// <summary>Unclassified file inside a claimed source or test root; triggers fail-loud classification diagnostics.</summary>
+    Unknown,
 }

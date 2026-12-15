@@ -222,6 +222,12 @@ static class FrontendReadBuilder
             });
         }
 
+        var tsconfigFlags = new Dictionary<string, TsConfigFlagsFact>(StringComparer.Ordinal);
+        if (facts.TsConfigFlags is { } flags)
+        {
+            tsconfigFlags[frontend.Name] = flags with { File = Absolute(frontend, flags.File) };
+        }
+
         return new ScreenRead(screens, [])
         {
             BrowserTests =
@@ -230,6 +236,11 @@ static class FrontendReadBuilder
                     frontend.Name, test.Title, Absolute(frontend, test.File), test.Line,
                     test.Proves, test.Flow, test.Gotos, test.Codes, test.Texts, facts.Reader)),
             ],
+            VitestTests = [.. facts.VitestTests.Select(test => test with { File = Absolute(frontend, test.File) })],
+            Invalidations = [.. facts.Invalidations.Select(item => item with { File = Absolute(frontend, item.File) })],
+            RefusalSwitches = [.. facts.RefusalSwitches.Select(item => item with { File = Absolute(frontend, item.File) })],
+            PrefetchCatches = [.. facts.PrefetchCatches.Select(item => item with { File = Absolute(frontend, item.File) })],
+            TsConfigFlags = tsconfigFlags,
             Findings = findings,
             TypeScriptQualified = facts.Reader == Finding.TypeScriptReader && facts.Qualified,
         };

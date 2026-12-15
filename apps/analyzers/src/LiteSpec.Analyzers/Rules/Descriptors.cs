@@ -169,6 +169,18 @@ internal static class Descriptors
     private static readonly Provision RuntimeValues = Provision.Of("packs/dotnet/stack", "generate-runtime-values-from-the-records");
     /// <summary>The provision the related descriptors enforce: declare marked events and exceptions as partial types (litespec/packs/dotnet/stack#declare-marked-events-and-exceptions-as-partial-types).</summary>
     private static readonly Provision PartialTypes = Provision.Of("packs/dotnet/stack", "declare-marked-events-and-exceptions-as-partial-types");
+    /// <summary>The provision the related descriptors enforce: name aggregate parts after their root (litespec/packs/dotnet/domain#name-aggregate-parts-after-their-root).</summary>
+    private static readonly Provision AggregateRootPrefixes = Provision.Of("packs/dotnet/domain", "name-aggregate-parts-after-their-root");
+    /// <summary>The provision the related descriptors enforce: declare shared domain contracts once in the kernel (litespec/packs/dotnet/domain#declare-shared-domain-contracts-once-in-the-kernel).</summary>
+    private static readonly Provision KernelContractOwnership = Provision.Of("packs/dotnet/domain", "declare-shared-domain-contracts-once-in-the-kernel");
+    /// <summary>The provision the related descriptors enforce: separate input validation from invariants (litespec/core/backend-application#separate-input-validation-from-invariants).</summary>
+    private static readonly Provision SeparateInputValidation = Provision.Of("core/backend-application", "separate-input-validation-from-invariants");
+    /// <summary>The provision the related descriptors enforce: version every stored aggregate (litespec/core/backend-persistence#version-every-stored-aggregate).</summary>
+    private static readonly Provision VersionedAggregates = Provision.Of("core/backend-persistence", "version-every-stored-aggregate");
+    /// <summary>The provision the related descriptors enforce: enforce every claimed layer to equal depth (litespec/core/principles#enforce-every-claimed-layer-to-equal-depth).</summary>
+    private static readonly Provision EqualLayerDepth = Provision.Of("core/principles", "enforce-every-claimed-layer-to-equal-depth");
+    /// <summary>The provision the related descriptors enforce: check resolved semantics and fail loudly on unknown shapes (litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes).</summary>
+    private static readonly Provision FailLoudClassification = Provision.Of("core/designing", "check-resolved-semantics-and-fail-loudly-on-unknown-shapes");
     /// <summary>The LS1001 descriptor: Domain references an outer-layer concern.</summary>
     public static readonly DiagnosticDescriptor LS1001 = Create("LS1001", DomainCategory, DomainOuterLayers,
         "Domain references an outer-layer concern",
@@ -201,11 +213,11 @@ internal static class Descriptors
         "Domain throws '{0}'; reject a business violation with a DomainException subclass",
         "A rejected business rule throws a DomainException subclass named {DomainType}{Reason}Exception with a stable code. Argument guards may throw ArgumentException and its subclasses.");
 
-    /// <summary>The LS1006 descriptor: Domain exception is misnamed or open.</summary>
+    /// <summary>The LS1006 descriptor: Domain exception is open or omits DomainException base.</summary>
     public static readonly DiagnosticDescriptor LS1006 = Create("LS1006", DomainCategory, DomainExceptions,
         "Domain exception is misnamed or open",
-        "Domain exception '{0}' must be sealed and end in 'Exception'",
-        "A DomainException subclass is sealed and named {DomainType}{Reason}Exception.");
+        "Domain exception '{0}' must be sealed, inherit DomainException, and end in 'DomainException'",
+        "A DomainException subclass is sealed and named {AggregateRoot}{Refusal}DomainException.");
 
     /// <summary>The LS1007 descriptor: Domain event is not an immutable record.</summary>
     public static readonly DiagnosticDescriptor LS1007 = Create("LS1007", DomainCategory, DomainEvents,
@@ -299,7 +311,7 @@ internal static class Descriptors
         "An aggregate root declares no public static method that returns or throws a Domain exception or delegates to a Domain service. Factories that return the root stay allowed.");
 
     /// <summary>The LS1022 descriptor: Domain aggregate type lacks its aggregate root prefix.</summary>
-    public static readonly DiagnosticDescriptor LS1022 = Create("LS1022", DomainCategory, ResultParts,
+    public static readonly DiagnosticDescriptor LS1022 = Create("LS1022", DomainCategory, AggregateRootPrefixes,
         "Domain aggregate type lacks its aggregate root prefix",
         "Type '{0}' sits under aggregate '{1}' and must start with '{2}'",
         "Every type declared under Domain/{Plural}/ starts with the aggregate root name (or I{AggregateRoot} for its repository interface), so every aggregate-owned type is globally unambiguous.");
@@ -315,6 +327,18 @@ internal static class Descriptors
         "Domain exception lacks DomainException suffix",
         "Domain exception '{0}' must inherit DomainException and end in 'DomainException'",
         "Every exception in Domain/{Plural}/Exceptions/ inherits DomainException and is named {AggregateRoot}{Refusal}DomainException.");
+
+    /// <summary>The LS1025 descriptor: Closed-set record lacks Code property or FromCode factory.</summary>
+    public static readonly DiagnosticDescriptor LS1025 = Create("LS1025", DomainCategory, ClosedSets,
+        "Closed-set record lacks Code or FromCode contract",
+        "Closed-set record '{0}' must expose a string Code property and a static FromCode or TryFromCode factory",
+        "Every abstract closed-set record in Domain exposes a string Code property and a static FromCode or TryFromCode factory returning the closed-set type.");
+
+    /// <summary>The LS1026 descriptor: Shared Kernel contract redeclared outside the Kernel assembly.</summary>
+    public static readonly DiagnosticDescriptor LS1026 = Create("LS1026", DomainCategory, KernelContractOwnership,
+        "Shared Domain contract declared outside Kernel",
+        "Type '{0}' redeclares a shared Kernel contract outside the Kernel assembly",
+        "AggregateRoot<T>, Entity<T>, IDomainEvent, DomainException, and Money are declared once in the Kernel assembly and referenced by modules.");
 
     /// <summary>The LS2001 descriptor: Implementation type is not internal sealed.</summary>
     public static readonly DiagnosticDescriptor LS2001 = Create("LS2001", LayersCategory, InternalImplementations,
@@ -350,7 +374,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS2007 = Create("LS2007", LayersCategory, RoleSuffixes,
         "Reaction or job name hides its kind",
         "'{0}' is a {1} and must be named '{2}'",
-        "A reaction is named {Action}On{Fact}Handler, and a job *Job, *Worker, or *Recurring*, so the model builder discovers each reaction or job by name.");
+        "A reaction is named {Action}On{Fact}EventHandler and a job is named {Job}Job, so the model builder discovers each reaction or job by name.");
 
     /// <summary>The LS2009 descriptor: Result part not named after its result.</summary>
     public static readonly DiagnosticDescriptor LS2009 = Create("LS2009", LayersCategory, ResultParts,
@@ -677,6 +701,42 @@ internal static class Descriptors
         "Query handler '{0}' queries '{1}' without filtering by tenant or calling ForTenant",
         "Every tenant-scoped query handler filters persistence queries to the verified tenant context.");
 
+    /// <summary>The LS2064 descriptor: Input validator holds outer-layer dependencies or declares no rules.</summary>
+    public static readonly DiagnosticDescriptor LS2064 = Create("LS2064", LayersCategory, SeparateInputValidation,
+        "Input validator is impure or empty",
+        "Validator '{0}' {1}",
+        "An Application input validator checks message shape in memory with zero repository, session, mediator, rulebook, or port dependencies and declares at least one validation rule.");
+
+    /// <summary>The LS2065 descriptor: Command handler invokes multiple mutating acts or duplicates state guards.</summary>
+    public static readonly DiagnosticDescriptor LS2065 = Create("LS2065", LayersCategory, CommandHandlerStages,
+        "Command handler violates single aggregate act discipline",
+        "Command handler '{0}' {1}",
+        "A command handler invokes at most one state-mutating domain act on its loaded aggregate root and keeps aggregate state-guard branching inside the aggregate.");
+
+    /// <summary>The LS2066 descriptor: Aggregate persistence configuration omits optimistic concurrency.</summary>
+    public static readonly DiagnosticDescriptor LS2066 = Create("LS2066", LayersCategory, VersionedAggregates,
+        "Aggregate persistence configuration omits optimistic concurrency",
+        "Persistence configuration '{0}' for aggregate '{1}' must configure optimistic concurrency",
+        "Every stored aggregate configuration enables optimistic concurrency through Marten UseOptimisticConcurrency(true) or EF Core IsConcurrencyToken()/IsRowVersion().");
+
+    /// <summary>The LS2067 descriptor: SaveChanges called outside the single Platform commit post-handler.</summary>
+    public static readonly DiagnosticDescriptor LS2067 = Create("LS2067", LayersCategory, SingleCommit,
+        "Commit called outside the single Platform commit post-handler",
+        "'{0}' calls '{1}' outside the single Platform commit post-handler",
+        "Only the single designated Platform commit post-handler commits the scoped persistence session once per command pipeline.");
+
+    /// <summary>The LS2068 descriptor: Production code creates raw HttpClient or omits HTTP client resilience.</summary>
+    public static readonly DiagnosticDescriptor LS2068 = Create("LS2068", LayersCategory, EqualLayerDepth,
+        "HTTP client lacks explicit timeout and resilience policy",
+        "'{0}' {1}",
+        "Production code never constructs raw HttpClient instances directly; every AddHttpClient registration configures an explicit Timeout and resilience policy.");
+
+    /// <summary>The LS2069 descriptor: Seed type compiles outside DEBUG.</summary>
+    public static readonly DiagnosticDescriptor LS2069 = Create("LS2069", LayersCategory, EqualLayerDepth,
+        "Development seed type compiled without DEBUG",
+        "Seed type '{0}' must compile only inside #if DEBUG",
+        "Every type carrying a seeds mark compiles only in DEBUG builds so development seed code cannot ship in release binaries.");
+
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AsyncNames,
         "Asynchronous method name lacks Async",
@@ -833,6 +893,12 @@ internal static class Descriptors
         "Development shortcut compiled into a build without DEBUG",
         "'{0}' is a development shortcut {1}",
         "A type tagged as a development shortcut compiles only into builds that define DEBUG, and its development-shortcut tag states the reason it exists.");
+
+    /// <summary>The LS5015 descriptor: Source file inside a claimed root could not be classified to an architecture layer.</summary>
+    public static readonly DiagnosticDescriptor LS5015 = Create("LS5015", TraceabilityCategory, FailLoudClassification,
+        "Source file could not be classified to an architecture layer",
+        "File '{0}' in assembly '{1}' resolved to no architecture layer; place it under a declared layer folder, name the assembly by convention, or declare LiteSpecLayer",
+        "Every non-generated C# file inside a claimed codebase root must resolve to a concrete architecture layer so analyzers never silently skip it.");
 
     /// <summary>Creates a diagnostic descriptor.</summary>
     /// <param name="id">The diagnostic identifier, such as LS1001.</param>

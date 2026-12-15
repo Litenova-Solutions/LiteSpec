@@ -17,7 +17,7 @@ LS1007 | LiteSpec.Domain | Error | Descriptors
 LS1008 | LiteSpec.Domain | Error | Descriptors
 LS1009 | LiteSpec.Domain | Error | Descriptors
 LS1010 | LiteSpec.Domain | Error | Descriptors
-LS1011 | LiteSpec.Domain | Error | Descriptors
+LS1011 | LiteSpec.Domain | Warning | Descriptors
 LS1012 | LiteSpec.Domain | Error | Descriptors
 LS1013 | LiteSpec.Domain | Error | Descriptors
 LS2001 | LiteSpec.Layers | Error | Descriptors
@@ -70,6 +70,8 @@ LS1021 | LiteSpec.Domain | Error | Descriptors
 LS1022 | LiteSpec.Domain | Error | Descriptors
 LS1023 | LiteSpec.Domain | Error | Descriptors
 LS1024 | LiteSpec.Domain | Error | Descriptors
+LS1025 | LiteSpec.Domain | Error | Descriptors
+LS1026 | LiteSpec.Domain | Error | Descriptors
 LS2021 | LiteSpec.Layers | Error | Descriptors
 LS2022 | LiteSpec.Layers | Error | Descriptors
 LS2023 | LiteSpec.Layers | Error | Descriptors
@@ -113,6 +115,12 @@ LS2060 | LiteSpec.Layers | Error | Descriptors
 LS2061 | LiteSpec.Layers | Error | Descriptors
 LS2062 | LiteSpec.Layers | Error | Descriptors
 LS2063 | LiteSpec.Layers | Error | Descriptors
+LS2064 | LiteSpec.Layers | Error | Descriptors
+LS2065 | LiteSpec.Layers | Error | Descriptors
+LS2066 | LiteSpec.Layers | Error | Descriptors
+LS2067 | LiteSpec.Layers | Error | Descriptors
+LS2068 | LiteSpec.Layers | Error | Descriptors
+LS2069 | LiteSpec.Layers | Error | Descriptors
 LS3002 | LiteSpec.Style | Error | Descriptors
 LS3003 | LiteSpec.Style | Error | Descriptors
 LS3005 | LiteSpec.Style | Info | Descriptors
@@ -130,6 +138,7 @@ LS4009 | LiteSpec.Tests | Error | Descriptors
 LS4010 | LiteSpec.Tests | Error | Descriptors
 LS5013 | LiteSpec.Traceability | Error | GeneratorDiagnostics
 LS5014 | LiteSpec.Traceability | Error | Descriptors
+LS5015 | LiteSpec.Traceability | Error | Descriptors
 
 ### Removed Rules
 

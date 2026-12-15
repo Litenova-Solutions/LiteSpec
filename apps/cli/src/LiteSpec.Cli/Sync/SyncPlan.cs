@@ -79,9 +79,10 @@ static partial class SyncPlan
             "refusal-codes" or "permissions" or "event-decisions" or "closed-sets" or "module-wiring" or "cast"
             or "typed-ids" or "aggregate-states" or "domain-events" or "domain-exceptions" or "marten-repositories"
             or "efcore-repositories" or "pipeline-definitions" or "use-case-messages" or "webapi-transport"
-            or "svelte-use-case-hooks" or "calculation-examples" or "aggregate-transitions" or "scenario-harness"))
+            or "svelte-use-case-hooks" or "calculation-examples" or "aggregate-transitions" or "scenario-harness"
+            or "efcore-configurations" or "marten-configurations" or "read-models" or "contract-events" or "rule-tables"))
         {
-            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport, svelte-use-case-hooks, calculation-examples, aggregate-transitions or scenario-harness.";
+            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport, svelte-use-case-hooks, calculation-examples, aggregate-transitions, scenario-harness, efcore-configurations, marten-configurations, read-models, contract-events or rule-tables.";
             return false;
         }
 
@@ -241,6 +242,36 @@ static partial class SyncPlan
                 CollectScenarioHarness(model, target, files);
                 return files;
             }
+            case "efcore-configurations":
+            {
+                var files = new List<SyncedFile>();
+                CollectEfCoreConfigurations(model, target, files);
+                return files;
+            }
+            case "marten-configurations":
+            {
+                var files = new List<SyncedFile>();
+                CollectMartenConfigurations(model, target, files);
+                return files;
+            }
+            case "read-models":
+            {
+                var files = new List<SyncedFile>();
+                CollectReadModels(model, target, files);
+                return files;
+            }
+            case "contract-events":
+            {
+                var files = new List<SyncedFile>();
+                CollectContractEvents(model, target, files);
+                return files;
+            }
+            case "rule-tables":
+            {
+                var files = new List<SyncedFile>();
+                CollectRuleTables(model, target, files);
+                return files;
+            }
             default:
                 return RenderClosedSets(model, target);
         }
@@ -330,6 +361,36 @@ static partial class SyncPlan
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectAggregateTransitions(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated EF Core entity configuration files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectEfCoreConfigurations(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated Marten document configuration files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectMartenConfigurations(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated read-model record files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectReadModels(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated module and integration contract event files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectContractEvents(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated rule-table data files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectRuleTables(ProjectModel model, SyncTarget target, List<SyncedFile> files);
 
     /// <summary>Renders the TypeScript files of every frontend that names a client.</summary>
     /// <param name="model">The built project model the files render from.</param>

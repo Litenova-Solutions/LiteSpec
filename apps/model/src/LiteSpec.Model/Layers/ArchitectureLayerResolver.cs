@@ -73,7 +73,7 @@ public static class ArchitectureLayerResolver
 
         for (var index = 0; index + 2 < segments.Length; index++)
         {
-            if (segments[index] is "Application" or "WebApi" or "Infrastructure")
+            if (segments[index] is "Application" or "WebApi" or "Infrastructure" or "Mcp")
             {
                 return segments[segments.Length - 2];
             }
@@ -95,9 +95,13 @@ public static class ArchitectureLayerResolver
             case "READMODELS": return ArchitectureLayer.ReadModels;
             case "INFRASTRUCTURE": return ArchitectureLayer.Infrastructure;
             case "WEBAPI": return ArchitectureLayer.WebApi;
+            case "MCP": return ArchitectureLayer.Mcp;
+            case "RULEBOOKSET": return ArchitectureLayer.RulebookSet;
+            case "RULEBOOKS": return ArchitectureLayer.RulebookSet;
             case "WORKER": return ArchitectureLayer.Worker;
             case "TEST": return ArchitectureLayer.Test;
             case "TESTS": return ArchitectureLayer.Test;
+            case "UNKNOWN": return ArchitectureLayer.Unknown;
             default: return ArchitectureLayer.None;
         }
     }
@@ -117,6 +121,7 @@ public static class ArchitectureLayerResolver
         if (EndsWithSegment(assemblyName, "Platform")) return ArchitectureLayer.Infrastructure;
         if (EndsWithSegment(assemblyName, "WebApi")) return ArchitectureLayer.WebApi;
         if (EndsWithSegment(assemblyName, "Api")) return ArchitectureLayer.WebApi;
+        if (EndsWithSegment(assemblyName, "Mcp")) return ArchitectureLayer.Mcp;
         if (EndsWithSegment(assemblyName, "Worker")) return ArchitectureLayer.Worker;
         return ArchitectureLayer.None;
     }
@@ -160,8 +165,12 @@ public static class ArchitectureLayerResolver
                     }
 
                     return ArchitectureLayer.ReadModels;
+                case "ReadModelMappings":
+                    return ArchitectureLayer.Infrastructure;
                 case "Infrastructure": return ArchitectureLayer.Infrastructure;
                 case "WebApi": return ArchitectureLayer.WebApi;
+                case "Mcp": return ArchitectureLayer.Mcp;
+                case "Rulebooks": return ArchitectureLayer.RulebookSet;
                 case "Contracts": return ArchitectureLayer.Application;
             }
             ContinueLoop:;

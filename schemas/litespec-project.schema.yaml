@@ -151,6 +151,15 @@ properties:
       - svelte
     additionalProperties:
       type: object
+  feReader:
+    description: Optional frontend reader execution settings.
+    type: object
+    additionalProperties: false
+    properties:
+      typeCheck:
+        description: Enables cached ts.createProgram semantic resolution when tsconfig.json is present.
+        type: boolean
+        default: true
   sync:
     description: 'The files `litespec sync` writes from the records: one target per kind and stack, each naming the folder the files go in. A file the records render that is missing or differs is a `sync-drift` finding.'
     type: array
@@ -186,6 +195,11 @@ properties:
           - calculation-examples
           - aggregate-transitions
           - scenario-harness
+          - efcore-configurations
+          - marten-configurations
+          - read-models
+          - contract-events
+          - rule-tables
         stack:
           description: 'The stack the target writes for: dotnet writes C#, svelte writes TypeScript. Cast targets support dotnet and svelte; svelte-use-case-hooks supports svelte; event decisions, closed sets, and .NET code generators need a .NET stack.'
           type: string

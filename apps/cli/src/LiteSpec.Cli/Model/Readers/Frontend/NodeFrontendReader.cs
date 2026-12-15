@@ -439,7 +439,33 @@ static class NodeFrontendReader
                     : null,
                 Strings(element, "gotos"), Strings(element, "codes"), Strings(element, "texts"))),
             Diagnostics: ArrayOf(entry, "diagnostics", element => new FrontendDiagnostic(
-                Text(element, "file"), Line(element), Text(element, "message"))));
+                Text(element, "file"), Line(element), Text(element, "message"))))
+        {
+            VitestTests = ArrayOf(entry, "vitestTests", element => new VitestTestFact(
+                Text(element, "file"), Line(element), Text(element, "title"), Strings(element, "proves"),
+                element.TryGetProperty("expectations", out var count) && count.TryGetInt32(out var n) ? n : 0)),
+            Invalidations = ArrayOf(entry, "invalidations", element => new InvalidationFact(
+                Text(element, "file"), Line(element), Text(element, "command"), Strings(element, "invalidates"))),
+            RefusalSwitches = ArrayOf(entry, "refusalSwitches", element => new RefusalSwitchFact(
+                Text(element, "file"), Line(element), Text(element, "useCase"), Strings(element, "handledCodes"), Flag(element, "usesSharedPresenter"))),
+            PrefetchCatches = ArrayOf(entry, "prefetchCatches", element => new PrefetchFact(
+                Text(element, "file"), Line(element), Text(element, "query"), Flag(element, "hasCatch"))),
+            TsConfigFlags = ParseTsConfigFlags(entry),
+        };
+
+    /// <summary>Reads optional tsconfig strict flags from a frontend response entry.</summary>
+    /// <param name="entry">The frontend JSON element.</param>
+    /// <returns>The parsed flags, or null when absent.</returns>
+    private static TsConfigFlagsFact? ParseTsConfigFlags(JsonElement entry) =>
+        entry.TryGetProperty("tsconfigFlags", out var flags) && flags.ValueKind == JsonValueKind.Object
+            ? new TsConfigFlagsFact(
+                Text(flags, "file"),
+                Flag(flags, "strict"),
+                Flag(flags, "noUncheckedIndexedAccess"),
+                Flag(flags, "noImplicitOverride"),
+                Flag(flags, "noFallthroughCasesInSwitch"),
+                Flag(flags, "verbatimModuleSyntax"))
+            : null;
 
     /// <summary>
     ///     The entries of an array field of a JSON object, converted one by one, or an empty list when the
@@ -810,7 +836,14 @@ static class NodeFrontendReader
                     [.. test.Gotos], [.. test.Codes], [.. test.Texts])),
             ],
             Diagnostics: [.. facts.Diagnostics.Select(diagnostic => new FrontendDiagnostic(
-                rewrite(diagnostic.File), diagnostic.Line, diagnostic.Message))]);
+                rewrite(diagnostic.File), diagnostic.Line, diagnostic.Message))])
+        {
+            VitestTests = [.. facts.VitestTests.Select(test => test with { File = rewrite(test.File) })],
+            Invalidations = [.. facts.Invalidations.Select(item => item with { File = rewrite(item.File) })],
+            RefusalSwitches = [.. facts.RefusalSwitches.Select(item => item with { File = rewrite(item.File) })],
+            PrefetchCatches = [.. facts.PrefetchCatches.Select(item => item with { File = rewrite(item.File) })],
+            TsConfigFlags = facts.TsConfigFlags is { } flags ? flags with { File = rewrite(flags.File) } : null,
+        };
 
     /// <summary>Whether a response entry sets the named flag: true only when the field is present and true.</summary>
     /// <param name="owner">The JSON object that holds the field.</param>
