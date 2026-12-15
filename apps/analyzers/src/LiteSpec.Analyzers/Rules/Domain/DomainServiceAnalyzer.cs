@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
@@ -7,7 +8,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1023: every Domain service class in Domain/Services/ ends in DomainService, and no type outside Domain/Services/ ends in DomainService.</summary>
+/// <summary>LS1023: every Domain service class in Domain/Services/ ends in DomainService, is sealed, holds no mutable instance state, and injects no outer-layer dependency; no type outside Domain/Services/ ends in DomainService.</summary>
 /// <follows>litespec/workspace/naming#use-architectural-suffixes</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainServiceAnalyzer : LayerAnalyzer
@@ -69,7 +70,7 @@ public sealed class DomainServiceAnalyzer : LayerAnalyzer
         var unified = file.Replace('\\', '/');
         if (unified.IndexOf(ServicesFolder, StringComparison.Ordinal) >= 0)
         {
-            AnalyzeServiceFile(context, type, unified);
+            AnalyzeServiceFile(context, type, unified, scope);
         }
         else if (type.Name.EndsWith(ServiceSuffix, StringComparison.Ordinal))
         {
@@ -82,7 +83,8 @@ public sealed class DomainServiceAnalyzer : LayerAnalyzer
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="type">The type under inspection.</param>
     /// <param name="file">The declaring file path with forward slashes.</param>
-    private static void AnalyzeServiceFile(SymbolAnalysisContext context, INamedTypeSymbol type, string file)
+    /// <param name="scope">Whether the rule applies to each file.</param>
+    private static void AnalyzeServiceFile(SymbolAnalysisContext context, INamedTypeSymbol type, string file, FileScope scope)
     {
         if (type.TypeKind != TypeKind.Class)
         {
@@ -98,10 +100,121 @@ public sealed class DomainServiceAnalyzer : LayerAnalyzer
             return;
         }
 
+        var fragments = new List<string>();
+
         if (!type.Name.EndsWith(ServiceSuffix, StringComparison.Ordinal))
         {
-            context.ReportDiagnostic(Diagnostic.Create(
-                Descriptors.LS1023, type.Locations[0], type.Name, "is a Domain service class and must end in 'DomainService'"));
+            fragments.Add("is a Domain service class and must end in 'DomainService'");
         }
+
+        if (!type.IsSealed)
+        {
+            fragments.Add("must be sealed");
+        }
+
+        foreach (var member in type.GetMembers())
+        {
+            if (member is IFieldSymbol field
+                && !field.IsStatic
+                && !field.IsConst
+                && !field.IsReadOnly
+                && field.AssociatedSymbol is null)
+            {
+                fragments.Add($"holds mutable field '{field.Name}'");
+            }
+            else if (member is IPropertySymbol property
+                && !property.IsStatic
+                && !property.IsIndexer
+                && property.SetMethod is not null
+                && !property.SetMethod.IsInitOnly)
+            {
+                fragments.Add($"exposes mutable property '{property.Name}'");
+            }
+        }
+
+        var injected = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var member in type.GetMembers())
+        {
+            if (member is not IMethodSymbol constructor
+                || constructor.MethodKind != MethodKind.Constructor
+                || constructor.IsStatic)
+            {
+                continue;
+            }
+
+            foreach (var parameter in constructor.Parameters)
+            {
+                if (OuterLayerDependencyName(parameter.Type, scope) is { } dependency
+                    && injected.Add(dependency))
+                {
+                    fragments.Add($"injects outer-layer dependency '{dependency}'");
+                }
+            }
+        }
+
+        if (fragments.Count > 0)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                Descriptors.LS1023, type.Locations[0], type.Name, string.Join("; ", fragments)));
+        }
+    }
+
+    /// <summary>Returns the name of the outer-layer dependency a constructor parameter type carries, or null when the type is allowed.</summary>
+    /// <param name="type">The parameter type under inspection.</param>
+    /// <param name="scope">Whether the rule applies to each file, and the layer reader for each declared type.</param>
+    /// <returns>The simple name of the type that no Domain service may inject, or null when every part of the type is allowed.</returns>
+    private static string? OuterLayerDependencyName(ITypeSymbol type, FileScope scope)
+    {
+        switch (type)
+        {
+            case IArrayTypeSymbol array:
+                return OuterLayerDependencyName(array.ElementType, scope);
+            case INamedTypeSymbol named:
+                foreach (var argument in named.TypeArguments)
+                {
+                    if (OuterLayerDependencyName(argument, scope) is { } dependency)
+                    {
+                        return dependency;
+                    }
+                }
+
+                return IsAllowedDependency(named, scope) ? null : named.Name;
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>Returns true when a Domain service may depend on the type; otherwise false.</summary>
+    /// <param name="type">The dependency type under inspection.</param>
+    /// <param name="scope">The layer reader for each type declared in source.</param>
+    /// <returns>True when the type is declared in Domain, in the Kernel, or in the base class library; otherwise false.</returns>
+    private static bool IsAllowedDependency(INamedTypeSymbol type, FileScope scope)
+    {
+        if (type.DeclaringSyntaxReferences.Length > 0)
+        {
+            var layer = scope.LayerOf(type);
+            return layer == ArchitectureLayer.Domain
+                || layer == ArchitectureLayer.None
+                || layer == ArchitectureLayer.Unknown;
+        }
+
+        var space = type.ContainingNamespace?.ToDisplayString() ?? string.Empty;
+
+        if (space.StartsWith("System", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var segment in space.Split('.'))
+        {
+            if (segment.Equals("Domain", StringComparison.Ordinal)
+                || segment.Equals("Kernel", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

@@ -29,9 +29,10 @@ public sealed class ClosedFolderSyncIntegrationTests
 
         Assert.NotEmpty(scaffold);
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
-        Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandDefinitions.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("BorrowCopyRequest.generated.cs", StringComparison.Ordinal));
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("BorrowCopyEndpointContract.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("BorrowCopyEndpoint.generated.cs", StringComparison.Ordinal));
         Assert.Empty(Run(model));
     }
 
@@ -51,9 +52,10 @@ public sealed class ClosedFolderSyncIntegrationTests
 
         Assert.NotEmpty(scaffold);
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("SearchCatalogQuery.generated.cs", StringComparison.Ordinal));
-        Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("SearchCatalogQueryDefinitions.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("SearchCatalogQueryAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("SearchCatalogRequest.generated.cs", StringComparison.Ordinal));
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("SearchCatalogEndpointContract.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("SearchCatalogEndpoint.generated.cs", StringComparison.Ordinal));
         Assert.Empty(Run(model));
     }
 
@@ -72,7 +74,7 @@ public sealed class ClosedFolderSyncIntegrationTests
         var (scaffold, sync) = RenderAndWrite(temp.Path, model, "use-case/lending.borrow-copy");
         var definitions = Assert.Single(
             sync.Files,
-            file => file.AbsolutePath.EndsWith("BorrowCopyCommandDefinitions.generated.cs", StringComparison.Ordinal));
+            file => file.AbsolutePath.EndsWith("BorrowCopyCommandAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
         var handler = Assert.Single(scaffold, file => file.RelativePath.EndsWith("Handler.cs", StringComparison.Ordinal));
         var file = Path.Combine(temp.Path, Path.GetDirectoryName(handler.RelativePath)!, Path.GetFileName(definitions.AbsolutePath));
         WriteFile(file, definitions.Content);
@@ -96,7 +98,7 @@ public sealed class ClosedFolderSyncIntegrationTests
         var (_, sync) = RenderAndWrite(temp.Path, model, "use-case/lending.borrow-copy");
         var definitions = Assert.Single(
             sync.Files,
-            file => file.AbsolutePath.EndsWith("BorrowCopyCommandDefinitions.generated.cs", StringComparison.Ordinal));
+            file => file.AbsolutePath.EndsWith("BorrowCopyCommandAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
         var hold = Path.Combine(Path.GetDirectoryName(definitions.AbsolutePath)!, "BorrowCopyCommandHoldDefinition.cs");
         WriteFile(hold, "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions;\n\npublic sealed class BorrowCopyCommandHoldDefinition\n{\n}\n");
 
@@ -118,7 +120,7 @@ public sealed class ClosedFolderSyncIntegrationTests
         var (_, sync) = RenderAndWrite(temp.Path, model, "use-case/lending.borrow-copy");
         var definitions = Assert.Single(
             sync.Files,
-            file => file.AbsolutePath.EndsWith("BorrowCopyCommandDefinitions.generated.cs", StringComparison.Ordinal));
+            file => file.AbsolutePath.EndsWith("BorrowCopyCommandAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
         var folder = Path.GetDirectoryName(definitions.AbsolutePath)!;
         var emptyConcern = Path.Combine(folder, "BorrowCopyCommandDefinition.cs");
         var helper = Path.Combine(folder, "BorrowCopyHelper.cs");

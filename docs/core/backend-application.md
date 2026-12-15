@@ -15,7 +15,8 @@ Spending/
     UseCases/
       Expenses/
         ApproveExpense/      command, result, validator, handler, mapping, definitions
-      ReadExpenseDirectory/  a module-level query with no aggregate folder
+      Module/
+        ReadExpenseDirectory/  a module-level query under the Module segment
     Reactions/
       OnExpenseSubmitted/  handlers answering the submitted fact
     Jobs/
@@ -29,7 +30,7 @@ Spending/
 
 ### How Use Cases Fill Their Folders
 
-Each command or query lives in one folder inside the plural aggregate folder of its aggregate in `Application/UseCases/`, with its message, result, validator, handler, optional parser, mapping, and pipeline-read definitions together. A module-level read drops the aggregate segment and sits directly in `Application/UseCases/`. The matching WebApi folder holds the endpoint with its request and response in `Requests/` and `Responses/` when the use case answers over HTTP, and a use case with no WebApi folder answers through events or jobs instead.
+Each command or query lives in one folder inside the plural aggregate folder of its aggregate in `Application/UseCases/`, with its message, result, validator, handler, optional parser, mapping, and pipeline-read definitions together. A module-level use case takes the `Module` segment and sits in `Application/UseCases/Module/{UseCase}/`, with its matching `WebApi/Module/{UseCase}/`, `Mcp/Module/{UseCase}/`, and `Contracts/Module/{UseCase}/` folders. The matching WebApi folder holds the endpoint with its request and response in `Requests/` and `Responses/` when the use case answers over HTTP, and a use case with no WebApi folder answers through events or jobs instead.
 
 Complex message or parsed-input sub-types live in a mandatory `Inputs/` subfolder with one top-level type per file, and complex result sub-types live in a mandatory `Outputs/` subfolder with one top-level type per file. The pipeline definition classes live in an optional `Definitions/` subfolder, with the hold definition beside commands that guard shared state. The matching `Contracts/` use-case folders hold mandatory `Inputs/` and `Outputs/` subfolders, and the matching `WebApi/` use-case folders hold mandatory `Requests/` and `Responses/` subfolders, with the same one-file-per-type shape.
 
@@ -60,7 +61,9 @@ A handler loads needed records through a load that throws the aggregate not-foun
 
 ### How Refusals and Results Read to Callers
 
-Each expected refusal carries its result code with a caller-safe message and no transport status, so the same refusal maps at any transport. Generic refusals derive from the record: a permission grant derives the forbidden result and input rules derive the invalid-input result. Refusals stay result codes on the record, with no published refusal type; a conflict refusal ends a lost race, and the caller then rereads the resource and retries with current state. Transient failures belong to the integrations extension.
+Each expected refusal carries its result code with a caller-safe message and no transport status, so the same refusal maps at any transport.
+
+Generic refusals derive from the record: a permission grant derives the forbidden result and input rules derive the invalid-input result. A written refusal states its HTTP status or its canonical category, and the transport answers the stated status when the record states one and otherwise the status its category decides: `invalid-input` 400, `forbidden` 403 (or the declared 404 disclosure policy), `not-found` 404, `precondition` 422, `conflict` 409, `gone` 410, `rate-limited` 429, and `unavailable` 503. Refusals stay result codes on the record, with no published refusal type; a conflict refusal ends a lost race, and the caller then rereads the resource and retries with current state. Transient failures belong to the integrations extension.
 
 Each query result carries one member per include group from its record output, with declared fields, freshness, and visibility. Freshness is immediate, snapshot, or eventual with a within bound, and an asynchronous query carries a lag scenario. A group with visibleWhen shows its members when its condition holds, a group wider than its reads names the approved requirement in widenedBy, and a group with a re-decided figure names the deciding command in decidedBy.
 
@@ -92,7 +95,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Applies to:** artifact: any
 
-**Statement:** Each command or query MUST own one folder named for its use case inside the plural aggregate folder of its aggregate in the `Application/UseCases/` folder of its module, or directly in `Application/UseCases/` when its record is a module-level read, holding its message, result, validator, handler, optional parser, mapping, and definition of pipeline-read values, with complex message sub-types in a mandatory `Inputs/` subfolder, complex result sub-types in a mandatory `Outputs/` subfolder, and pipeline definition classes in an optional `Definitions/` subfolder, one top-level type per file.
+**Statement:** Each command or query MUST own one folder named for its use case inside the plural aggregate folder of its aggregate in the `Application/UseCases/` folder of its module, or under the `Module/` segment in `Application/UseCases/Module/{UseCase}/` when its record is module-level, holding its message, result, validator, handler, optional parser, mapping, and definition of pipeline-read values, with complex message sub-types in a mandatory `Inputs/` subfolder, complex result sub-types in a mandatory `Outputs/` subfolder, and pipeline definition classes in an optional `Definitions/` subfolder, one top-level type per file.
 
 **Rationale:** Scattered behavior turns one change into edits across many folders, and review misses one of them. One folder per use case keeps the message, the checks, the handling, and the mapping together, so a reviewer judges the whole behavior from that folder.
 
@@ -130,7 +133,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** The Claimwick submit-expense validator rejects an empty expense identifier or an empty employee identifier and accepts every well-formed pair. Domain decides the receipt rule and rejects a receipt-less expense above the threshold with `result/submit-expense.receipt-missing`, carrying the stable code `spending.receipt-missing`.
 
-**Reviewed for:** Does every validator check structural input only, leaving aggregate state to Domain? Look at each validator body.
+**Checked by:** `dotnet build` reports `LS2064` for a validator holding a repository, write session, mediator, rulebook, or port, and for a validator that declares no validation rules.
 
 ### Parse Raw Input with a Pure Message Parser
 
@@ -198,7 +201,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 ![An HTTP request reaches the endpoint, which maps it to a command and dispatches it through the command mediator. Validation checks structural input, then the authorization guard checks the permission and the target. The handler loads or creates one aggregate through its repository, calls one domain method, and stages it. The repository stages the aggregate, and exactly one commit post-handler commits the session once.](../assets/diagrams/backend-command-pipeline.svg)
 
-**Checked by:** `dotnet build` reports `LS2021` for a command or event mediator a handler, validator, step or domain type holds, `LS2022` for an event published outside the platform, and `LS2062` for a handler calling `SaveChanges` or `SaveChangesAsync` on a document session, a database context, or a unit of work.
+**Checked by:** `dotnet build` reports `LS2021` for a command or event mediator a handler, validator, step or domain type holds, `LS2022` for an event published outside the platform, `LS2062` for a handler calling `SaveChanges` or `SaveChangesAsync` on a document session, a database context, or a unit of work, `LS2065` for a handler calling more than one act on one loaded root or branching on the root state, and `LS2067` for a commit called outside the single Platform post-handler.
 
 ### Write Only Aggregates the Record Names
 
@@ -536,7 +539,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** The Claimwick list-expenses query validates its page size through its query validator.
 
-**Reviewed for:** Does every query with paging, filters, or ranges declare a query validator? Look at each such query beside the pipeline validators.
+**Checked by:** `dotnet build` reports `LS2064` for a query carrying paging or filter inputs with no matching query validator in its namespace.
 
 ### Build Collaborators Through the Container
 
@@ -580,7 +583,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Applies to:** artifact: any
 
-**Default:** Place each use case in one folder per serving layer inside its plural aggregate folder (dropping the aggregate segment for module-level reads): `Application/UseCases/{Aggregates}/{UseCase}/` holds the message, result, handler, validator, optional parser, mapping, and definitions, with mandatory `Inputs/` and `Outputs/` subfolders and an optional `Definitions/` subfolder (one top-level type per file, no nested DTO records); `Contracts/{Aggregates}/{UseCase}/` and `Contracts/{ModuleQuery}/` follow the same shape with mandatory `Inputs/` and `Outputs/`; `WebApi/{Aggregates}/{UseCase}/` holds the endpoint with mandatory `Requests/` and `Responses/`; each port lives in `Ports/{Port}/` with its adapter in `Infrastructure/{Port}/`, each reaction lives in `Application/Reactions/On{Fact}/`, each job lives in `Application/Jobs/{Job}/`, and each read model lives in `ReadModels/{Plural}/`.
+**Default:** Place each use case in one folder per serving layer inside its plural aggregate folder, and each module-level use case under the `Module/` segment of that layer: `Application/UseCases/{Aggregates}/{UseCase}/` and `Application/UseCases/Module/{UseCase}/` hold the message, result, handler, validator, optional parser, mapping, and definitions, with mandatory `Inputs/` and `Outputs/` subfolders and an optional `Definitions/` subfolder (one top-level type per file, no nested DTO records); `Contracts/{Aggregates}/{UseCase}/` and `Contracts/Module/{UseCase}/` follow the same shape with mandatory `Inputs/` and `Outputs/`; `WebApi/{Aggregates}/{UseCase}/` and `WebApi/Module/{UseCase}/` hold the endpoint with mandatory `Requests/` and `Responses/`; each port lives in `Ports/{Port}/` with its adapter in `Infrastructure/{Port}/`, each reaction lives in `Application/Reactions/On{Fact}/`, each job lives in `Application/Jobs/{Job}/`, and each read model lives in `ReadModels/{Plural}/`.
 
 **Replacement:** A project names its own Application folder layout in its documentation.
 

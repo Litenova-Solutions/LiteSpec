@@ -22,7 +22,9 @@ Pure logic sits beside its module in Vitest. Navigation and integration run agai
 
 ### How Suites Stay Honest
 
-Suites that touch HTTP answer through `msw` handlers generated from the published OpenAPI document, in the browser worker and the Node server alike. The workspace keeps one mock-generation command and regenerates the handlers from the contract. The module mirror check runs as a Vitest structure test over the backend module tree. The assertion lint comes from `@vitest/eslint-plugin`: a consumer enables its `vitest/expect-expect` rule on test files beside the recommended `@litespec/eslint-plugin` spread, since the LiteSpec plugin itself defines no expectation rule.
+Suites that touch HTTP answer through `msw` handlers generated from the published OpenAPI document, in the browser worker and the Node server alike. The workspace keeps one mock-generation command and regenerates the handlers from the contract. The module mirror check runs as a Vitest structure test over the backend module tree.
+
+The assertion lint comes from `@vitest/eslint-plugin`: a consumer enables its `vitest/expect-expect` rule on test files beside the recommended `@litespec/eslint-plugin` spread, since the LiteSpec plugin itself defines no expectation rule. The recommended spread also enables nine coding rules at error severity for route, screen, and module code: `@litespec/no-raw-fetch`, `@litespec/no-manual-query-keys`, `@litespec/no-legacy-svelte-stores`, `@litespec/no-state-sync-effect`, `@litespec/module-entry-imports`, `@litespec/use-shared-form-creator`, `@litespec/exhaustive-refusal-handling`, `@litespec/route-permission-gate`, and `@litespec/thin-route-script`. A Claimwick expense list test therefore fails lint on a hand-written query key or a raw `fetch` call before it reaches the browser suite.
 
 ```text
 pnpm --filter @claimwick/web exec playwright test --project=routes --grep "expenses list keeps the route contract"

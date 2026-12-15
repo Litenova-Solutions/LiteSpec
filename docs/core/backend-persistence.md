@@ -98,7 +98,7 @@ post-handler commits the session once
 
 A failed submission leaves the session uncommitted, so no partial expense is stored.
 
-**Checked by:** `dotnet build` reports `LS2062` for a handler or repository calling `SaveChanges` or `SaveChangesAsync` on a document session, a database context, or a unit of work.
+**Checked by:** `dotnet build` reports `LS2062` for a handler or repository calling `SaveChanges` or `SaveChangesAsync` on a document session, a database context, or a unit of work, and `LS2067` for a commit called anywhere other than the single Platform commit post-handler.
 
 ### Evolve Stored Document Contracts Explicitly
 
@@ -192,7 +192,7 @@ An additive change is the only kind that needs no transformation. It counts as a
 
 **Example:** In the Claimwick product, each payout carries a legal document number that is unique per spending owner. The store holds a unique index over the owner and number pair, so two concurrent reimbursements collide on the index and the loser ends with the use case conflict refusal instead of sharing one number. In the library product, each book barcode is unique across books: two clerks registering the same barcode at once collide on the barcode unique index, and the second commit refuses with `book-barcode-taken`.
 
-**Reviewed for:** Is any uniqueness rule missing a store unique index or an owner-derived identity, or indexing a denormalized field? Look at the store configuration for each rule.
+**Checked by:** `litespec model check` reports `uniqueness-index-missing` (level S) for a uniqueness rule with no matching unique index in the Marten or EF Core configuration, and `conflict-map-drift` (level S) for a declared unique index with no entry in the platform unique-constraint-to-refusal map. Whether any uniqueness rule indexes a denormalized field is reviewed: look at the store configuration for each rule.
 
 ### Keep Uniqueness Out of Handlers
 
@@ -224,7 +224,23 @@ An additive change is the only kind that needs no transformation. It counts as a
 
 **Example:** Two approvers open the same submitted expense. The first approval commits and moves the version forward, and the second approval fails its version comparison and refuses with the approve conflict instead of overwriting the first decision. In the library product, two clerks extending one loan race the same way, and the loser re-reads the loan before deciding again.
 
-**Reviewed for:** Is any stored aggregate committed without a compared version, or any stale write escaping the use case conflict refusal? Look at each stored aggregate beside its commit.
+**Checked by:** `dotnet build` reports `LS2066` for a stored aggregate configuration that omits optimistic concurrency: no Marten `UseOptimisticConcurrency(true)` and no EF Core concurrency token or row version. Whether any stale write escapes the use case conflict refusal is reviewed: look at each stored aggregate beside its commit.
+
+### Version Every Stored Aggregate
+
+**ID:** `litespec/core/backend-persistence#version-every-stored-aggregate`
+
+**Strength:** required
+
+**Applies to:** artifact: aggregate
+
+**Statement:** Each stored aggregate configuration MUST enable optimistic concurrency in the store, through Marten `UseOptimisticConcurrency(true)` or an EF Core concurrency token or row version on its version property.
+
+**Rationale:** The aggregate version compares at commit only when the store configuration turns that comparison on. A configuration that registers the aggregate without optimistic concurrency stores documents with no version check, so two commands load the same aggregate and both commit. Enabling the check in the configuration turns a lost update into a failed commit and then into the use case conflict refusal.
+
+**Example:** Claimwick registers `Expense` with `UseOptimisticConcurrency(true)` in its Marten store configuration, so the second of two racing approvals fails its commit instead of overwriting the first. An EF Core configuration passes the same way by marking the version property with `IsConcurrencyToken` or `IsRowVersion`; a configuration that calls neither reports `LS2066`.
+
+**Checked by:** `dotnet build` reports `LS2066` for a stored aggregate configuration that enables no optimistic concurrency.
 
 ## Conventions
 
@@ -236,7 +252,7 @@ An additive change is the only kind that needs no transformation. It counts as a
 
 **Applies to:** artifact: any
 
-**Default:** Place store setup in the product `Infrastructure/` folder, each module's store setup in its own `Infrastructure/Persistence/` folder, and each aggregate's repository implementation, stored documents or hybrid-row configuration, and mapping in `Infrastructure/Persistence/{Aggregates}/`.
+**Default:** Place store setup in the product `Infrastructure/` folder, each module's store setup in its own `Infrastructure/Persistence/` folder, each aggregate's repository implementation, stored documents or hybrid-row configuration, and mapping in `Infrastructure/Persistence/{Aggregates}/`, and each read model table mapping in `Infrastructure/Persistence/ReadModelMappings/{Plural}/`.
 
 **Replacement:** A project names its persistence layout in its backend documentation.
 

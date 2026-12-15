@@ -10,6 +10,9 @@ fulfills:
 via:
 - entry-point/library-app
 raises: []
+http:
+  method: GET
+  route: /api/lending/loans
 inputs:
 - name: readerId
   meaning: The signed-in reader whose loans are listed, read from verified claims.

@@ -33,6 +33,7 @@ public sealed class TestPersistenceBypassAnalyzer : LayerAnalyzer
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
         context.RegisterSyntaxNodeAction(c => AnalyzeName(c, scope), SyntaxKind.IdentifierName, SyntaxKind.GenericName);
+        context.RegisterSyntaxNodeAction(c => AnalyzeVariable(c, scope), SyntaxKind.VariableDeclarator, SyntaxKind.SingleVariableDesignation);
     }
 
     /// <summary>Analyzes one written name for a direct persistence type or call in a test file.</summary>
@@ -57,6 +58,80 @@ public sealed class TestPersistenceBypassAnalyzer : LayerAnalyzer
 
         context.ReportDiagnostic(Diagnostic.Create(
             Descriptors.LS4005, node.Identifier.GetLocation(), TestNameOf(node), accessed));
+    }
+
+    /// <summary>
+    ///     Reports a <c>var</c> declaration whose inferred type is a persistence type, resolved
+    ///     semantically from its initializer: <c>var ctx = CreateContext();</c> reports even
+    ///     though no banned name is written, because the return type names the context.
+    /// </summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="scope">Whether the rule applies to each file.</param>
+    private static void AnalyzeVariable(SyntaxNodeAnalysisContext context, FileScope scope)
+    {
+        var node = context.Node;
+        if (!scope.AppliesTo(node.SyntaxTree) || IsExempt(node) || !IsImplicitVariable(node))
+        {
+            return;
+        }
+
+        var symbol = context.SemanticModel.GetDeclaredSymbol(node, context.CancellationToken);
+        var type = symbol switch
+        {
+            ILocalSymbol local => local.Type,
+            IFieldSymbol field => field.Type,
+            IParameterSymbol parameter => parameter.Type,
+            _ => null,
+        };
+        if (type is null || !IsPersistenceType(type))
+        {
+            return;
+        }
+
+        var identifier = node switch
+        {
+            VariableDeclaratorSyntax declarator => declarator.Identifier,
+            SingleVariableDesignationSyntax designation => designation.Identifier,
+            _ => default,
+        };
+        if (identifier.IsMissing)
+        {
+            return;
+        }
+
+        context.ReportDiagnostic(Diagnostic.Create(
+            Descriptors.LS4005, identifier.GetLocation(), TestNameOf(node), type.Name));
+    }
+
+    /// <summary>Returns true when the declaration writes its type with <c>var</c>; otherwise false.</summary>
+    /// <param name="node">The declaration under inspection.</param>
+    /// <returns>True when the declared type is the implicit <c>var</c> type; otherwise false.</returns>
+    private static bool IsImplicitVariable(SyntaxNode node) => node switch
+    {
+        VariableDeclaratorSyntax declarator =>
+            declarator.Parent is VariableDeclarationSyntax declaration
+            && declaration.Type is IdentifierNameSyntax { IsVar: true },
+        SingleVariableDesignationSyntax designation =>
+            designation.Parent is DeclarationExpressionSyntax declaration
+            && declaration.Type is IdentifierNameSyntax { IsVar: true }
+            && designation.Parent.Parent is ForEachVariableStatementSyntax,
+        _ => false,
+    };
+
+    /// <summary>Returns true when the type is or derives from a banned persistence type; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type or a base type or interface is a banned persistence type; otherwise false.</returns>
+    private static bool IsPersistenceType(ITypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (IsBannedTypeName(current.Name))
+            {
+                return true;
+            }
+        }
+
+        return type.AllInterfaces.Any(contract => IsBannedTypeName(contract.Name));
     }
 
     /// <summary>Returns true when the name is a persistence type or raw SQL call this rule bans; otherwise false.</summary>
@@ -118,18 +193,11 @@ public sealed class TestPersistenceBypassAnalyzer : LayerAnalyzer
         var segments = (node.SyntaxTree.FilePath ?? string.Empty).Replace('\\', '/').Split('/');
         foreach (var segment in segments)
         {
-            if (segment.Equals("Support", StringComparison.Ordinal))
+            if (segment.Equals("Support", StringComparison.Ordinal)
+                || segment.Equals("Plumbing", StringComparison.Ordinal))
             {
                 return true;
             }
-        }
-
-        var fileName = segments.Length > 0 ? segments[segments.Length - 1] : string.Empty;
-        if (fileName.Contains("Persistence", StringComparison.Ordinal)
-            || fileName.Contains("Migration", StringComparison.Ordinal)
-            || fileName.Contains("Audit", StringComparison.Ordinal))
-        {
-            return true;
         }
 
         foreach (var type in node.Ancestors().OfType<TypeDeclarationSyntax>())

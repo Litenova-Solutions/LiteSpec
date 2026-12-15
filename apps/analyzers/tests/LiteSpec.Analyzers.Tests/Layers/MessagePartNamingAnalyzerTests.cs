@@ -142,15 +142,15 @@ public sealed class MessagePartNamingAnalyzerTests
             }
             """, path: "Shop.Spending/Application/Source.cs");
 
-    /// <summary>LS2009 reports a domain event part with a bare name in its models namespace.</summary>
+    /// <summary>LS2009 ignores a domain event part with a bare name in its models namespace, because LS1022 owns Domain prefixes.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/workspace/naming#name-result-parts-after-their-result</proves>
-    [Fact(DisplayName = "LS2009 reports a domain event part with a bare name")]
-    public Task ReportsADomainEventPartWithABareName() =>
+    [Fact(DisplayName = "LS2009 ignores a domain event part with a bare name")]
+    public Task IgnoresADomainEventPartWithABareName() =>
         Verify.AnalyzerAsync<MessagePartNamingAnalyzer>("""
             namespace Shop.Spending.Domain.Expenses.Events.Models
             {
-                public sealed record {|LS2009:ExpenseReceipt|}(string Number);
+                public sealed record ExpenseReceipt(string Number);
             }
 
             namespace Shop.Spending.Domain.Expenses.Events

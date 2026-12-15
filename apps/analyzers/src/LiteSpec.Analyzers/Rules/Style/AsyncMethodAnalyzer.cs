@@ -108,7 +108,8 @@ public sealed class AsyncMethodAnalyzer : LayerAnalyzer
         /// <param name="cancellationToken">The token that cancels the operation when the host aborts it.</param>
         private void Analyze(IMethodSymbol method, Action<Diagnostic> report, CancellationToken cancellationToken)
         {
-            if (ReturnsTaskWithoutSuffix(method))
+            // LS1019 owns asynchronous methods in Domain, so LS3001 stays out of Domain.
+            if (ReturnsTaskWithoutSuffix(method) && _scope.LayerOf(method) != ArchitectureLayer.Domain)
             {
                 report(Diagnostic.Create(
                     Descriptors.LS3001, method.Locations[0], method.Name, ReturnTypeText(method, cancellationToken)));

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
@@ -49,16 +50,16 @@ public sealed class AutomationNamingAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (IsReaction(type) && !IsReadModelProjection(type) && !HasReactionName(type.Name))
+        if (IsReaction(type) && !IsReadModelProjection(type) && !HasReactionName(type))
         {
             context.ReportDiagnostic(Diagnostic.Create(
-                Descriptors.LS2007, type.Locations[0], type.Name, "reaction", "{Action}On{Event}EventHandler"));
+                Descriptors.LS2007, type.Locations[0], type.Name, "reaction", "{Action}On{Fact}EventHandler"));
         }
 
         if (IsJob(type) && !HasJobName(type.Name))
         {
             context.ReportDiagnostic(Diagnostic.Create(
-                Descriptors.LS2007, type.Locations[0], type.Name, "job", "*Job, *Worker, or *Recurring*"));
+                Descriptors.LS2007, type.Locations[0], type.Name, "job", "{Job}Job"));
         }
     }
 
@@ -125,27 +126,80 @@ public sealed class AutomationNamingAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the name has reaction name; otherwise false.</summary>
-    /// <param name="name">The name to convert or match.</param>
-    /// <returns>True when the name has reaction name; otherwise false.</returns>
-    private static bool HasReactionName(string name)
+    /// <summary>Returns true when the type is named {Action}On{Fact}EventHandler for the event it handles; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the name carries the reaction shape and its fact matches the handled event stem.</returns>
+    private static bool HasReactionName(INamedTypeSymbol type)
     {
-        // {Action}On{Event}EventHandler, such as NotifySubscribersOnPostPublishedEventHandler.
+        // {Action}On{Fact}EventHandler, such as NotifySubscribersOnPostPublishedEventHandler.
         const string suffix = "EventHandler";
+        var name = type.Name;
         if (!name.EndsWith(suffix, StringComparison.Ordinal))
         {
             return false;
         }
 
         var marker = name.IndexOf("On", StringComparison.Ordinal);
-        return marker > 0 && marker + "On".Length < name.Length - suffix.Length;
+        if (marker <= 0 || marker + "On".Length >= name.Length - suffix.Length)
+        {
+            return false;
+        }
+
+        var fact = name.Substring(marker + "On".Length, name.Length - suffix.Length - marker - "On".Length);
+        var stems = HandledEventStems(type);
+        foreach (var stem in stems)
+        {
+            if (fact.Equals(stem, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return stems.Count == 0;
+    }
+
+    /// <summary>Returns the stems of the events the type handles, with every event suffix removed.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>The handled event stems, in interface order.</returns>
+    private static List<string> HandledEventStems(INamedTypeSymbol type)
+    {
+        var stems = new List<string>();
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name is not ("IEventHandler" or "IDomainEventReaction") || contract.TypeArguments.Length == 0)
+            {
+                continue;
+            }
+
+            var stem = EventStemOf(contract.TypeArguments[0].Name);
+            if (!stems.Contains(stem))
+            {
+                stems.Add(stem);
+            }
+        }
+
+        return stems;
+    }
+
+    /// <summary>Returns the stem of an event type name, with its kind suffix removed.</summary>
+    /// <param name="name">The name to convert or match.</param>
+    /// <returns>The event stem, such as OrderPlaced for OrderPlacedDomainEvent.</returns>
+    private static string EventStemOf(string name)
+    {
+        foreach (var suffix in new[] { "IntegrationEvent", "DomainEvent", "ModuleEvent", "Event" })
+        {
+            if (name.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                return name.Substring(0, name.Length - suffix.Length);
+            }
+        }
+
+        return name;
     }
 
     /// <summary>Returns true when the name has job name; otherwise false.</summary>
     /// <param name="name">The name to convert or match.</param>
-    /// <returns>True when the name has job name; otherwise false.</returns>
+    /// <returns>True when the name ends in Job; otherwise false.</returns>
     private static bool HasJobName(string name) =>
-        name.EndsWith("Job", StringComparison.Ordinal)
-        || name.EndsWith("Worker", StringComparison.Ordinal)
-        || name.Contains("Recurring", StringComparison.Ordinal);
+        name.EndsWith("Job", StringComparison.Ordinal);
 }

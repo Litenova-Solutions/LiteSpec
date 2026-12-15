@@ -17,10 +17,10 @@ namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 /// <follows>litespec/core/backend-application#use-this-use-case-layout</follows>
 internal static class BackendPlacementChecks
 {
-    /// <summary>The layer folders a use case holds its folder under: Application always, and WebApi for an endpoint.</summary>
+    /// <summary>The layer folders a use case holds its folder under: Application for its handler, WebApi for its endpoint, and Mcp for its tool.</summary>
     static readonly HashSet<string> UseCaseLayerFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Application", "WebApi",
+        "Application", "WebApi", "Mcp",
     };
 
     /// <summary>
@@ -366,7 +366,7 @@ internal static class BackendPlacementChecks
 
     /// <summary>
     ///     Reports the folder a handler or endpoint of an aggregate-owned use case misses: its use case folder in the
-    ///     plural aggregate folder under Application or WebApi. The finding names the expected folder.
+    ///     plural aggregate folder under Application, WebApi or Mcp. The finding names the expected folder.
     ///     Flat in its own aggregate folder the closed folder check names the missing layer level.
     /// </summary>
     /// <param name="model">The loaded project model that resolves the plural aggregate folder.</param>
@@ -545,19 +545,13 @@ internal static class BackendPlacementChecks
         findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{where}', but marks '{mark.RecordId}', so it belongs in '{raw[0]}/{layer}/{port}/'.", mark.File, mark.Line, mark.RecordId));
     }
 
-    /// <summary>The port folder a port interface takes: its own name without the leading I and trailing Port suffix.</summary>
-    /// <param name="className">The interface name, such as ITextGatewayPort.</param>
+    /// <summary>The port folder a port interface takes: its own name without the leading I. No Port suffix is required or stripped, so ITextGateway sits in TextGateway/ and ITextGatewayPort sits in TextGatewayPort/.</summary>
+    /// <param name="className">The interface name, such as ITextGateway.</param>
     /// <returns>The port folder name, such as TextGateway.</returns>
-    private static string PortOf(string className)
-    {
-        var trimmed = className.Length > 1 && className[0] == 'I' && char.IsUpper(className[1])
+    private static string PortOf(string className) =>
+        className.Length > 1 && className[0] == 'I' && char.IsUpper(className[1])
             ? className[1..]
             : className;
-
-        return trimmed.Length > 4 && trimmed.EndsWith("Port", StringComparison.Ordinal)
-            ? trimmed[..^4]
-            : trimmed;
-    }
 
     /// <summary>
     ///     The port folder an adapter takes: the folder of the port it implements, read from the port
@@ -597,7 +591,7 @@ internal static class BackendPlacementChecks
     /// <summary>
     ///     Reports the folder a read model projection or reader misses: the module ReadModels folder named for the read model's plural,
     ///     <c>ReadModels/&lt;ReadModelPlural&gt;/</c> at the module root beside Ports, which holds files only, or the
-    ///     <c>Infrastructure/Persistence/ReadModels/&lt;ReadModelPlural&gt;/</c> folder for the reader implementation the folder-sets table names.
+    ///     <c>Infrastructure/Persistence/ReadModelMappings/&lt;ReadModelPlural&gt;/</c> folder for the reader implementation the folder-sets table names.
     ///     A read model in another module folder is reported too.
     /// </summary>
     /// <param name="model">The loaded project model whose configuration names the module roots.</param>
@@ -642,13 +636,13 @@ internal static class BackendPlacementChecks
         if (folders.Length == 5
             && string.Equals(folders[1], "Infrastructure", StringComparison.OrdinalIgnoreCase)
             && string.Equals(folders[2], "Persistence", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(folders[3], "ReadModels", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(folders[3], "ReadModelMappings", StringComparison.OrdinalIgnoreCase)
             && SameName(folders[4], plural))
         {
             return false;
         }
 
-        findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folders[^1]}', but marks '{mark.RecordId}', so it belongs in '{raw[0]}/ReadModels/{plural}/' or '{raw[0]}/Infrastructure/Persistence/ReadModels/{plural}/'.", mark.File, mark.Line, mark.RecordId));
+        findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folders[^1]}', but marks '{mark.RecordId}', so it belongs in '{raw[0]}/ReadModels/{plural}/' or '{raw[0]}/Infrastructure/Persistence/ReadModelMappings/{plural}/'.", mark.File, mark.Line, mark.RecordId));
         return true;
     }
 

@@ -6,6 +6,7 @@ using LiteSpec.Analyzers.Records;
 using LiteSpec.Analyzers.Rules.Layers.Application;
 using LiteSpec.Analyzers.Rules.Traceability;
 using LiteSpec.Analyzers.Tests.Support;
+using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -148,7 +149,7 @@ public sealed class CompilationRecordsCacheTests
             additional);
 
         Assert.Equal(["LS2015"], diagnostics.Select(diagnostic => diagnostic.Id).ToList());
-        Assert.True(TotalReads(additional) > 0, "The loop write must load the records.");
+        Assert.True(RecordReads(additional) > 0, "The loop write must load the records.");
     }
 
     /// <summary>A compilation with no marks loads no records.</summary>
@@ -213,10 +214,10 @@ public sealed class CompilationRecordsCacheTests
             additional);
 
         Assert.Equal(["LS5003"], diagnostics.Select(diagnostic => diagnostic.Id).ToList());
-        Assert.True(TotalReads(additional) > 0, "The marked compilation must load the records.");
+        Assert.True(RecordReads(additional) > 0, "The marked compilation must load the records.");
     }
 
-    /// <summary>Runs the analyzer and asserts it reports nothing and reads no additional file text.</summary>
+    /// <summary>Runs the analyzer and asserts it reports nothing and reads no record-file text. The claim gate reads the project file, which is not a record, so the project file stays outside the count.</summary>
     /// <typeparam name="TAnalyzer">The analyzer under test.</typeparam>
     /// <param name="source">The C# source text to run the analyzer over.</param>
     /// <param name="additional">The additional files counting each text read.</param>
@@ -227,7 +228,7 @@ public sealed class CompilationRecordsCacheTests
         var diagnostics = await RunAnalyzerAsync<TAnalyzer>(source, additional);
 
         Assert.Empty(diagnostics);
-        Assert.Equal(0, TotalReads(additional));
+        Assert.Equal(0, RecordReads(additional));
     }
 
     /// <summary>Runs one analyzer over one source with the counting additional files in reach.</summary>
@@ -265,11 +266,11 @@ public sealed class CompilationRecordsCacheTests
     private static IReadOnlyList<CountingAdditionalText> AdditionalFiles(params IReadOnlyList<(string Path, string Source)> files) =>
         files.Select(file => new CountingAdditionalText(file.Path, file.Source)).ToList();
 
-    /// <summary>Reads the text reads across the additional files.</summary>
+    /// <summary>Reads the record-file text reads across the additional files, excluding the project file the claim gate reads.</summary>
     /// <param name="additional">The additional files counting each text read.</param>
-    /// <returns>The total text reads.</returns>
-    private static int TotalReads(IReadOnlyList<CountingAdditionalText> additional) =>
-        additional.Sum(file => file.Reads);
+    /// <returns>The total record-file text reads.</returns>
+    private static int RecordReads(IReadOnlyList<CountingAdditionalText> additional) =>
+        additional.Where(file => !ProjectPaths.IsProjectFile(file.Path)).Sum(file => file.Reads);
 
     /// <summary>The running .NET assemblies the test compilation reads.</summary>
     private static readonly ImmutableArray<MetadataReference> References = LoadReferences();

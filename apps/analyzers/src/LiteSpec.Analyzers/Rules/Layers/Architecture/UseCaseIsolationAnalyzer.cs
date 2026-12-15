@@ -52,6 +52,11 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
             return;
         }
 
+        if (IsProcessOrchestration(node))
+        {
+            return;
+        }
+
         if (map.UseCaseOf(node.SyntaxTree.FilePath) is not string useCase)
         {
             return;
@@ -171,6 +176,36 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
         }
 
         return null;
+    }
+
+    /// <summary>Returns true when the name sits in a process orchestration: a file under Application Processes, or a type named *ProcessOrchestrator coordinating declared process steps across use cases; otherwise false.</summary>
+    /// <param name="node">The name under inspection.</param>
+    /// <returns>True when the name belongs to a process orchestrator; otherwise false.</returns>
+    private static bool IsProcessOrchestration(SimpleNameSyntax node)
+    {
+        var seenApplication = false;
+        foreach (var segment in node.SyntaxTree.FilePath.Split('/', '\\'))
+        {
+            if (segment.Equals("Application", StringComparison.Ordinal))
+            {
+                seenApplication = true;
+            }
+            else if (seenApplication && segment.Equals("Processes", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        foreach (var ancestor in node.Ancestors())
+        {
+            if (ancestor is TypeDeclarationSyntax declaration
+                && declaration.Identifier.ValueText.EndsWith("ProcessOrchestrator", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
 }

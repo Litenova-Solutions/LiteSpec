@@ -15,10 +15,14 @@ internal sealed class FileScope
     /// <summary>Initializes a new instance of the <see cref="FileScope"/> class.</summary>
     /// <param name="assemblyName">The assembly name that names the module or modules project.</param>
     /// <param name="applies">The rule's layer predicate.</param>
-    private FileScope(string assemblyName, Func<ArchitectureLayer, bool> applies)
+    /// <param name="declaredLayer">The declared LiteSpecLayer build property, or null when the build sets none.</param>
+    /// <param name="claims">The record layers the project claims.</param>
+    private FileScope(string assemblyName, Func<ArchitectureLayer, bool> applies, string? declaredLayer, LayerClaims claims)
     {
         AssemblyName = assemblyName;
         Applies = applies;
+        DeclaredLayer = declaredLayer;
+        Claims = claims;
     }
 
     /// <summary>Gets the assembly name that names the module or modules project.</summary>
@@ -27,13 +31,23 @@ internal sealed class FileScope
     /// <summary>Gets the rule's layer predicate.</summary>
     private Func<ArchitectureLayer, bool> Applies { get; }
 
+    /// <summary>Gets the declared LiteSpecLayer build property, or null when the build sets none.</summary>
+    private string? DeclaredLayer { get; }
+
+    /// <summary>Gets the record layers the project claims.</summary>
+    private LayerClaims Claims { get; }
+
     /// <summary>Builds the scope for one compilation and one rule.</summary>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>
     /// <param name="options">The analyzer options carrying the additional files.</param>
     /// <param name="applies">The rule's layer predicate.</param>
     /// <returns>The scope.</returns>
     public static FileScope For(Compilation compilation, AnalyzerOptions options, Func<ArchitectureLayer, bool> applies) =>
-        new(compilation.AssemblyName ?? string.Empty, applies);
+        new(
+            compilation.AssemblyName ?? string.Empty,
+            applies,
+            ClaimGate.DeclaredLayer(options.AnalyzerConfigOptionsProvider),
+            ClaimGate.Declared(options));
 
     /// <summary>Returns true when the rule applies to the tree's file; otherwise false.</summary>
     /// <param name="tree">The syntax tree, or null when the element has none.</param>
@@ -45,33 +59,11 @@ internal sealed class FileScope
     /// <returns>True when the rule applies to the symbol's first source file; otherwise false.</returns>
     public bool AppliesTo(ISymbol symbol) => Applies(LayerOf(symbol));
 
-    /// <summary>Returns the layer of the tree's file: Application for a Contracts file, Domain for a rulebook model file, None for a variant set file, WebApi for a transport Mcp file, otherwise the resolver's layer.</summary>
+    /// <summary>Returns the layer of the tree's file, classified by the shared file classification.</summary>
     /// <param name="tree">The syntax tree, or null when the element has none.</param>
     /// <returns>The layer.</returns>
-    public ArchitectureLayer LayerOf(SyntaxTree? tree)
-    {
-        if (CodeMap.IsContracts(tree?.FilePath) || CodeMap.IsContractsAssembly(AssemblyName))
-        {
-            return ArchitectureLayer.Application;
-        }
-
-        if (Rulebooks.IsModelFile(tree?.FilePath))
-        {
-            return ArchitectureLayer.Domain;
-        }
-
-        if (Rulebooks.IsSetFile(tree?.FilePath))
-        {
-            return ArchitectureLayer.None;
-        }
-
-        if (CodeMap.IsMcp(tree?.FilePath) && !CodeMap.IsPlatformFile(tree?.FilePath, AssemblyName))
-        {
-            return ArchitectureLayer.WebApi;
-        }
-
-        return ArchitectureLayerResolver.FileLayer(tree?.FilePath, AssemblyName, declared: null);
-    }
+    public ArchitectureLayer LayerOf(SyntaxTree? tree) =>
+        CodeMap.Classify(tree?.FilePath, AssemblyName, DeclaredLayer, Claims);
 
     /// <summary>Returns the layer of the symbol's first source file, or None when it has none.</summary>
     /// <param name="symbol">The symbol declared by the element under inspection.</param>

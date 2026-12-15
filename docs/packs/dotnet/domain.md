@@ -16,7 +16,7 @@ Domain folders hold the business model: aggregates with their state records, chi
 Expense.cs  IExpenseRepository.cs  States/  Entities/  Values/  Events/  Exceptions/  UseCases/
 ```
 
-The Expense aggregate shows the shape: the root file beside its repository interface, groupings for states, entities, values, events, and exceptions, and one folder per use case under `UseCases/`. Each child of `UseCases/` takes the exact PascalCase name of one declared use case of the aggregate and holds `{Root}.{UseCase}.cs` plus the inputs only that use case reads, matching `Application/` and `WebApi/` one to one. An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping folder. `Parts/`, `Facts/`, `Snapshots/`, and `Policies/` are not allowed under a `Domain/` aggregate. Domain reads the rulebook model lookups directly instead of copying rule rows into per-aggregate copies. Application reaches the aggregate through that root and its repository, and through nothing else.
+The Expense aggregate shows the shape: the root file beside its repository interface, groupings for states, entities, values, events, and exceptions, and one folder per use case under `UseCases/`. Each child of `UseCases/` takes the exact PascalCase name of one declared use case of the aggregate and holds `{Root}.{UseCase}.cs` plus the inputs only that use case reads, matching `Application/` and `WebApi/` one to one. An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping folder. `Facts/`, `Snapshots/`, and `Policies/` are not allowed under a `Domain/` aggregate. Domain reads the rulebook model lookups directly instead of copying rule rows into per-aggregate copies. Application reaches the aggregate through that root and its repository, and through nothing else.
 
 ### Aggregates and State Records
 
@@ -66,9 +66,9 @@ Callers branch on the case type with a `switch` expression. A case that carries 
 
 ### Identities, Money, and Repositories
 
-Each aggregate identity is a small struct over one version 7 `Guid`. The caller creates the value and passes it in, and the struct turns away empty values in every factory. It implements `IStronglyTypedId` and `IParsable<TId>`, so Minimal API route and query binding parse it from text. `Parse` follows the .NET parsing contract for malformed text, while `From` applies the empty-identity rule.
+Each aggregate identity is a small struct over one version 7 `Guid` in `Domain/{Aggregates}/Identifiers/{Root}Id.cs`. The caller creates the value and passes it in, and the struct turns away empty values in every factory. It implements `ITypedId` and `IParsable<TId>`, declares a private constructor, and refuses `Guid.Empty` in every factory, so Minimal API route and query binding parse it from text. `Parse` follows the .NET parsing contract for malformed text, while `From` applies the empty-identity rule. An identity another module carries lives in the aggregate folder of its owner's `Contracts/` folder instead.
 
-One UUID text form travels every boundary: the typed identifier in Domain and Application, UUID text through `IParsable<TId>` on routes and queries, a UUID string in JSON through a WebApi converter, `type: string` with `format: uuid` in OpenAPI through a schema transformer, native UUID identity plus explicit typed-identifier mapping in Marten, and `string` from OpenAPI in generated TypeScript clients. One converter factory restricted to `IStronglyTypedId` implementations serves WebApi, and the OpenAPI transformer applies the same restriction.
+One UUID text form travels every boundary: the typed identifier in Domain and Application, UUID text through `IParsable<TId>` on routes and queries, a UUID string in JSON through a WebApi converter, `type: string` with `format: uuid` in OpenAPI through a schema transformer, native UUID identity plus explicit typed-identifier mapping in Marten, and `string` from OpenAPI in generated TypeScript clients. One converter factory restricted to `ITypedId` implementations serves WebApi, and the OpenAPI transformer applies the same restriction.
 
 An aggregate points at another aggregate through a property typed as that aggregate's typed identifier. A property typed as the other root or entity would load one aggregate's data through another, joining two consistency boundaries and their storage. Each aggregate stays loadable on its own.
 
@@ -136,7 +136,7 @@ internal sealed class OrderPricingDomainService
 
 ### Shared Contracts and File Shape
 
-Every module raises events, throws domain exceptions, and identifies aggregates, so the shared kernel Domain folder declares those contracts a single time: `IDomainEvent`, `DomainException`, `IStronglyTypedId`, `Entity<TId>`, `IAggregateRoot`, and `AggregateRoot<TId>`. `DomainException` takes the message in its constructor and declares `Code` abstract, so each refusal code lands as an override in the partial exception. Generic handling constrains its parameters with `IAggregateRoot`. `DrainDomainEvents` is event-delivery mechanics: the outbox harvester drains the staged events into the same commit as the aggregate change, and the persistence serializer excludes `StagedDomainEvents` by name so pending events never enter the stored document.
+Every module raises events, throws domain exceptions, and identifies aggregates, so the shared kernel Domain folder declares those contracts a single time: `IDomainEvent`, `DomainException`, `ITypedId`, `Entity<TId>`, `IAggregateRoot`, and `AggregateRoot<TId>`. `DomainException` takes the message in its constructor and declares `Code` abstract, so each refusal code lands as an override in the partial exception. Generic handling constrains its parameters with `IAggregateRoot`. `DrainDomainEvents` is event-delivery mechanics: the outbox harvester drains the staged events into the same commit as the aggregate change, and the persistence serializer excludes `StagedDomainEvents` by name so pending events never enter the stored document.
 
 A root grows with every business action it owns. A root past 500 lines becomes a partial class with one folder per use case under `UseCases/`, holding the partial file with the action's inputs and its private rules. In Claimwick, the expense root keeps its identity and state in `Expense.cs`, its submission factory and allocation rules in `UseCases/SubmitExpense/Expense.SubmitExpense.cs`, and its approval in `UseCases/ApproveExpense/Expense.ApproveExpense.cs`. Each folder name is the declared use case in PascalCase, so `Domain/Expenses/UseCases/ApproveExpense/` mirrors `Application/UseCases/Expenses/ApproveExpense/` and `WebApi/Expenses/ApproveExpense/`, and the action rules stay private to the root.
 
@@ -376,7 +376,7 @@ public void FromCode_round_trips_every_case(MerchantRole role)
 }
 ```
 
-**Checked by:** `dotnet build` reports `LS1002` for an enum declared in Domain, `LS1013` for a switch that leaves a sealed case to its discard arm, and `LS2041` for a closed-set `Code` compared to a string literal or a refusal exception returning a raw string literal.
+**Checked by:** `dotnet build` reports `LS1002` for an enum declared in Domain, `LS1013` for a switch that leaves a sealed case to its discard arm, `LS1025` for an abstract closed-set record with no string `Code` property or no `FromCode` or `TryFromCode` factory, and `LS2041` for a closed-set `Code` compared to a string literal or a refusal exception returning a raw string literal.
 
 ### Use Strongly Typed Version 7 Identifiers
 
@@ -386,7 +386,7 @@ public void FromCode_round_trips_every_case(MerchantRole role)
 
 **Applies to:** artifact: aggregate, value-object
 
-**Statement:** An aggregate identity MUST be a `readonly record struct` wrapping one version 7 `Guid`, declaring no implicit conversion, primitive alias, or public parameterless creation path.
+**Statement:** An aggregate identity MUST be a `readonly record struct` wrapping one version 7 `Guid` in `Domain/{Aggregates}/Identifiers/{Root}Id.cs`, implementing `ITypedId` and `IParsable<TId>` with a private constructor and a `Guid.Empty` guard in every factory, declaring no implicit conversion, primitive alias, or public parameterless creation path.
 
 **Rationale:** A bare `Guid` parameter accepts any identifier, including an empty one and one meant for another aggregate. The typed struct turns away `Guid.Empty` and the struct default in every factory, and a misplaced identifier fails at the boundary. New values arrive from the caller: a factory takes its identifier as an argument, and a method that needs several takes a generator. Domain reads no clock and calls no static source of time or randomness, which keeps business behavior deterministic and testable. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
 
@@ -394,7 +394,7 @@ public void FromCode_round_trips_every_case(MerchantRole role)
 
 ```csharp
 /// <summary>The identifier of a post.</summary>
-internal readonly record struct PostId : IStronglyTypedId, IParsable<PostId>
+internal readonly record struct PostId : ITypedId, IParsable<PostId>
 {
     private PostId(Guid value)
     {
@@ -617,7 +617,7 @@ internal sealed partial class RefundAllocationRequiredDomainException : DomainEx
 
 From the refusal result the rule names, the generator writes `public override string Code => "refunds.allocation-required";`. Malformed caller input stays with Application validators, and command handlers catch no expected Domain exceptions: the host maps them through the documented error boundary.
 
-**Checked by:** `dotnet build` reports `LS1005` for a throw outside a `DomainException` subclass, `LS1006` for a domain exception that is misnamed or open, and `LS1024` for a domain exception in an `Exceptions/` folder whose name does not end in `DomainException`.
+**Checked by:** `dotnet build` reports `LS1005` for a throw outside a `DomainException` subclass, `LS1006` for a sealed leaf exception that is open or carries no `Code` property, and `LS1024` for a domain exception anywhere in Domain whose name does not end in `DomainException`.
 
 ### Throw Only Refusal Codes the Module Owns
 
@@ -648,6 +648,38 @@ From the refusal result the rule names, the generator writes `public override st
 
 **Checked by:** `litespec model check` reports `refusal-module-foreign` (level S) for a refusal code carried from another module's code, `refusal-code-duplicate` (level S) for a refusal code two exception types carry, and `code-placement-drift` or `record-placement-invalid` for a refusal and its exception declared under different homes.
 
+### Declare Shared Domain Contracts Once in the Kernel
+
+**ID:** `litespec/packs/dotnet/domain#declare-shared-domain-contracts-once-in-the-kernel`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** The shared Domain contracts `AggregateRoot`, `Entity`, `IDomainEvent`, `DomainException`, and `Money` MUST be declared once in the Kernel assembly or under a `Kernel` folder, and every module MUST reference that single declaration.
+
+**Rationale:** Every module raises events, throws domain exceptions, and identifies aggregates through these contracts. A second declaration in a module makes two contracts with one name that drift apart, so a handler in one module stops recognizing the events and exceptions of another. One Kernel declaration keeps generic handling, outbox harvesting, and refusal mapping working across modules with the same mechanics.
+
+**Example:** Claimwick declares `AggregateRoot<TId>`, `IDomainEvent`, and `DomainException` once in its Kernel, and the spending module's `Expense` root derives from that `AggregateRoot<ExpenseId>`. A spending copy of `AggregateRoot<TId>` outside the Kernel breaks this rule, because the module then carries its own base type beside the Kernel one.
+
+**Checked by:** `dotnet build` reports `LS1026` for a shared Kernel contract declared outside the Kernel assembly and outside a `Kernel` folder.
+
+### Name Aggregate Parts After Their Root
+
+**ID:** `litespec/packs/dotnet/domain#name-aggregate-parts-after-their-root`
+
+**Strength:** required
+
+**Applies to:** artifact: aggregate
+
+**Statement:** Every type declared under `Domain/{Plural}/` MUST start its name with the aggregate root name, or with `I{Root}` for the aggregate repository interface, so each part names its owner.
+
+**Rationale:** A Domain type name travels without its folder: a handler, a test, and an error message each name `LineAmount` with nothing that says which aggregate owns it. Prefixing every aggregate-owned entity, value, state, event, and exception with its root keeps every Domain name unambiguous across modules and parallel editing sessions, and lets a reader find the owner from the name alone.
+
+**Example:** In Claimwick, `ExpenseLineAmount` under `Domain/Expenses/` passes because it carries the `Expense` prefix, while `LineAmount` in the same folder reports `LS1022`. The library keeps the same shape: `LoanFine` under `Domain/Loans/` names its root, and a bare `Fine` there would report.
+
+**Checked by:** `dotnet build` reports `LS1022` for a type under `Domain/{Plural}/` whose name lacks its aggregate root prefix.
+
 ## Conventions
 
 ### Define the Shared Domain Contracts Once
@@ -662,7 +694,7 @@ From the refusal result the rule names, the generator writes `public override st
 
 **Replacement:** A project names its shared contract home in its Domain documentation.
 
-**Rationale:** Every module raises events, throws domain exceptions, and identifies aggregates. A shared contract declared twice becomes two contracts that drift. Declaring `IDomainEvent`, `DomainException`, `IStronglyTypedId`, `Entity<TId>`, `IAggregateRoot`, and `AggregateRoot<TId>` once in the shared kernel Domain folder gives every module the same mechanics. `DomainException` takes the message in its constructor and declares `Code` abstract, so each refusal code lands as an override in the partial exception. Generic handling constrains its parameters with `IAggregateRoot`. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
+**Rationale:** Every module raises events, throws domain exceptions, and identifies aggregates. A shared contract declared twice becomes two contracts that drift. Declaring `IDomainEvent`, `DomainException`, `ITypedId`, `Entity<TId>`, `IAggregateRoot`, and `AggregateRoot<TId>` once in the shared kernel Domain folder gives every module the same mechanics. `DomainException` takes the message in its constructor and declares `Code` abstract, so each refusal code lands as an override in the partial exception. Generic handling constrains its parameters with `IAggregateRoot`. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
 
 **Example:**
 
@@ -679,13 +711,13 @@ public abstract class DomainException : Exception
     public abstract string Code { get; }
 }
 
-public interface IStronglyTypedId
+public interface ITypedId
 {
     Guid Value { get; }
 }
 
 public abstract class AggregateRoot<TId> : Entity<TId>, IAggregateRoot
-    where TId : struct, IStronglyTypedId
+    where TId : struct, ITypedId
 {
     private readonly List<IDomainEvent> _domainEvents = [];
 
@@ -713,7 +745,7 @@ public abstract class AggregateRoot<TId> : Entity<TId>, IAggregateRoot
 
 In the example, `DrainDomainEvents` is event-delivery mechanics: the outbox harvester calls it to stage the pending events into the same commit as the aggregate change, and the persistence serializer excludes `StagedDomainEvents` by name so a stored document never carries pending events. Concrete aggregates validate that `id.Value` is not `Guid.Empty` before or while calling the base constructor.
 
-**Reviewed for:** Is every shared Domain contract declared once, with `DomainException` and `AggregateRoot<TId>` in their declared shapes? Check the shared contracts; `dotnet build` reports `LS5013` for a base that declares a non-virtual `Code`.
+**Checked by:** `dotnet build` reports `LS1026` for a shared Kernel contract (`AggregateRoot`, `Entity`, `IDomainEvent`, `DomainException`, or `Money`) declared outside the Kernel assembly and outside a `Kernel` folder, and `LS5013` for a base that declares a non-virtual `Code`.
 
 ### Split a Large Root into One File per Action
 

@@ -8,7 +8,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn;
-using __NAMESPACE__.Health.Domain.HealthChecks.Values;
+using __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
+using __NAMESPACE__.Platform.Http;
 
 namespace __NAMESPACE__.Health.WebApi.HealthChecks.RecordCheckIn;
 
@@ -18,15 +19,15 @@ namespace __NAMESPACE__.Health.WebApi.HealthChecks.RecordCheckIn;
 /// invalid input as 400, a caller with no sign-in as 401.
 /// </summary>
 /// <implements>use-case/health.record-check-in</implements>
-internal static class RecordCheckInEndpoint
+internal sealed class RecordCheckInEndpoint : IEndpoint
 {
-    /// <summary>Maps the record-check-in endpoint on the health group.</summary>
-    /// <param name="group">The health route group.</param>
-    public static void Map(RouteGroupBuilder group)
+    /// <inheritdoc />
+    public void Map(IEndpointRouteBuilder endpoints)
     {
-        ArgumentNullException.ThrowIfNull(group);
+        ArgumentNullException.ThrowIfNull(endpoints);
+        var group = endpoints.MapGroup("/api/health").WithTags("Health");
         group.MapPost("/check-ins", PostAsync)
-            .WithName("record-check-in")
+            .WithName("RecordCheckIn")
             .WithSummary("Record a check-in")
             .Produces<RecordCheckInResponse>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest);
@@ -38,7 +39,7 @@ internal static class RecordCheckInEndpoint
     /// <param name="clocks">The clock the endpoint stamps the record with.</param>
     /// <param name="cancellationToken">The request cancellation token.</param>
     /// <returns>201 with the recorded check-in.</returns>
-    private static async Task<Results<Created<RecordCheckInResponse>, ProblemHttpResult>> PostAsync(
+    private async Task<Results<Created<RecordCheckInResponse>, ProblemHttpResult>> PostAsync(
         RecordCheckInRequest request,
         ICommandMediator commands,
         TimeProvider clocks,

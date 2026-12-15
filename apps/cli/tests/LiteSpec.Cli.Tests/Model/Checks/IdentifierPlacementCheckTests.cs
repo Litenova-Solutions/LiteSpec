@@ -18,8 +18,8 @@ public sealed class IdentifierPlacementCheckTests
         using var temp = TestCli.Temp("identifiers");
         WriteProject(temp.Path);
         var model = ModelWithExpense(temp.Path);
-        WriteSource(temp.Path, Path.Combine("Library.Spending.Contracts", "Expenses"), "ExpenseId.cs", """
-            namespace Library.Spending.Contracts.Expenses;
+        WriteSource(temp.Path, Path.Combine("Library.Spending.Contracts", "Expenses", "Identifiers"), "ExpenseId.cs", """
+            namespace Library.Spending.Contracts.Expenses.Identifiers;
 
             public readonly record struct ExpenseId(Guid Value) : ITypedId<Guid>;
             """);
@@ -36,15 +36,15 @@ public sealed class IdentifierPlacementCheckTests
         using var temp = TestCli.Temp("identifiers");
         WriteProject(temp.Path);
         var model = ModelWithExpense(temp.Path);
-        WriteSource(temp.Path, Path.Combine("Library.Spending", "Domain", "Expenses"), "ExpenseId.cs", """
-            namespace Library.Spending.Domain.Expenses;
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Domain", "Expenses", "Identifiers"), "ExpenseId.cs", """
+            namespace Library.Spending.Domain.Expenses.Identifiers;
 
             public readonly record struct ExpenseId(Guid Value) : ITypedId<Guid>;
             """);
         WriteNaming(temp.Path);
 
         var finding = Assert.Single(Run(model));
-        Assert.Contains("but another module carries it, so it belongs in 'Library.Spending.Contracts/Expenses/'", finding.Message);
+        Assert.Contains("but another module carries it, so it belongs in 'Library.Spending.Contracts/Expenses/Identifiers/'", finding.Message);
         Assert.Null(finding.Subject);
     }
 
@@ -56,8 +56,8 @@ public sealed class IdentifierPlacementCheckTests
         using var temp = TestCli.Temp("identifiers");
         WriteProject(temp.Path);
         var model = ModelWithExpense(temp.Path);
-        WriteSource(temp.Path, Path.Combine("Library.Spending", "Domain", "Expenses"), "ExpenseId.cs", """
-            namespace Library.Spending.Domain.Expenses;
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Domain", "Expenses", "Identifiers"), "ExpenseId.cs", """
+            namespace Library.Spending.Domain.Expenses.Identifiers;
 
             public readonly record struct ExpenseId(Guid Value) : ITypedId<Guid>;
             """);
@@ -73,14 +73,14 @@ public sealed class IdentifierPlacementCheckTests
         using var temp = TestCli.Temp("identifiers");
         WriteProject(temp.Path);
         var model = ModelWithExpense(temp.Path);
-        WriteSource(temp.Path, Path.Combine("Library.Spending.Contracts", "Expenses"), "ExpenseId.cs", """
-            namespace Library.Spending.Contracts.Expenses;
+        WriteSource(temp.Path, Path.Combine("Library.Spending.Contracts", "Expenses", "Identifiers"), "ExpenseId.cs", """
+            namespace Library.Spending.Contracts.Expenses.Identifiers;
 
             public readonly record struct ExpenseId(Guid Value) : ITypedId<Guid>;
             """);
 
         var finding = Assert.Single(Run(model));
-        Assert.Contains("but no other module carries it, so it belongs in 'Spending/Domain/Expenses/'", finding.Message);
+        Assert.Contains("but no other module carries it, so it belongs in 'Spending/Domain/Expenses/Identifiers/'", finding.Message);
         Assert.Null(finding.Subject);
     }
 
@@ -148,15 +148,15 @@ public sealed class IdentifierPlacementCheckTests
         using var temp = TestCli.Temp("identifiers");
         WriteProject(temp.Path);
         var model = ModelWithExpense(temp.Path);
-        WriteSource(temp.Path, Path.Combine("Library.Spending", "Domain", "Expenses"), "ExpenseId.cs", """
-            namespace Library.Spending.Domain.Expenses;
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Domain", "Expenses", "Identifiers"), "ExpenseId.cs", """
+            namespace Library.Spending.Domain.Expenses.Identifiers;
 
             public readonly record struct ExpenseId(Guid Value);
             """);
         WriteNaming(temp.Path);
 
         var finding = Assert.Single(Run(model));
-        Assert.Contains("but another module carries it, so it belongs in 'Library.Spending.Contracts/Expenses/'", finding.Message);
+        Assert.Contains("but another module carries it, so it belongs in 'Library.Spending.Contracts/Expenses/Identifiers/'", finding.Message);
         Assert.Null(finding.Subject);
     }
 
@@ -168,8 +168,8 @@ public sealed class IdentifierPlacementCheckTests
         using var temp = TestCli.Temp("identifiers");
         WriteProject(temp.Path);
         var model = ModelWithExpense(temp.Path);
-        WriteSource(temp.Path, Path.Combine("Library.Spending", "Domain", "Expenses"), "ExpenseId.cs", """
-            namespace Library.Spending.Domain.Expenses;
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Domain", "Expenses", "Identifiers"), "ExpenseId.cs", """
+            namespace Library.Spending.Domain.Expenses.Identifiers;
 
             public readonly record struct ExpenseId(Guid First, Guid Second);
             """);

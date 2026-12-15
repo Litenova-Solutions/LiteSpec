@@ -292,4 +292,91 @@ public sealed class TestPollingWaitAnalyzerTests
                 }
             }
             """, assemblyName: "Shop.Orders", path: "Shop.Orders/Domain/Source.cs");
+
+    /// <summary>LS4006 reports a WhenAny timeout loop.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4006 reports a WhenAny timeout loop")]
+    public Task ReportsAWhenAnyTimeoutLoop() =>
+        Verify.AnalyzerAsync<TestPollingWaitAnalyzer>("""
+            using System;
+            using System.Threading.Tasks;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public async Task PlaceWhenDraftMarksPlaced()
+                {
+                    var placed = false;
+                    while (!placed)
+                    {
+                        var done = await Task.{|LS4006:WhenAny|}(RefreshAsync(), Task.{|LS4006:Delay|}(10));
+                        placed = done.IsCompletedSuccessfully;
+                    }
+                }
+
+                private static Task RefreshAsync() => Task.CompletedTask;
+            }
+            """, assemblyName: "Shop.Acceptance.Tests");
+
+    /// <summary>LS4006 reports a SpinWait busy loop.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4006 reports a SpinWait busy loop")]
+    public Task ReportsASpinWaitBusyLoop() =>
+        Verify.AnalyzerAsync<TestPollingWaitAnalyzer>("""
+            using System;
+            using System.Threading;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var placed = false;
+                    var spinWait = new SpinWait();
+                    while (!placed)
+                    {
+                        spinWait.{|LS4006:SpinOnce|}();
+                        placed = true;
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Acceptance.Tests");
+
+    /// <summary>LS4006 accepts a WhenAny race outside a loop with no delay.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4006 accepts a WhenAny race outside a loop with no delay")]
+    public Task AcceptsAWhenAnyRaceOutsideALoop() =>
+        Verify.AnalyzerAsync<TestPollingWaitAnalyzer>("""
+            using System;
+            using System.Threading.Tasks;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public async Task PlaceWhenDraftMarksPlaced()
+                {
+                    var first = RefreshAsync("first");
+                    var second = RefreshAsync("second");
+                    var done = await Task.WhenAny(first, second);
+                    _ = done;
+                }
+
+                private static Task RefreshAsync(string name) => Task.CompletedTask;
+            }
+            """, assemblyName: "Shop.Acceptance.Tests");
 }

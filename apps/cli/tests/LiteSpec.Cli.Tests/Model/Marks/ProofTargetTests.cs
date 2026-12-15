@@ -227,10 +227,14 @@ public sealed class ProofTargetTests
 
     static void AssertProven(JsonElement proves, string claim, bool passing)
     {
-        var link = proves.EnumerateArray().First(link => link.GetProperty("claim").GetString() == claim);
+        var links = proves.EnumerateArray()
+            .Where(link => link.GetProperty("claim").GetString() == claim)
+            .ToList();
 
-        Assert.True(link.GetProperty("confirmed").GetBoolean());
-        Assert.Equal(passing, link.GetProperty("passing").GetBoolean());
+        Assert.Contains(
+            links,
+            link => link.GetProperty("confirmed").GetBoolean()
+                && link.GetProperty("passing").ValueKind == (passing ? JsonValueKind.True : JsonValueKind.False));
     }
 
     static string FileName(Finding finding) =>

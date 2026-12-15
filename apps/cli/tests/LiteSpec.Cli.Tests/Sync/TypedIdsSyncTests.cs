@@ -12,7 +12,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> writes one deterministic strongly typed identifier file per aggregate record.</summary>
 public sealed class TypedIdsSyncTests
 {
-    /// <summary>One aggregate renders as a readonly record struct on the shared typed identifier contract, with every factory turning away the empty value.</summary>
+    /// <summary>One aggregate renders as an internal readonly record struct on the shared typed identifier contract, with every factory turning away the empty value.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void AggregateRendersAsAReadonlyRecordStructWithEveryFactory()
@@ -25,7 +25,7 @@ public sealed class TypedIdsSyncTests
         Assert.Contains("using System;", text);
         Assert.Contains("using Claimwick.Kernel.Values;", text);
         Assert.Contains("namespace Claimwick.Spending.Domain.Expenses.Identifiers;", text);
-        Assert.Contains("public readonly record struct ExpenseId : ITypedId, IParsable<ExpenseId>", text);
+        Assert.Contains("internal readonly record struct ExpenseId : ITypedId, IParsable<ExpenseId>", text);
         Assert.Contains("private ExpenseId(Guid value)", text);
         Assert.Contains("public Guid Value { get; }", text);
         Assert.Contains("public static ExpenseId New() => new(Guid.CreateVersion7());", text);
@@ -48,7 +48,7 @@ public sealed class TypedIdsSyncTests
     {
         var text = TypedIdsRenderer.RenderDotnet("reminder-preference", "Claimwick.Spending.Domain.ReminderPreferences.Identifiers");
 
-        Assert.Contains("public readonly record struct ReminderPreferenceId : ITypedId, IParsable<ReminderPreferenceId>", text);
+        Assert.Contains("internal readonly record struct ReminderPreferenceId : ITypedId, IParsable<ReminderPreferenceId>", text);
         Assert.Contains("throw new ArgumentException(\"The reminder-preference identifier is empty.\", nameof(value));", text);
         Assert.Contains("/// <summary>The identifier of the reminder-preference aggregate.</summary>", text);
     }
@@ -90,7 +90,7 @@ public sealed class TypedIdsSyncTests
         var loanText = File.ReadAllText(loan);
         Assert.Contains("namespace Library.Lending.Domain.Loans.Identifiers;", loanText);
         Assert.Contains("using Library.Kernel.Values;", loanText);
-        Assert.Contains("public readonly record struct LoanId : ITypedId, IParsable<LoanId>", loanText);
+        Assert.Contains("internal readonly record struct LoanId : ITypedId, IParsable<LoanId>", loanText);
         Assert.Contains("public static LoanId New() => new(Guid.CreateVersion7());", loanText);
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);

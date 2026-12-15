@@ -89,9 +89,12 @@ sealed class ProofLedger
                 var run = property.Value.TryGetProperty("run", out var runId)
                     ? runId.GetString() ?? ""
                     : "";
+                var treeHash = property.Value.TryGetProperty("treeHash", out var hashId)
+                    ? hashId.GetString() ?? ""
+                    : "";
 
                 // A ledger written before outcomes carries the commit and the run without one; its proofs passed.
-                entries[property.Name] = new ProofEntry(commit, outcome.Length > 0 ? outcome : "Passed", run);
+                entries[property.Name] = new ProofEntry(commit, outcome.Length > 0 ? outcome : "Passed", run, treeHash);
             }
         }
         catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -166,6 +169,255 @@ sealed class ProofLedger
         return result.Status == 0 ? result.Stdout.Trim() : "";
     }
 
+    /// <summary>
+    ///     The digest of the touched code and test roots: the HEAD tree hash folded with the
+    ///     current contents of every code or test path changed against HEAD, tracked or
+    ///     untracked. Without a readable git HEAD the digest covers every file under the
+    ///     code and test roots. The ledger stores it per entry, so prove drift reads the
+    ///     tree a proof ran against beside its commit.
+    /// </summary>
+    /// <param name="config">The consumer configuration holding the project root and its code and test roots.</param>
+    /// <returns>The sixteen-hex-character digest of the touched roots.</returns>
+    public static string TreeHashOf(ConsumerConfig config)
+    {
+        var roots = CodeAndTestRoots(config);
+        var hasher = new Sha256();
+
+        hasher.Append(Encoding.UTF8.GetBytes(GitTreeHash(config) + "\n"));
+
+        var touched = TouchedPaths(config, roots);
+
+        if (touched is not null)
+        {
+            foreach (var file in touched.OrderBy(file => RelativeOf(config, file), StringComparer.Ordinal))
+            {
+                AppendFile(hasher, config, file);
+            }
+        }
+        else
+        {
+            foreach (var file in RootFiles(roots).OrderBy(file => RelativeOf(config, file), StringComparer.Ordinal))
+            {
+                AppendFile(hasher, config, file);
+            }
+        }
+
+        return Convert.ToHexString(hasher.Finish()).ToLowerInvariant()[..16];
+    }
+
+    /// <summary>The absolute code and test root folders that exist: module, web and worker roots, test roots, and frontend folders.</summary>
+    /// <param name="config">The consumer configuration holding the roots.</param>
+    /// <returns>The existing root folders, full paths, in declaration order without repeats.</returns>
+    private static List<string> CodeAndTestRoots(ConsumerConfig config)
+    {
+        var roots = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Add(string? root)
+        {
+            if (string.IsNullOrEmpty(root))
+            {
+                return;
+            }
+
+            var full = Path.GetFullPath(root);
+
+            if (seen.Add(full) && Directory.Exists(full))
+            {
+                roots.Add(full);
+            }
+        }
+
+        foreach (var root in config.ModulesRoots)
+        {
+            Add(root);
+        }
+
+        foreach (var root in config.WebApiRoots)
+        {
+            Add(root);
+        }
+
+        foreach (var root in config.WorkerRoots)
+        {
+            Add(root);
+        }
+
+        foreach (var root in config.TestRoots)
+        {
+            Add(root);
+        }
+
+        foreach (var frontend in config.Frontends)
+        {
+            Add(frontend.Path);
+        }
+
+        return roots;
+    }
+
+    /// <summary>The HEAD tree hash, or empty when git cannot read it.</summary>
+    /// <param name="config">The consumer configuration holding the project root git runs in.</param>
+    /// <returns>The full tree hash, or empty.</returns>
+    private static string GitTreeHash(ConsumerConfig config)
+    {
+        var result = ProcessRunner.Git(config.Root, "rev-parse", "HEAD^{tree}");
+
+        return result.Status == 0 ? result.Stdout.Trim() : "";
+    }
+
+    /// <summary>
+    ///     The code and test paths changed against HEAD: tracked differences plus untracked
+    ///     files, as absolute paths. Null when git cannot read them, so the digest falls back
+    ///     to every file under the roots.
+    /// </summary>
+    /// <param name="config">The consumer configuration holding the project root git runs in.</param>
+    /// <param name="roots">The code and test root folders a touched path must sit under.</param>
+    /// <returns>The touched absolute paths, or null when git cannot read them.</returns>
+    private static HashSet<string>? TouchedPaths(ConsumerConfig config, IReadOnlyList<string> roots)
+    {
+        var up = ProcessRunner.Git(config.Root, "rev-parse", "--show-cdup");
+
+        if (up.Status != 0)
+        {
+            return null;
+        }
+
+        var top = Path.GetFullPath(Path.Combine(config.Root, up.Stdout.Trim()));
+        var diff = ProcessRunner.Git(config.Root, "diff", "HEAD", "--name-only", "-z");
+
+        if (diff.Status != 0)
+        {
+            return null;
+        }
+
+        var untracked = ProcessRunner.Git(config.Root, "ls-files", "--others", "--exclude-standard", "-z");
+
+        if (untracked.Status != 0)
+        {
+            return null;
+        }
+
+        var files = AbsolutePaths(top, diff.Stdout);
+        files.UnionWith(AbsolutePaths(config.Root, untracked.Stdout));
+        files.RemoveWhere(file => !IsUnderRoots(file, roots));
+
+        return files;
+    }
+
+    /// <summary>Every file under the roots, build output folders set aside.</summary>
+    /// <param name="roots">The code and test root folders.</param>
+    /// <returns>The file paths under the roots.</returns>
+    private static List<string> RootFiles(IReadOnlyList<string> roots)
+    {
+        var files = new List<string>();
+
+        foreach (var root in roots)
+        {
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                {
+                    if (!SkipsBuildOutput(file))
+                    {
+                        files.Add(file);
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+        }
+
+        return files;
+    }
+
+    /// <summary>Returns true when a path segment names build output; otherwise false.</summary>
+    /// <param name="file">The file path under test.</param>
+    /// <returns>True when a bin, obj, or .git segment holds the path; otherwise false.</returns>
+    private static bool SkipsBuildOutput(string file)
+    {
+        foreach (var segment in file.Replace('\\', '/').Split('/'))
+        {
+            if (segment.Equals("bin", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("obj", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals(".git", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the absolute path sits under one of the roots; otherwise false.</summary>
+    /// <param name="file">The absolute file path under test.</param>
+    /// <param name="roots">The code and test root folders.</param>
+    /// <returns>True when the path sits under a root folder; otherwise false.</returns>
+    private static bool IsUnderRoots(string file, IReadOnlyList<string> roots)
+    {
+        foreach (var root in roots)
+        {
+            var folder = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
+
+            if (file.StartsWith(folder, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The NUL-separated git paths as absolute paths under the folder.</summary>
+    /// <param name="folder">The folder the paths are relative to.</param>
+    /// <param name="output">The NUL-separated git output to split.</param>
+    /// <returns>The absolute paths under the folder.</returns>
+    private static HashSet<string> AbsolutePaths(string folder, string output)
+    {
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in output.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                paths.Add(Path.GetFullPath(Path.Combine(folder, entry)));
+            }
+            catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                continue;
+            }
+        }
+
+        return paths;
+    }
+
+    /// <summary>Appends one touched file's relative path and current contents, or a deleted marker when the file is gone.</summary>
+    /// <param name="hasher">The hasher the digest folds into.</param>
+    /// <param name="config">The consumer configuration holding the project root.</param>
+    /// <param name="file">The absolute file path to fold in.</param>
+    private static void AppendFile(Sha256 hasher, ConsumerConfig config, string file)
+    {
+        hasher.Append(Encoding.UTF8.GetBytes(RelativeOf(config, file) + "\n"));
+
+        try
+        {
+            hasher.Append(File.Exists(file) ? File.ReadAllBytes(file) : Encoding.UTF8.GetBytes("<deleted>\n"));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            hasher.Append(Encoding.UTF8.GetBytes("<unreadable>\n"));
+        }
+    }
+
+    /// <summary>The path of a file relative to the project root, with forward slashes.</summary>
+    /// <param name="config">The consumer configuration holding the project root.</param>
+    /// <param name="file">The absolute file path.</param>
+    /// <returns>The relative path, or the file path when it sits outside the root.</returns>
+    private static string RelativeOf(ConsumerConfig config, string file) =>
+        Path.GetRelativePath(config.Root, file).Replace('\\', '/');
+
     /// <summary>Writes the ledger when a build recorded a new proof.</summary>
     /// <param name="config">The consumer configuration holding the documentation root.</param>
     public void Save(ConsumerConfig config)
@@ -173,6 +425,16 @@ sealed class ProofLedger
         if (!Changed)
         {
             return;
+        }
+
+        var digest = TreeHashOf(config);
+
+        foreach (var scenario in entries.Keys.ToList())
+        {
+            if (entries[scenario].TreeHash.Length == 0)
+            {
+                entries[scenario] = entries[scenario] with { TreeHash = digest };
+            }
         }
 
         var path = PathOf(config);
@@ -191,6 +453,7 @@ sealed class ProofLedger
                 writer.WriteString("commit", entry.Value.Commit);
                 writer.WriteString("outcome", entry.Value.Outcome);
                 writer.WriteString("run", entry.Value.Run);
+                writer.WriteString("treeHash", entry.Value.TreeHash);
                 writer.WriteEndObject();
             }
 

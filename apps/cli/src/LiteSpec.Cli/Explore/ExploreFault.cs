@@ -1,6 +1,6 @@
 namespace LiteSpec.Cli.Explore;
 
-/// <summary>One fault the walk found: a 5xx response, a 4xx outside problem details, or a timeout, with the request and step number that reproduce it.</summary>
+/// <summary>One fault the walk found: a 5xx response, a 4xx that is not valid problem details, or a timeout, with the request and step number that reproduce it.</summary>
 /// <param name="Kind">The fault kind: server-error, client-format or timeout.</param>
 /// <param name="Operation">The operation name the fault is grouped under.</param>
 /// <param name="Method">The request method.</param>
@@ -26,7 +26,7 @@ sealed record ExploreFault(
     /// <summary>A 5xx response.</summary>
     internal const string ServerError = "server-error";
 
-    /// <summary>A 4xx response whose body is not problem details.</summary>
+    /// <summary>A 4xx response whose body is not valid problem details.</summary>
     internal const string ClientFormat = "client-format";
 
     /// <summary>A request that timed out.</summary>

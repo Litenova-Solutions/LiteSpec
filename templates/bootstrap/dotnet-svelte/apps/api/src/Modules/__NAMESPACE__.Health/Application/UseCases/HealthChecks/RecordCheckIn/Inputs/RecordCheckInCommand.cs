@@ -1,6 +1,6 @@
 using LiteBus.Commands.Abstractions;
 using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Outputs;
-using __NAMESPACE__.Health.Domain.HealthChecks.Values;
+using __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
 
 namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Inputs;
 

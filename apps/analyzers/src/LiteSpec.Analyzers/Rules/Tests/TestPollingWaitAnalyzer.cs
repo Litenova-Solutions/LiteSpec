@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
@@ -45,6 +46,14 @@ public sealed class TestPollingWaitAnalyzer : LayerAnalyzer
         }
 
         var invocation = (IInvocationOperation)context.Operation;
+        if (IsPollingWhenAny(invocation))
+        {
+            var whenAnyTest = context.ContainingSymbol?.Name ?? string.Empty;
+            context.ReportDiagnostic(Diagnostic.Create(
+                Descriptors.LS4006, InvocationLocation(invocation), whenAnyTest, "Task.WhenAny"));
+            return;
+        }
+
         var call = PollingWaitCall(invocation.TargetMethod);
         if (call is null)
         {
@@ -83,6 +92,49 @@ public sealed class TestPollingWaitAnalyzer : LayerAnalyzer
         }
 
         return null;
+    }
+
+    /// <summary>
+    ///     Returns true when the invocation is a Task.WhenAny timeout or polling wait: it
+    ///     races a Task.Delay, or it races inside a loop that retries until a condition holds.
+    ///     A WhenAny outside a loop with no delay races two tasks to first completion.
+    /// </summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <returns>True when the invocation polls by racing tasks; otherwise false.</returns>
+    private static bool IsPollingWhenAny(IInvocationOperation invocation)
+    {
+        var target = invocation.TargetMethod;
+        if (target.ContainingType?.Name != "Task" || target.Name != "WhenAny")
+        {
+            return false;
+        }
+
+        if (invocation.Syntax is InvocationExpressionSyntax call)
+        {
+            foreach (var inner in call.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                if (inner.Expression is MemberAccessExpressionSyntax access
+                    && access.Name.Identifier.ValueText == "Delay")
+                {
+                    return true;
+                }
+            }
+        }
+
+        for (var node = invocation.Syntax.Parent; node is not null; node = node.Parent)
+        {
+            if (node is ForStatementSyntax or WhileStatementSyntax or DoStatementSyntax or ForEachStatementSyntax)
+            {
+                return true;
+            }
+
+            if (node is MethodDeclarationSyntax or LocalFunctionStatementSyntax or ConstructorDeclarationSyntax)
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when the name opens with Poll and closes with Async; otherwise false.</summary>

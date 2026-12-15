@@ -3,16 +3,23 @@ using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
 using LiteSpec.Standards;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using static LiteSpec.Cli.Model.Checks.RecordEntries;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation;
 
 /// <summary>The definition check: every message declares its pipeline positions beside the message, and each declaration matches its use case record.</summary>
 /// <follows>litespec/packs/dotnet/application#bind-the-pipeline-to-the-pinned-litebus-apis</follows>
+/// <follows>litespec/packs/dotnet/application#declare-each-pipeline-position-beside-its-message</follows>
 /// <follows>litespec/workspace/design#declare-each-pipeline-concern-in-its-own-class</follows>
 /// <follows>litespec/workspace/design#name-each-definition-after-its-message-and-concern</follows>
 internal static class DefinitionChecks
 {
+    /// <summary>The field name holding the batch selector input in a batch audit target object.</summary>
+    private const string TargetByField = "by";
+
     /// <summary>
     ///     Reports every message without its definitions, every definition that disagrees with its use case
     ///     record: the authorization policy against access.grant, the audit declaration against audit, the
@@ -20,7 +27,10 @@ internal static class DefinitionChecks
     ///     and every hand-enforced authorization or tenancy policy no record declares. Definitions carry no
     ///     mark; each use case's definitions are found from the message type its handler handles, in the
     ///     handler's own Application folder. A use case without a handler keeps no definition rule, and a
-    ///     query keeps only authorization and tenancy.
+    ///     query keeps only authorization and tenancy. Each definition file is read as a syntax tree: only
+    ///     the definition class's typed base interface and its actual declaration invocations count, so a
+    ///     comment or a dead string never satisfies a position, and a raw untyped message definition is
+    ///     rejected beside its typed sugar interface.
     /// </summary>
     /// <param name="model">The loaded project model that holds every record and each handler with its message type.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -48,16 +58,16 @@ internal static class DefinitionChecks
             }
 
             CheckAuthorization(model, handler, record, folder, findings);
-            CheckAudit(handler, record, folder, findings);
-            CheckTenancy(handler, record, folder, findings);
-            CheckIdempotency(handler, record, folder, findings);
+            CheckAudit(model, handler, record, folder, findings);
+            CheckTenancy(model, handler, record, folder, findings);
+            CheckIdempotency(model, handler, record, folder, findings);
         }
 
         CheckHandPolicies(model, findings);
     }
 
     /// <summary>Reports the missing authorization definition, and the authorization policy that misses the record's grant.</summary>
-    /// <param name="model">The loaded project model that holds the permission records.</param>
+    /// <param name="model">The loaded project model that holds the permission records and the parsed syntax trees.</param>
     /// <param name="handler">The handler whose message names the definition.</param>
     /// <param name="record">The use case record holding access.grant.</param>
     /// <param name="folder">The Application folder holding the handler and its definitions.</param>
@@ -79,32 +89,30 @@ internal static class DefinitionChecks
             return;
         }
 
+        if (ParseDefinition(model, file, definition) is not { } parsed
+            || !CheckBases(parsed, "Authorization", "IAuthorizationDefinition", "AuthorizationDeclaration", message, definition, record, file, findings))
+        {
+            return;
+        }
+
         if (GrantOf(record) is not { } grant)
         {
             return;
         }
 
-        string text;
-
-        try
-        {
-            text = File.ReadAllText(file);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return;
-        }
+        var authorized = FirstInvocation(parsed, "Authorized");
+        var authorizedArguments = authorized is null ? [] : ArgumentsOf(authorized);
 
         if (grant == "anonymous")
         {
             // An anonymous grant is a grant like any other: the definition either exempts
             // the message or authorizes the anonymous policy, as it authorizes the system
             // policy for a system grant.
-            var authorizesAnonymous = text.Contains("Authorized", StringComparison.Ordinal)
-                && (text.Contains("Anonymous", StringComparison.Ordinal)
-                    || text.Contains("anonymous", StringComparison.Ordinal));
+            var authorizesAnonymous = authorized is not null
+                && authorizedArguments.Any(argument => NamesOf(argument).Contains("Anonymous")
+                    || StringsOf(argument).Contains("anonymous"));
 
-            if (!text.Contains("Exempt", StringComparison.Ordinal) && !authorizesAnonymous)
+            if (!DeclaresExemption(parsed, "AuthorizationDeclaration") && !authorizesAnonymous)
             {
                 findings.Add(new Finding(
                     "definition-drift",
@@ -119,9 +127,9 @@ internal static class DefinitionChecks
 
         if (grant == "system")
         {
-            if (!text.Contains(".System", StringComparison.Ordinal)
-                && !text.Contains("System)", StringComparison.Ordinal)
-                && !text.Contains("System,", StringComparison.Ordinal))
+            if (authorized is null
+                || !authorizedArguments.Any(argument => NamesOf(argument).Contains("System")
+                    || StringsOf(argument).Contains("System")))
             {
                 findings.Add(new Finding(
                     "definition-drift",
@@ -136,7 +144,7 @@ internal static class DefinitionChecks
 
         if (grant == "signed-in")
         {
-            if (text.Contains("Exempt", StringComparison.Ordinal))
+            if (DeclaresExemption(parsed, "AuthorizationDeclaration"))
             {
                 findings.Add(new Finding(
                     "definition-drift",
@@ -145,7 +153,7 @@ internal static class DefinitionChecks
                     1,
                     record.Id));
             }
-            else if (!text.Contains("Authorized", StringComparison.Ordinal))
+            else if (authorized is null)
             {
                 findings.Add(new Finding(
                     "definition-drift",
@@ -159,9 +167,9 @@ internal static class DefinitionChecks
         {
             var permission = grant["self(permission/".Length..^1];
 
-            if (!text.Contains("Authorized", StringComparison.Ordinal)
-                || !text.Contains("Self", StringComparison.Ordinal)
-                || !text.Contains(permission, StringComparison.Ordinal))
+            if (authorized is null
+                || !authorizedArguments.Any(argument => NamesOf(argument).Contains("Self"))
+                || !authorizedArguments.Any(argument => ReferencesPermission(argument, permission)))
             {
                 findings.Add(new Finding(
                     "definition-drift",
@@ -177,9 +185,8 @@ internal static class DefinitionChecks
 
             // A definition may name the permission through its constant, such as BooksPermissions.PostEntry
             // for permission/post-entry, rather than writing the literal.
-            if (!text.Contains("Authorized", StringComparison.Ordinal)
-                || (!text.Contains(permission, StringComparison.Ordinal)
-                    && !text.Contains(Naming.Pascal(permission), StringComparison.Ordinal)))
+            if (authorized is null
+                || !authorizedArguments.Any(argument => ReferencesPermission(argument, permission)))
             {
                 findings.Add(new Finding(
                     "definition-drift",
@@ -190,11 +197,14 @@ internal static class DefinitionChecks
             }
         }
 
-        if (RecentSignInOf(record) is not null && !text.Contains("RecentSignIn", StringComparison.Ordinal))
+        if (RecentSignInOf(record) is { } window
+            && !DeclaresRecentSignIn(parsed, authorizedArguments, window, out var declaredWindow))
         {
             findings.Add(new Finding(
                 "definition-drift",
-                $"Authorization definition '{definition}' declares no RecentSignIn policy for '{record.Id}'.",
+                declaredWindow.Length == 0
+                    ? $"Authorization definition '{definition}' declares no RecentSignIn policy for '{record.Id}'."
+                    : $"Authorization definition '{definition}' declares RecentSignIn '{declaredWindow}', but '{record.Id}' requires recent sign-in window '{window}'.",
                 file,
                 1,
                 record.Id));
@@ -202,11 +212,12 @@ internal static class DefinitionChecks
     }
 
     /// <summary>Reports the missing audit definition, and the audit declaration that misses the record's audit position.</summary>
+    /// <param name="model">The loaded project model that holds the parsed syntax trees.</param>
     /// <param name="handler">The handler whose message names the definition.</param>
     /// <param name="record">The use case record holding audit.</param>
     /// <param name="folder">The Application folder holding the handler and its definitions.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckAudit(CodeHandler handler, Record record, string folder, List<Finding> findings)
+    private static void CheckAudit(ProjectModel model, CodeHandler handler, Record record, string folder, List<Finding> findings)
     {
         if (!record.Has(RecordFields.Audit))
         {
@@ -233,21 +244,18 @@ internal static class DefinitionChecks
             return;
         }
 
-        string text;
-
-        try
-        {
-            text = File.ReadAllText(file);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        if (ParseDefinition(model, file, definition) is not { } parsed
+            || !CheckBases(parsed, "Audit", "IAuditDefinition", "AuditDeclaration", message, definition, record, file, findings))
         {
             return;
         }
 
+        var exempt = DeclaresExemption(parsed, "AuditDeclaration")
+            || FirstInvocation(parsed, "NotAudited") is not null;
+
         if (AuditExemptOf(record))
         {
-            if (!text.Contains("NotAudited", StringComparison.Ordinal)
-                && !text.Contains("Exempt", StringComparison.Ordinal))
+            if (!exempt)
             {
                 findings.Add(new Finding(
                     "definition-drift",
@@ -260,12 +268,11 @@ internal static class DefinitionChecks
             return;
         }
 
-        if (text.Contains("NotAudited", StringComparison.Ordinal)
-            || text.Contains(".Exempt(", StringComparison.Ordinal))
+        if (exempt)
         {
             // A preparatory command of a use case may exempt itself with a reason naming
             // the use case, when a sibling definition audits that use case's action.
-            if (!CoveredBySiblingAudit(folder, file, text, record))
+            if (!CoveredBySiblingAudit(model, folder, file, parsed, record))
             {
                 findings.Add(new Finding(
                     "definition-drift",
@@ -278,7 +285,9 @@ internal static class DefinitionChecks
             return;
         }
 
-        if (!text.Contains("Audited", StringComparison.Ordinal))
+        var audited = FirstInvocation(parsed, "Audited");
+
+        if (audited is null)
         {
             findings.Add(new Finding(
                 "definition-drift",
@@ -291,7 +300,10 @@ internal static class DefinitionChecks
 
         // The handler adds the target it learns while running through the audit
         // scope, so a definition without a target extraction reads beside it.
-        if (!text.Contains("WithTargetFrom", StringComparison.Ordinal) && !HandlerAddsTarget(handler))
+        var withTarget = FirstInvocation(parsed, "WithTargetFrom");
+        var withTargets = FirstInvocation(parsed, "WithTargetsFrom");
+
+        if (withTarget is null && withTargets is null && !HandlerAddsTarget(model, handler))
         {
             findings.Add(new Finding(
                 "definition-drift",
@@ -299,9 +311,10 @@ internal static class DefinitionChecks
                 file,
                 1,
                 record.Id));
+            return;
         }
 
-        if (!text.Contains(record.Id, StringComparison.Ordinal))
+        if (!ArgumentsOf(audited).Any(argument => StringsOf(argument).Contains(record.Id)))
         {
             findings.Add(new Finding(
                 "definition-drift",
@@ -309,15 +322,289 @@ internal static class DefinitionChecks
                 file,
                 1,
                 record.Id));
+            return;
+        }
+
+        var selector = withTarget ?? withTargets;
+
+        if (selector is not null
+            && AuditTargetMembersOf(record) is { } targetMembers
+            && !targetMembers.All(member => ArgumentsOf(selector).Any(argument => NamesOf(argument).Contains(member))))
+        {
+            findings.Add(new Finding(
+                "definition-drift",
+                $"Audit definition '{definition}' declares no target '{AuditTargetTextOf(record)}' for '{record.Id}'.",
+                file,
+                1,
+                record.Id));
+            return;
+        }
+
+        // The Audited targetKind literal names the audited entity kind, such as
+        // "product", unless it spells a structural shape. A plural target selector
+        // beside a single-target record drifts; a shape literal is judged against
+        // the record target shape, and any other literal against the record's own
+        // entity targetKind.
+        if (AuditTargetKindOf(record) == "single"
+            && withTarget is null
+            && withTargets is not null)
+        {
+            findings.Add(new Finding(
+                "definition-drift",
+                $"Audit definition '{definition}' declares targets from multiple records, but '{record.Id}' requires a single audit target.",
+                file,
+                1,
+                record.Id));
+            return;
+        }
+
+        if (DeclaredAuditKind(parsed, audited) is { } declaredKind)
+        {
+            if (declaredKind is "single" or "batch" or "per-record")
+            {
+                if (AuditTargetKindOf(record) is { } expectedShape
+                    && !string.Equals(declaredKind, expectedShape, StringComparison.Ordinal))
+                {
+                    findings.Add(new Finding(
+                        "definition-drift",
+                        $"Audit definition '{definition}' declares a {declaredKind} audit target, but '{record.Id}' requires a {expectedShape} audit target.",
+                        file,
+                        1,
+                        record.Id));
+                }
+            }
+            else if (AuditEntityKindOf(record) is { } expectedKind
+                && !string.Equals(declaredKind, expectedKind, StringComparison.Ordinal))
+            {
+                findings.Add(new Finding(
+                    "definition-drift",
+                    $"Audit definition '{definition}' declares target kind '{declaredKind}', but '{record.Id}' requires target kind '{expectedKind}'.",
+                    file,
+                    1,
+                    record.Id));
+            }
         }
     }
 
+    /// <summary>
+    ///     Whether a reasoned exemption stands beside a sibling definition that audits the same use case:
+    ///     the exemption names the use case it prepares, and another audit definition in the folder audits that action.
+    /// </summary>
+    /// <param name="model">The loaded project model that holds the parsed syntax trees.</param>
+    /// <param name="folder">The Application folder holding the definitions.</param>
+    /// <param name="file">The exempting definition file, skipped among the siblings.</param>
+    /// <param name="parsed">The exempting definition syntax.</param>
+    /// <param name="record">The use case record holding the audited action.</param>
+    /// <returns>True when a sibling audits the named action; otherwise false.</returns>
+    private static bool CoveredBySiblingAudit(ProjectModel model, string folder, string file, DefinitionSyntax parsed, Record record)
+    {
+        var namesUseCase = parsed.Invocations
+            .Where(invocation => InvocationName(invocation) == "Exempt")
+            .Any(invocation => ArgumentsOf(invocation)
+                .Any(argument => StringsOf(argument).Any(value => value.Contains(record.Id, StringComparison.Ordinal))));
+
+        if (!namesUseCase)
+        {
+            return false;
+        }
+
+        string[] siblings;
+
+        try
+        {
+            siblings = DefinitionFiles.List(folder, "*AuditDefinition.cs");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        foreach (var sibling in siblings)
+        {
+            if (string.Equals(sibling, file, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var siblingName = Path.GetFileNameWithoutExtension(sibling);
+
+            if (ParseDefinition(model, sibling, siblingName) is not { } siblingParsed)
+            {
+                continue;
+            }
+
+            if (FirstInvocation(siblingParsed, "Audited") is { } audited
+                && ArgumentsOf(audited).Any(argument => StringsOf(argument).Contains(record.Id)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The audit target kind the use case record states through its target shape: a named input or a composite list is a single target, a batch object is a batch target, and a per-record object is a per-record target.</summary>
+    /// <param name="record">The use case record holding audit.</param>
+    /// <returns>The expected audit target kind, or null when the record states none that names a kind.</returns>
+    private static string? AuditTargetKindOf(Record record)
+    {
+        if (!TryAuditObjectOf(record, out var audit)
+            || !audit.TryGetProperty(RecordFields.Target, out var target))
+        {
+            return null;
+        }
+
+        return target.ValueKind switch
+        {
+            JsonValueKind.String or JsonValueKind.Array => "single",
+            JsonValueKind.Object when target.TryGetProperty(RecordFields.Kind, out var kind)
+                && kind.ValueKind == JsonValueKind.String
+                && kind.GetString() is { } stated => stated,
+            _ => null,
+        };
+    }
+
+    /// <summary>The audited entity kind the use case record states in audit.targetKind, normalized to its name segment: an aggregate identifier names its entity by the segment after its module, a bare kind names itself.</summary>
+    /// <param name="record">The use case record holding audit.</param>
+    /// <returns>The entity kind, such as product or health-check, or null when the record states none.</returns>
+    private static string? AuditEntityKindOf(Record record)
+    {
+        if (!TryAuditObjectOf(record, out var audit)
+            || !audit.TryGetProperty(RecordFields.TargetKind, out var kind)
+            || kind.ValueKind != JsonValueKind.String
+            || kind.GetString() is not { Length: > 0 } stated)
+        {
+            return null;
+        }
+
+        var slash = stated.LastIndexOf('/');
+        var tail = slash >= 0 ? stated[(slash + 1)..] : stated;
+        var dot = tail.LastIndexOf('.');
+
+        return dot >= 0 ? tail[(dot + 1)..] : tail;
+    }
+
+    /// <summary>The message member names the audit target selector must read: the Pascal spelling of each named target input, or of the batch boundary input.</summary>
+    /// <param name="record">The use case record holding audit.</param>
+    /// <returns>The expected selector member names, or null when the target names no message member.</returns>
+    private static List<string>? AuditTargetMembersOf(Record record)
+    {
+        if (!TryAuditObjectOf(record, out var audit)
+            || !audit.TryGetProperty(RecordFields.Target, out var target))
+        {
+            return null;
+        }
+
+        return target.ValueKind switch
+        {
+            JsonValueKind.String when target.GetString() is { Length: > 0 } single => [Naming.Pascal(single)],
+            JsonValueKind.Array => target.EnumerateArray()
+                .Where(entry => entry.ValueKind == JsonValueKind.String && entry.GetString() is { Length: > 0 })
+                .Select(entry => Naming.Pascal(entry.GetString()!))
+                .ToList(),
+            JsonValueKind.Object when target.TryGetProperty(RecordFields.Kind, out var kind)
+                && kind.ValueKind == JsonValueKind.String
+                && kind.GetString() == "batch"
+                && target.TryGetProperty(TargetByField, out var by)
+                && by.ValueKind == JsonValueKind.String
+                && by.GetString() is { Length: > 0 } boundary => [Naming.Pascal(boundary)],
+            _ => null,
+        };
+    }
+
+    /// <summary>The audit target the record states as text: its named input, its named inputs, or its batch boundary input.</summary>
+    /// <param name="record">The use case record holding audit.</param>
+    /// <returns>The stated audit target text, or an empty string when it states none.</returns>
+    private static string AuditTargetTextOf(Record record)
+    {
+        if (!TryAuditObjectOf(record, out var audit)
+            || !audit.TryGetProperty(RecordFields.Target, out var target))
+        {
+            return string.Empty;
+        }
+
+        return target.ValueKind switch
+        {
+            JsonValueKind.String => target.GetString() ?? string.Empty,
+            JsonValueKind.Array => string.Join(", ", target.EnumerateArray()
+                .Where(entry => entry.ValueKind == JsonValueKind.String)
+                .Select(entry => entry.GetString() ?? string.Empty)),
+            JsonValueKind.Object when target.TryGetProperty(TargetByField, out var by)
+                && by.ValueKind == JsonValueKind.String => by.GetString() ?? string.Empty,
+            _ => string.Empty,
+        };
+    }
+
+    /// <summary>The audit object the use case record states, or false when it states none.</summary>
+    /// <param name="record">The use case record.</param>
+    /// <param name="audit">The audit object, or an undefined element when the record states none.</param>
+    /// <returns>True when the record states an audit object; otherwise false.</returns>
+    private static bool TryAuditObjectOf(Record record, out JsonElement audit)
+    {
+        if (record.Raw.ValueKind == JsonValueKind.Object
+            && record.Raw.TryGetProperty(RecordFields.Audit, out var stated)
+            && stated.ValueKind == JsonValueKind.Object)
+        {
+            audit = stated;
+            return true;
+        }
+
+        audit = default;
+        return false;
+    }
+
+    /// <summary>The audited entity kind the definition declares literally: the Audited targetKind argument or the with-expression TargetKind assignment, when either names a kind. The literal names the entity, never the single, batch or per-record shape.</summary>
+    /// <param name="parsed">The audit definition syntax.</param>
+    /// <param name="audited">The Audited invocation of the definition.</param>
+    /// <returns>The declared audit target kind literal, or null when the definition declares none.</returns>
+    private static string? DeclaredAuditKind(DefinitionSyntax parsed, InvocationExpressionSyntax audited)
+    {
+        var positional = 0;
+
+        foreach (var argument in audited.ArgumentList.Arguments)
+        {
+            if (argument.NameColon is not null)
+            {
+                if (argument.NameColon.Name.Identifier.ValueText == "targetKind"
+                    && StringsOf(argument.Expression).FirstOrDefault() is { } named)
+                {
+                    return named;
+                }
+
+                continue;
+            }
+
+            if (positional == 2 && StringsOf(argument.Expression).FirstOrDefault() is { } third)
+            {
+                return third;
+            }
+
+            positional++;
+        }
+
+        if (parsed.Declaration is not null)
+        {
+            foreach (var assignment in parsed.Declaration.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+            {
+                if (assignment.Left is IdentifierNameSyntax left
+                    && left.Identifier.ValueText == "TargetKind"
+                    && StringsOf(assignment.Right).FirstOrDefault() is { } assigned)
+                {
+                    return assigned;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Reports the missing tenancy definition, and the tenancy declaration that misses the record's tenant reach or reason.</summary>
+    /// <param name="model">The loaded project model that holds the parsed syntax trees.</param>
     /// <param name="handler">The handler whose message names the definition.</param>
     /// <param name="record">The use case record holding access.tenant.</param>
     /// <param name="folder">The Application folder holding the handler and its definitions.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckTenancy(CodeHandler handler, Record record, string folder, List<Finding> findings)
+    private static void CheckTenancy(ProjectModel model, CodeHandler handler, Record record, string folder, List<Finding> findings)
     {
         if (TenantOf(record) is not { } tenant)
         {
@@ -339,29 +626,14 @@ internal static class DefinitionChecks
             return;
         }
 
-        string text;
-
-        try
-        {
-            text = File.ReadAllText(file);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        if (ParseDefinition(model, file, definition) is not { } parsed
+            || !CheckBases(parsed, "Tenancy", "ITenancyDefinition", "TenancyDeclaration", message, definition, record, file, findings))
         {
             return;
         }
 
-        if (!text.Contains("ITenancyDefinition", StringComparison.Ordinal))
-        {
-            findings.Add(new Finding(
-                "definition-drift",
-                $"Tenancy definition '{definition}' implements no ITenancyDefinition for '{record.Id}'.",
-                file,
-                1,
-                record.Id));
-            return;
-        }
-
-        if (TenantMarker(tenant) is not { } marker || !text.Contains(marker, StringComparison.Ordinal))
+        if (TenantInvocationsOf(tenant) is not { } expected
+            || FirstInvocation(parsed, expected) is not { } declaration)
         {
             findings.Add(new Finding(
                 "definition-drift",
@@ -372,7 +644,8 @@ internal static class DefinitionChecks
             return;
         }
 
-        if (TenantReasonOf(record) is { } reason && !text.Contains(reason, StringComparison.Ordinal))
+        if (TenantReasonOf(record) is { } reason
+            && !ArgumentsOf(declaration).Any(argument => StringsOf(argument).Contains(reason)))
         {
             findings.Add(new Finding(
                 "definition-drift",
@@ -417,15 +690,14 @@ internal static class DefinitionChecks
         return reason.GetString();
     }
 
-    /// <summary>The declaration marker a tenancy text carries for a tenant reach, or null for an unknown reach.</summary>
+    /// <summary>The declaration invocation names that satisfy one tenant reach, or null for an unknown reach.</summary>
     /// <param name="tenant">The tenant reach the use case record states.</param>
-    /// <returns>The marker naming the reach in a TenancyDeclaration, or null.</returns>
-    private static string? TenantMarker(string tenant) => tenant switch
+    /// <returns>The invocation names of the tenancy declaration, or null.</returns>
+    private static string[]? TenantInvocationsOf(string tenant) => tenant switch
     {
-        "own" => "Required",
-        "cross" => "CrossTenant",
-        "none" => ".None(",
-        "public" => ".None(",
+        "own" => ["Required", "TenantScoped"],
+        "cross" => ["CrossTenant"],
+        "none" or "public" => ["None"],
         _ => null,
     };
 
@@ -445,46 +717,82 @@ internal static class DefinitionChecks
 
         foreach (var file in files)
         {
-            string[] lines;
-
-            try
-            {
-                lines = File.ReadAllLines(file);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            if (!TryReadTree(model, file, out var tree) || tree is null)
             {
                 continue;
             }
 
-            for (var index = 0; index < lines.Length; index++)
+            foreach (var node in tree.GetRoot().DescendantNodes())
             {
-                CheckHandPolicyLine(model, file, index + 1, lines[index].Trim(), declared, findings);
+                if (node is AttributeSyntax attribute)
+                {
+                    CheckHandAttribute(model, file, attribute, declared, findings);
+                }
+                else if (node is InvocationExpressionSyntax invocation
+                    && InvocationName(invocation) == "RequireAuthorization")
+                {
+                    CheckHandPolicy(model, file, invocation, FirstStringOf(ArgumentsOf(invocation)), declared, findings);
+                }
             }
         }
     }
 
-    /// <summary>Reports a hand-enforced policy one code line names that no record declares.</summary>
+    /// <summary>Reports a hand-enforced tenancy or authorization attribute that no record declares.</summary>
     /// <param name="model">The loaded project model that supplies the consumer root for relative paths.</param>
-    /// <param name="file">The code file holding the line.</param>
-    /// <param name="line">The 1-based line number.</param>
-    /// <param name="text">The trimmed code line.</param>
+    /// <param name="file">The code file holding the attribute.</param>
+    /// <param name="attribute">The attribute syntax to judge.</param>
     /// <param name="declared">The policy names the records declare.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckHandPolicyLine(ProjectModel model, string file, int line, string text, HashSet<string> declared, List<Finding> findings)
+    private static void CheckHandAttribute(ProjectModel model, string file, AttributeSyntax attribute, HashSet<string> declared, List<Finding> findings)
     {
-        if (text.Contains("[TenantRequired", StringComparison.Ordinal) || text.Contains("[CrossTenant", StringComparison.Ordinal))
+        var name = AttributeNameOf(attribute);
+
+        if (name.StartsWith("TenantRequired", StringComparison.Ordinal)
+            || name.StartsWith("CrossTenant", StringComparison.Ordinal))
         {
             findings.Add(new Finding(
                 "policy-undeclared",
                 $"Code enforces tenancy by hand in '{PathText.Relative(model.Config.Root, file)}', which no record declares. Declare the tenant reach on the use case record and write its Tenancy definition.",
                 file,
-                line,
+                LineOf(attribute),
                 null));
             return;
         }
 
-        var policy = PolicyOf(text);
+        if (name != "Authorize")
+        {
+            return;
+        }
 
+        string? policy = null;
+
+        if (attribute.ArgumentList is not null)
+        {
+            foreach (var argument in attribute.ArgumentList.Arguments)
+            {
+                if (argument.NameColon is not null
+                    && argument.NameColon.Name.Identifier.ValueText == "Policy")
+                {
+                    policy = FirstStringOf([argument.Expression]);
+                    break;
+                }
+
+                policy ??= FirstStringOf([argument.Expression]);
+            }
+        }
+
+        CheckHandPolicy(model, file, attribute, policy, declared, findings);
+    }
+
+    /// <summary>Reports a hand-enforced authorization policy one code node names that no record declares.</summary>
+    /// <param name="model">The loaded project model that supplies the consumer root for relative paths.</param>
+    /// <param name="file">The code file holding the node.</param>
+    /// <param name="node">The attribute or invocation syntax to judge.</param>
+    /// <param name="policy">The enforced policy name, or null when the node names none.</param>
+    /// <param name="declared">The policy names the records declare.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckHandPolicy(ProjectModel model, string file, SyntaxNode node, string? policy, HashSet<string> declared, List<Finding> findings)
+    {
         if (policy is null || declared.Contains(policy))
         {
             return;
@@ -494,62 +802,28 @@ internal static class DefinitionChecks
             "policy-undeclared",
             $"Code enforces authorization policy '{policy}' in '{PathText.Relative(model.Config.Root, file)}', which no record declares. Declare the policy on a use case grant or a permission record, or stop enforcing it.",
             file,
-            line,
+            LineOf(node),
             null));
     }
 
-    /// <summary>The policy name one code line enforces by hand, or null when it enforces none.</summary>
-    /// <param name="text">The trimmed code line.</param>
-    /// <returns>The enforced policy name, or null.</returns>
-    private static string? PolicyOf(string text)
+    /// <summary>The simple name of one attribute, without its Attribute suffix.</summary>
+    /// <param name="attribute">The attribute syntax to name.</param>
+    /// <returns>The attribute name as written, less any Attribute suffix.</returns>
+    private static string AttributeNameOf(AttributeSyntax attribute)
     {
-        var start = text.IndexOf("RequireAuthorization(", StringComparison.Ordinal);
-
-        if (start >= 0)
+        var name = attribute.Name switch
         {
-            return QuotedAfter(text, start + "RequireAuthorization(".Length);
-        }
+            QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+            AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+            SimpleNameSyntax simple => simple.Identifier.ValueText,
+            _ => string.Empty,
+        };
 
-        var authorize = text.IndexOf("[Authorize", StringComparison.Ordinal);
+        const string suffix = "Attribute";
 
-        if (authorize < 0)
-        {
-            return null;
-        }
-
-        var named = text.IndexOf("Policy", authorize, StringComparison.Ordinal);
-
-        if (named >= 0)
-        {
-            var equals = text.IndexOf('=', named);
-
-            if (equals >= 0)
-            {
-                return QuotedAfter(text, equals + 1);
-            }
-        }
-
-        var open = text.IndexOf('(', authorize);
-
-        return open >= 0 ? QuotedAfter(text, open + 1) : null;
-    }
-
-    /// <summary>The first quoted string at or after a position, or null when none follows.</summary>
-    /// <param name="text">The code line to read.</param>
-    /// <param name="start">The position to read from.</param>
-    /// <returns>The quoted string, or null.</returns>
-    private static string? QuotedAfter(string text, int start)
-    {
-        var open = text.IndexOf('"', start);
-
-        if (open < 0)
-        {
-            return null;
-        }
-
-        var close = text.IndexOf('"', open + 1);
-
-        return close > open + 1 ? text[(open + 1)..close] : null;
+        return name.EndsWith(suffix, StringComparison.Ordinal) && name.Length > suffix.Length
+            ? name[..^suffix.Length]
+            : name;
     }
 
     /// <summary>Every policy name the records declare: each permission and each use case grant, with the Pascal spelling of each kebab-case name.</summary>
@@ -632,11 +906,12 @@ internal static class DefinitionChecks
     }
 
     /// <summary>Reports the missing idempotency definition, and the idempotency declaration that misses the record's mode.</summary>
+    /// <param name="model">The loaded project model that holds the parsed syntax trees.</param>
     /// <param name="handler">The handler whose message names the definition.</param>
     /// <param name="record">The use case record holding idempotency.</param>
     /// <param name="folder">The Application folder holding the handler and its definitions.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckIdempotency(CodeHandler handler, Record record, string folder, List<Finding> findings)
+    private static void CheckIdempotency(ProjectModel model, CodeHandler handler, Record record, string folder, List<Finding> findings)
     {
         if (!record.Has(RecordFields.Idempotency))
         {
@@ -658,27 +933,24 @@ internal static class DefinitionChecks
             return;
         }
 
+        if (ParseDefinition(model, file, definition) is not { } parsed
+            || !CheckBases(parsed, "Idempotency", "IIdempotencyDefinition", "IdempotencyDeclaration", message, definition, record, file, findings))
+        {
+            return;
+        }
+
         if (IdempotencyModeOf(record) is not { } mode)
         {
             return;
         }
 
-        string text;
-
-        try
-        {
-            text = File.ReadAllText(file);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return;
-        }
+        var exempt = DeclaresExemption(parsed, "IdempotencyDeclaration");
 
         // Mode state recognizes a repeat by the aggregate's state, so the pipeline keys nothing: a stored key would
         // outlive the state it mirrors and replay a stale result after an undo, such as a grant, a revoke and a grant again.
         if (mode is "none" or "state")
         {
-            if (!DeclaresIdempotencyExemption(text))
+            if (!exempt)
             {
                 findings.Add(new Finding(
                     "definition-drift",
@@ -693,7 +965,7 @@ internal static class DefinitionChecks
             return;
         }
 
-        if (text.Contains("NotIdempotent", StringComparison.Ordinal) || DeclaresIdempotencyExemption(text))
+        if (exempt || FirstInvocation(parsed, "NotIdempotent") is not null)
         {
             findings.Add(new Finding(
                 "definition-drift",
@@ -704,9 +976,9 @@ internal static class DefinitionChecks
             return;
         }
 
-        if (!text.Contains("Idempotent", StringComparison.Ordinal)
-            && !text.Contains("IdempotencyDeclaration", StringComparison.Ordinal)
-            && !text.Contains("IIdempotencyDefinition", StringComparison.Ordinal))
+        var keyed = KeyedDeclarationsOf(parsed);
+
+        if (keyed.Count == 0)
         {
             findings.Add(new Finding(
                 "definition-drift",
@@ -714,81 +986,484 @@ internal static class DefinitionChecks
                 file,
                 1,
                 record.Id));
+            return;
+        }
+
+        if (IdempotencyKeyOf(record) is { } key && !keyed.Any(node => DeclaresKey(node, key)))
+        {
+            findings.Add(new Finding(
+                "definition-drift",
+                $"Idempotency definition '{definition}' declares key '{DeclaredKeyOf(keyed)}', but '{record.Id}' requires key '{key}'.",
+                file,
+                1,
+                record.Id));
         }
     }
 
-    /// <summary>Whether the definition declares the idempotency exemption with its reason: the generic exemption over the idempotency declaration.</summary>
-    /// <param name="text">The definition file text.</param>
-    /// <returns>True when the text exempts the idempotency declaration; otherwise false.</returns>
-    private static bool DeclaresIdempotencyExemption(string text) =>
-        text.Contains("Exempt", StringComparison.Ordinal)
-        && text.Contains("IdempotencyDeclaration", StringComparison.Ordinal);
+    /// <summary>The syntax nodes that declare a keyed idempotency: an Idempotent, KeyedBy, or KeyedByContext invocation, or an IdempotencyDeclaration creation.</summary>
+    /// <param name="parsed">The idempotency definition syntax.</param>
+    /// <returns>The keyed declaration nodes.</returns>
+    private static List<SyntaxNode> KeyedDeclarationsOf(DefinitionSyntax parsed)
+    {
+        var keyed = new List<SyntaxNode>();
+
+        foreach (var invocation in parsed.Invocations)
+        {
+            if (InvocationName(invocation) is "Idempotent" or "KeyedBy" or "KeyedByContext")
+            {
+                keyed.Add(invocation);
+            }
+        }
+
+        foreach (var creation in parsed.Creations)
+        {
+            if (TypeNameOf(creation.Type) == "IdempotencyDeclaration")
+            {
+                keyed.Add(creation);
+            }
+        }
+
+        return keyed;
+    }
+
+    /// <summary>Whether one keyed declaration node states the record's key: as its literal, as its interpolated template over the key's members, as the Pascal spelling of a single-segment key, or as the selector over a placeholder-only key's members.</summary>
+    /// <param name="node">The keyed declaration syntax node.</param>
+    /// <param name="key">The key the record states.</param>
+    /// <returns>True when the node states the key; otherwise false.</returns>
+    private static bool DeclaresKey(SyntaxNode node, string key)
+    {
+        if (StringsOf(node).Contains(key))
+        {
+            return true;
+        }
+
+        foreach (var interpolated in node.DescendantNodesAndSelf().OfType<InterpolatedStringExpressionSyntax>())
+        {
+            var literalText = string.Concat(interpolated.Contents
+                .OfType<InterpolatedStringTextSyntax>()
+                .Select(part => part.TextToken.ValueText));
+            var placeholders = interpolated.Contents
+                .OfType<InterpolationSyntax>()
+                .SelectMany(interpolation => NamesOf(interpolation.Expression))
+                .ToList();
+            var expectedLiteral = RemovePlaceholders(key);
+            var expectedMembers = PlaceholderNamesOf(key);
+
+            if (string.Equals(literalText, expectedLiteral, StringComparison.Ordinal)
+                && expectedMembers.All(placeholders.Contains))
+            {
+                return true;
+            }
+        }
+
+        if (key.IndexOfAny(['/','{']) < 0 && NamesOf(node).Contains(Naming.Pascal(key)))
+        {
+            return true;
+        }
+
+        // A placeholder-only key such as {checkInId} is declared by the selector that
+        // reads each placeholder member, as KeyedBy(command => command.CheckInId...).
+        var placeholderMembers = PlaceholderNamesOf(key);
+        var literal = RemovePlaceholders(key).Replace("/", string.Empty, StringComparison.Ordinal);
+
+        return placeholderMembers.Count > 0
+            && literal.Length == 0
+            && placeholderMembers.All(member => NamesOf(node).Contains(member));
+    }
+
+    /// <summary>The key template with each placeholder removed, leaving its literal text.</summary>
+    /// <param name="key">The key the record states.</param>
+    /// <returns>The literal text of the key template.</returns>
+    private static string RemovePlaceholders(string key)
+    {
+        var builder = new System.Text.StringBuilder();
+        var index = 0;
+
+        while (index < key.Length)
+        {
+            var open = key.IndexOf('{', index);
+
+            if (open < 0)
+            {
+                builder.Append(key[index..]);
+                break;
+            }
+
+            var close = key.IndexOf('}', open + 1);
+
+            if (close < 0)
+            {
+                builder.Append(key[index..]);
+                break;
+            }
+
+            builder.Append(key[index..open]);
+            index = close + 1;
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>The Pascal spelling of each placeholder of one key template.</summary>
+    /// <param name="key">The key the record states.</param>
+    /// <returns>The placeholder member names.</returns>
+    private static List<string> PlaceholderNamesOf(string key)
+    {
+        var names = new List<string>();
+        var index = 0;
+
+        while (index < key.Length)
+        {
+            var open = key.IndexOf('{', index);
+
+            if (open < 0)
+            {
+                break;
+            }
+
+            var close = key.IndexOf('}', open + 1);
+
+            if (close < 0)
+            {
+                break;
+            }
+
+            names.Add(Naming.Pascal(key[(open + 1)..close]));
+            index = close + 1;
+        }
+
+        return names;
+    }
+
+    /// <summary>The first key text the keyed declarations state, for the drift message: a string literal, else a member name, else empty.</summary>
+    /// <param name="keyed">The keyed declaration nodes.</param>
+    /// <returns>The declared key text, or an empty string.</returns>
+    private static string DeclaredKeyOf(List<SyntaxNode> keyed)
+    {
+        foreach (var node in keyed)
+        {
+            if (StringsOf(node).FirstOrDefault() is { } literal)
+            {
+                return literal;
+            }
+        }
+
+        foreach (var node in keyed)
+        {
+            if (NamesOf(node).FirstOrDefault() is { } member)
+            {
+                return member;
+            }
+        }
+
+        return string.Empty;
+    }
 
     /// <summary>Whether the handler adds the audit target it learns while running through the audit scope.</summary>
+    /// <param name="model">The loaded project model that holds the parsed syntax trees.</param>
     /// <param name="handler">The handler whose file is read.</param>
     /// <returns>True when the handler file calls WithTarget; otherwise false.</returns>
-    private static bool HandlerAddsTarget(CodeHandler handler)
+    private static bool HandlerAddsTarget(ProjectModel model, CodeHandler handler)
     {
+        if (!TryReadTree(model, handler.File, out var tree) || tree is null)
+        {
+            return false;
+        }
+
+        return tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Any(invocation => InvocationName(invocation) == "WithTarget");
+    }
+
+    /// <summary>Reports a raw untyped message definition or a missing typed definition interface on one definition class.</summary>
+    /// <param name="parsed">The definition syntax.</param>
+    /// <param name="concern">The pipeline concern the definition declares, such as Audit.</param>
+    /// <param name="interfaceName">The typed sugar interface of the concern, such as IAuditDefinition.</param>
+    /// <param name="declarationName">The declaration type of the concern, such as AuditDeclaration.</param>
+    /// <param name="message">The message type name.</param>
+    /// <param name="definition">The definition type name.</param>
+    /// <param name="record">The use case record.</param>
+    /// <param name="file">The definition file.</param>
+    /// <param name="findings">The list that receives the finding this check raises.</param>
+    /// <returns>True when the class carries the typed contract; otherwise false.</returns>
+    private static bool CheckBases(DefinitionSyntax parsed, string concern, string interfaceName, string declarationName, string message, string definition, Record record, string file, List<Finding> findings)
+    {
+        var bases = parsed.Declaration is null ? [] : BasesOf(parsed.Declaration);
+
+        if (bases.Any(baseFact => baseFact.Name == "IMessageDefinition" && baseFact.Arguments.Count == 1))
+        {
+            findings.Add(new Finding(
+                "definition-drift",
+                $"{concern} definition '{definition}' implements raw IMessageDefinition<{message}> for '{record.Id}'; implement {interfaceName}<{message}> instead.",
+                file,
+                1,
+                record.Id));
+            return false;
+        }
+
+        var typed = bases.Any(baseFact =>
+            (baseFact.Name == interfaceName && baseFact.Arguments.Count == 1 && baseFact.Arguments[0] == message)
+            || (baseFact.Name == "IMessageDefinition" && baseFact.Arguments.Count == 2
+                && baseFact.Arguments[0] == message && baseFact.Arguments[1] == declarationName));
+
+        if (!typed)
+        {
+            findings.Add(new Finding(
+                "definition-drift",
+                concern == "Tenancy"
+                    ? $"Tenancy definition '{definition}' implements no ITenancyDefinition for '{record.Id}'."
+                    : $"{concern} definition '{definition}' implements no {interfaceName}<{message}> for '{record.Id}'.",
+                file,
+                1,
+                record.Id));
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Parses one definition file and collects its class, invocations, and object creations, or null when the file cannot be read.</summary>
+    /// <param name="model">The loaded project model that holds the parsed syntax trees.</param>
+    /// <param name="file">The definition file.</param>
+    /// <param name="definition">The definition type name to find.</param>
+    /// <returns>The definition syntax, with no class when the file declares none under that name, or null when unreadable.</returns>
+    private static DefinitionSyntax? ParseDefinition(ProjectModel model, string file, string definition)
+    {
+        if (!TryReadTree(model, file, out var tree) || tree is null)
+        {
+            return null;
+        }
+
+        var declaration = tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
+            .FirstOrDefault(candidate => candidate.Identifier.ValueText == definition);
+
+        if (declaration is null)
+        {
+            return new DefinitionSyntax(null, [], []);
+        }
+
+        return new DefinitionSyntax(
+            declaration,
+            declaration.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().ToList(),
+            declaration.DescendantNodesAndSelf().OfType<ObjectCreationExpressionSyntax>().ToList());
+    }
+
+    /// <summary>Reads one syntax tree from the model's parsed trees, or parses the file when the model holds none for it.</summary>
+    /// <param name="model">The loaded project model that holds the parsed syntax trees.</param>
+    /// <param name="file">The code file.</param>
+    /// <param name="tree">The syntax tree, or null when the file cannot be read.</param>
+    /// <returns>True when a tree was read; otherwise false.</returns>
+    private static bool TryReadTree(ProjectModel model, string file, out SyntaxTree? tree)
+    {
+        if (model.SourceTrees.TryGetValue(file, out var cached))
+        {
+            tree = cached;
+            return true;
+        }
+
         string text;
 
         try
         {
-            text = File.ReadAllText(handler.File);
+            text = File.ReadAllText(file);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            tree = null;
             return false;
         }
 
-        return text.Contains("WithTarget(", StringComparison.Ordinal);
+        tree = CSharpSyntaxTree.ParseText(text);
+        return true;
     }
 
-    /// <summary>
-    ///     Whether a reasoned exemption stands beside a sibling definition that audits the same use case:
-    ///     the exemption names the use case it prepares, and another audit definition in the folder audits that action.
-    /// </summary>
-    /// <param name="folder">The Application folder holding the definitions.</param>
-    /// <param name="file">The exempting definition file, skipped among the siblings.</param>
-    /// <param name="text">The exempting definition text.</param>
-    /// <param name="record">The use case record holding the audited action.</param>
-    /// <returns>True when a sibling audits the named action; otherwise false.</returns>
-    private static bool CoveredBySiblingAudit(string folder, string file, string text, Record record)
+    /// <summary>The base types of one class as simple names with their type arguments.</summary>
+    /// <param name="declaration">The class declaration to read.</param>
+    /// <returns>The base facts of the class.</returns>
+    private static List<BaseFact> BasesOf(ClassDeclarationSyntax declaration)
     {
-        if (!text.Contains(record.Id, StringComparison.Ordinal))
+        var bases = new List<BaseFact>();
+
+        if (declaration.BaseList is not null)
         {
-            return false;
+            foreach (var baseType in declaration.BaseList.Types)
+            {
+                bases.Add(BaseOf(baseType.Type));
+            }
         }
 
-        string[] siblings;
+        return bases;
+    }
 
-        try
+    /// <summary>One base type as its simple name and type argument names.</summary>
+    /// <param name="type">The base type syntax.</param>
+    /// <returns>The base fact.</returns>
+    private static BaseFact BaseOf(TypeSyntax type) => type switch
+    {
+        GenericNameSyntax generic => new BaseFact(
+            generic.Identifier.ValueText,
+            generic.TypeArgumentList.Arguments.Select(TypeNameOf).ToList()),
+        QualifiedNameSyntax qualified => BaseOf(qualified.Right),
+        AliasQualifiedNameSyntax alias => BaseOf(alias.Name),
+        IdentifierNameSyntax identifier => new BaseFact(identifier.Identifier.ValueText, []),
+        _ => new BaseFact(string.Empty, []),
+    };
+
+    /// <summary>The simple name of one type syntax: its last segment as written.</summary>
+    /// <param name="type">The type syntax to name.</param>
+    /// <returns>The simple type name.</returns>
+    private static string TypeNameOf(TypeSyntax type) => type switch
+    {
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+        AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+        _ => type.ToString(),
+    };
+
+    /// <summary>The method name one invocation calls, as written.</summary>
+    /// <param name="invocation">The invocation syntax to name.</param>
+    /// <returns>The invoked method name, or an empty string when the invocation names none.</returns>
+    private static string InvocationName(InvocationExpressionSyntax invocation) => invocation.Expression switch
+    {
+        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+        MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
+        SimpleNameSyntax simple => simple.Identifier.ValueText,
+        _ => string.Empty,
+    };
+
+    /// <summary>The type argument names of one invocation name, such as the declaration of a generic Exempt call.</summary>
+    /// <param name="invocation">The invocation syntax to read.</param>
+    /// <returns>The type argument simple names, or an empty list.</returns>
+    private static List<string> InvocationTypeArguments(InvocationExpressionSyntax invocation)
+    {
+        var name = invocation.Expression switch
         {
-            siblings = DefinitionFiles.List(folder, "*AuditDefinition.cs");
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            MemberAccessExpressionSyntax member => member.Name,
+            MemberBindingExpressionSyntax binding => binding.Name,
+            SimpleNameSyntax simple => simple,
+            _ => null,
+        };
+
+        return name is GenericNameSyntax generic
+            ? generic.TypeArgumentList.Arguments.Select(TypeNameOf).ToList()
+            : [];
+    }
+
+    /// <summary>The receiver root name one invocation is called on, such as the declaration type of a static Exempt call.</summary>
+    /// <param name="invocation">The invocation syntax to read.</param>
+    /// <returns>The leftmost receiver name, or an empty string for a bare call.</returns>
+    private static string ReceiverRootName(InvocationExpressionSyntax invocation)
+    {
+        ExpressionSyntax? receiver = invocation.Expression switch
         {
-            return false;
+            MemberAccessExpressionSyntax member => member.Expression,
+            _ => null,
+        };
+
+        while (receiver is MemberAccessExpressionSyntax member)
+        {
+            receiver = member.Expression;
         }
 
-        foreach (var sibling in siblings)
+        return receiver is IdentifierNameSyntax identifier ? identifier.Identifier.ValueText : string.Empty;
+    }
+
+    /// <summary>The argument expressions of one invocation.</summary>
+    /// <param name="invocation">The invocation syntax to read.</param>
+    /// <returns>The argument expressions in order.</returns>
+    private static List<ExpressionSyntax> ArgumentsOf(InvocationExpressionSyntax invocation) =>
+        invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
+
+    /// <summary>The first invocation of one of the given names in a definition, or null when it calls none.</summary>
+    /// <param name="parsed">The definition syntax.</param>
+    /// <param name="names">The method names to find.</param>
+    /// <returns>The first matching invocation, or null.</returns>
+    private static InvocationExpressionSyntax? FirstInvocation(DefinitionSyntax parsed, params string[] names) =>
+        parsed.Invocations.FirstOrDefault(invocation => names.Contains(InvocationName(invocation)));
+
+    /// <summary>The string literal values one syntax node holds, in document order.</summary>
+    /// <param name="node">The syntax node to read.</param>
+    /// <returns>The string literal values.</returns>
+    private static List<string> StringsOf(SyntaxNode node)
+    {
+        var values = new List<string>();
+
+        foreach (var literal in node.DescendantNodesAndSelf().OfType<LiteralExpressionSyntax>())
         {
-            if (string.Equals(sibling, file, StringComparison.Ordinal))
+            if (literal.IsKind(SyntaxKind.StringLiteralExpression) && literal.Token.Value is string value)
+            {
+                values.Add(value);
+            }
+        }
+
+        return values;
+    }
+
+    /// <summary>The first string literal value among the given expressions, or null when none holds one.</summary>
+    /// <param name="expressions">The expressions to read.</param>
+    /// <returns>The first string literal value, or null.</returns>
+    private static string? FirstStringOf(IEnumerable<ExpressionSyntax> expressions) =>
+        expressions.SelectMany(expression => StringsOf(expression)).FirstOrDefault();
+
+    /// <summary>The member and identifier names one syntax node holds: member access names and standalone identifiers.</summary>
+    /// <param name="node">The syntax node to read.</param>
+    /// <returns>The names as written.</returns>
+    private static HashSet<string> NamesOf(SyntaxNode node)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var member in node.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>())
+        {
+            names.Add(member.Name.Identifier.ValueText);
+        }
+
+        foreach (var identifier in node.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+        {
+            if (identifier.Parent is not MemberAccessExpressionSyntax)
+            {
+                names.Add(identifier.Identifier.ValueText);
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary>Whether one syntax node references one permission: by its literal name or by the Pascal spelling of that name, as a constant carries it.</summary>
+    /// <param name="node">The syntax node to read.</param>
+    /// <param name="permission">The permission name the record grants.</param>
+    /// <returns>True when the node references the permission; otherwise false.</returns>
+    private static bool ReferencesPermission(SyntaxNode node, string permission) =>
+        StringsOf(node).Contains(permission) || NamesOf(node).Contains(Naming.Pascal(permission));
+
+    /// <summary>Whether a definition declares the exemption of one declaration type: an Exempt invocation on that declaration or over that declaration, an Exempt creation over it, or a bare Exempt call.</summary>
+    /// <param name="parsed">The definition syntax.</param>
+    /// <param name="declarationName">The declaration type the exemption exempts, such as IdempotencyDeclaration.</param>
+    /// <returns>True when the definition exempts the declaration; otherwise false.</returns>
+    private static bool DeclaresExemption(DefinitionSyntax parsed, string declarationName)
+    {
+        foreach (var invocation in parsed.Invocations)
+        {
+            if (InvocationName(invocation) != "Exempt")
             {
                 continue;
             }
 
-            string siblingText;
+            var typeArguments = InvocationTypeArguments(invocation);
+            var receiver = ReceiverRootName(invocation);
 
-            try
+            if (typeArguments.Contains(declarationName)
+                || string.Equals(receiver, declarationName, StringComparison.Ordinal)
+                || (typeArguments.Count == 0 && receiver.Length == 0))
             {
-                siblingText = File.ReadAllText(sibling);
+                return true;
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
+        }
 
-            if (siblingText.Contains("Audited(\"" + record.Id + "\"", StringComparison.Ordinal))
+        foreach (var creation in parsed.Creations)
+        {
+            if (TypeNameOf(creation.Type) == "Exempt"
+                && creation.Type is GenericNameSyntax generic
+                && generic.TypeArgumentList.Arguments.Select(TypeNameOf).Contains(declarationName))
             {
                 return true;
             }
@@ -796,6 +1471,60 @@ internal static class DefinitionChecks
 
         return false;
     }
+
+    /// <summary>Whether a definition declares RecentSignIn for the record's exact window setting: a RecentSignIn invocation naming the full setting identifier or its Pascal constant, or the window constant among the Authorized arguments.</summary>
+    /// <param name="parsed">The authorization definition syntax.</param>
+    /// <param name="authorizedArguments">The Authorized invocation arguments, or an empty list.</param>
+    /// <param name="window">The recent sign-in window setting the record states.</param>
+    /// <param name="declared">The window text the definition declares, or an empty string when it declares none.</param>
+    /// <returns>True when the definition declares RecentSignIn for the exact window; otherwise false.</returns>
+    private static bool DeclaresRecentSignIn(DefinitionSyntax parsed, List<ExpressionSyntax> authorizedArguments, string window, out string declared)
+    {
+        declared = string.Empty;
+        var segment = window[(window.LastIndexOf('/') + 1)..];
+        var windowName = Naming.Pascal(segment);
+
+        foreach (var invocation in parsed.Invocations.Where(candidate => InvocationName(candidate) == "RecentSignIn"))
+        {
+            var arguments = ArgumentsOf(invocation);
+            var literal = arguments.SelectMany(argument => StringsOf(argument))
+                .FirstOrDefault(value => string.Equals(value, window, StringComparison.Ordinal));
+
+            if (literal is not null)
+            {
+                declared = literal;
+                return true;
+            }
+
+            if (arguments.Any(argument => NamesOf(argument).Contains(windowName)))
+            {
+                declared = windowName;
+                return true;
+            }
+
+            if (declared.Length == 0)
+            {
+                declared = arguments.SelectMany(argument => StringsOf(argument)).FirstOrDefault()
+                    ?? arguments.SelectMany(argument => NamesOf(argument)).FirstOrDefault()
+                    ?? string.Empty;
+            }
+        }
+
+        if (declared.Length == 0
+            && windowName.StartsWith("RecentSignIn", StringComparison.Ordinal)
+            && authorizedArguments.Any(argument => NamesOf(argument).Contains(windowName)))
+        {
+            declared = windowName;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The 1-based line of one syntax node.</summary>
+    /// <param name="node">The syntax node to locate.</param>
+    /// <returns>The 1-based line number.</returns>
+    private static int LineOf(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 
     /// <summary>The grant the use case record states in access.grant, or null when it states none.</summary>
     /// <param name="record">The use case record.</param>
@@ -869,4 +1598,35 @@ internal static class DefinitionChecks
 
         return mode.GetString();
     }
+
+    /// <summary>The idempotency key the use case record states, or null when it states none.</summary>
+    /// <param name="record">The use case record.</param>
+    /// <returns>The key string, or null.</returns>
+    private static string? IdempotencyKeyOf(Record record)
+    {
+        if (record.Raw.ValueKind != JsonValueKind.Object
+            || !record.Raw.TryGetProperty(RecordFields.Idempotency, out var idempotency)
+            || idempotency.ValueKind != JsonValueKind.Object
+            || !idempotency.TryGetProperty(RecordFields.Key, out var key)
+            || key.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        return key.GetString();
+    }
+
+    /// <summary>One parsed definition class: its declaration and the invocations and object creations it holds.</summary>
+    /// <param name="Declaration">The definition class declaration, or null when the file declares none under the definition name.</param>
+    /// <param name="Invocations">The invocations inside the class, in document order.</param>
+    /// <param name="Creations">The object creations inside the class, in document order.</param>
+    private sealed record DefinitionSyntax(
+        ClassDeclarationSyntax? Declaration,
+        List<InvocationExpressionSyntax> Invocations,
+        List<ObjectCreationExpressionSyntax> Creations);
+
+    /// <summary>One base type of a definition class: its simple name and its type argument names.</summary>
+    /// <param name="Name">The simple base type name, such as IAuditDefinition.</param>
+    /// <param name="Arguments">The simple type argument names, in order.</param>
+    private sealed record BaseFact(string Name, List<string> Arguments);
 }

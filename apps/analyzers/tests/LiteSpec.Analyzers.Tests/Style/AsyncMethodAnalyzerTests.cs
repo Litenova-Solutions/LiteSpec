@@ -23,7 +23,7 @@ public sealed class AsyncMethodAnalyzerTests
 
                 public ValueTask<int> {|LS3001:Count|}() => new ValueTask<int>(0);
             }
-            """, path: "Shop.Spending/Domain/Source.cs");
+            """, path: "Shop.Spending/Application/Source.cs");
 
     /// <summary>LS3001 reports the same breach in WebApi.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -40,6 +40,22 @@ public sealed class AsyncMethodAnalyzerTests
                 public Task {|LS3001:Place|}() => Task.CompletedTask;
             }
             """, assemblyName: "Shop.WebApi");
+
+    /// <summary>LS3001 stays quiet in Domain, where LS1019 owns asynchronous methods.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#reveal-asynchrony-and-cancellation-in-operation-names</proves>
+    [Fact(DisplayName = "LS3001 stays quiet in Domain, where LS1019 owns asynchronous methods")]
+    public Task StaysQuietInDomain() =>
+        Verify.AnalyzerAsync<AsyncMethodAnalyzer>("""
+            using System.Threading.Tasks;
+
+            namespace Shop.Orders;
+
+            public sealed class Order
+            {
+                public Task Place() => Task.CompletedTask;
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
 
     /// <summary>LS3001 accepts a complete asynchronous signature.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -58,7 +74,7 @@ public sealed class AsyncMethodAnalyzerTests
 
                 public int Count() => 0;
             }
-            """, path: "Shop.Spending/Domain/Source.cs");
+            """, path: "Shop.Spending/Application/Source.cs");
 
     /// <summary>LS3001 ignores an override and reports its base.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -79,7 +95,7 @@ public sealed class AsyncMethodAnalyzerTests
             {
                 public override Task Save() => Task.CompletedTask;
             }
-            """, path: "Shop.Spending/Domain/Source.cs");
+            """, path: "Shop.Spending/Application/Source.cs");
 
     /// <summary>LS3001 ignores the Main entry point.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -95,7 +111,7 @@ public sealed class AsyncMethodAnalyzerTests
             {
                 public static Task Main() => Task.CompletedTask;
             }
-            """, path: "Shop.Spending/Domain/Source.cs");
+            """, path: "Shop.Spending/Application/Source.cs");
 
     /// <summary>LS3001 reports a local function but not a lambda.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -126,7 +142,7 @@ public sealed class AsyncMethodAnalyzerTests
                     await work();
                 }
             }
-            """, path: "Shop.Spending/Domain/Source.cs");
+            """, path: "Shop.Spending/Application/Source.cs");
 
     /// <summary>LS3001 ignores a framework contract implementation.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -143,7 +159,7 @@ public sealed class AsyncMethodAnalyzerTests
             {
                 public ValueTask DisposeAsync() => ValueTask.CompletedTask;
             }
-            """, path: "Shop.Spending/Domain/Source.cs");
+            """, path: "Shop.Spending/Application/Source.cs");
 
     /// <summary>LS3001 reports a controller action.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -166,7 +182,7 @@ public sealed class AsyncMethodAnalyzerTests
                     public Task {|LS3001:Index|}() => Task.CompletedTask;
                 }
             }
-            """, path: "Shop.Spending/Domain/Source.cs");
+            """, path: "Shop.Spending/Application/Source.cs");
 
     /// <summary>LS3001 ignores a breach in a file the layer rules cannot place.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -211,7 +227,7 @@ public sealed class AsyncMethodAnalyzerTests
             {
                 public Task<string> {|LS3001:Refused|}(string reason) => Task.FromResult(reason);
             }
-            """, path: "Shop.Spending/Domain/Source.cs");
+            """, path: "Shop.Spending/Application/Source.cs");
 
     /// <summary>LS3002 reports a misnamed token and a token in the middle.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>

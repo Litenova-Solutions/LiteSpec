@@ -1,0 +1,11 @@
+type: waiver
+id: waiver/initial-create-migration
+title: Initial Create Migration
+summary: The initial EF Core migration drops only the tables its Up creates, in Down.
+kind: lasting
+waives:
+- migration-destructive-unwaived
+appliesTo:
+- aggregate/health.health-check
+reason: The starter's initial migration creates the health-check and outbox tables in Up and drops exactly those tables in Down, so the drops reverse the create and destroy no pre-existing data.
+consequences: Rolling back the initial migration removes the starter schema it created; any later destructive migration still needs its own linked record or waiver.

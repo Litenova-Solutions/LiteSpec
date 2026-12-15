@@ -38,6 +38,18 @@ sync:
   stack: dotnet
   path: apps/api/src/Modules/__NAMESPACE__.{Module}
   namespace: __NAMESPACE__.{Module}
+- kind: event-decisions
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: closed-sets
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: module-wiring
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
 - kind: cast
   stack: dotnet
   path: deploy/__NAMESPACE__.AppHost/Development
@@ -46,6 +58,65 @@ sync:
   stack: svelte
   path: apps/web/src/lib/app/dev
 - kind: typed-ids
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: aggregate-states
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: domain-events
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: domain-exceptions
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: marten-repositories
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: marten-configurations
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: pipeline-definitions
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: use-case-messages
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: webapi-transport
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: svelte-use-case-hooks
+  stack: svelte
+  path: apps/web/src/lib/litespec
+- kind: calculation-examples
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: aggregate-transitions
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: scenario-harness
+  stack: dotnet
+  path: apps/api/tests/__NAMESPACE__.Domain.Tests/Support
+  namespace: __NAMESPACE__.Domain.Tests.Support
+- kind: read-models
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: contract-events
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: rule-tables
   stack: dotnet
   path: apps/api/src/Modules/__NAMESPACE__.{Module}
   namespace: __NAMESPACE__.{Module}

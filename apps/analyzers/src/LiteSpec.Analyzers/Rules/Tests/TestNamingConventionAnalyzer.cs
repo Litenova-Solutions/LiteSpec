@@ -178,6 +178,24 @@ public sealed class TestNamingConventionAnalyzer : LayerAnalyzer
                 continue;
             }
 
+            if (name.EndsWith("FlowSteps", StringComparison.Ordinal))
+            {
+                // A FlowSteps type carries a support suffix in its Flows home, as
+                // TestPlacementChecks reads it; outside that home it carries no
+                // closed test suffix.
+                var supportHome = inSupport || IsInFlowsHome(path);
+                if (supportHome && !EndsWithAny(name, SupportRoleSuffixes))
+                {
+                    Report(context, type, name, "support type must end with a closed support suffix");
+                }
+                else if (!supportHome && !EndsWithAny(name, TestRoleSuffixes))
+                {
+                    Report(context, type, name, "test type must end with a closed test role suffix");
+                }
+
+                continue;
+            }
+
             var isExemptInterface = type is InterfaceDeclarationSyntax && IsInterfaceStyleName(name);
             if (inSupport
                 && IsSupportChecked(type)
@@ -265,9 +283,13 @@ public sealed class TestNamingConventionAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns the file stem of a C# file name, or null when the name holds no C# file stem.</summary>
+    /// <summary>
+    ///     Returns the file stem of a C# file name, or null when the name holds no C# file stem.
+    ///     The stem ends at the first dot, as LS3003 reads it, so a dotted file such as
+    ///     <c>OrderTests.Support.cs</c> takes the primary type <c>OrderTests</c>.
+    /// </summary>
     /// <param name="fileName">The file name of the tree under inspection.</param>
-    /// <returns>The stem without the .cs ending, or null when the file name is no C# file name.</returns>
+    /// <returns>The stem before the first dot and without the .cs ending, or null when the file name is no C# file name.</returns>
     private static string? FileStem(string fileName)
     {
         if (!fileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
@@ -275,7 +297,13 @@ public sealed class TestNamingConventionAnalyzer : LayerAnalyzer
             return null;
         }
 
-        var stem = fileName.Substring(0, fileName.Length - 3);
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        var dot = stem.IndexOf('.');
+        if (dot >= 0)
+        {
+            stem = stem.Substring(0, dot);
+        }
+
         return stem.Length == 0 ? null : stem;
     }
 
@@ -287,6 +315,23 @@ public sealed class TestNamingConventionAnalyzer : LayerAnalyzer
         foreach (var segment in path.Split('/', '\\'))
         {
             if (segment.Equals("Support", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when a Flows folder segment holds the file; otherwise false.</summary>
+    /// <param name="path">The file path supplied for the check.</param>
+    /// <returns>True when a folder segment is Flows; otherwise false.</returns>
+    private static bool IsInFlowsHome(string path)
+    {
+        var segments = path.Split('/', '\\');
+        for (var index = 0; index < segments.Length - 1; index++)
+        {
+            if (segments[index].Equals("Flows", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

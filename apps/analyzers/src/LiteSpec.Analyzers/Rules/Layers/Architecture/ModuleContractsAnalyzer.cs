@@ -57,6 +57,11 @@ public sealed class ModuleContractsAnalyzer : LayerAnalyzer
             return;
         }
 
+        if (IsProcessOrchestration(node, context))
+        {
+            return;
+        }
+
         if (map.ModuleOf(node.SyntaxTree.FilePath) is not string module)
         {
             return;
@@ -169,7 +174,8 @@ public sealed class ModuleContractsAnalyzer : LayerAnalyzer
     private static bool IsReactionOrJob(INamedTypeSymbol type)
     {
         if (type.Name.EndsWith("Job", StringComparison.Ordinal)
-            || type.Name.EndsWith("Worker", StringComparison.Ordinal))
+            || type.Name.EndsWith("Worker", StringComparison.Ordinal)
+            || type.Name.EndsWith("ProcessOrchestrator", StringComparison.Ordinal))
         {
             return true;
         }
@@ -259,6 +265,29 @@ public sealed class ModuleContractsAnalyzer : LayerAnalyzer
     /// <returns>True when a Contracts use case folder declares the type.</returns>
     private static bool IsPublicQueryOrCommandOf(INamedTypeSymbol type, Compilation compilation) =>
         CodeMap.SourceFileOf(type, compilation) is string file && Contracts.IsPublicQueryOrCommand(file, type.Name);
+
+    /// <summary>Returns true when the name sits in a process orchestration: a file under Application Processes, or a type named *ProcessOrchestrator coordinating declared process steps across use cases; otherwise false.</summary>
+    /// <param name="node">The name syntax under inspection.</param>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <returns>True when the name belongs to a process orchestrator; otherwise false.</returns>
+    private static bool IsProcessOrchestration(SimpleNameSyntax node, SyntaxNodeAnalysisContext context)
+    {
+        var seenApplication = false;
+        foreach (var segment in node.SyntaxTree.FilePath.Split('/', '\\'))
+        {
+            if (segment.Equals("Application", StringComparison.Ordinal))
+            {
+                seenApplication = true;
+            }
+            else if (seenApplication && segment.Equals("Processes", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return ContainingType(context) is INamedTypeSymbol holder
+            && holder.Name.EndsWith("ProcessOrchestrator", StringComparison.Ordinal);
+    }
 
     /// <summary>Returns true when the type is a module identifier: a type ending in Id declared in a module; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>

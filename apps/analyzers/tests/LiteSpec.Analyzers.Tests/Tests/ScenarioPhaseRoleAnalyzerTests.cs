@@ -1018,7 +1018,7 @@ public sealed class ScenarioPhaseRoleAnalyzerTests
                 public sealed class ExceptionAssertions<TException>
                     where TException : Exception
                 {
-                    public TException Which => throw new NotImplementedException();
+                    public TException Which => default!;
                 }
 
                 public static class FunctionAssertionExtensions

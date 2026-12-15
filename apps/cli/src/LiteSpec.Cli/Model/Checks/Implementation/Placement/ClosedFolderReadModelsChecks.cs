@@ -10,7 +10,7 @@ namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 internal static partial class ClosedFolderChecks
 {
     /// <summary>Allowed subfolders of one read model folder: its projections.</summary>
-    static readonly HashSet<string> ReadModelParts = new(StringComparer.OrdinalIgnoreCase)
+    static readonly HashSet<string> ReadModelSubFolders = new(StringComparer.OrdinalIgnoreCase)
     {
         "Projections",
     };
@@ -69,7 +69,7 @@ internal static partial class ClosedFolderChecks
         {
             var part = Path.GetFileName(child);
 
-            if (!ReadModelParts.Contains(part))
+            if (!ReadModelSubFolders.Contains(part))
             {
                 findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in read model '{plural}', which holds only 'Projections/'.", child, 1, null));
                 continue;

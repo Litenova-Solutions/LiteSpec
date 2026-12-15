@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace LiteSpec.Analyzers.Tests.LayerMap;
 
-/// <summary>Proves a rulebook model file reads as Domain and a variant set file reads as no layer.</summary>
+/// <summary>Proves a rulebook model file reads as Domain and a variant set file reads as RulebookSet.</summary>
 public sealed class RulebookTests
 {
     /// <summary>A file in a rulebook model project reads as Domain and sits in no module.</summary>
@@ -26,17 +26,17 @@ public sealed class RulebookTests
         Assert.Null(map.ModuleOf(path));
     }
 
-    /// <summary>A file in a variant set project reads as no layer and sits in no module.</summary>
+    /// <summary>A file in a variant set project reads as the RulebookSet layer and sits in no module.</summary>
     /// <proves>litespec/core/rulebooks#keep-variant-sets-free-of-logic</proves>
     [Fact]
-    public void SetFileReadsAsNoLayer()
+    public void SetFileReadsAsTheRulebookSetLayer()
     {
         const string path = "src/Rulebooks/Claimwick.Travel.France/Rates/FranceRates.cs";
         var map = MapFor("Claimwick.Travel.France", path);
 
         Assert.True(Rulebooks.IsSetFile(path));
         Assert.False(Rulebooks.IsModelFile(path));
-        Assert.Equal(ArchitectureLayer.None, map.LayerOf(path));
+        Assert.Equal(ArchitectureLayer.RulebookSet, map.LayerOf(path));
         Assert.Null(map.ModuleOf(path));
     }
 

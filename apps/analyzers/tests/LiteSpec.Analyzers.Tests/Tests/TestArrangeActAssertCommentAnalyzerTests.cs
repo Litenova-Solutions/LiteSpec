@@ -699,4 +699,65 @@ public sealed class TestArrangeActAssertCommentAnalyzerTests
                 }
             }
             """, assemblyName: "Shop.Acceptance.Tests");
+
+    /// <summary>LS4010 reports a Fact test with no act between the Act and Assert comments.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/testing#mark-arrange-act-assert-in-every-test</proves>
+    [Fact(DisplayName = "LS4010 reports a Fact test with no act between the Act and Assert comments")]
+    public Task ReportsAFactTestWithNoActBetweenThePhaseComments() =>
+        Verify.AnalyzerAsync<TestArrangeActAssertCommentAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void {|LS4010:PlaceWhenDraftMarksPlaced|}()
+                {
+                    // Arrange
+                    var placed = false;
+
+                    // Act
+
+                    // Assert
+                    if (!placed)
+                    {
+                        throw new InvalidOperationException("The order was not placed.");
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Acceptance.Tests");
+
+    /// <summary>LS4010 reports a Fact test with no assertion after the Assert comment.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/testing#mark-arrange-act-assert-in-every-test</proves>
+    [Fact(DisplayName = "LS4010 reports a Fact test with no assertion after the Assert comment")]
+    public Task ReportsAFactTestWithNoAssertionAfterTheAssertComment() =>
+        Verify.AnalyzerAsync<TestArrangeActAssertCommentAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void {|LS4010:PlaceWhenDraftMarksPlaced|}()
+                {
+                    // Arrange
+                    var placed = false;
+
+                    // Act
+                    placed = true;
+
+                    // Assert
+                    var checkedState = placed;
+                    _ = checkedState;
+                }
+            }
+            """, assemblyName: "Shop.Acceptance.Tests");
 }

@@ -7,7 +7,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> renders aggregate state bases from the aggregate records.</summary>
 public sealed class AggregateStatesSyncTests
 {
-    /// <summary>One state renders the abstract partial record with its code constant, its meaning and its FromCode arm.</summary>
+    /// <summary>One state renders the internal abstract partial record with its code constant, its meaning and its FromCode arm, followed by the sealed state record.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void AggregateStateBaseRendersCodeConstantAndFromCodeSwitch()
@@ -28,7 +28,7 @@ public sealed class AggregateStatesSyncTests
             "namespace Library.Lending.Domain.Loans.States;",
             "",
             "/// <summary>The lifecycle states of one loan.</summary>",
-            "public abstract partial record LoanState",
+            "internal abstract partial record LoanState",
             "{",
             "    /// <summary>The stable code the store carries for the state.</summary>",
             "    public abstract string Code { get; }",
@@ -46,6 +46,13 @@ public sealed class AggregateStatesSyncTests
             "            ActiveCode => new LoanActiveState(),",
             "            _ => throw new ArgumentException($\"The loan state '{code}' is unknown.\", nameof(code)),",
             "        };",
+            "}",
+            "",
+            "/// <summary>The loan is open.</summary>",
+            "internal sealed partial record LoanActiveState : LoanState",
+            "{",
+            "    /// <inheritdoc />",
+            "    public override string Code => ActiveCode;",
             "}",
         ]) + "\n";
 
@@ -118,7 +125,8 @@ public sealed class AggregateStatesSyncTests
     {
         var text = AggregateStatesRenderer.RenderDotnet("loan", [], "Library.Lending.Domain.Loans.States");
 
-        Assert.Contains("public abstract partial record LoanState", text);
+        Assert.Contains("internal abstract partial record LoanState", text);
+        Assert.DoesNotContain("public abstract partial record LoanState", text);
         Assert.Contains("public abstract string Code { get; }", text);
         Assert.DoesNotContain("public const string", text);
         Assert.DoesNotContain("new Loan", text);
@@ -175,7 +183,9 @@ public sealed class AggregateStatesSyncTests
 
         var loanText = File.ReadAllText(loan);
         Assert.Contains("namespace Library.Lending.Domain.Loans.States;", loanText);
-        Assert.Contains("public abstract partial record LoanState", loanText);
+        Assert.Contains("internal abstract partial record LoanState", loanText);
+        Assert.Contains("internal sealed partial record LoanActiveState : LoanState", loanText);
+        Assert.Contains("public override string Code => ActiveCode;", loanText);
         Assert.Contains("/// <summary>The loan is open.</summary>", loanText);
         Assert.Contains("public const string ActiveCode = \"active\";", loanText);
         Assert.Contains("public const string OverdueCode = \"overdue\";", loanText);

@@ -520,7 +520,12 @@
           "line": 1,
           "message": "parse error: svelte syntax error"
         }
-      ]
+      ],
+      "vitestTests": [],
+      "invalidations": [],
+      "refusalSwitches": [],
+      "prefetchCatches": [],
+      "tsconfigFlags": null
     }
   ]
 }

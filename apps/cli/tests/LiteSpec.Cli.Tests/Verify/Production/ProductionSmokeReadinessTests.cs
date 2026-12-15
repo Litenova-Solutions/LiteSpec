@@ -105,9 +105,9 @@ public sealed class ProductionSmokeReadinessTests
         Assert.DoesNotContain("[production-readiness-failed]", stdout, StringComparison.Ordinal);
     }
 
-    /// <summary>A readiness body that is not JSON reports nothing.</summary>
+    /// <summary>A readiness body that is not JSON reports production-readiness-failed.</summary>
     [Fact]
-    public void NonJsonHealthBodyReportsNothing()
+    public void NonJsonHealthBodyReportsReadinessFailed()
     {
         using var consumer = ProductionSmokeCommandTests.CreateConsumer();
         using var server = TestSmokeServer.Start(request => (200, "ok"));
@@ -116,7 +116,8 @@ public sealed class ProductionSmokeReadinessTests
 
         var (status, stdout, _) = ProductionSmokeCommandTests.RunSmoke(consumer.Path, fake, ["--root", consumer.Path], TimeSpan.FromSeconds(5), ProductionSmokeCommandTests.Poll, TimeSpan.FromSeconds(2));
 
-        Assert.Equal(0, status);
+        Assert.Equal(1, status);
+        Assert.Contains("[production-readiness-failed]", stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("[stub-adapter-shown]", stdout, StringComparison.Ordinal);
     }
 

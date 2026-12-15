@@ -21,7 +21,8 @@ public sealed class RulebookKeyLiteralAnalyzer : LayerAnalyzer
     /// <summary>Returns true when this analyzer applies to the layer; otherwise false.</summary>
     /// <param name="layer">The architecture layer the file belongs to.</param>
     /// <returns>True when this analyzer applies to the layer; otherwise false.</returns>
-    private protected override bool AppliesTo(ArchitectureLayer layer) => layer != ArchitectureLayer.None && layer != ArchitectureLayer.Test;
+    private protected override bool AppliesTo(ArchitectureLayer layer) =>
+        layer != ArchitectureLayer.None && layer != ArchitectureLayer.Test && layer != ArchitectureLayer.RulebookSet && layer != ArchitectureLayer.Unknown;
 
     /// <summary>
     ///     Registers the analysis actions for the rulebook key literal analyzer rule with the
@@ -41,6 +42,11 @@ public sealed class RulebookKeyLiteralAnalyzer : LayerAnalyzer
     private static void AnalyzeCreation(OperationAnalysisContext context, FileScope scope)
     {
         if (context.Operation.Syntax is null || !scope.AppliesTo(context.Operation.Syntax.SyntaxTree))
+        {
+            return;
+        }
+
+        if (global::LiteSpec.Analyzers.LayerMap.Rulebooks.IsSetFile(context.Operation.Syntax.SyntaxTree.FilePath))
         {
             return;
         }
@@ -65,6 +71,11 @@ public sealed class RulebookKeyLiteralAnalyzer : LayerAnalyzer
     private static void AnalyzeInvocation(OperationAnalysisContext context, FileScope scope)
     {
         if (context.Operation.Syntax is null || !scope.AppliesTo(context.Operation.Syntax.SyntaxTree))
+        {
+            return;
+        }
+
+        if (global::LiteSpec.Analyzers.LayerMap.Rulebooks.IsSetFile(context.Operation.Syntax.SyntaxTree.FilePath))
         {
             return;
         }

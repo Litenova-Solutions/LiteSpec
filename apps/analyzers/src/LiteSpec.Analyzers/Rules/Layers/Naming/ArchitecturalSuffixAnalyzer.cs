@@ -103,6 +103,12 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
             return ("*ModelConfiguration or *StoreConfiguration", "Infrastructure/Persistence/");
         }
 
+        if (name.EndsWith("Configuration", StringComparison.Ordinal)
+            && name.Length > "Configuration".Length)
+        {
+            return ("*Configuration", "Infrastructure/Persistence/");
+        }
+
         if (name.EndsWith("EventHandler", StringComparison.Ordinal))
         {
             return ("*EventHandler", "Application/Reactions/On<Event>/");

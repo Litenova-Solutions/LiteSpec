@@ -367,11 +367,38 @@ public sealed class ExhaustiveSwitchAnalyzerTests
             }
             """, path: "Shop.Spending/Domain/Source.cs");
 
-    /// <summary>LS1013 ignores an open hierarchy with an unsealed case.</summary>
+    /// <summary>LS1013 reports a sealed case left to the discard arm in a hierarchy one unsealed case leaves open.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</proves>
-    [Fact(DisplayName = "LS1013 ignores an open hierarchy with an unsealed case")]
-    public Task IgnoresAnOpenHierarchyWithAnUnsealedCase() =>
+    [Fact(DisplayName = "LS1013 reports a sealed case in an open hierarchy")]
+    public Task ReportsASealedCaseInAnOpenHierarchy() =>
+        Verify.AnalyzerAsync<ExhaustiveSwitchAnalyzer>("""
+            namespace Shop.Orders;
+
+            public abstract record OrderState;
+
+            public record OrderDraftState : OrderState;
+
+            public sealed record OrderPlacedState : OrderState;
+
+            public sealed record OrderCancelledState : OrderState;
+
+            public sealed class OrderRouter
+            {
+                public string Describe(OrderState state) => state switch
+                {
+                    OrderDraftState draft => "draft",
+                    OrderPlacedState placed => "placed",
+                    {|LS1013:_|} => "other",
+                };
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1013 accepts a switch that handles every sealed case of an open hierarchy.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</proves>
+    [Fact(DisplayName = "LS1013 accepts every sealed case of an open hierarchy handled")]
+    public Task AcceptsEverySealedCaseOfAnOpenHierarchy() =>
         Verify.AnalyzerAsync<ExhaustiveSwitchAnalyzer>("""
             namespace Shop.Orders;
 
@@ -385,6 +412,7 @@ public sealed class ExhaustiveSwitchAnalyzerTests
             {
                 public string Describe(OrderState state) => state switch
                 {
+                    OrderDraftState draft => "draft",
                     OrderPlacedState placed => "placed",
                     _ => "other",
                 };

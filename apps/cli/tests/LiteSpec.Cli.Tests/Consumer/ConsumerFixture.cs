@@ -148,7 +148,7 @@ static class ConsumerFixture
             """),
         new(".litespec/behavior/modules/orders/refusals.yaml",
             """
-            {"type":"refusal-set","summary":"The refusals the orders module returns.","refusals":[{"id":"refusal/orders.cancel-refused","title":"Cancel Refused","meaning":"The shipment already left, so the cancel is refused."}]}
+            {"type":"refusal-set","summary":"The refusals the orders module returns.","refusals":[{"id":"refusal/orders.cancel-refused","title":"Cancel Refused","meaning":"The shipment already left, so the cancel is refused.","category":"precondition"}]}
             """,
             null),
         new(".litespec/behavior/modules/orders/aggregates/order-claims/rules/cancel-before-shipment-only/cancel-before-shipment-only.yaml",

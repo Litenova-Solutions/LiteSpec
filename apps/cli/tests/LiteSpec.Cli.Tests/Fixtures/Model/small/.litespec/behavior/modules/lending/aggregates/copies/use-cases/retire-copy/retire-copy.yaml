@@ -11,6 +11,17 @@ via:
 - entry-point/library-app
 raises:
 - domain-event/copy.copy-retired
+http:
+  method: POST
+  route: /api/lending/copies/{copyId}/retire
+inputs:
+- name: copyId
+  meaning: The copy to retire.
+  type: id
+  identifies: aggregate/lending.copy
+  required: true
+  origin: caller
+  classification: internal
 idempotency:
   mode: none
   reason: Each call retires its own copy, and retiring a copy on loan is refused.

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.CommandLine;
@@ -11,9 +12,12 @@ namespace LiteSpec.Cli.RecordEditing;
 ///     The <c>litespec new</c> command: scaffolds one record file from the
 ///     template for its type, with the identifier filled in and reserved, and
 ///     one document from the template for a document style. A decision takes
-///     the next free number from the one decision sequence.
+///     the next free number from the one decision sequence. A release record
+///     takes a version and is generated from the computed completion snapshot,
+///     the git history since the previous tag, and the rollback runbooks.
 /// </summary>
 /// <follows>litespec/core/model#scaffold-pages-and-reserve-identifiers</follows>
+/// <follows>litespec/core/release#record-the-release-artifact</follows>
 /// <follows>litespec/core/agent#search-the-provisions-before-recording-a-decision</follows>
 static class NewCommand
 {
@@ -33,6 +37,7 @@ static class NewCommand
                litespec new use-case <id> --kind command|query [--root <path>]
                litespec new scenario <use-case-id> <name> --result <result-id> [--root <path>]
                litespec new entry <page-id> <type> <name> [--root <path>]
+               litespec new release-record <version> [--root <path>]
 
         Creates one record file from the template for its type, with every
         required field already filled. It reserves the identifier before any
@@ -110,6 +115,14 @@ static class NewCommand
         required field filled with its template example value; the file is written back in canonical
         form. The command refuses a duplicate id and an unknown file.
 
+        new release-record <version> writes .litespec/releases/<version>.md from
+        templates/consumer/release-record.md, with the identifier release/<version>.
+        The source commit is the git HEAD of the consumer; the included flows and
+        use cases are the verified records of the computed completion snapshot; the
+        Operations section lists the files changed since the previous git tag, the
+        migration files among them, and the rollback runbooks. Evidence values the
+        release pipeline owns stay marked not recorded for the sign-off to fill.
+
           --root    The consumer repository to write into. Defaults to the working directory.
           --code    The refusal code, for new result.
           --outcome success or refusal, for new result.
@@ -145,6 +158,16 @@ static class NewCommand
         if (parsed.Positionals is ["entry", ..])
         {
             return AppendListEntry.Run(parsed);
+        }
+
+        if (parsed.Positionals is ["release-record", var releaseVersion])
+        {
+            return RunReleaseRecord(parsed, releaseVersion);
+        }
+
+        if (parsed.Positionals is ["release-record"])
+        {
+            return CommandFailure.UsageError("New release-record needs a version: use litespec new release-record <version>.", Usage, json: false);
         }
 
         if (parsed.Positionals is not [var type, var id])
@@ -538,6 +561,349 @@ static class NewCommand
         }
 
         return null;
+    }
+
+    /// <summary>Generates one release record for a version from the template, the completion snapshot, and the git history.</summary>
+    /// <param name="parsed">The parsed command line, holding the version and the options.</param>
+    /// <param name="version">The release version, which becomes the file stem and the identifier name.</param>
+    /// <returns>The process exit code: 0 when the record is written, 1 when no template or repository can be read, and 2 on invalid input or an existing file.</returns>
+    static int RunReleaseRecord(CliArgs parsed, string version)
+    {
+        foreach (var option in new[] { "--code", "--outcome", "--result", "--kind" })
+        {
+            if (parsed.Value(option) is not null)
+            {
+                CliHost.Error.WriteLine($"Option {option} applies only to new result, new scenario and new use-case.");
+                return 2;
+            }
+        }
+
+        if (!IsReleaseVersion(version))
+        {
+            CliHost.Error.WriteLine($"'{version}' is not a release version: use digits, letters, dots, hyphens or underscores, such as 1.2.0 or 2026-12-01.");
+            return 2;
+        }
+
+        var config = ConsumerRoot.Open(parsed.Value("--root"), json: false, out var openExit);
+
+        if (config is null)
+        {
+            return openExit;
+        }
+
+        if (ReadTemplate("release-record.md") is not { } template)
+        {
+            return 1;
+        }
+
+        ProjectModel model;
+
+        try
+        {
+            model = ModelBuilder.Build(config);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or JsonTextException)
+        {
+            CliHost.Error.WriteLine($"Failed to read the consumer repository: {exception.Message}");
+            return 1;
+        }
+
+        var filled = FillReleaseRecord(template, version, config, model, ReleaseGitFacts(config.Root, version));
+        var target = Path.Combine(RecordPages.DocsRoot(config), "releases", version + ".md");
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            WriteNewFile(target, filled);
+        }
+        catch (IOException) when (File.Exists(target))
+        {
+            CliHost.Error.WriteLine($"'{PathText.Relative(config.Root, target)}' already exists; pick another version.");
+            return 2;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            CliHost.Error.WriteLine($"Failed to write '{PathText.Relative(config.Root, target)}': {exception.Message}");
+            return 1;
+        }
+
+        CliHost.Out.WriteLine($"Wrote {PathText.Relative(config.Root, target)} with release/{version}.");
+        return 0;
+    }
+
+    /// <summary>Whether the value is one release version: file-name characters with no parent link, such as 1.2.0 or 2026-12-01.</summary>
+    /// <param name="version">The version from the command line.</param>
+    /// <returns>True when the version is a valid release file stem.</returns>
+    static bool IsReleaseVersion(string version) =>
+        version.Length is > 0 and <= 64
+        && !version.StartsWith('-')
+        && !version.EndsWith('-')
+        && !version.EndsWith('.')
+        && !version.Contains("..", StringComparison.Ordinal)
+        && version.All(character =>
+            char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_');
+
+    /// <summary>The git facts of one release generation: the source commit, the previous tag, and the files changed since it.</summary>
+    /// <param name="root">The consumer root git runs in.</param>
+    /// <param name="version">The release version being generated, excluded when it already tags HEAD.</param>
+    /// <returns>The HEAD commit or empty, the previous tag or null, and the changed files in name order.</returns>
+    static (string Head, string? PreviousTag, IReadOnlyList<string> ChangedFiles) ReleaseGitFacts(string root, string version)
+    {
+        var headRun = ProcessRunner.Git(root, "rev-parse", "HEAD");
+        var head = headRun.Status == 0 ? headRun.Stdout.Trim() : "";
+        string? previous = null;
+        var tagsRun = ProcessRunner.Git(root, "tag", "--sort=-creatordate");
+
+        if (tagsRun.Status == 0)
+        {
+            foreach (var tag in tagsRun.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var bare = tag.Length > 1 && tag[0] == 'v' && char.IsAsciiDigit(tag[1]) ? tag[1..] : tag;
+
+                if (string.Equals(tag, version, StringComparison.Ordinal)
+                    || string.Equals(bare, version, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var commitRun = ProcessRunner.Git(root, "rev-parse", $"{tag}^{{commit}}");
+
+                if (commitRun.Status == 0
+                    && head.Length > 0
+                    && string.Equals(commitRun.Stdout.Trim(), head, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                previous = tag;
+                break;
+            }
+        }
+
+        var changed = new List<string>();
+        var range = previous is not null ? $"{previous}..HEAD" : "HEAD";
+        var diff = ProcessRunner.Git(root, "diff", "--name-only", range);
+
+        if (diff.Status == 0)
+        {
+            changed.AddRange(diff.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        }
+
+        changed.Sort(StringComparer.Ordinal);
+        return (head, previous, changed);
+    }
+
+    /// <summary>Fills the release record template with the computed snapshot, the git facts, and honest not-recorded evidence.</summary>
+    /// <param name="template">The release record template text.</param>
+    /// <param name="version">The release version.</param>
+    /// <param name="config">The consumer configuration holding the selected extensions.</param>
+    /// <param name="model">The built project model holding the completion snapshot and the runbooks.</param>
+    /// <param name="git">The git facts of the generation.</param>
+    /// <returns>The filled release record, with no template placeholder left.</returns>
+    static string FillReleaseRecord(
+        string template,
+        string version,
+        ConsumerConfig config,
+        ProjectModel model,
+        (string Head, string? PreviousTag, IReadOnlyList<string> ChangedFiles) git)
+    {
+        var flows = VerifiedOf(model, RecordTypes.Flow);
+        var useCases = VerifiedOf(model, RecordTypes.UseCase);
+        var rollbackRunbooks = RollbackRunbooksOf(model);
+        var migrations = git.ChangedFiles
+            .Where(file => file.Contains("migration", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var stageCounts = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["unfulfilled"] = 0,
+            ["specified"] = 0,
+            ["coded"] = 0,
+            ["verified"] = 0,
+        };
+
+        foreach (var completion in model.Completion.Values)
+        {
+            stageCounts[completion.Stage] = stageCounts.GetValueOrDefault(completion.Stage) + 1;
+        }
+
+        var flowLines = flows.Count > 0
+            ? string.Join("\n", flows.Select(id => $"- {id} (verified in the completion snapshot)"))
+            : "- None; no verified flow ships in this release.";
+        var useCaseLines = useCases.Count > 0
+            ? string.Join("\n", useCases.Select(id => $"- {id} (verified in the completion snapshot)"))
+            : "- None; no verified use case ships in this release.";
+        var extensionLines = config.Extensions.Count > 0
+            ? string.Join("\n", config.Extensions.Select(id => $"- {id} extension selected."))
+            : "- None selected.";
+        var testEvidence = model.TestRun is { } run
+            ? $"Read from the latest test run: {run.Passed} passed."
+            : "Not recorded; no test run was read by this command.";
+        var schemaEvidence = migrations.Count > 0
+            ? $"{migrations.Count} migration {(migrations.Count == 1 ? "file" : "files")} changed since the previous tag; see Operations."
+            : "No migration file changed since the previous tag.";
+        var rollbackEvidence = rollbackRunbooks.Count > 0
+            ? $"Rollback runbooks recorded: {string.Join(", ", rollbackRunbooks.Select(runbook => runbook.Id))}."
+            : "No rollback runbook is recorded; name one before sign-off.";
+        var operations = OperationsText(version, git, stageCounts, migrations, rollbackRunbooks);
+        var replacements = new (string Placeholder, string Value)[]
+        {
+            ("release/2026-12-01", $"release/{version}"),
+            ("<source commit>", git.Head.Length > 0 ? git.Head : "not recorded because the consumer root holds no git HEAD"),
+            ("<artifact reference>", "not recorded; the releasing pipeline owns the immutable artifact reference"),
+            ("- flow/<name> (<the outcome it proves, or remove this line>)", flowLines),
+            ("- use-case/<module>.<name> (<the behavior it ships, or remove this line>)", useCaseLines),
+            ("- <extension id, or remove this line when no extension applies>", extensionLines),
+            ("<the build result with its reference>", "Not recorded by this command; attach the build result before sign-off."),
+            ("<the test result with its reference>", testEvidence),
+            ("<the contract result with its reference>", "Not recorded by this command; attach the contract result before sign-off."),
+            ("<the security result with its reference>", "Not recorded by this command; attach the security result before sign-off."),
+            ("<the flow result with its reference>", $"{flows.Count} of {model.Records.Count(record => record.Type == RecordTypes.Flow && !record.Derived)} flows verified in the completion snapshot."),
+            ("<the schema result with its reference>", schemaEvidence),
+            ("<the backup result with its reference>", "Not recorded by this command; attach the backup result before sign-off."),
+            ("<the deployment result with its reference>", "Not recorded by this command; attach the deployment result before sign-off."),
+            ("<the readiness result with its reference>", "Not recorded by this command; attach the readiness result before sign-off."),
+            ("<the diagnostics result with its reference>", "Not recorded by this command; attach the diagnostics result before sign-off."),
+            ("<the smoke-test result with its reference>", "Not recorded by this command; attach the smoke-test result before sign-off."),
+            ("<the rollback result with its reference>", rollbackEvidence),
+            ("<the operating limits, or none>", "none recorded by this command"),
+            ("<the alerts watching this release, or none>", "none recorded by this command"),
+            ("<runbook/<name>, or none>", rollbackRunbooks.Count > 0
+                ? string.Join(", ", rollbackRunbooks.Select(runbook => runbook.Id))
+                : "none"),
+            ("<the known operating conditions, or none>", "none recorded by this command"),
+            ("<the skipped checks with their reasons, or none>", "none recorded by this command"),
+            ("Record anything a reader needs beside the evidence, such as where the deployed artifact runs.", operations),
+        };
+        var filled = FillTitle(template.Replace("\r\n", "\n", StringComparison.Ordinal), $"Release {version}");
+
+        foreach (var (placeholder, value) in replacements)
+        {
+            filled = filled.Replace(placeholder, value, StringComparison.Ordinal);
+        }
+
+        return WithoutPlaceholders(filled);
+    }
+
+    /// <summary>The verified record identifiers of one type in the completion snapshot, in identifier order.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="type">The record type to collect.</param>
+    /// <returns>The verified identifiers of the type.</returns>
+    static List<string> VerifiedOf(ProjectModel model, string type) =>
+        model.Records
+            .Where(record => !record.Derived
+                && string.Equals(record.Type, type, StringComparison.Ordinal)
+                && model.Completion.TryGetValue(record.Id, out var completion)
+                && completion.Stage == "verified")
+            .Select(record => record.Id)
+            .OrderBy(id => id, StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>The runbooks a rollback finds: records naming rollback, or stating a recovery.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The rollback runbook records in identifier order.</returns>
+    static List<Record> RollbackRunbooksOf(ProjectModel model) =>
+        model.Records
+            .Where(record => !record.Derived
+                && string.Equals(record.Type, RecordTypes.Runbook, StringComparison.Ordinal)
+                && (record.Id.Contains("rollback", StringComparison.OrdinalIgnoreCase)
+                    || record.Title.Contains("rollback", StringComparison.OrdinalIgnoreCase)
+                    || record.Field("recovery") is { Length: > 0 }))
+            .OrderBy(record => record.Id, StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>The generated Operations block: the completion snapshot, the changed files, the migrations, and the rollback runbooks.</summary>
+    /// <param name="version">The release version.</param>
+    /// <param name="git">The git facts of the generation.</param>
+    /// <param name="stageCounts">The completion snapshot counts by stage.</param>
+    /// <param name="migrations">The migration files changed since the previous tag.</param>
+    /// <param name="rollbackRunbooks">The rollback runbook records.</param>
+    /// <returns>The Operations text replacing the template note.</returns>
+    static string OperationsText(
+        string version,
+        (string Head, string? PreviousTag, IReadOnlyList<string> ChangedFiles) git,
+        IReadOnlyDictionary<string, int> stageCounts,
+        List<string> migrations,
+        List<Record> rollbackRunbooks)
+    {
+        var lines = new List<string>
+        {
+            $"Generated by `litespec new release-record {version}` from the completion snapshot and the git history at generation time. Replace each not recorded evidence value with the release pipeline result before sign-off.",
+            "",
+            "Completion snapshot:",
+            "",
+            "| Stage | Records |",
+            "|:---|---:|",
+            $"| Unfulfilled | {stageCounts.GetValueOrDefault("unfulfilled")} |",
+            $"| Specified | {stageCounts.GetValueOrDefault("specified")} |",
+            $"| Coded | {stageCounts.GetValueOrDefault("coded")} |",
+            $"| Verified | {stageCounts.GetValueOrDefault("verified")} |",
+            "",
+            $"Since the previous tag ({git.PreviousTag ?? "none recorded"}):",
+            "",
+            $"- Changed files: {git.ChangedFiles.Count}",
+        };
+
+        foreach (var file in git.ChangedFiles.Take(100))
+        {
+            lines.Add($"- {file}");
+        }
+
+        if (git.ChangedFiles.Count > 100)
+        {
+            lines.Add($"- ... and {git.ChangedFiles.Count - 100} more changed files.");
+        }
+
+        lines.Add(
+            migrations.Count > 0
+                ? $"- Migration files changed: {string.Join(", ", migrations)}"
+                : "- Migration files changed: none");
+
+        lines.Add("");
+        lines.Add("Rollback runbooks:");
+        lines.Add("");
+
+        if (rollbackRunbooks.Count == 0)
+        {
+            lines.Add("- None recorded.");
+        }
+        else
+        {
+            foreach (var runbook in rollbackRunbooks)
+            {
+                lines.Add(runbook.Title.Length > 0 ? $"- {runbook.Id} ({runbook.Title})" : $"- {runbook.Id}");
+            }
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>Replaces any remaining angle-bracket placeholder span with a not-recorded value, so no template placeholder survives.</summary>
+    /// <param name="text">The filled record text.</param>
+    /// <returns>The text with every remaining placeholder span replaced.</returns>
+    static string WithoutPlaceholders(string text)
+    {
+        var builder = new System.Text.StringBuilder(text);
+
+        while (true)
+        {
+            var open = builder.ToString().IndexOf('<');
+
+            if (open < 0)
+            {
+                return builder.ToString();
+            }
+
+            var close = builder.ToString().IndexOf('>', open);
+
+            if (close < 0)
+            {
+                builder.Replace('<', ' ');
+                return builder.ToString();
+            }
+
+            builder.Remove(open, close - open + 1);
+            builder.Insert(open, "not recorded");
+        }
     }
 
     /// <summary>Scaffolds one document from the template for its style, with the title following the name.</summary>

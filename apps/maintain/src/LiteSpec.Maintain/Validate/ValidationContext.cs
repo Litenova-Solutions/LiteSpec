@@ -33,6 +33,9 @@ internal sealed class ValidationContext
         Fields = new FieldValidator(this);
         Registry = new RegistryValidator(this);
         ValueStyle = new ValueStyleValidator(this);
+        AnalyzerMetadata = new AnalyzerMetadataValidator(this);
+        SkillSurface = new SkillSurfaceValidator(this);
+        BootstrapContract = new BootstrapContractValidator(this);
     }
 
     /// <summary>Gets the resolved repository root.</summary>
@@ -85,4 +88,13 @@ internal sealed class ValidationContext
 
     /// <summary>Gets the value-style validator.</summary>
     public ValueStyleValidator ValueStyle { get; }
+
+    /// <summary>Gets the analyzer metadata validator.</summary>
+    public AnalyzerMetadataValidator AnalyzerMetadata { get; }
+
+    /// <summary>Gets the skill surface validator.</summary>
+    public SkillSurfaceValidator SkillSurface { get; }
+
+    /// <summary>Gets the bootstrap contract validator.</summary>
+    public BootstrapContractValidator BootstrapContract { get; }
 }

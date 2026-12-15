@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1005 and LS1006: Domain rejects business violations with sealed DomainException subclasses. LS1005 does not apply inside a rulebook model.</summary>
+/// <summary>LS1005 and LS1006: Domain rejects business violations with sealed DomainException subclasses carrying a Code property. LS1005 does not apply inside a rulebook model, and LS1024 owns the DomainException suffix.</summary>
 /// <follows>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</follows>
 /// <follows>litespec/core/rulebooks#check-shape-at-compile-time-and-dates-at-startup</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -66,7 +66,7 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (!type.IsSealed || !type.Name.EndsWith("Exception", StringComparison.Ordinal))
+        if (!type.IsSealed || !HasCodeProperty(type))
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1006, type.Locations[0], type.Name));
         }
@@ -176,6 +176,55 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
         }
 
         context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1005, thrown.Syntax.GetLocation(), thrownType.Name));
+    }
+
+    /// <summary>Returns true when the type declares a string Code property below its DomainException base; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when a Code property sits on the type or an intermediate base below DomainException.</returns>
+    private static bool HasCodeProperty(INamedTypeSymbol type)
+    {
+        INamedTypeSymbol? domainExceptionBase = null;
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            if (current.Name == "DomainException")
+            {
+                domainExceptionBase = current;
+                break;
+            }
+        }
+
+        // A compilation whose DomainException base declares no Code carries no kernel
+        // contract to judge against, so LS1006 then judges sealed inheritance only.
+        if (domainExceptionBase is null || !DeclaresCode(domainExceptionBase))
+        {
+            return true;
+        }
+
+        for (var current = type; current is not null && !SymbolEqualityComparer.Default.Equals(current, domainExceptionBase); current = current.BaseType)
+        {
+            if (DeclaresCode(current))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type itself declares a string Code property; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type declares Code; otherwise false.</returns>
+    private static bool DeclaresCode(INamedTypeSymbol type)
+    {
+        foreach (var member in type.GetMembers("Code"))
+        {
+            if (member is IPropertySymbol property && property.Type.SpecialType == SpecialType.System_String)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when the start has domain exception ancestor; otherwise false.</summary>

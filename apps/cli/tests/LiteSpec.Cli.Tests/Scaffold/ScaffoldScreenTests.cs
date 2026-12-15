@@ -26,6 +26,15 @@ public sealed class ScaffoldScreenTests
         Assert.Contains("export const litespec = { implements: \"screen/library-app.loan-list\" } as const satisfies LiteSpecMark;", text);
         Assert.Contains("import ListPage, { type ListPageLabels, type ListRow } from \"#lib/components/blocks/ListPage.svelte\";", text);
         Assert.Equal(new[] { "ListPage" }, PageTemplatesImported(text));
+
+        var slice = Path.Combine(temp.Path, "apps", "catalog", "src", "lib", "screens", "loan-list");
+        Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "catalog", "src", "routes", "loan-list", "+page.ts")), "page load file");
+        foreach (var sliceFile in new[] { "commands.ts", "queries.ts", "view.ts", "state.svelte.ts", "prefetch.ts", "view.test.ts" })
+        {
+            Assert.True(File.Exists(Path.Combine(slice, sliceFile)), $"screen slice file {sliceFile}");
+        }
+
+        Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "catalog", "tests", "routes", "loan-list.spec.ts")), "route test file");
     }
 
     /// <summary>Each archetype's route imports the template its mapping names, and no other page template.</summary>
@@ -122,7 +131,7 @@ public sealed class ScaffoldScreenTests
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Skipped (exists)", result.Stdout);
-        Assert.Contains("0 files written, 1 files skipped.", result.Stdout);
+        Assert.Contains("0 files written, 9 files skipped.", result.Stdout);
     }
 
     /// <summary>Prepares the large fixture copy, removes its page files, and writes the screens these tests scaffold.</summary>

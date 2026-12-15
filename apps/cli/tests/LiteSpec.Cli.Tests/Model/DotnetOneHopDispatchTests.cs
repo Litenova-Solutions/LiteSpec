@@ -84,10 +84,10 @@ public sealed class DotnetOneHopDispatchTests
         Assert.Equal("PurgeLoansCommand", dispatch.Target);
     }
 
-    /// <summary>Attribution Stops After One Hop.</summary>
+    /// <summary>Attribution Traces Transitive Multi-Hop Dispatches, Cycle-Safe.</summary>
     /// <proves>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</proves>
     [Fact]
-    public void AttributionStopsAfterOneHop()
+    public void AttributionTracesTransitiveMultiHopDispatches()
     {
         using var temp = TestCli.Temp("onehop");
         WriteProject(temp.Path);
@@ -98,10 +98,32 @@ public sealed class DotnetOneHopDispatchTests
         var handler = Assert.Single(
             new DotnetBackendReader().Read(ConsumerConfig.Load(temp.Path)).Handlers,
             found => found.UseCaseId == "use-case/lending.borrow-copy");
+        var dispatches = handler.Dispatches!;
+
+        Assert.Equal(2, dispatches.Count);
+        Assert.Contains(dispatches, dispatch => dispatch.Target == "PurgeLoansCommand" && dispatch.Via == "FirstHop.RunAsync");
+        Assert.Contains(dispatches, dispatch => dispatch.Target == "RetireCopyCommand" && dispatch.Via == "SecondHop.RunAsync");
+    }
+
+    /// <summary>Two-Hop Helper Chain Attributes The Leaf Dispatch When The Middle Helper Dispatches Nothing.</summary>
+    /// <proves>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</proves>
+    [Fact]
+    public void TwoHopHelperChainAttributesLeafDispatch()
+    {
+        using var temp = TestCli.Temp("onehop");
+        WriteProject(temp.Path);
+        WriteApp(temp.Path, Path.Combine("Application", "BorrowCopy", "BorrowCopyCommandHandler.cs"), MiddleChainHandler);
+        WriteApp(temp.Path, Path.Combine("Application", "BorrowCopy", "MiddleHop.cs"), MiddleHop);
+        WriteApp(temp.Path, Path.Combine("Application", "BorrowCopy", "LeafHop.cs"), LeafHop);
+
+        var handler = Assert.Single(
+            new DotnetBackendReader().Read(ConsumerConfig.Load(temp.Path)).Handlers,
+            found => found.UseCaseId == "use-case/lending.borrow-copy");
         var dispatch = Assert.Single(handler.Dispatches!);
 
+        Assert.Equal("runs", dispatch.Verb);
         Assert.Equal("PurgeLoansCommand", dispatch.Target);
-        Assert.Equal("FirstHop.RunAsync", dispatch.Via);
+        Assert.Equal("LeafHop.RunAsync", dispatch.Via);
     }
 
     /// <summary>Instance Helper Through A Held Interface Attributes Its Send.</summary>
@@ -297,6 +319,43 @@ public sealed class DotnetOneHopDispatchTests
             {
                 await commands.SendAsync(new RetireCopyCommand());
                 await FirstHop.RunAsync(copyId, commands);
+            }
+        }
+        """;
+
+    const string MiddleChainHandler = """
+        namespace Library.App.Application.BorrowCopy;
+
+        /// <implements>use-case/lending.borrow-copy</implements>
+        public sealed class BorrowCopyCommandHandler(ICommandMediator commands) : ICommandHandler<BorrowCopyCommand>
+        {
+            public Task Handle(BorrowCopyCommand command, CancellationToken cancellationToken)
+            {
+                return MiddleHop.RunAsync(commands);
+            }
+        }
+        """;
+
+    const string MiddleHop = """
+        namespace Library.App.Application.BorrowCopy;
+
+        internal static class MiddleHop
+        {
+            public static Task RunAsync(ICommandMediator commands)
+            {
+                return LeafHop.RunAsync(commands);
+            }
+        }
+        """;
+
+    const string LeafHop = """
+        namespace Library.App.Application.BorrowCopy;
+
+        internal static class LeafHop
+        {
+            public static async Task RunAsync(ICommandMediator commands)
+            {
+                await commands.SendAsync(new PurgeLoansCommand());
             }
         }
         """;

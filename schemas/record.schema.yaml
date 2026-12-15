@@ -179,6 +179,47 @@ $defs:
         uniqueItems: true
         items:
           $ref: '#/$defs/nonEmptyString'
+  indexEntry:
+    description: One index the store keeps on an aggregate or a read model, with the fields it orders by and, for a unique index, the refusal a repeated write answers.
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - fields
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      fields:
+        description: The fields the index orders by, in order.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/nonEmptyString'
+      unique:
+        description: True when no two rows may share the indexed fields.
+        type: boolean
+      tenantScoped:
+        description: True when the index includes the tenant, so rows of different tenants never collide on it.
+        type: boolean
+      order:
+        description: How the indexed fields order the rows.
+        $ref: '#/$defs/nonEmptyString'
+      refusal:
+        description: The refusal a unique index answers when a write repeats its fields.
+        $ref: '#/$defs/refusalId'
+        x-reads-as: is refused as
+        x-read-back-as: is the refusal for
+    allOf:
+    - if:
+        required:
+        - unique
+        properties:
+          unique:
+            const: true
+      then:
+        required:
+        - refusal
   reactionId:
     type: string
     pattern: '^reaction/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
@@ -2361,6 +2402,22 @@ $defs:
       created:
         description: The created-resource location template the endpoint answers with 201, with each parameter naming an output field. Absent when the command answers no created resource.
         $ref: '#/$defs/httpRoute'
+  fileStorage:
+    description: Where a file input is stored, with the tenant-scoped path it is stored under, whether its bytes are scanned before use, and how long the stored file is kept.
+    type: object
+    additionalProperties: false
+    minProperties: 1
+    properties:
+      tenantScopedPath:
+        description: The storage path pattern the file is stored under, scoped by tenant.
+        $ref: '#/$defs/nonEmptyString'
+      scanRequired:
+        description: True when the stored bytes are scanned before any use.
+        type: boolean
+      retentionDays:
+        description: How many days the stored file is kept before it is deleted.
+        type: integer
+        minimum: 0
   useCaseInput:
     type: object
     additionalProperties: false
@@ -2395,6 +2452,8 @@ $defs:
         $ref: '#/$defs/contractContentTypes'
       maxSize:
         $ref: '#/$defs/contractMaxSize'
+      storage:
+        $ref: '#/$defs/fileStorage'
       unique:
         type: boolean
       required:
@@ -2452,6 +2511,15 @@ $defs:
       then:
         required:
         - identifies
+    - if:
+        required:
+        - storage
+      then:
+        required:
+        - type
+        properties:
+          type:
+            const: file
   brandWordArray:
     type: array
     minItems: 3
@@ -2506,6 +2574,7 @@ $defs:
     - id
     - title
     - meaning
+    - category
     properties:
       id:
         $ref: '#/$defs/refusalId'
@@ -2517,17 +2586,27 @@ $defs:
         x-read-back-as: is used by
       meaning:
         $ref: '#/$defs/nonEmptyString'
+      category:
+        description: The refusal category, which alone decides the HTTP status the refusal answers with when a use case reached via an api or browser entry point names it.
+        enum:
+        - not-found
+        - conflict
+        - forbidden
+        - invalid-input
+        - precondition
+        - gone
+        - rate-limited
+        - unavailable
       status:
-        description: The HTTP status the refusal answers with when a use case reached via an api or browser entry point names it. A refusal reporting an upstream system refusing or unreachable answers 503. A server fault is never a refusal, so 500 stays out.
+        description: The HTTP status derived from category. A refusal reporting an upstream system refusing or unreachable has category unavailable and answers 503. A server fault is never a refusal, so 500 stays out.
         type: integer
         enum:
         - 400
-        - 401
         - 403
         - 404
         - 409
+        - 410
         - 422
-        - 428
         - 429
         - 503
       message:
@@ -2565,6 +2644,87 @@ $defs:
               pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
             meaning:
               $ref: '#/$defs/nonEmptyString'
+    allOf:
+    - if:
+        required:
+        - category
+        properties:
+          category:
+            const: not-found
+      then:
+        properties:
+          status:
+            const: 404
+    - if:
+        required:
+        - category
+        properties:
+          category:
+            const: conflict
+      then:
+        properties:
+          status:
+            const: 409
+    - if:
+        required:
+        - category
+        properties:
+          category:
+            const: forbidden
+      then:
+        properties:
+          status:
+            const: 403
+    - if:
+        required:
+        - category
+        properties:
+          category:
+            const: invalid-input
+      then:
+        properties:
+          status:
+            const: 400
+    - if:
+        required:
+        - category
+        properties:
+          category:
+            const: precondition
+      then:
+        properties:
+          status:
+            const: 422
+    - if:
+        required:
+        - category
+        properties:
+          category:
+            const: gone
+      then:
+        properties:
+          status:
+            const: 410
+    - if:
+        required:
+        - category
+        properties:
+          category:
+            const: rate-limited
+      then:
+        properties:
+          status:
+            const: 429
+    - if:
+        required:
+        - category
+        properties:
+          category:
+            const: unavailable
+      then:
+        properties:
+          status:
+            const: 503
   refusalField:
     description: One typed value a refusal carries beside its message, with its name, type and meaning.
     type: object
@@ -4181,6 +4341,12 @@ $defs:
         minItems: 1
         items:
           $ref: '#/$defs/dataClassEntry'
+      indexes:
+        description: The indexes the store keeps on the aggregate, each with its fields and, for a unique index, the refusal a repeated write answers.
+        type: array
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/indexEntry'
       concurrency:
         $ref: '#/$defs/concurrencyObject'
         x-reads-as: promises
@@ -4846,6 +5012,12 @@ $defs:
         x-read-back-as: removes rows of
       freshness:
         $ref: '#/$defs/freshnessValue'
+      indexes:
+        description: The indexes the store keeps on the read model, each with its fields and, for a unique index, the refusal a repeated write answers.
+        type: array
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/indexEntry'
       terms:
         $ref: '#/$defs/termIdArray'
         x-reads-as: uses
@@ -5403,6 +5575,23 @@ $defs:
         type: number
       inclusive:
         type: boolean
+  settingRollout:
+    description: The rollout of a feature-flag setting, with whether it starts enabled, the date it retires and who owns retiring it.
+    type: object
+    additionalProperties: false
+    required:
+    - kind
+    properties:
+      kind:
+        const: feature-flag
+      defaultEnabled:
+        description: True when the flag starts enabled where no tenant or operator overrides it.
+        type: boolean
+      expiresOn:
+        $ref: '#/$defs/isoDate'
+      owner:
+        description: Who owns retiring the flag.
+        $ref: '#/$defs/nonEmptyString'
   settingPage:
     type: object
     additionalProperties: false
@@ -5469,6 +5658,8 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       secret:
         type: boolean
+      rollout:
+        $ref: '#/$defs/settingRollout'
       fulfills:
         $ref: '#/$defs/requirementIdArray'
         x-reads-as: fulfills

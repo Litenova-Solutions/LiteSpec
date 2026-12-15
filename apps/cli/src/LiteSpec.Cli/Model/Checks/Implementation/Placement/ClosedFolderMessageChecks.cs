@@ -191,8 +191,8 @@ internal static partial class ClosedFolderChecks
     private static bool IsModuleId(string id) =>
         Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module;
 
-    /// <summary>File name suffixes of a use case's own message, result and transport models: the message, the result, the endpoint models and the Mcp tool models. The longer suffix comes first, so a result is matched before its message.</summary>
-    static readonly string[] MessageUseCaseModelSuffixes = ["CommandResult.cs", "QueryResult.cs", "McpToolOutput.cs", "McpToolInput.cs", "Command.cs", "Query.cs", "Request.cs", "Response.cs"];
+    /// <summary>File name suffixes of a use case's own message, result, parsed input and transport models: the message, the result, the parsed input, the endpoint models and the Mcp tool models. The longer suffix comes first, so a result is matched before its message.</summary>
+    static readonly string[] MessageUseCaseModelSuffixes = ["CommandResult.cs", "QueryResult.cs", "McpToolOutput.cs", "McpToolInput.cs", "Command.cs", "Query.cs", "Request.cs", "Response.cs", "Parsed.cs"];
 
     /// <summary>Layer folders a message file sits under when it sits in a use case folder.</summary>
     static readonly HashSet<string> MessageUseCaseLayers = new(StringComparer.OrdinalIgnoreCase)
@@ -281,9 +281,16 @@ internal static partial class ClosedFolderChecks
                     : match.Aggregate is null
                         ? $"{layer}/Module/{useCaseFolder}"
                         : $"{layer}/{ExpectedOf(aggregates, match.Module, match.Aggregate)}/{useCaseFolder}";
+            var part = suffix switch
+            {
+                "Request.cs" => "Requests",
+                "Response.cs" => "Responses",
+                "CommandResult.cs" or "QueryResult.cs" or "McpToolOutput.cs" => "Outputs",
+                _ => "Inputs",
+            };
             var belongs = single
-                ? $"{segments[0]}/{home}"
-                : home;
+                ? $"{segments[0]}/{home}/{part}"
+                : $"{home}/{part}";
 
             findings.Add(new Finding("code-placement-drift", $"File '{relative}' holds a message, result or transport model outside a use case folder; it belongs in '{belongs}'.", file, 1, null));
         }
@@ -294,6 +301,12 @@ internal static partial class ClosedFolderChecks
     /// <returns>True when a use case folder holds the file.</returns>
     private static bool InsideUseCase(string[] segments)
     {
+        // A retired Parts/ folder never counts as a use case home: parts sit in the explicit Inputs/, Outputs/, Requests/, Responses/ or Definitions/ subfolders.
+        if (segments.Any(segment => segment.Equals("Parts", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
         for (var index = 0; index < segments.Length; index++)
         {
             if (segments[index].Equals("Persistence", StringComparison.OrdinalIgnoreCase))

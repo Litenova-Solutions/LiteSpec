@@ -71,11 +71,21 @@ public sealed class UseCaseMessagesSyncTests
         Assert.DoesNotContain("using System;", text);
     }
 
-    /// <summary>A result with an object output and a list of rows renders both as nested records inside the result, with the nested field types bringing their usings.</summary>
+    /// <summary>A result with an object output and a list of rows renders the result flat, with both parts as top-level records in their own files bringing their own usings.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void ResultWithObjectAndListOutputsRendersNestedRecordsInsideIt()
+    public void ResultWithObjectAndListOutputsRendersTopLevelPartRecords()
     {
+        UseCaseMessagesRenderer.MessageField[] loanRowFields =
+        [
+            new("loanId", "The loan identity.", "LoanId", "aggregate/lending.loan"),
+            new("dueDate", "The day the loan is due.", "DateOnly"),
+            new("note", "The note on the loan, if any.", "string?"),
+        ];
+        UseCaseMessagesRenderer.MessageField[] borrowerFields =
+        [
+            new("readerId", "The borrower identity.", "ReaderId", "actor/reader"),
+        ];
         var text = UseCaseMessagesRenderer.RenderResultDotnet(
             "use-case/lending.list-loans",
             "The listed loans.",
@@ -84,56 +94,66 @@ public sealed class UseCaseMessagesSyncTests
                 new(
                     "loans",
                     "One row per loan.",
-                    "IReadOnlyList<ListLoansQueryResult.LoanRow>",
+                    "IReadOnlyList<ListLoansQueryResultLoanRow>",
                     null,
-                    [
-                        new("loanId", "The loan identity.", "LoanId", "aggregate/lending.loan"),
-                        new("dueDate", "The day the loan is due.", "DateOnly"),
-                        new("note", "The note on the loan, if any.", "string?"),
-                    ],
-                    "LoanRow"),
+                    loanRowFields,
+                    "ListLoansQueryResultLoanRow"),
                 new(
                     "borrower",
                     "The borrower who took the copy.",
-                    "ListLoansQueryResult.Borrower",
+                    "ListLoansQueryResultBorrower",
                     null,
-                    [
-                        new("readerId", "The borrower identity.", "ReaderId", "actor/reader"),
-                    ],
-                    "Borrower"),
+                    borrowerFields,
+                    "ListLoansQueryResultBorrower"),
             ],
             "Library.Lending.Application.UseCases.Loans.ListLoans.Outputs",
             "Library.{Module}");
 
-        Assert.Contains("using System;", text);
         Assert.Contains("using System.Collections.Generic;", text);
-        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", text);
-        Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", text);
+        Assert.DoesNotContain("using System;", text);
+        Assert.DoesNotContain("Identifiers;", text);
+        Assert.DoesNotContain("record ListLoansQueryResultLoanRow(", text);
         Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.ListLoans.Outputs;", text);
         Assert.Contains("/// <implements>use-case/lending.list-loans</implements>", text);
         Assert.Contains(
             "public sealed partial record ListLoansQueryResult(\n"
-            + "    IReadOnlyList<ListLoansQueryResult.LoanRow> Loans,\n"
-            + "    ListLoansQueryResult.Borrower Borrower)\n{\n",
+            + "    IReadOnlyList<ListLoansQueryResultLoanRow> Loans,\n"
+            + "    ListLoansQueryResultBorrower Borrower);\n",
             text);
-        Assert.Contains(
-            "    /// <summary>One row per loan.</summary>\n"
-            + "    /// <param name=\"LoanId\">The loan identity.</param>\n"
-            + "    /// <param name=\"DueDate\">The day the loan is due.</param>\n"
-            + "    /// <param name=\"Note\">The note on the loan, if any.</param>\n"
-            + "    public sealed partial record LoanRow(\n"
-            + "        LoanId LoanId,\n"
-            + "        DateOnly DueDate,\n"
-            + "        string? Note);\n",
-            text);
-        Assert.Contains(
-            "    /// <summary>The borrower who took the copy.</summary>\n"
-            + "    /// <param name=\"ReaderId\">The borrower identity.</param>\n"
-            + "    public sealed partial record Borrower(\n"
-            + "        ReaderId ReaderId);\n",
-            text);
-        Assert.EndsWith("}\n", text);
+        Assert.EndsWith("    ListLoansQueryResultBorrower Borrower);\n", text);
         Assert.False(text.EndsWith("}\n\n", StringComparison.Ordinal), "exactly one trailing newline");
+
+        var loanRow = UseCaseMessagesRenderer.RenderResultPartDotnet(
+            "use-case/lending.list-loans",
+            "ListLoansQueryResultLoanRow",
+            "One row per loan.",
+            loanRowFields,
+            "Library.Lending.Application.UseCases.Loans.ListLoans.Outputs",
+            "Library.{Module}");
+
+        Assert.Contains("using System;", loanRow);
+        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", loanRow);
+        Assert.Contains("/// <summary>One row per loan.</summary>", loanRow);
+        Assert.Contains(
+            "public sealed partial record ListLoansQueryResultLoanRow(\n"
+            + "    LoanId LoanId,\n"
+            + "    DateOnly DueDate,\n"
+            + "    string? Note);\n",
+            loanRow);
+
+        var borrower = UseCaseMessagesRenderer.RenderResultPartDotnet(
+            "use-case/lending.list-loans",
+            "ListLoansQueryResultBorrower",
+            "The borrower who took the copy.",
+            borrowerFields,
+            "Library.Lending.Application.UseCases.Loans.ListLoans.Outputs",
+            "Library.{Module}");
+
+        Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", borrower);
+        Assert.Contains(
+            "public sealed partial record ListLoansQueryResultBorrower(\n"
+            + "    ReaderId ReaderId);\n",
+            borrower);
     }
 
     /// <summary>The same record renders the same text byte for byte, with LF line endings only, and markup characters in a meaning render escaped.</summary>
@@ -249,7 +269,7 @@ public sealed class UseCaseMessagesSyncTests
             message.AbsolutePath);
     }
 
-    /// <summary>The plan writes the message and result of a module-level query under Application/UseCases/Module, flattening its include groups in declaration order with their list rows nested in the result.</summary>
+    /// <summary>The plan writes the message and result of a module-level query under Application/UseCases/Module, flattening its include groups in declaration order with their list rows as top-level part records in Outputs.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void PlanWritesModuleLevelQueryUnderUseCasesModuleFolder()
@@ -266,7 +286,7 @@ public sealed class UseCaseMessagesSyncTests
         var plan = SyncPlan.Build(model);
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(2, plan.Files.Count);
+        Assert.Equal(3, plan.Files.Count);
 
         var message = plan.Files[0];
         Assert.EndsWith(
@@ -280,20 +300,26 @@ public sealed class UseCaseMessagesSyncTests
             Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ListLoans", "Outputs", "ListLoansQueryResult.generated.cs"),
             result.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Application.UseCases.Module.ListLoans.Outputs;", result.Content);
-        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", result.Content);
+        Assert.DoesNotContain("Identifiers;", result.Content);
         Assert.Contains(
             "public sealed partial record ListLoansQueryResult(\n"
-            + "    IReadOnlyList<ListLoansQueryResult.LoanRow> Loans,\n"
-            + "    int Total)\n{\n",
+            + "    IReadOnlyList<ListLoansQueryResultLoanRow> Loans,\n"
+            + "    int Total);\n",
             result.Content);
+
+        var loanRow = plan.Files[2];
+        Assert.EndsWith(
+            Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ListLoans", "Outputs", "ListLoansQueryResultLoanRow.generated.cs"),
+            loanRow.AbsolutePath);
+        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", loanRow.Content);
         Assert.Contains(
-            "    public sealed partial record LoanRow(\n"
-            + "        LoanId Loan,\n"
-            + "        DateOnly DueDate);\n",
-            result.Content);
+            "public sealed partial record ListLoansQueryResultLoanRow(\n"
+            + "    LoanId Loan,\n"
+            + "    DateOnly DueDate);\n",
+            loanRow.Content);
     }
 
-    /// <summary>The plan renders list and object inputs as nested records inside the message, with leaf identities typed and optional leaves nullable.</summary>
+    /// <summary>The plan renders list and object inputs as top-level part records in Inputs beside the flat message, with leaf identities typed and optional leaves nullable.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void PlanRendersListAndObjectInputsAsNestedRecords()
@@ -313,27 +339,37 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Empty(plan.Errors);
         var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
 
-        Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", message.Content);
-        Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", message.Content);
+        Assert.DoesNotContain("Identifiers;", message.Content);
         Assert.Contains(
             "public sealed partial record BorrowCopyCommand(\n"
-            + "    IReadOnlyList<BorrowCopyCommand.LineRow> Lines,\n"
-            + "    BorrowCopyCommand.Borrower? Borrower) : ICommand<BorrowCopyCommandResult>\n{\n",
+            + "    IReadOnlyList<BorrowCopyCommandLineRow> Lines,\n"
+            + "    BorrowCopyCommandBorrower? Borrower) : ICommand<BorrowCopyCommandResult>;\n",
             message.Content);
+
+        var lineRow = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(
+                Path.Combine("Inputs", "BorrowCopyCommandLineRow.generated.cs"),
+                StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", lineRow.Content);
+        Assert.Contains("/// <summary>The lines of the loan.</summary>", lineRow.Content);
         Assert.Contains(
-            "    /// <summary>The lines of the loan.</summary>\n"
-            + "    /// <param name=\"CopyId\">The copy in one row.</param>\n"
-            + "    /// <param name=\"Note\">The note in one row.</param>\n"
-            + "    public sealed partial record LineRow(\n"
-            + "        CopyId CopyId,\n"
-            + "        string? Note);\n",
-            message.Content);
+            "public sealed partial record BorrowCopyCommandLineRow(\n"
+            + "    CopyId CopyId,\n"
+            + "    string? Note);\n",
+            lineRow.Content);
+
+        var borrower = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(
+                Path.Combine("Inputs", "BorrowCopyCommandBorrower.generated.cs"),
+                StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", borrower.Content);
+        Assert.Contains("/// <summary>The borrower who takes the copy.</summary>", borrower.Content);
         Assert.Contains(
-            "    /// <summary>The borrower who takes the copy.</summary>\n"
-            + "    /// <param name=\"ReaderId\">The borrower identity.</param>\n"
-            + "    public sealed partial record Borrower(\n"
-            + "        ReaderId ReaderId);\n",
-            message.Content);
+            "public sealed partial record BorrowCopyCommandBorrower(\n"
+            + "    ReaderId ReaderId);\n",
+            borrower.Content);
     }
 
     /// <summary>Every remaining record field type maps to its scaffold C# type in the plan message, an optional scalar list stays nullable, and a list of identities takes the Guid list the scaffold types it with.</summary>

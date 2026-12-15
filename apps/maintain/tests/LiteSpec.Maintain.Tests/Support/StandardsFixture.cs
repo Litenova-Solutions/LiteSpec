@@ -521,6 +521,27 @@ static class StandardsFixture
         RebuildIndex(root);
     }
 
+    /// <summary>Writes the complete Marten bootstrap project file, so a case that writes starter files under the bootstrap folder stays clean.</summary>
+    /// <param name="root">The temporary repository root folder.</param>
+    public static void WriteBootstrapProject(string root)
+    {
+        var kinds = new[]
+        {
+            "refusal-codes", "permissions", "event-decisions", "closed-sets", "module-wiring",
+            "typed-ids", "aggregate-states", "domain-events", "domain-exceptions", "marten-repositories",
+            "marten-configurations", "pipeline-definitions", "use-case-messages", "webapi-transport",
+            "calculation-examples", "aggregate-transitions", "scenario-harness", "read-models",
+            "contract-events", "rule-tables",
+        };
+        var yaml = "sync:\n- kind: cast\n  stack: dotnet\n- kind: cast\n  stack: svelte\n- kind: svelte-use-case-hooks\n  stack: svelte\n";
+        foreach (var kind in kinds)
+        {
+            yaml += $"- kind: {kind}\n  stack: dotnet\n";
+        }
+
+        Write(root, "templates/bootstrap/dotnet-svelte/.litespec/project.bootstrap.yaml", yaml);
+    }
+
     /// <summary>Replaces the first occurrence of one substring with another.</summary>
     /// <param name="text">The text to change.</param>
     /// <param name="oldValue">The substring to replace.</param>

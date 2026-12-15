@@ -9,6 +9,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="__NAMESPACE__.Tests" />
+    <InternalsVisibleTo Include="__NAMESPACE__.Domain.Tests" />
   </ItemGroup>
 </Project>

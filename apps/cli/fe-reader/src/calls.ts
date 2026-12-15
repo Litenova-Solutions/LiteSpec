@@ -27,9 +27,11 @@ const { readdirSync, realpathSync } = fs as unknown as {
   readdirSync: (path: string) => string[];
   realpathSync: (path: string) => string;
 };
+import * as ts from "typescript";
 import { absolute, baseName, canonical, isDirectory, isFile, isWithin, joinPath, listFilesRecursive, parentDir, readText, relativeTo, toPosix } from "./files";
-import { CallSite, FileFacts, FileKind, readFacts } from "./parse";
-import { CallFacts, LinkFacts, NavigationFacts, ReaderContext } from "./protocol";
+import { CallSite, FileFacts, FileKind, lineOf, parseSvelteScripts, parseTypeScript, plainText, readFacts, walk } from "./parse";
+import { semanticCallBinding, semanticCallSitesOf } from "./program";
+import { CallFacts, InvalidationFacts, LinkFacts, NavigationFacts, ReaderContext, RefusalSwitchFacts } from "./protocol";
 
 export function toPascalCase(name: string): string {
   return name
@@ -555,18 +557,60 @@ function siteOperation(site: CallSite, facts: FileFacts, dirAbs: string, lookup:
   return exportedOperationOf(target, binding.exportedName, properties, lookup, new Set<string>());
 }
 
+// The operation one call site resolves to through the semantic program: the
+// declaration behind its root identifier in a generated client file, mapped
+// through the operation map. A namespace import takes its one property as
+// the operation name, and any other declaration takes no property, mirroring
+// the syntax-only binding reader. Anything else resolves to nothing here.
+function semanticOperationOf(site: CallSite, absPath: string, scope: { operations: Map<string, string> }, context: ReaderContext): string | undefined {
+  const recordedRoot = site.root as string | undefined;
+  if (recordedRoot === undefined) return undefined;
+  const properties = site.properties ?? [];
+  const binding = semanticCallBinding(absPath, site.line, recordedRoot, properties, context.root);
+  if (binding === null) return undefined;
+  if (binding.namespaceProperty !== null) {
+    return properties.length === 1 ? scope.operations.get(operationKey(binding.namespaceProperty)) : undefined;
+  }
+  if (properties.length > 0) return undefined;
+  return scope.operations.get(operationKey(binding.declarationName));
+}
+
 // Every operation call reached from the given files, in file and line
-// order, each resolved through its own file's import bindings.
+// order, each resolved through its own file's import bindings. A site the
+// binding reader cannot resolve falls back to the semantic program when the
+// frontend holds a tsconfig.json, so a local alias inside a function still
+// reports its operation; the syntax-only result always wins when it resolves.
 function matchedCalls(files: VisitedFile[], scope: { operations: Map<string, string>; aliases: Record<string, string> }, context: ReaderContext, fromLayout: boolean): CallFacts[] {
   const lookup: BindingLookup = { operations: scope.operations, aliases: scope.aliases, context };
   const calls: CallFacts[] = [];
+  const reported = new Set<string>();
   for (const current of files) {
     const rel = relativeTo(context.root, current.absPath) ?? toPosix(current.absPath);
     for (const site of current.facts.calls) {
-      const operation = siteOperation(site, current.facts, current.dirAbs, lookup);
+      let operation = siteOperation(site, current.facts, current.dirAbs, lookup);
+      if (operation === undefined) operation = semanticOperationOf(site, current.absPath, scope, context);
       if (operation !== undefined && operation !== "") {
+        reported.add(`${rel}\n${site.line}\n${operation}`);
         calls.push({ operation, file: rel, line: site.line, fromLayout });
       }
+    }
+    // The syntax-only collector suppresses a site whose root a local
+    // declaration shadows, so a local alias inside a function has no site
+    // above. In semantic mode the checker sweep over the same file recovers
+    // those sites; one already reported by file, line and operation is not
+    // reported twice.
+    for (const site of semanticCallSitesOf(current.absPath, context.root)) {
+      let operation: string | undefined;
+      if (site.binding.namespaceProperty !== null) {
+        operation = site.properties.length === 1 ? scope.operations.get(operationKey(site.binding.namespaceProperty)) : undefined;
+      } else if (site.properties.length === 0) {
+        operation = scope.operations.get(operationKey(site.binding.declarationName));
+      }
+      if (operation === undefined || operation === "") continue;
+      const key = `${rel}\n${site.line}\n${operation}`;
+      if (reported.has(key)) continue;
+      reported.add(key);
+      calls.push({ operation, file: rel, line: site.line, fromLayout });
     }
   }
   calls.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
@@ -649,4 +693,290 @@ export function collectRouteNavigations(entries: RouteEntry[], scope: CallScope,
   }
   navigations.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
   return navigations;
+}
+
+// Query invalidation and refusal-switch extraction. Both readers scan the
+// same source units their call readers parse: a TypeScript file as one unit,
+// a Svelte component as its module and instance scripts with their line
+// offsets kept. A command names its enclosing function or variable, else
+// the slice folder holding the file. A query key names every string literal
+// and value identifier inside the queryKey initializer, in source order.
+
+const REFUSAL_CODE_PATTERN = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/;
+
+interface SourceUnit {
+  sourceFile: ts.SourceFile;
+  lineOffset: number;
+}
+
+function unwrapExpression(node: ts.Expression): ts.Expression {
+  let current = node;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isNonNullExpression(current)
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+function sourceUnits(absPath: string, context: ReaderContext): SourceUnit[] {
+  const text = readText(absPath);
+  if (text === null) return [];
+  if (baseName(absPath).endsWith(".svelte")) {
+    const parsed = parseSvelteScripts(text);
+    if (!parsed.ok) {
+      context.diagnose(absPath, "svelte");
+      return [];
+    }
+    const units: SourceUnit[] = [];
+    for (const script of parsed.scripts) {
+      const sourceFile = parseTypeScript("script.ts", script.content);
+      if (sourceFile !== null) units.push({ sourceFile, lineOffset: script.startLine - 1 });
+    }
+    return units;
+  }
+  const sourceFile = parseTypeScript(absPath, text);
+  if (sourceFile === null) {
+    context.diagnose(absPath, "typescript");
+    return [];
+  }
+  return [{ sourceFile, lineOffset: 0 }];
+}
+
+function listSliceFiles(rootsAbs: string[]): string[] {
+  const files: string[] = [];
+  const seen = new Set<string>();
+  for (const root of rootsAbs) {
+    for (const file of listFilesRecursive(root, [".ts", ".svelte"])) {
+      const key = canonical(file);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      files.push(file);
+    }
+  }
+  return files.sort();
+}
+
+// The name of the function, method or variable holding a node, or null when
+// the node stands at the top level of its file.
+function enclosingName(node: ts.Node): string | null {
+  let current: ts.Node | undefined = node.parent;
+  while (current !== undefined) {
+    if (ts.isFunctionDeclaration(current) && current.name !== undefined) return current.name.text;
+    if (ts.isVariableDeclaration(current) && ts.isIdentifier(current.name)) return current.name.text;
+    if (ts.isMethodDeclaration(current) && ts.isIdentifier(current.name)) return current.name.text;
+    if (ts.isSourceFile(current)) return null;
+    current = current.parent;
+  }
+  return null;
+}
+
+function sliceNameOf(absPath: string, node: ts.Node): string {
+  return enclosingName(node) ?? baseName(parentDir(absPath));
+}
+
+function calleeLastName(callee: ts.Expression): string | null {
+  const unwrapped = unwrapExpression(callee);
+  if (ts.isIdentifier(unwrapped)) return unwrapped.text;
+  if (ts.isPropertyAccessExpression(unwrapped) && ts.isIdentifier(unwrapped.name)) return unwrapped.name.text;
+  return null;
+}
+
+function isValueIdentifier(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (parent === undefined) return true;
+  if (ts.isPropertyAccessExpression(parent) && parent.name === node) return false;
+  if (ts.isPropertyAssignment(parent) && parent.name === node) return false;
+  if (ts.isVariableDeclaration(parent) && parent.name === node) return false;
+  if (ts.isFunctionDeclaration(parent) && parent.name === node) return false;
+  if (ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent)) return false;
+  return true;
+}
+
+// Every string literal and value identifier below an expression, in source
+// order without duplicates: the literal text of a query-key array entry and
+// the name of a query-key helper alike.
+function keyNamesOf(expression: ts.Expression): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const push = (value: string): void => {
+    if (value !== "" && !seen.has(value)) {
+      seen.add(value);
+      names.push(value);
+    }
+  };
+  walk(expression, node => {
+    const text = plainText(node);
+    if (text !== null) {
+      push(text);
+      return;
+    }
+    if (ts.isIdentifier(node) && isValueIdentifier(node)) push(node.text);
+  });
+  return names;
+}
+
+// The names an invalidateQueries call invalidates: the queryKey initializer
+// of its options object, or the key expression itself when the call takes
+// the key directly.
+function invalidatedKeysOf(call: ts.CallExpression): string[] {
+  const first = call.arguments[0];
+  if (first === undefined) return [];
+  const unwrapped = unwrapExpression(first);
+  if (ts.isObjectLiteralExpression(unwrapped)) {
+    for (const prop of unwrapped.properties) {
+      if (!ts.isPropertyAssignment(prop)) continue;
+      const key = ts.isIdentifier(prop.name) ? prop.name.text : plainText(prop.name);
+      if (key === "queryKey") return keyNamesOf(prop.initializer);
+    }
+    return [];
+  }
+  return keyNamesOf(first);
+}
+
+interface FileInvalidation {
+  line: number;
+  command: string;
+  invalidates: string[];
+}
+
+function extractInvalidations(absPath: string, context: ReaderContext): FileInvalidation[] {
+  const found: FileInvalidation[] = [];
+  for (const unit of sourceUnits(absPath, context)) {
+    walk(unit.sourceFile, node => {
+      if (!ts.isCallExpression(node)) return;
+      if (calleeLastName(node.expression) !== "invalidateQueries") return;
+      found.push({
+        line: lineOf(unit.sourceFile, node) + unit.lineOffset,
+        command: sliceNameOf(absPath, node),
+        invalidates: invalidatedKeysOf(node),
+      });
+    });
+  }
+  return found;
+}
+
+// Every TanStack Query invalidateQueries call below the given roots, in
+// file and line order. The command names the enclosing function or variable,
+// else the slice folder holding the call; the invalidates list holds the
+// queryKey names of the call.
+export function readInvalidations(rootsAbs: string[], context: ReaderContext): InvalidationFacts[] {
+  const facts: InvalidationFacts[] = [];
+  for (const absPath of listSliceFiles(rootsAbs)) {
+    const rel = relativeTo(context.root, absPath) ?? toPosix(absPath);
+    for (const item of extractInvalidations(absPath, context)) {
+      facts.push({ file: rel, line: item.line, command: item.command, invalidates: item.invalidates });
+    }
+  }
+  facts.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
+  return facts;
+}
+
+function scrutineeNames(expression: ts.Expression): string[] {
+  const names: string[] = [];
+  walk(expression, node => {
+    if (ts.isIdentifier(node)) names.push(node.text);
+  });
+  return names;
+}
+
+// The use case a refusal switch handles: its enclosing function or variable,
+// else the first call or identifier name of its scrutinee, else the slice
+// folder holding the switch.
+function switchUseCase(absPath: string, node: ts.SwitchStatement): string {
+  const enclosing = enclosingName(node);
+  if (enclosing !== null) return enclosing;
+  let called: string | null = null;
+  walk(node.expression, child => {
+    if (called !== null || !ts.isCallExpression(child)) return;
+    called = calleeLastName(child.expression);
+  });
+  if (called !== null && called !== "") return called;
+  const names = scrutineeNames(node.expression);
+  const first = names[0];
+  return first !== undefined && first !== "" ? first : baseName(parentDir(absPath));
+}
+
+// The refusal codes one switch handles, or null when the switch handles
+// none: its string-literal cases that match the refusal code pattern, or
+// every string-literal case when the scrutinee names a refusal or a code.
+function handledCodesOf(node: ts.SwitchStatement): string[] | null {
+  const cases: string[] = [];
+  for (const clause of node.caseBlock.clauses) {
+    if (!ts.isCaseClause(clause)) continue;
+    const text = plainText(unwrapExpression(clause.expression));
+    if (text !== null) cases.push(text);
+  }
+  if (cases.length === 0) return null;
+  const codes = cases.filter(value => REFUSAL_CODE_PATTERN.test(value));
+  if (codes.length > 0) return [...new Set(codes)];
+  const names = scrutineeNames(node.expression).map(name => name.toLowerCase());
+  const mentionsRefusal = names.some(name => name.includes("refusal") || name === "code" || name.includes("errorcode"));
+  return mentionsRefusal ? [...new Set(cases)] : null;
+}
+
+function usesRefusalPresenterOf(units: SourceUnit[]): boolean {
+  let found = false;
+  for (const unit of units) {
+    if (found) break;
+    walk(unit.sourceFile, node => {
+      if (found || !ts.isIdentifier(node)) return;
+      const text = node.text;
+      if (/refusal/i.test(text) && /(present|show|display|render|surface)/i.test(text)) found = true;
+    });
+  }
+  return found;
+}
+
+interface FileRefusalSwitch {
+  line: number;
+  useCase: string;
+  handledCodes: string[];
+  usesSharedPresenter: boolean;
+}
+
+function extractRefusalSwitches(absPath: string, context: ReaderContext): FileRefusalSwitch[] {
+  const units = sourceUnits(absPath, context);
+  const usesSharedPresenter = usesRefusalPresenterOf(units);
+  const found: FileRefusalSwitch[] = [];
+  for (const unit of units) {
+    walk(unit.sourceFile, node => {
+      if (!ts.isSwitchStatement(node)) return;
+      const handledCodes = handledCodesOf(node);
+      if (handledCodes === null) return;
+      found.push({
+        line: lineOf(unit.sourceFile, node) + unit.lineOffset,
+        useCase: switchUseCase(absPath, node),
+        handledCodes,
+        usesSharedPresenter,
+      });
+    });
+  }
+  return found;
+}
+
+// Every refusal-code switch below the given roots, in file and line order.
+// A switch counts when a string-literal case matches the refusal code
+// pattern, or when its scrutinee names a refusal or a code and every case
+// is a string literal. The shared-presenter flag holds when the file names
+// a refusal presenter through an identifier.
+export function readRefusalSwitches(rootsAbs: string[], context: ReaderContext): RefusalSwitchFacts[] {
+  const facts: RefusalSwitchFacts[] = [];
+  for (const absPath of listSliceFiles(rootsAbs)) {
+    const rel = relativeTo(context.root, absPath) ?? toPosix(absPath);
+    for (const item of extractRefusalSwitches(absPath, context)) {
+      facts.push({
+        file: rel,
+        line: item.line,
+        useCase: item.useCase,
+        handledCodes: item.handledCodes,
+        usesSharedPresenter: item.usesSharedPresenter,
+      });
+    }
+  }
+  facts.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
+  return facts;
 }

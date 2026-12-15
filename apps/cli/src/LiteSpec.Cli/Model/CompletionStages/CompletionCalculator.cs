@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LiteSpec.Cli.Model.Proof;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Tests;
@@ -7,9 +8,9 @@ namespace LiteSpec.Cli.Model.CompletionStages;
 
 /// <summary>
 ///     Computes the completion stage of every requirement, use case, flow,
-///     feature and goal from proof only: the code found, the tests read, and
-///     the scenarios with passing, current proof. A parent is only as far as
-///     its weakest in-scope child.
+///     feature, goal, and screen from proof only: the code found, the tests
+///     read, and the scenarios with passing, current proof. A parent is only
+///     as far as its weakest in-scope child.
 /// </summary>
 /// <follows>litespec/core/model#compute-completion-in-the-builder</follows>
 static class CompletionCalculator
@@ -51,6 +52,11 @@ static class CompletionCalculator
         foreach (var goal in facts.OfType(RecordTypes.Goal))
         {
             model.Completion[goal.Id] = GoalCompletion(facts, goal);
+        }
+
+        foreach (var screen in facts.OfType(RecordTypes.Screen))
+        {
+            model.Completion[screen.Id] = ScreenCompletion(facts, screen, stale);
         }
     }
 
@@ -408,6 +414,287 @@ static class CompletionCalculator
             .Select(entry => entry.Id);
 
         return new Completion(Stages[weakest], ProofOf(model), Cap(held, counts), counts, parkedBy, inScope, parkedBy.Count, total, GoalOutcome(goal));
+    }
+
+    /// <summary>
+    ///     One screen's completion from its route implementation, its offers against the calls
+    ///     its routes make, the ui audit coverage of its route, and the browser or Vitest
+    ///     proofs of the screen or of a use case it offers. A screen with no route is
+    ///     specified when it declares offers, serves, or a route, else unfulfilled; a routed
+    ///     screen whose offers drift, whose route the audit does not cover, or whose proofs
+    ///     do not pass is coded; a routed screen with matched offers, audit coverage, and a
+    ///     passing proof is verified.
+    /// </summary>
+    /// <param name="facts">The model's records and links, indexed for this computation.</param>
+    /// <param name="screen">The screen record whose completion is wanted.</param>
+    /// <param name="stale">The scenarios whose passing proof went stale.</param>
+    /// <returns>The screen completion.</returns>
+    static Completion ScreenCompletion(
+        CompletionLookups facts, Record screen,
+        IReadOnlySet<string> stale)
+    {
+        var model = facts.Model;
+        var routes = facts.RoutesOf(screen.Id);
+        var implemented = routes.Count > 0 || facts.RouteMarks(screen.Id);
+        var drift = implemented && ScreenOffersDrift(facts, screen, routes);
+        var audited = implemented && UiAuditCoversScreen(model, screen, routes);
+        var proven = implemented && ScreenProofPassing(facts, screen, stale);
+        var parkedBy = ParkedEntries(facts, [screen]);
+        var counts = new Dictionary<string, CompletionCount>(StringComparer.Ordinal)
+        {
+            ["route implemented"] = new CompletionCount(implemented ? 1 : 0, 1),
+            ["offers matched"] = new CompletionCount(implemented && !drift ? 1 : 0, 1),
+            ["ui audit covered"] = new CompletionCount(audited ? 1 : 0, 1),
+            ["proofs passing"] = new CompletionCount(proven ? 1 : 0, 1),
+        };
+        var inScope = parkedBy.Count > 0 ? 0 : 1;
+
+        if (!implemented)
+        {
+            var specified = screen.Ids(RecordFields.Offers).Count > 0
+                || screen.Ids(RecordFields.Serves).Count > 0
+                || (screen.Field(RecordFields.Route) is { Length: > 0 });
+            var stage = specified ? "specified" : "unfulfilled";
+
+            return new Completion(stage, ProofOf(model), [screen.Id], counts, parkedBy, inScope, parkedBy.Count, 1);
+        }
+
+        if (!drift && audited && proven)
+        {
+            return new Completion("verified", ProofOf(model), [], counts, parkedBy, inScope, parkedBy.Count, 1);
+        }
+
+        return new Completion("coded", ProofOf(model), [screen.Id], counts, parkedBy, inScope, parkedBy.Count, 1);
+    }
+
+    /// <summary>
+    ///     Whether a screen's offers drift from the calls its routes make, computed as the
+    ///     screen-offers-drift check computes it: an offered use case no route or linked
+    ///     screen reaches, or a use case a route's own files call that the screen does not
+    ///     offer. With no read route the offers cannot be matched, so they drift.
+    /// </summary>
+    /// <param name="facts">The model's records and links, indexed for this computation.</param>
+    /// <param name="screen">The screen record under test.</param>
+    /// <param name="routes">The read routes naming the screen.</param>
+    /// <returns>True when the offers drift; otherwise false.</returns>
+    static bool ScreenOffersDrift(CompletionLookups facts, Record screen, IReadOnlyList<LiteSpec.Cli.Model.Screens.CodeScreen> routes)
+    {
+        if (routes.Count == 0)
+        {
+            return true;
+        }
+
+        var model = facts.Model;
+        var offers = new HashSet<string>(screen.Ids(RecordFields.Offers), StringComparer.Ordinal);
+        var reached = new HashSet<string>(routes.SelectMany(route => route.UseCases), StringComparer.Ordinal);
+        var own = new HashSet<string>(routes.SelectMany(route => route.OwnUseCases()), StringComparer.Ordinal);
+
+        foreach (var pattern in routes.SelectMany(route => route.LinkedPatterns).Distinct(StringComparer.Ordinal))
+        {
+            if (pattern.StartsWith("screen/", StringComparison.Ordinal))
+            {
+                if (pattern != screen.Id
+                    && model.ById.TryGetValue(pattern, out var direct)
+                    && direct.Type == RecordTypes.Screen)
+                {
+                    reached.UnionWith(direct.Ids(RecordFields.Offers));
+                }
+
+                continue;
+            }
+
+            foreach (var linked in facts.OfType(RecordTypes.Screen))
+            {
+                if (linked.Id == screen.Id || !LinkMatchesRoute(pattern, linked.Field(RecordFields.Route)))
+                {
+                    continue;
+                }
+
+                reached.UnionWith(linked.Ids(RecordFields.Offers));
+            }
+        }
+
+        return offers.Except(reached).Any() || own.Except(offers).Any();
+    }
+
+    /// <summary>Decides whether a screen link pattern names a screen record's route, as the screen-offers-drift check decides it.</summary>
+    /// <param name="pattern">The link pattern as the route makes it.</param>
+    /// <param name="route">The screen record route under test, or null when the screen names none.</param>
+    /// <returns>True when the pattern names the route; otherwise false.</returns>
+    private static bool LinkMatchesRoute(string pattern, string? route)
+    {
+        if (string.IsNullOrEmpty(route))
+        {
+            return false;
+        }
+
+        var patternSegments = LinkSegments(pattern);
+        var routeSegments = LinkSegments(route);
+
+        if (patternSegments is null || routeSegments is null || patternSegments.Length != routeSegments.Length)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < patternSegments.Length; index++)
+        {
+            var held = patternSegments[index];
+            var wanted = routeSegments[index];
+
+            if (held == "*")
+            {
+                continue;
+            }
+
+            if (wanted.StartsWith('{') && wanted.EndsWith('}') && wanted.Length > 2)
+            {
+                continue;
+            }
+
+            if (!string.Equals(held, wanted, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The segments of a link pattern or a screen route, or null when it names no path from the root.</summary>
+    /// <param name="path">The link pattern or screen route.</param>
+    /// <returns>The segments without query, fragment, or trailing slash, or null.</returns>
+    private static string[]? LinkSegments(string path)
+    {
+        var end = path.IndexOfAny(['?', '#']);
+        var kept = end >= 0 ? path[..end] : path;
+
+        if (kept.Length > 1 && kept.EndsWith('/'))
+        {
+            kept = kept.TrimEnd('/');
+        }
+
+        if (!kept.StartsWith('/'))
+        {
+            return null;
+        }
+
+        return kept.Length == 1 ? [] : kept[1..].Split('/');
+    }
+
+    /// <summary>
+    ///     Whether a passing ui audit covers the screen: the route-suite check result the
+    ///     audit writes passes and lists the screen or one of its routes.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="screen">The screen record under test.</param>
+    /// <param name="routes">The read routes naming the screen.</param>
+    /// <returns>True when a passing route-suite result covers the screen; otherwise false.</returns>
+    static bool UiAuditCoversScreen(ProjectModel model, Record screen, IReadOnlyList<LiteSpec.Cli.Model.Screens.CodeScreen> routes)
+    {
+        var folder = model.Config.CheckResultsDir;
+
+        if (string.IsNullOrEmpty(folder))
+        {
+            return false;
+        }
+
+        var path = Path.Combine(folder, "route-suite.json");
+
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            var root = document.RootElement;
+
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("passed", out var passed)
+                || passed.ValueKind != JsonValueKind.True
+                || !root.TryGetProperty("routes", out var audited)
+                || audited.ValueKind != JsonValueKind.Array)
+            {
+                return false;
+            }
+
+            var wanted = new HashSet<string>(StringComparer.Ordinal)
+            {
+                screen.Id,
+            };
+
+            if (screen.Field(RecordFields.Route) is { Length: > 0 } address)
+            {
+                wanted.Add(address);
+            }
+
+            foreach (var route in routes)
+            {
+                wanted.Add(route.Route);
+            }
+
+            foreach (var entry in audited.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                foreach (var field in new[] { "screen", "subject", "path" })
+                {
+                    if (entry.TryGetProperty(field, out var value)
+                        && value.ValueKind == JsonValueKind.String
+                        && value.GetString() is { } text
+                        && wanted.Contains(text))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     Whether a passing proof covers the screen: a confirmed passing proof naming the
+    ///     screen itself (a browser or Vitest proof), or a use case the screen offers
+    ///     verified, or with a scenario whose confirmed passing proof is not stale.
+    /// </summary>
+    /// <param name="facts">The model's records and links, indexed for this computation.</param>
+    /// <param name="screen">The screen record under test.</param>
+    /// <param name="stale">The scenarios whose passing proof went stale.</param>
+    /// <returns>True when a passing proof covers the screen; otherwise false.</returns>
+    static bool ScreenProofPassing(CompletionLookups facts, Record screen, IReadOnlySet<string> stale)
+    {
+        if (facts.ProvesOf(screen.Id).Any(link => link.Confirmed && link.Passing == true))
+        {
+            return true;
+        }
+
+        var model = facts.Model;
+
+        foreach (var offer in screen.Ids(RecordFields.Offers))
+        {
+            if (model.Completion.TryGetValue(offer, out var completion) && completion.Stage == "verified")
+            {
+                return true;
+            }
+
+            if (model.ById.TryGetValue(offer, out var useCase)
+                && facts.ScenariosOf(useCase).Any(scenario =>
+                    !stale.Contains(scenario.Id) && facts.ProvenPassing.Contains(scenario.Id)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The outcome of a goal: "measured" once it holds observations, else "not measured". Delivery never shows as an outcome.</summary>

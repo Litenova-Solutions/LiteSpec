@@ -52,7 +52,7 @@ public sealed class EndpointSessionReadAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (InnermostType(context.ContainingSymbol) is not INamedTypeSymbol endpoint || !ImplementsEndpoint(endpoint))
+        if (InnermostType(context.ContainingSymbol) is not INamedTypeSymbol endpoint || !IsEndpoint(endpoint))
         {
             return;
         }
@@ -80,7 +80,7 @@ public sealed class EndpointSessionReadAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (InnermostType(context.ContainingSymbol) is not INamedTypeSymbol endpoint || !ImplementsEndpoint(endpoint))
+        if (InnermostType(context.ContainingSymbol) is not INamedTypeSymbol endpoint || !IsEndpoint(endpoint))
         {
             return;
         }
@@ -121,6 +121,19 @@ public sealed class EndpointSessionReadAnalyzer : LayerAnalyzer
 
         return false;
     }
+
+    /// <summary>Returns true when the type is a stray static endpoint class; otherwise false.</summary>
+    /// <param name="type">The type under inspection, or null when the method declares none.</param>
+    /// <returns>True when the type is static and its name ends in Endpoint.</returns>
+    private static bool IsStaticEndpoint(INamedTypeSymbol? type) =>
+        type is { TypeKind: TypeKind.Class, IsStatic: true }
+        && type.Name.EndsWith("Endpoint", StringComparison.Ordinal);
+
+    /// <summary>Returns true when the type implements the endpoint contract or is a stray static endpoint; otherwise false.</summary>
+    /// <param name="type">The type under inspection, or null when the method declares none.</param>
+    /// <returns>True for an IEndpoint implementation or a static Endpoint class.</returns>
+    private static bool IsEndpoint(INamedTypeSymbol? type) =>
+        ImplementsEndpoint(type) || IsStaticEndpoint(type);
 
     /// <summary>Returns the type.</summary>
     /// <param name="symbol">The symbol declared by the element under inspection.</param>

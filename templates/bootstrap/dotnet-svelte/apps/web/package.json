@@ -15,6 +15,8 @@
     "prepare": "svelte-kit sync",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "lint": "eslint .",
+    "lint:dead-code": "knip",
+    "test:unit": "vitest run",
     "test:routes": "playwright test tests/routes"
   },
   "dependencies": {
@@ -41,9 +43,11 @@
     "@tailwindcss/vite": "4.x",
     "@types/node": "26.x",
     "eslint": "10.x",
+    "knip": "5.x",
     "svelte-check": "4.x",
     "tailwindcss": "4.x",
     "typescript": "6.x",
-    "vite": "8.x"
+    "vite": "8.x",
+    "vitest": "5.x"
   }
 }

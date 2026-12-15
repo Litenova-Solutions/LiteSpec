@@ -93,7 +93,7 @@ internal static class ClaimwickJson
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         options.Converters.Add(new MoneyJsonConverter());
-        options.Converters.Add(new StronglyTypedIdJsonConverterFactory());
+        options.Converters.Add(new TypedIdJsonConverterFactory());
         return options;
     }
 }
@@ -132,7 +132,7 @@ An orphan sweep job removes staged blobs past their window. It selects staged ke
 
 **Example:** The submit-expense handler takes its Domain repository and no store session or context, so the commit stays in the one post-handler. A handler constructor adding `IDocumentSession` or `DbContext` is reported at the parameter.
 
-**Checked by:** `dotnet build` reports `LS2004` for a command handler writing through a document session or database context, `LS2052` for a repository querying another aggregate's root or calling a Domain service, and `LS2062` for a handler or repository calling `SaveChanges` or `SaveChangesAsync` on a document session, a database context, or a unit of work.
+**Checked by:** `dotnet build` reports `LS2004` for a command handler writing through a document session or database context, `LS2052` for a repository querying another aggregate's root or calling a Domain service, `LS2062` for a handler or repository calling `SaveChanges` or `SaveChangesAsync` on a document session, a database context, or a unit of work, and `LS2067` for a commit called anywhere other than the single Platform commit post-handler.
 
 ### Store Each Aggregate Root as Its Own Stored Model
 
@@ -162,7 +162,7 @@ internal sealed class ClaimwickSerializer : MartenSerializer
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         options.Converters.Add(new MoneyJsonConverter());
-        options.Converters.Add(new StronglyTypedIdJsonConverterFactory());
+        options.Converters.Add(new TypedIdJsonConverterFactory());
         options.TypeInfoResolver = JsonTypeInfoResolver.Combine(
             ExpensePolymorphism.Resolver,
             new DefaultJsonTypeInfoResolver());
@@ -173,7 +173,7 @@ internal sealed class ClaimwickSerializer : MartenSerializer
 
 The resolver registers one discriminator per closed-set case, the converters read and write `Money` and typed identifiers, and a modifier on the same resolver exposes the non-public members and constructors the aggregate shape needs. Domain carries no serialization attribute.
 
-An EF Core project maps `Expense` itself to the expense row under `Infrastructure/Persistence/Expenses/`. Its configuration stores the aggregate JSON in one column and maps submitted time, status, owner, and version to indexed columns. The configuration also registers the typed-identifier and money value converters, so no `ExpenseDocument` type sits between the repository and the aggregate.
+An EF Core project maps `Expense` itself to the expense row under `Infrastructure/Persistence/Expenses/`, in a configuration file named `{Root}Configuration.cs`. Its configuration stores the aggregate JSON in one column and maps submitted time, status, owner, and version to indexed columns, marking the version a concurrency token or row version so a stale write fails at commit. The configuration also registers the typed-identifier and money value converters, so no `ExpenseDocument` type sits between the repository and the aggregate.
 
 **Reviewed for:** Is any aggregate stored through a parallel persistence model instead of being mapped itself? Look at the Marten document registrations or EF Core entity configurations beside the aggregates.
 

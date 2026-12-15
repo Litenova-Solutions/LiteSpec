@@ -16,17 +16,12 @@ static class ScaffoldNaming
     /// <summary>The use case stem, such as BorrowCopy for borrow-copy.</summary>
     /// <param name="useCaseName">The name part of the use case id.</param>
     /// <returns>The stem in PascalCase.</returns>
-    public static string Stem(string useCaseName) => Naming.Pascal(useCaseName);
+    public static string Stem(string useCaseName) => Naming.Pascal(Naming.UseCaseStem(useCaseName));
 
-    /// <summary>The aggregate act scaffold expects on the aggregate root, from the use case verb: Borrow for borrow-copy.</summary>
+    /// <summary>The aggregate act scaffold expects on the aggregate root: the full use case stem, BorrowCopy for borrow-copy.</summary>
     /// <param name="useCaseName">The name part of the use case id.</param>
     /// <returns>The act name in PascalCase.</returns>
-    public static string ActName(string useCaseName)
-    {
-        var verb = useCaseName.Split('-', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? useCaseName;
-
-        return Naming.Pascal(verb);
-    }
+    public static string ActName(string useCaseName) => Naming.Pascal(Naming.UseCaseStem(useCaseName));
 
     /// <summary>The C# property name of a record field, such as CopyId for copyId.</summary>
     /// <param name="fieldName">The field name as written.</param>
@@ -35,47 +30,26 @@ static class ScaffoldNaming
 
     /// <summary>The singular of a list field name, so the row reads LoanRow for loans.</summary>
     /// <param name="fieldName">The field name as written.</param>
-    /// <returns>The singular name, or the name unchanged when it names none.</returns>
-    public static string Singular(string fieldName)
-    {
-        if (fieldName.EndsWith("ies", StringComparison.OrdinalIgnoreCase) && fieldName.Length > 3)
-        {
-            return fieldName[..^3] + "y";
-        }
-
-        if ((fieldName.EndsWith("sses", StringComparison.OrdinalIgnoreCase)
-            || fieldName.EndsWith("xes", StringComparison.OrdinalIgnoreCase)
-            || fieldName.EndsWith("zes", StringComparison.OrdinalIgnoreCase)
-            || fieldName.EndsWith("ches", StringComparison.OrdinalIgnoreCase)
-            || fieldName.EndsWith("shes", StringComparison.OrdinalIgnoreCase))
-            && fieldName.Length > 2)
-        {
-            return fieldName[..^2];
-        }
-
-        if (fieldName.EndsWith('s') && !fieldName.EndsWith("ss", StringComparison.OrdinalIgnoreCase) && fieldName.Length > 1)
-        {
-            return fieldName[..^1];
-        }
-
-        return fieldName;
-    }
+    /// <returns>The singular name in kebab case.</returns>
+    public static string Singular(string fieldName) => Naming.Singular(fieldName);
 
     /// <summary>The C# type of an identity: the typed identifier for an aggregate or an actor, Guid otherwise.</summary>
     /// <param name="identifies">The identifies value the record states, or null.</param>
     /// <returns>The C# type name.</returns>
     public static string IdType(string? identifies)
     {
-        if (identifies is not null && (identifies.StartsWith("aggregate/", StringComparison.Ordinal) || identifies.StartsWith("actor/", StringComparison.Ordinal)))
+        if (identifies is not null)
         {
-            var slash = identifies.LastIndexOf('/');
-            var tail = slash >= 0 ? identifies[(slash + 1)..] : identifies;
-            var dot = tail.LastIndexOf('.');
-            var name = dot >= 0 ? tail[(dot + 1)..] : tail;
+            var clean = Naming.StripFragment(identifies);
 
-            if (name.Length > 0)
+            if (clean.StartsWith("aggregate/", StringComparison.Ordinal) || clean.StartsWith("actor/", StringComparison.Ordinal))
             {
-                return Naming.Pascal(name) + "Id";
+                var name = Naming.UseCaseStem(clean);
+
+                if (name.Length > 0)
+                {
+                    return Naming.Pascal(name) + "Id";
+                }
             }
         }
 

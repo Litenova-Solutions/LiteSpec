@@ -62,7 +62,7 @@ public sealed class SingleAggregateRepositoryAnalyzer : LayerAnalyzer
         var expected = AggregateOf(repository.Name);
         if (method.TypeArguments.Length == 1
             && method.TypeArguments[0] is INamedTypeSymbol queried
-            && (method.Name.Equals("Set", StringComparison.Ordinal) || method.Name.Equals("Query", StringComparison.Ordinal))
+            && IsAggregateLoadMethod(method.Name)
             && Aggregates.IsRoot(queried)
             && !queried.Name.Equals(expected, StringComparison.Ordinal))
         {
@@ -113,11 +113,42 @@ public sealed class SingleAggregateRepositoryAnalyzer : LayerAnalyzer
             && !rest.StartsWith("ReadModels/", StringComparison.Ordinal);
     }
 
-    /// <summary>Returns the aggregate the repository declares: its class name without the Repository suffix.</summary>
+    /// <summary>Returns the aggregate the repository declares: its class name without the Repository suffix and without a Marten or EfCore prefix.</summary>
     /// <param name="repositoryName">The repository class name.</param>
     /// <returns>The declared aggregate name.</returns>
-    private static string AggregateOf(string repositoryName) =>
-        repositoryName.Substring(0, repositoryName.Length - "Repository".Length);
+    private static string AggregateOf(string repositoryName)
+    {
+        var stem = repositoryName.Substring(0, repositoryName.Length - "Repository".Length);
+
+        if (stem.StartsWith("Marten", StringComparison.Ordinal) && stem.Length > "Marten".Length)
+        {
+            stem = stem.Substring("Marten".Length);
+        }
+        else if (stem.StartsWith("EfCore", StringComparison.Ordinal) && stem.Length > "EfCore".Length)
+        {
+            stem = stem.Substring("EfCore".Length);
+        }
+
+        if (stem.EndsWith("Marten", StringComparison.Ordinal) && stem.Length > "Marten".Length)
+        {
+            stem = stem.Substring(0, stem.Length - "Marten".Length);
+        }
+        else if (stem.EndsWith("EfCore", StringComparison.Ordinal) && stem.Length > "EfCore".Length)
+        {
+            stem = stem.Substring(0, stem.Length - "EfCore".Length);
+        }
+
+        return stem;
+    }
+
+    /// <summary>Returns true when the method name loads a typed aggregate set or document; otherwise false.</summary>
+    /// <param name="name">The method name under inspection.</param>
+    /// <returns>True for Set, Query, LoadAsync and LoadManyAsync; otherwise false.</returns>
+    private static bool IsAggregateLoadMethod(string name) =>
+        name.Equals("Set", StringComparison.Ordinal)
+        || name.Equals("Query", StringComparison.Ordinal)
+        || name.Equals("LoadAsync", StringComparison.Ordinal)
+        || name.Equals("LoadManyAsync", StringComparison.Ordinal);
 
     /// <summary>Returns true when the call targets a type declared under a Domain/Services/ folder; otherwise false.</summary>
     /// <param name="method">The invoked method.</param>

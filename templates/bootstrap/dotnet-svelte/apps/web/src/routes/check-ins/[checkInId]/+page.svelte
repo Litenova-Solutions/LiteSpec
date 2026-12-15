@@ -5,50 +5,14 @@
 </script>
 
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
-  import DetailPage, { type DetailPageLabels, type DetailRecord } from "#lib/components/blocks/DetailPage.svelte";
-  import type { TemplateState } from "#lib/components/blocks/template-helpers.js";
-  import {
-    readCheckInQueryOptions,
-    SignInRequiredError,
-    toReadCheckInRecord,
-  } from "#lib/modules/health/index.ts";
-  import { entryPointFormats, screens } from "#lib/app/screen-contracts.generated.ts";
-  import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
+  import DetailPage from "#lib/components/blocks/DetailPage.svelte";
+  import { entryPointFormats } from "#lib/app/screen-contracts.generated.ts";
+  import { checkInRecordScreen } from "#lib/screens/check-in-record/state.svelte.ts";
   import type { PageProps } from "./$types";
-
-  const words = readerWords();
-  const screen = $derived(words.current.screens["check-in-record"]);
-  const common = $derived(words.current.common);
-  const contract = screens["screen/__SCOPE__-app.check-in-record"];
-  const listHref = $derived(
-    contract.leadsTo["screen/__SCOPE__-app.check-in-list"]?.() ?? "/check-ins",
-  );
 
   let { data }: PageProps = $props();
 
-  const healthCheck = createQuery(() => readCheckInQueryOptions({ checkInId: data.checkInId }));
-  const record = $derived<DetailRecord | null>(
-    healthCheck.data == null ? null : toReadCheckInRecord(healthCheck.data),
-  );
-  const pageState = $derived<TemplateState>(
-    healthCheck.isPending
-      ? "loading"
-      : healthCheck.error instanceof SignInRequiredError
-        ? "forbidden"
-        : healthCheck.isError
-          ? "error"
-          : record == null
-            ? "not-found"
-            : "ready",
-  );
-  const labels = $derived<DetailPageLabels>({
-    ...screen,
-    documentTitle: record == null ? undefined : `${screen.title} ${record.checkInId}`,
-    retry: common.retry,
-    choices: { state: common.checkInStates },
-    tones: { state: { recorded: "info" } },
-  });
+  const screen = checkInRecordScreen(() => data.checkInId);
 </script>
 
 <svelte:head>
@@ -56,10 +20,10 @@
 </svelte:head>
 
 <DetailPage
-  contract={contract}
+  contract={screen.contract}
   entryFormats={entryPointFormats}
-  {labels}
-  {record}
-  state={pageState}
-  backHref={listHref}
+  labels={screen.labels}
+  record={screen.record}
+  state={screen.pageState}
+  backHref={screen.backHref}
 />

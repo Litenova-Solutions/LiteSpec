@@ -518,6 +518,13 @@ public sealed class ProbeStrictTests
         FullVerifyCommandTests.AddVerifyBlock(
             temp.Path,
             $"  tests: {FullVerifyCommandTests.YamlSingleQuote(FullVerifyCommandTests.NodeCommand("process.exit(0)"))}");
+        FullVerifyCommandTests.AddAnonymousProbe(temp.Path);
+
+        using var server = TestProbeServer.Start((request, body) => (200, """{"state":"lent","loanId":"l1"}"""));
+
+        // A primer probe run records the passing proof the model check reads, so the
+        // full run below starts from a verified use case.
+        Assert.Equal(0, TestCli.Run(["verify", "--root", temp.Path, "--base-url", server.BaseUrl]).Status);
 
         var result = FullVerifyCommandTests.RunFull(temp.Path, "--factory");
 

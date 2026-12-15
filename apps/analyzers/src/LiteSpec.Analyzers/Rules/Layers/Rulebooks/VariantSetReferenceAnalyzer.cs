@@ -20,7 +20,8 @@ public sealed class VariantSetReferenceAnalyzer : LayerAnalyzer
     /// <summary>Returns true when this analyzer applies to the layer; otherwise false.</summary>
     /// <param name="layer">The architecture layer the file belongs to.</param>
     /// <returns>True when this analyzer applies to the layer; otherwise false.</returns>
-    private protected override bool AppliesTo(ArchitectureLayer layer) => layer != ArchitectureLayer.None && layer != ArchitectureLayer.Test;
+    private protected override bool AppliesTo(ArchitectureLayer layer) =>
+        layer != ArchitectureLayer.None && layer != ArchitectureLayer.Test && layer != ArchitectureLayer.RulebookSet && layer != ArchitectureLayer.Unknown;
 
     /// <summary>
     ///     Registers the analysis actions for the variant set reference analyzer rule with the

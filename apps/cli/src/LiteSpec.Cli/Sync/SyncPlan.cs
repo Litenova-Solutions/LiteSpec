@@ -1,9 +1,12 @@
 using System.Text.Json;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Checks;
+using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Readers.Settings;
 using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Cli.Model.Screens;
 using LiteSpec.Cli.Ui;
 using LiteSpec.Model;
@@ -1580,8 +1583,8 @@ static partial class SyncPlan
         return files;
     }
 
-    /// <summary>Renders one C# wiring file per module holding its refusal map and its message contracts.</summary>
-    /// <param name="model">The built project model holding the refusal sets and the use case records.</param>
+    /// <summary>Renders one C# wiring file per module holding its refusal map, its message contracts and its generated services.</summary>
+    /// <param name="model">The built project model holding the refusal sets, the use case records and the scanned code.</param>
     /// <param name="target">The validated target.</param>
     /// <returns>The rendered files in module order.</returns>
     private static List<SyncedFile> RenderModuleWiring(ProjectModel model, SyncTarget target)
@@ -1592,12 +1595,15 @@ static partial class SyncPlan
                 .Where(record => record.Type == RecordTypes.UseCase && !record.Derived && record.Module is not null)
                 .Select(record => (record.Module!, new ModuleWiringRenderer.WiredUseCase(record.Id, record.Field(RecordFields.Kind) ?? "command"))))
             .ToDictionary(group => group.Module, group => group.Entries, StringComparer.Ordinal);
+        var modules = refusals.Keys
+            .Union(contracts.Keys, StringComparer.Ordinal)
+            .OrderBy(candidate => candidate, StringComparer.Ordinal)
+            .ToList();
+        var servicesByModule = GeneratedServicesByModule(model, modules, refusals);
 
         var files = new List<SyncedFile>();
 
-        foreach (var module in refusals.Keys
-            .Union(contracts.Keys, StringComparer.Ordinal)
-            .OrderBy(candidate => candidate, StringComparer.Ordinal))
+        foreach (var module in modules)
         {
             var entries = refusals.TryGetValue(module, out var held) ? held : [];
             var uses = contracts.TryGetValue(module, out var named) ? named : [];
@@ -1609,14 +1615,259 @@ static partial class SyncPlan
 
             var folder = DotnetFolder(model.Config.Root, target, module);
             var name = SyncNaming.ModulePascal(module);
+            var services = servicesByModule.TryGetValue(module, out var generated)
+                ? generated
+                : new ModuleWiringRenderer.GeneratedServices([], [], [], []);
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{name}ModuleWiring.cs"),
-                ModuleWiringRenderer.RenderDotnet(module, [.. entries], [.. uses], SyncNaming.ResolveModule(target.Namespace, module))));
+                ModuleWiringRenderer.RenderDotnet(module, [.. entries], [.. uses], SyncNaming.ResolveModule(target.Namespace, module), services)));
         }
 
         return files;
     }
+
+    /// <summary>Builds the generated services of each module that renders wiring: its repository, port adapter, read-model reader and domain service registrations, its marked options, its outbox harvest entries and its refusal problem catalog entries.</summary>
+    /// <param name="model">The built project model holding the scanned code, the marked options and the refusal sets.</param>
+    /// <param name="modules">The modules that render a wiring file.</param>
+    /// <param name="refusals">The declared refusals by module.</param>
+    /// <returns>The generated services by module.</returns>
+    private static Dictionary<string, ModuleWiringRenderer.GeneratedServices> GeneratedServicesByModule(
+        ProjectModel model,
+        IReadOnlyList<string> modules,
+        Dictionary<string, IReadOnlyList<RefusalEntry>> refusals)
+    {
+        var services = modules.ToDictionary(module => module, _ => new List<ModuleWiringRenderer.ServiceRegistration>(), StringComparer.Ordinal);
+        var seen = modules.ToDictionary(module => module, _ => new HashSet<(string Interface, string Implementation)>(), StringComparer.Ordinal);
+        var options = modules.ToDictionary(module => module, _ => new List<ModuleWiringRenderer.OptionsRegistration>(), StringComparer.Ordinal);
+        var harvest = modules.ToDictionary(module => module, _ => new HashSet<string>(StringComparer.Ordinal), StringComparer.Ordinal);
+        var categories = RefusalCategories(model);
+        var ports = model.Code.Elements
+            .Where(element => !element.InTests && element.Kind == CodeKind.Port)
+            .OrderBy(element => element.Class, StringComparer.Ordinal)
+            .ToList();
+
+        void AddService(string? module, string face, string implementation)
+        {
+            if (module is null || !seen[module].Add((face, implementation)))
+            {
+                return;
+            }
+
+            services[module].Add(new ModuleWiringRenderer.ServiceRegistration(face, implementation, "Scoped"));
+        }
+
+        foreach (var implementation in model.Code.RepositoryImplementations)
+        {
+            AddService(ModuleOfFile(implementation.File, modules), implementation.Interface, implementation.Class);
+        }
+
+        foreach (var element in model.Code.Elements.Where(entry => !entry.InTests))
+        {
+            var isAdapter = element.Kind == CodeKind.Adapter
+                || (element.Class.EndsWith("Adapter", StringComparison.Ordinal) && element.Class.Length > "Adapter".Length);
+            var isReader = element.Class.EndsWith("ReadModelReader", StringComparison.Ordinal)
+                && element.Class.Length > "ReadModelReader".Length;
+            var isService = element.Kind == CodeKind.DomainService
+                || (element.Class.EndsWith("DomainService", StringComparison.Ordinal) && element.Class.Length > "DomainService".Length);
+
+            if (isAdapter)
+            {
+                AddService(ModuleOfFile(element.File, modules), PortOf(element, ports), element.Class);
+            }
+            else if (isReader || isService)
+            {
+                AddService(ModuleOfFile(element.File, modules), element.Class, element.Class);
+            }
+        }
+
+        foreach (var bound in OptionsClassReader.Read(model))
+        {
+            if (ModuleOfFile(bound.File, modules) is { } module
+                && options[module].All(entry => entry.OptionsName != bound.Class))
+            {
+                options[module].Add(new ModuleWiringRenderer.OptionsRegistration(bound.Class, bound.SectionName));
+            }
+        }
+
+        foreach (var method in model.Code.AggregateMethods.Where(entry => entry.Events.Count > 0))
+        {
+            if (ModuleOfFile(method.File, modules) is { } module)
+            {
+                harvest[module].Add(method.Aggregate);
+            }
+        }
+
+        var byModule = new Dictionary<string, ModuleWiringRenderer.GeneratedServices>(StringComparer.Ordinal);
+
+        foreach (var module in modules)
+        {
+            var problems = new List<ModuleWiringRenderer.RefusalProblemEntry>();
+
+            if (refusals.TryGetValue(module, out var entries))
+            {
+                foreach (var entry in entries)
+                {
+                    if (ExpectedRefusalStatus(entry, categories) is { } status)
+                    {
+                        problems.Add(new ModuleWiringRenderer.RefusalProblemEntry(entry.Code, status, entry.Meaning, entry.Module));
+                    }
+                }
+            }
+
+            byModule[module] = new ModuleWiringRenderer.GeneratedServices(
+                services[module],
+                options[module],
+                [.. harvest[module].OrderBy(name => name, StringComparer.Ordinal).Select(name => new ModuleWiringRenderer.OutboxHarvestEntry(name))],
+                problems);
+        }
+
+        return byModule;
+    }
+
+    /// <summary>The port interface an adapter implements: the port element sharing one of its marks, or the adapter itself when no port shares a mark.</summary>
+    /// <param name="adapter">The adapter element whose marks are read.</param>
+    /// <param name="ports">Every port element outside tests, in class name order.</param>
+    /// <returns>The port class name, or the adapter class name when no port shares a mark.</returns>
+    private static string PortOf(MarkedElement adapter, IReadOnlyList<MarkedElement> ports)
+    {
+        var marks = adapter.Marks.Select(mark => mark.RecordId).ToHashSet(StringComparer.Ordinal);
+
+        foreach (var port in ports)
+        {
+            if (port.Marks.Any(mark => marks.Contains(mark.RecordId)))
+            {
+                return port.Class;
+            }
+        }
+
+        return adapter.Class;
+    }
+
+    /// <summary>The module a code file belongs to: the record module whose PascalCase name ends the folder after the Modules folder, or null when the file names none of the modules.</summary>
+    /// <param name="file">The code file path.</param>
+    /// <param name="modules">The modules that render a wiring file.</param>
+    /// <returns>The record module the file belongs to, or null.</returns>
+    private static string? ModuleOfFile(string file, IReadOnlyList<string> modules)
+    {
+        var parts = file.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        for (var index = 0; index + 1 < parts.Length; index++)
+        {
+            if (!parts[index].Equals("Modules", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var folder = parts[index + 1];
+            var stem = folder[(folder.LastIndexOf('.') + 1)..];
+
+            foreach (var module in modules)
+            {
+                if (string.Equals(SyncNaming.ModulePascal(module), stem, StringComparison.OrdinalIgnoreCase))
+                {
+                    return module;
+                }
+            }
+
+            return null;
+        }
+
+        return null;
+    }
+
+    /// <summary>The HTTP status a declared refusal requires for the problem catalog: its stated status, else the status its category decides.</summary>
+    /// <param name="entry">The declared refusal.</param>
+    /// <param name="categories">The refusal category by refusal code.</param>
+    /// <returns>The required status, or null when the refusal states neither.</returns>
+    private static int? ExpectedRefusalStatus(RefusalEntry entry, Dictionary<string, string> categories) =>
+        entry.Status ?? (categories.TryGetValue(entry.Code, out var category) ? CategoryStatusOf(category) : null);
+
+    /// <summary>The HTTP status a refusal category decides.</summary>
+    /// <param name="category">The refusal category as written.</param>
+    /// <returns>The status, or null for an unknown category.</returns>
+    private static int? CategoryStatusOf(string category) => category switch
+    {
+        "not-found" => 404,
+        "conflict" => 409,
+        "forbidden" => 403,
+        "invalid-input" => 400,
+        "precondition" => 422,
+        "gone" => 410,
+        "rate-limited" => 429,
+        "unavailable" => 503,
+        _ => null,
+    };
+
+    /// <summary>The refusal category each declared refusal states, by refusal code, read from the refusal set files.</summary>
+    /// <param name="model">The loaded project model that holds the behavior folder.</param>
+    /// <returns>The category by refusal code.</returns>
+    private static Dictionary<string, string> RefusalCategories(ProjectModel model)
+    {
+        var categories = new Dictionary<string, string>(StringComparer.Ordinal);
+        var modules = Path.Combine(model.Config.BehaviorDocs, "modules");
+
+        if (!Directory.Exists(modules))
+        {
+            return categories;
+        }
+
+        List<string> files;
+
+        try
+        {
+            files = Directory.EnumerateFiles(modules, "refusals.yaml", SearchOption.AllDirectories)
+                .OrderBy(file => file, StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return categories;
+        }
+
+        foreach (var file in files)
+        {
+            JsonText root;
+
+            try
+            {
+                root = YamlText.Parse(File.ReadAllText(file));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonTextException)
+            {
+                continue;
+            }
+
+            if (root.Kind != JsonKind.Object
+                || !root.TryGetProperty(RecordFields.Refusals, out var list)
+                || list.Kind != JsonKind.Array)
+            {
+                continue;
+            }
+
+            foreach (var item in list.Items)
+            {
+                var id = TextOf(item, RecordFields.Id);
+                var category = TextOf(item, RecordFields.Category);
+
+                if (id is { Length: > 0 } refusal && category is { Length: > 0 }
+                    && Identifiers.TrySplit(refusal, out _, out var home, out var name)
+                    && home is { Length: > 0 } && name.Length > 0)
+                {
+                    categories.TryAdd(home + "." + name, category);
+                }
+            }
+        }
+
+        return categories;
+    }
+
+    /// <summary>The string value of one property on a refusal set entry, or null when it holds none.</summary>
+    /// <param name="item">The refusal set entry being read.</param>
+    /// <param name="name">The property name.</param>
+    /// <returns>The property string, or null.</returns>
+    private static string? TextOf(JsonText item, string name) =>
+        item.TryGetProperty(name, out var value) ? value.GetString() : null;
 
     /// <summary>Renders one C# file per home holding closed value sets.</summary>
     /// <param name="model">The built project model holding the rule-table and setting records.</param>

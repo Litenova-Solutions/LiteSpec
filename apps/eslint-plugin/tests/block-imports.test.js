@@ -7,18 +7,18 @@ const ruleTester = new RuleTester();
 const svelte = { parser: svelteParser };
 
 describe("block-imports", () => {
-  it("allows primitives, domain pieces, and app glue in blocks", () => {
+  it("allows primitives, product pieces, and app glue in blocks", () => {
     ruleTester.run("block-imports", blockImports, {
       valid: [
         {
           code: `<script>import Button from "#lib/components/ui/button/button.svelte";
-import { Money } from "#lib/domain/money.svelte";
+import { Money } from "#lib/components/product/money.svelte";
 import { cn } from "#lib/app/utils.ts";</script><section><slot /></section>`,
           filename: "src/lib/components/blocks/metric-strip.svelte",
           languageOptions: svelte,
         },
         {
-          code: `import { formatAmount } from "#lib/domain/money.ts";
+          code: `import { formatAmount } from "#lib/components/product/money.ts";
 export const label = formatAmount;`,
           filename: "src/lib/components/blocks/table-helpers.ts",
         },
@@ -87,7 +87,7 @@ export const query = listInvoices;`,
         {
           code: `import { readInvoice } from "#lib/modules/invoicing/read-invoice/query.ts";
 export const query = readInvoice;`,
-          filename: "src/lib/domain/invoice.ts",
+          filename: "src/lib/components/product/invoice.ts",
         },
       ],
       invalid: [],

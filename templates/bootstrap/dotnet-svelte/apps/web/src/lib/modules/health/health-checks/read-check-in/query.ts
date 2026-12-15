@@ -1,15 +1,13 @@
-// The query behind the __PROJECT__ check-in record: one key per check-in
-// the record loader prefetches and the record page reads back. An unknown
-// identifier reads back as null, so the page shows its missing state, and
-// a signed-out reader gets SignInRequiredError.
-import { readCheckIn } from "@__SCOPE__/api";
+// The query behind the __PROJECT__ check-in record: the generated key per
+// check-in the record loader prefetches and the record page reads back. An
+// unknown identifier reads back as null, so the page shows its missing
+// state, and a signed-out reader gets SignInRequiredError.
+import { readCheckIn, readCheckInQueryKey } from "@__SCOPE__/api";
 import { SignInRequiredError } from "../../sign-in-required.ts";
-
-export const readCheckInQueryKey = ["health", "check-in"] as const;
 
 export function readCheckInQueryOptions(input: { checkInId: string }) {
   return {
-    queryKey: [...readCheckInQueryKey, input.checkInId] as const,
+    queryKey: readCheckInQueryKey(input.checkInId),
     queryFn: () => loadCheckIn(input.checkInId),
   };
 }

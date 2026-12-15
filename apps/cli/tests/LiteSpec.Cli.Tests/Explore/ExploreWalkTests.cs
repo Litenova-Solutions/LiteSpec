@@ -189,13 +189,15 @@ public sealed class ExploreWalkTests
     [Fact(DisplayName = "a 5xx without a detail reports no detail")]
     public void FaultKindsDistinguishStatusAndContent()
     {
-        Assert.True(ExploreWalk.IsFault(500, "text/html"));
-        Assert.True(ExploreWalk.IsFault(500, "application/problem+json"));
-        Assert.True(ExploreWalk.IsFault(404, "text/plain"));
-        Assert.False(ExploreWalk.IsFault(404, "application/problem+json"));
-        Assert.False(ExploreWalk.IsFault(404, "application/problem+json; charset=utf-8"));
-        Assert.False(ExploreWalk.IsFault(200, "application/json"));
-        Assert.False(ExploreWalk.IsFault(302, "text/html"));
+        const string validProblem = """{"code": "expense.not-found", "traceId": "trace-1", "detail": "Not found."}""";
+        Assert.True(ExploreWalk.IsFault(500, "text/html", "<html>oops</html>"));
+        Assert.True(ExploreWalk.IsFault(500, "application/problem+json", validProblem));
+        Assert.True(ExploreWalk.IsFault(404, "text/plain", "missing"));
+        Assert.True(ExploreWalk.IsFault(404, "application/problem+json", "{}"));
+        Assert.False(ExploreWalk.IsFault(404, "application/problem+json", validProblem));
+        Assert.False(ExploreWalk.IsFault(404, "application/problem+json; charset=utf-8", validProblem));
+        Assert.False(ExploreWalk.IsFault(200, "application/json", "{}"));
+        Assert.False(ExploreWalk.IsFault(302, "text/html", ""));
         Assert.Null(ExploreWalk.ProblemDetail("<html>oops</html>"));
         Assert.Null(ExploreWalk.ProblemDetail("""{"title": "Failed."}"""));
         Assert.Equal("The list failed.", ExploreWalk.ProblemDetail("""{"title": "Failed.", "detail": "The list failed."}"""));
@@ -235,5 +237,13 @@ public sealed class ExploreWalkTests
     /// <returns>The answer.</returns>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The answer owns its content and the walk disposes the answer with using.")]
     static HttpResponseMessage Problem(HttpStatusCode status, string detail) =>
-        new(status) { Content = new StringContent($"{{\"detail\": \"{detail}\"}}", Encoding.UTF8, "application/problem+json") };
+        new(status)
+        {
+            Content = new StringContent(
+                status == HttpStatusCode.BadRequest
+                    ? $"{{\"code\": \"request.validation-failed\", \"traceId\": \"trace-1\", \"errors\": {{\"title\": [\"{detail}\"]}}, \"detail\": \"{detail}\"}}"
+                    : $"{{\"code\": \"expense.error\", \"traceId\": \"trace-1\", \"detail\": \"{detail}\"}}",
+                Encoding.UTF8,
+                "application/problem+json"),
+        };
 }

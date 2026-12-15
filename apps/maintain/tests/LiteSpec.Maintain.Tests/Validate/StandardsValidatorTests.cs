@@ -450,6 +450,9 @@ public sealed partial class StandardsValidatorTests
             MaintainerDiagnostics.Codes.RegistryExtensionDependency,
             MaintainerDiagnostics.Codes.RegistryExtensionListing,
             MaintainerDiagnostics.Codes.RegistryExtensionUnknown,
+            MaintainerDiagnostics.Codes.AnalyzerMetadataDrift,
+            MaintainerDiagnostics.Codes.SkillSurfaceDrift,
+            MaintainerDiagnostics.Codes.BootstrapContractDrift,
         };
 
         foreach (var code in StandardsValidator.StableDiagnosticCodes)

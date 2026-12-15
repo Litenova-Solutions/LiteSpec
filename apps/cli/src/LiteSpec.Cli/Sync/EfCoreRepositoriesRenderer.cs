@@ -28,7 +28,7 @@ static class EfCoreRepositoriesRenderer
     /// <summary>
     ///     Renders one aggregate's standard EF Core repository as C#: an internal sealed partial
     ///     class over the primary-constructed DbContext, loading by identity with the aggregate's
-    ///     not-found refusal exception, staging adds, and staging removals when deletion is declared.
+    ///     not-found refusal exception, staging stores through the entity state check, and staging removals when deletion is declared.
     /// </summary>
     /// <param name="repository">The aggregate, its declared deletion, and the DbContext it injects.</param>
     /// <param name="namespace">The C# namespace of the module the repository belongs to.</param>
@@ -42,6 +42,7 @@ static class EfCoreRepositoriesRenderer
         var repositoryNamespace = @namespace + ".Infrastructure.Persistence." + Naming.PluralPascal(repository.Aggregate);
         var usings = new List<string>
         {
+            "Microsoft.EntityFrameworkCore",
             "System",
             "System.Threading",
             "System.Threading.Tasks",
@@ -92,12 +93,20 @@ static class EfCoreRepositoriesRenderer
         lines.Add($"        return {variable} ?? throw new {repository.NotFoundException}();");
         lines.Add("    }");
         lines.Add("");
-        lines.Add($"    /// <summary>Stages a new {SyncNaming.EscapeXml(kebab)} for the pipeline commit.</summary>");
+        lines.Add($"    /// <summary>Stages a new or changed {SyncNaming.EscapeXml(kebab)} for the pipeline commit.</summary>");
         lines.Add($"    /// <param name=\"{variable}\">The {SyncNaming.EscapeXml(kebab)} to stage.</param>");
-        lines.Add($"    public void Add({pascal} {variable})");
+        lines.Add($"    public void Store({pascal} {variable})");
         lines.Add("    {");
         lines.Add($"        ArgumentNullException.ThrowIfNull({variable});");
-        lines.Add($"        dbContext.Set<{pascal}>().Add({variable});");
+        lines.Add("");
+        lines.Add($"        if (dbContext.Entry({variable}).State == EntityState.Detached)");
+        lines.Add("        {");
+        lines.Add($"            dbContext.Set<{pascal}>().Add({variable});");
+        lines.Add("        }");
+        lines.Add("        else");
+        lines.Add("        {");
+        lines.Add($"            dbContext.Set<{pascal}>().Update({variable});");
+        lines.Add("        }");
         lines.Add("    }");
 
         if (repository.DeclaresDeletion)

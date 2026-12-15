@@ -103,18 +103,20 @@ static partial class CliEntry
     }
 
     /// <summary>
-    ///     Runs the verify command its first argument names: full verification (--full or full),
-    ///     persistence-compat, production-smoke, the adversarial matrices for --adversarial, and
-    ///     the scenario probes otherwise.
+    ///     Runs the verify command its first argument names: full verification (--full or full,
+    ///     --release or release), persistence-compat, production-smoke, the adversarial matrices
+    ///     for --adversarial, and the scenario probes otherwise.
     /// </summary>
     /// <param name="args">The arguments after verify.</param>
     /// <returns>The command's exit code.</returns>
     static int Verify(string[] args) => args switch
     {
-        ["full", .. var rest] => DispatchFullVerify(rest),
-        _ when args.Contains("--full", StringComparer.Ordinal) => DispatchFullVerify(args),
         ["persistence-compat", .. var rest] => PersistenceCompatCommand.Run(rest),
         ["production-smoke", .. var rest] => ProductionSmokeCommand.Run(rest),
+        ["full", .. var rest] => DispatchFullVerify(rest),
+        ["release", ..] => DispatchFullVerify(args),
+        _ when args.Contains("--full", StringComparer.Ordinal) => DispatchFullVerify(args),
+        _ when args.Contains("--release", StringComparer.Ordinal) => DispatchFullVerify(args),
         _ when args.Contains("--adversarial", StringComparer.Ordinal) => AdversarialCommand.Run(args),
         _ => VerifyCommand.Run(args),
     };

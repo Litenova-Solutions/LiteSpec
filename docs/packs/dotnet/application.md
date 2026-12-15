@@ -111,7 +111,7 @@ Modules/Claimwick.Reporting/
   Application/                                 use cases: commands, queries, reactions, jobs, startup checks
   Infrastructure/
     Persistence/
-      ReadModels/
+      ReadModelMappings/
         ReimbursedExpenses/
           ReimbursedExpenseConfiguration.cs    table, key, and SQL indexes
           ReimbursedExpenseReader.cs           optional implementation of the reader interface
@@ -264,7 +264,7 @@ internal sealed class ApproveExpenseCommandHandler
 
 A use case whose record declares `consistency: atomic` over several aggregates is the one exception: the handler loads, calls, and stages each aggregate its `writes` names, one method each.
 
-**Checked by:** `dotnet build` reports `LS2012` for a handler that throws a forbidden refusal or takes the authorization guard, `LS2013` for an audit call that reads the message, `LS2014` for a find followed by a create, `LS2015` for a store inside a loop, and `LS2021` for a handler holding a command or event mediator.
+**Checked by:** `dotnet build` reports `LS2012` for a handler that throws a forbidden refusal or takes the authorization guard, `LS2013` for an audit call that reads the message, `LS2014` for a find followed by a create, `LS2015` for a store inside a loop, `LS2021` for a handler holding a command or event mediator, `LS2065` for a handler calling more than one act on one loaded root or branching on the root state, and `LS2067` for a commit called outside the single Platform post-handler.
 
 ### Call Shared Logic Instead of Copying It
 
@@ -364,7 +364,7 @@ outbox.StageCollectedEvents();
 
 An EF Core project keeps the same definition classes and pipeline order, and binds commit, audit, idempotency, outbox storage, and fault classification to its scoped `DbContext` and selected database provider.
 
-Claimwick reimburse-expense command carries `ReimburseExpenseCommandAuthorizationDefinition`, `ReimburseExpenseCommandAuditDefinition`, `ReimburseExpenseCommandTenancyDefinition`, and `ReimburseExpenseCommandIdempotencyDefinition` in its use case `Application/Definitions/` folder, each implementing its one definition interface.
+Claimwick reimburse-expense command carries `ReimburseExpenseCommandAuthorizationDefinition`, `ReimburseExpenseCommandAuditDefinition`, `ReimburseExpenseCommandTenancyDefinition`, and `ReimburseExpenseCommandIdempotencyDefinition` in the `Definitions/` subfolder of its use case folder, each implementing its one definition interface.
 
 **Reviewed for:** Does every pipeline position use its pinned LiteBus API? Check the command pipeline composition.
 
@@ -494,7 +494,7 @@ public ApproveExpenseCommandHandler(IExpenseRepository expenseRepository, IExecu
 
 **Example:** The Claimwick approve-expense validator rejects an empty expense identifier, while the library current-opening-hours query, which takes no input, carries no validator.
 
-**Reviewed for:** Does every validator check structural input, with no empty validator on a message with no structural rules? Look at each validator beside its message.
+**Checked by:** `dotnet build` reports `LS2064` for a validator holding a repository, write session, mediator, rulebook, or port, and for a validator that declares no validation rules.
 
 ### Parse Raw Input with a Pure Message Parser
 

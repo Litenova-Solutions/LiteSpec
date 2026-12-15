@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1024: every exception in Domain/{Plural}/Exceptions/ inherits DomainException and ends in DomainException.</summary>
+/// <summary>LS1024: every exception in Domain inherits DomainException and ends in DomainException. LS1024 owns the suffix everywhere in Domain.</summary>
 /// <follows>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainExceptionSuffixAnalyzer : LayerAnalyzer
@@ -32,18 +32,13 @@ public sealed class DomainExceptionSuffixAnalyzer : LayerAnalyzer
     private protected override void Register(CompilationStartAnalysisContext context)
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
-        var map = CodeMap.For(context.Compilation, context.Options);
-        var compilation = context.Compilation;
-        context.RegisterSymbolAction(c => Analyze(c, scope, map, compilation), SymbolKind.NamedType);
+        context.RegisterSymbolAction(c => Analyze(c, scope), SymbolKind.NamedType);
     }
 
     /// <summary>Analyzes the named type.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
-    /// <param name="map">The architectural home of every source file.</param>
-    /// <param name="compilation">The compilation whose source files place each type.</param>
-    private static void Analyze(
-        SymbolAnalysisContext context, FileScope scope, CodeMap map, Compilation compilation)
+    private static void Analyze(SymbolAnalysisContext context, FileScope scope)
     {
         var type = (INamedTypeSymbol)context.Symbol;
         if (type.ContainingType is not null || type.IsImplicitlyDeclared || type.TypeKind != TypeKind.Class)
@@ -61,14 +56,7 @@ public sealed class DomainExceptionSuffixAnalyzer : LayerAnalyzer
             return;
         }
 
-        var file = CodeMap.SourceFileOf(type, compilation);
-        if (map.AggregateOf(file) is not string aggregate)
-        {
-            return;
-        }
-
-        if (file is null
-            || file.Replace('\\', '/').IndexOf(aggregate + "/Exceptions/", StringComparison.Ordinal) < 0)
+        if (!IsExceptionType(type))
         {
             return;
         }
@@ -78,6 +66,12 @@ public sealed class DomainExceptionSuffixAnalyzer : LayerAnalyzer
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1024, type.Locations[0], type.Name));
         }
     }
+
+    /// <summary>Returns true when the type derives from DomainException or is named as an exception; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the DomainException suffix rule judges the type; otherwise false.</returns>
+    private static bool IsExceptionType(INamedTypeSymbol type) =>
+        HasDomainExceptionAncestor(type) || type.Name.EndsWith("Exception", StringComparison.Ordinal);
 
     /// <summary>Returns true when the type derives from a Domain exception; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>

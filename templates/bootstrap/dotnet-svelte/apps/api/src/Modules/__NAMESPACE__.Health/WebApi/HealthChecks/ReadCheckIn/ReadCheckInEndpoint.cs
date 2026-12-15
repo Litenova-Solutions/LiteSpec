@@ -7,24 +7,27 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ReadCheckIn;
-using __NAMESPACE__.Health.Domain.HealthChecks.Values;
+using __NAMESPACE__.Health.Domain.HealthChecks.Exceptions;
+using __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
+using __NAMESPACE__.Platform.Http;
 
 namespace __NAMESPACE__.Health.WebApi.HealthChecks.ReadCheckIn;
 
 /// <summary>
 /// The read-check-in endpoint: reads one check-in by its identifier and answers
-/// 200 with it. A check-in the caller named answers 404 with its refusal code.
+/// 200 with it. An unknown check-in throws its refusal, and the global
+/// exception translator answers 404 with its refusal code.
 /// </summary>
 /// <implements>use-case/health.read-check-in</implements>
-internal static class ReadCheckInEndpoint
+internal sealed class ReadCheckInEndpoint : IEndpoint
 {
-    /// <summary>Maps the read-check-in endpoint on the health group.</summary>
-    /// <param name="group">The health route group.</param>
-    public static void Map(RouteGroupBuilder group)
+    /// <inheritdoc />
+    public void Map(IEndpointRouteBuilder endpoints)
     {
-        ArgumentNullException.ThrowIfNull(group);
+        ArgumentNullException.ThrowIfNull(endpoints);
+        var group = endpoints.MapGroup("/api/health").WithTags("Health");
         group.MapGet("/check-ins/{checkInId}", GetAsync)
-            .WithName("read-check-in")
+            .WithName("ReadCheckIn")
             .WithSummary("Read a check-in")
             .Produces<ReadCheckInResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound);
@@ -34,8 +37,9 @@ internal static class ReadCheckInEndpoint
     /// <param name="checkInId">The check-in identifier.</param>
     /// <param name="queries">The query mediator.</param>
     /// <param name="cancellationToken">The request cancellation token.</param>
-    /// <returns>200 with the stored check-in, or 404 when the check-in is unknown.</returns>
-    private static async Task<Results<Ok<ReadCheckInResponse>, ProblemHttpResult>> GetAsync(
+    /// <returns>200 with the stored check-in.</returns>
+    /// <exception cref="HealthCheckUnknownDomainException">The check-in is unknown.</exception>
+    private async Task<Ok<ReadCheckInResponse>> GetAsync(
         HealthCheckId checkInId,
         IQueryMediator queries,
         CancellationToken cancellationToken)
@@ -44,13 +48,7 @@ internal static class ReadCheckInEndpoint
         var result = await queries.QueryAsync(new ReadCheckInQuery(checkInId), cancellationToken).ConfigureAwait(false);
         if (result is null)
         {
-            return TypedResults.Problem(
-                statusCode: StatusCodes.Status404NotFound,
-                title: "The check-in is unknown.",
-                extensions: new Dictionary<string, object?>
-                {
-                    ["code"] = HealthRefusalCodes.CheckInUnknown,
-                });
+            throw new HealthCheckUnknownDomainException();
         }
 
         return TypedResults.Ok(new ReadCheckInResponse(result.CheckInId, result.RecordedAt, result.Note, result.State));

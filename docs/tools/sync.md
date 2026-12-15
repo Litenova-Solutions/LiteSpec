@@ -34,7 +34,13 @@ The command reads the built project model and writes one file set per `sync` tar
 - `aggregate-transitions` writes, per module holding a stateful aggregate, one C# file `<Module>AggregateTransitions.generated.cs` in the resolved target folder: a public static class with one nested public static class per aggregate declaring states and transitions, holding the declared state codes in `States`, the allowed transitions `(from, to, movedBy)` in `AllowedTransitions()` (preserving `-` for creation), the disallowed complement in `DisallowedTransitions()`, and an `IsAllowed(fromState, toState, movedBy)` check.
 - `scenario-harness` writes one C# file, `ScenarioHarness.generated.cs`, in the target folder in the namespace the target names: `ScenarioContext<TWorld>` with `Given(...)`, `When(...)`, and `Then(...)` phase wrappers typed as `GivenScope<TWorld>`, `WhenScope<TWorld>`, and `ThenScope<TWorld>`; the `IOutboxTestHarness` contract with `ReadStagedAsync<TEvent>`, `AssertNothingElseStagedAsync`, `DeliverOneHopAsync`, `DrainToSettledAsync`, `RedeliverAsync`, `ReadDeadLettersAsync<TEvent>`, and `AssertDeadLetteredAsync<TEvent>`; and the `StagedEnvelope<TEvent>` and `DeadLetterEnvelope<TEvent>` records. The Given scope exposes world builders only, the When scope exposes the one proved act, and the Then scope exposes result, query, and outbox assertions. A project hand-writes one implementation of `IOutboxTestHarness` in its test harness folder; the generated file stands beside that implementation. The target accepts the optional `assertionScope: true` boolean field, which wraps `ScenarioContext<TWorld>.Then(...)` execution inside `AwesomeAssertions.Execution.AssertionScope` so multiple failed assertions in one `Then` block report together.
 
-The `module-wiring`, `efcore-repositories`, `use-case-messages`, `webapi-transport`, `svelte-use-case-hooks`, and `scenario-harness` targets share the `sync` list shape of the targets above; each entry names the folder the files go in, and the .NET targets name the C# namespace:
+- `efcore-configurations` writes, per stored aggregate root, one C# file `<Root>Configuration.generated.cs` in `Infrastructure/Persistence/{Plural}/` under the resolved target folder when the consumer declares EF Core as its .NET ORM: an internal sealed partial entity configuration carrying the typed identifier converter, the `Money` converter of every `Money` property, the state discriminator of an aggregate, the version concurrency token, the declared indexes, and one conflict refusal constant per unique index. A hand-written non-generated configuration file for the same root suppresses the generated file.
+- `marten-configurations` writes, per stored aggregate root, one C# file `<Root>StoreConfiguration.generated.cs` in `Infrastructure/Persistence/{Plural}/` under the resolved target folder when the consumer declares Marten as its .NET ORM: an internal sealed partial configuration registering the document on the store options with optimistic concurrency, the declared unique and secondary indexes, tenant scoping when an index is tenant-scoped, and one conflict refusal constant per unique index. A hand-written non-generated configuration file for the same root suppresses the generated file.
+- `read-models` writes, per read model record, one C# file `<ReadModel>.generated.cs` in `ReadModels/{Plural}/` under the resolved target folder: a flat sealed record carrying the typed fields its record states, the typed identifier of the aggregate it is keyed by as its identity when no declared field already carries that identity, and one composite key struct when the record keys the model by a tuple of fields. A hand-written non-generated file for the same read model suppresses the generated file.
+- `contract-events` writes, per module event or integration event record, one C# file `<Event>.generated.cs` in `Contracts/{Plural}/Events/` under the resolved target folder: a public sealed record carrying the typed fields its record states, the CloudEvents constants of an integration event, and a deterministic `From` factory copying the translated domain event field by field when the declared fields match the domain event it translates. A hand-written non-generated file for the same event suppresses the generated file.
+- `rule-tables` writes, per rule table record, one C# file `<Table>.generated.cs` in `Domain/Rulebooks/` for a module table or in `Rulebooks/{Model}.{Variant}/` for a variant set table under the resolved target folder: a static data table holding every dated row as one row record literal with its key, role, effective dates, value, and source exactly as the YAML record states them. A hand-written non-generated file for the same table suppresses the generated file.
+
+The `module-wiring`, `efcore-repositories`, `efcore-configurations`, `marten-configurations`, `read-models`, `contract-events`, `rule-tables`, `use-case-messages`, `webapi-transport`, `svelte-use-case-hooks`, and `scenario-harness` targets share the `sync` list shape of the targets above; each entry names the folder the files go in, and the .NET targets name the C# namespace:
 
 | Target | Stack | Generated files | Hand-written override | Required configuration |
 |:---|:---|:---|:---|:---|
@@ -46,6 +52,11 @@ The `module-wiring`, `efcore-repositories`, `use-case-messages`, `webapi-transpo
 | `calculation-examples` | `dotnet` | `<Module>CalculationExamples.generated.cs` in the target folder | None; `litespec sync` rewrites the file on every run | `path`, `namespace` |
 | `aggregate-transitions` | `dotnet` | `<Module>AggregateTransitions.generated.cs` in the target folder | None; `litespec sync` rewrites the file on every run | `path`, `namespace` |
 | `scenario-harness` | `dotnet` | `ScenarioHarness.generated.cs` in the target folder | None; `litespec sync` rewrites the file on every run | `path`, `namespace`; optional `assertionScope` |
+| `efcore-configurations` | `dotnet` | `Infrastructure/Persistence/{Plural}/{Root}Configuration.generated.cs` | A hand-written configuration file for the same root suppresses the file | `path`, `namespace`; `orm: efcore` |
+| `marten-configurations` | `dotnet` | `Infrastructure/Persistence/{Plural}/{Root}StoreConfiguration.generated.cs` | A hand-written configuration file for the same root suppresses the file | `path`, `namespace`; `orm: marten` |
+| `read-models` | `dotnet` | `ReadModels/{Plural}/{ReadModel}.generated.cs` | A hand-written non-generated file for the same read model suppresses the file | `path`, `namespace` |
+| `contract-events` | `dotnet` | `Contracts/{Plural}/Events/{Event}.generated.cs` | A hand-written non-generated file for the same event suppresses the file | `path`, `namespace` |
+| `rule-tables` | `dotnet` | `Domain/Rulebooks/{Table}.generated.cs` or `Rulebooks/{Model}.{Variant}/{Table}.generated.cs` | A hand-written non-generated file for the same table suppresses the file | `path`, `namespace` |
 
 For each frontend whose project file entry names a `client`, the command also writes three TypeScript files beside the client at `<client package>/src/litespec/`:
 
@@ -192,6 +203,32 @@ sync:
     stack: dotnet
     path: apps/api/tests/IntegrationTests/Support
     namespace: Claimwick.IntegrationTests.Support
+```
+
+Declare the persistence, read model, contract event, and rule table targets for the Claimwick spending module. The EF Core configuration target writes no files on a Marten project, and the Marten configuration target writes no files on an EF Core project:
+
+```yaml
+sync:
+  - kind: efcore-configurations
+    stack: dotnet
+    path: apps/api/src/Modules/{module}
+    namespace: Claimwick.{Module}
+  - kind: marten-configurations
+    stack: dotnet
+    path: apps/api/src/Modules/{module}
+    namespace: Claimwick.{Module}
+  - kind: read-models
+    stack: dotnet
+    path: apps/api/src/Modules/{module}
+    namespace: Claimwick.{Module}
+  - kind: contract-events
+    stack: dotnet
+    path: apps/api/src/Modules/{module}
+    namespace: Claimwick.{Module}
+  - kind: rule-tables
+    stack: dotnet
+    path: apps/api/src/Modules/{module}
+    namespace: Claimwick.{Module}
 ```
 
 ## Underneath

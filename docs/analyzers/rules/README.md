@@ -1,10 +1,10 @@
 # Overview
 
-When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 111 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
+When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 120 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
 
 ## Domain Rules
 
-Rules `LS1001` to `LS1024` check Domain modeling. `LS1014` runs in every production layer, `LS1020` runs in Domain and Application, and the rest run in Domain only.
+Rules `LS1001` to `LS1026` check Domain modeling. `LS1014` runs in every production layer, `LS1020` runs in Domain and Application, `LS1026` runs in every production layer, and the rest run in Domain only.
 
 - [LS1001: Domain References an Outer-Layer Concern](ls1001.md): reports a Domain use of an outer-layer namespace.
 - [LS1002: Domain Declares an Enum](ls1002.md): reports any enum declared in Domain.
@@ -30,10 +30,12 @@ Rules `LS1001` to `LS1024` check Domain modeling. `LS1014` runs in every product
 - [LS1022: Domain Aggregate Type Lacks Its Root Prefix](ls1022.md): reports a type under `Domain/{Plural}/` whose name does not start with its aggregate root name.
 - [LS1023: Domain Service Name or Placement Is Wrong](ls1023.md): reports a Domain service class missing its `DomainService` suffix or placed outside `Domain/Services/`.
 - [LS1024: Domain Exception Lacks DomainException Suffix](ls1024.md): reports an exception under `Domain/{Plural}/Exceptions/` that does not end in `DomainException`.
+- [LS1025: Closed Set Record Lacks Code or Code Factory](ls1025.md): reports an abstract closed-set record with no string `Code` property or no `FromCode` or `TryFromCode` factory.
+- [LS1026: Shared Kernel Contract Redeclared Outside Kernel](ls1026.md): reports a shared Kernel contract named `AggregateRoot`, `Entity`, `IDomainEvent`, `DomainException`, or `Money` declared outside the Kernel assembly and outside a `Kernel` folder.
 
 ## Outer-Layer Rules
 
-Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2063` run across layers, as each page states.
+Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2069` run across layers, as each page states.
 
 - [LS2001: Implementation Type Is Not Internal Sealed](ls2001.md): reports an implementation type visible outside its assembly or open to extension.
 - [LS2003: WebApi Uses an MVC Controller](ls2003.md): reports a class derived from `ControllerBase` or carrying `ApiController`.
@@ -95,6 +97,12 @@ Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2063` run across layers
 - [LS2061: Port Interface or Adapter Lacks Its Suffix](ls2061.md): reports a driven port interface not named `I{Port}Port` or an adapter class not ending in `Adapter`.
 - [LS2062: Handler or Repository Commits Directly](ls2062.md): reports a handler or repository calling `SaveChanges` or `SaveChangesAsync` on a document session, a database context, or a unit of work.
 - [LS2063: Tenant-Scoped Query Omits Tenant Filter](ls2063.md): reports a tenant-scoped query handler calling a Marten `Query` call with no tenant filter.
+- [LS2064: Input Validator Holds Outer Dependency or Declares No Rule](ls2064.md): reports a validator holding a repository, session, mediator, rulebook, or port, a validator declaring no rules, and a paged or filtered query with no validator.
+- [LS2065: Command Handler Calls Multiple Acts or Branches on Root State](ls2065.md): reports a command handler calling more than one act on one loaded root, or branching on the root's own state member.
+- [LS2066: Stored Aggregate Configuration Omits Optimistic Concurrency](ls2066.md): reports a stored aggregate configuration with no Marten `UseOptimisticConcurrency(true)` and no EF Core concurrency token or row version.
+- [LS2067: Commit Called Outside the Single Platform Post Handler](ls2067.md): reports a `SaveChanges` call on a session, context, or unit of work outside the single Platform commit post-handler.
+- [LS2068: Raw HttpClient Construction or Registration Without Resilience](ls2068.md): reports raw `HttpClient` construction in production code, and an `AddHttpClient` registration in a port adapter folder or Platform without an explicit timeout and a resilience handler.
+- [LS2069: Seed Type Compiles Without DEBUG](ls2069.md): reports a type carrying a `seeds` mark in a build that does not define `DEBUG`.
 
 ## Naming and Style Rules
 
@@ -126,7 +134,7 @@ Rules `LS4001` to `LS4010` run in test projects only, and only in a project that
 
 ## Traceability Rules
 
-Rules `LS5003` to `LS5006`, `LS5009`, and `LS5011` to `LS5014` run across layers, as each page states.
+Rules `LS5003` to `LS5006`, `LS5009`, and `LS5011` to `LS5015` run across layers, as each page states.
 
 - [LS5003: Code Element Carries the Wrong Number of Marks](ls5003.md): reports an element whose mark count differs from what its kind takes.
 - [LS5004: Mark Uses the Undeclared Style](ls5004.md): reports a mark in the style the project did not declare.
@@ -137,3 +145,4 @@ Rules `LS5003` to `LS5006`, `LS5009`, and `LS5011` to `LS5014` run across layers
 - [LS5012: Permission Grants an Undeclared Role](ls5012.md): reports a permission granting a role no record declares.
 - [LS5013: Base Declares a Non-Virtual Code](ls5013.md): reports a marked exception inheriting a non-virtual `Code`.
 - [LS5014: Development Shortcut Compiled Without DEBUG](ls5014.md): reports a development shortcut compiled into a build without `DEBUG`, or tagged with no reason.
+- [LS5015: Code File Inside Claimed Root Resolves to No Layer](ls5015.md): reports a non-generated C# file inside a claimed source or test root that resolves to no architecture layer.

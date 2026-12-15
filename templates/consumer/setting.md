@@ -4,7 +4,7 @@ Say what this setting tunes and who changes it. A reader who has read nothing el
 
 ## Defaults
 
-Explains `default`, `range` and `unit`. Say the default, the range it may take and its unit, and why the default was chosen. A setting with no default says so.
+Explains `default`, `range` and `unit`. Say the default, the range it may take and its unit, and why the default was chosen. A setting with no default says so. For a feature flag, also explain `rollout` here: say whether it starts enabled, who owns it and when it expires.
 
 ## Changes
 

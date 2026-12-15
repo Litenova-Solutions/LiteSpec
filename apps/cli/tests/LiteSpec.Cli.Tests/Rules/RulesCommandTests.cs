@@ -117,7 +117,7 @@ public sealed class RulesCommandTests
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Checked by a tool:", result.Output);
-        Assert.Contains("- litespec/packs/dotnet/application#bind-command-handlers-to-load-call-and-stage: checked by `LS2012`, `LS2013`, `LS2014`, `LS2015`, `LS2021` [path match (artifact command-handler)]", result.Output);
+        Assert.Contains("- litespec/packs/dotnet/application#bind-command-handlers-to-load-call-and-stage: checked by `LS2012`, `LS2013`, `LS2014`, `LS2015`, `LS2021`, `LS2065`, `LS2067` [path match (artifact command-handler)]", result.Output);
         Assert.DoesNotContain("A command handler MUST", result.Output);
     }
 

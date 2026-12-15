@@ -47,10 +47,10 @@ public sealed class AdversarialParallelTests
 
             if (string.IsNullOrEmpty(request.Headers["Cookie"]))
             {
-                return (403, """{"code":"authorization.forbidden"}""");
+                return (401, """{"code":"authentication.required"}""");
             }
 
-            return body is not null && (body.Contains("\"amount\":\"x\"", StringComparison.Ordinal) || body.Length > 5000)
+            return body is not null && (body.Contains("\"amount\":\"x\"", StringComparison.Ordinal) || body.Contains("unexpectedAdversarialProperty", StringComparison.Ordinal) || body.Length > 5000)
                 ? (422, """{"code":"request.validation-failed"}""")
                 : (200, """{"state":"lent"}""");
         });
@@ -75,7 +75,7 @@ public sealed class AdversarialParallelTests
         var signedHeaders = server.Headers
             .Where(headers => (headers["Cookie"] ?? string.Empty).Contains("session=cached", StringComparison.Ordinal))
             .ToList();
-        Assert.Equal(4, signedHeaders.Count);
+        Assert.Equal(6, signedHeaders.Count);
         Assert.All(signedHeaders.Skip(1), headers => Assert.DoesNotContain("workspace=closed", headers["Cookie"] ?? string.Empty, StringComparison.Ordinal));
     }
 

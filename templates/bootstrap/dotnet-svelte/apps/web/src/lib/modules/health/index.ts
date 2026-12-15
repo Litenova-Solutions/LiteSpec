@@ -6,6 +6,6 @@ export type { ListCheckInsRow } from "./health-checks/list-check-ins/types.ts";
 export { readCheckInQueryOptions } from "./health-checks/read-check-in/query.ts";
 export { toReadCheckInRecord } from "./health-checks/read-check-in/types.ts";
 export type { ReadCheckInRecord } from "./health-checks/read-check-in/types.ts";
-export { submitCheckIn } from "./health-checks/record-check-in/command.ts";
+export { recordCheckIn } from "./health-checks/record-check-in/command.ts";
 export type { RecordCheckInResult } from "./health-checks/record-check-in/types.ts";
 export { SignInRequiredError } from "./sign-in-required.ts";

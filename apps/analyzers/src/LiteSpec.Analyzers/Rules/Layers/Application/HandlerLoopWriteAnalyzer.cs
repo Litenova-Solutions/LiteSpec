@@ -165,13 +165,23 @@ public sealed class HandlerLoopWriteAnalyzer : LayerAnalyzer
     /// <returns>True when the invocation is repository write; otherwise false.</returns>
     private static bool IsRepositoryWrite(IInvocationOperation invocation)
     {
-        if (invocation.TargetMethod.Name is not ("Store" or "Add" or "Update" or "Delete"))
+        var receiver = invocation.Instance?.Type;
+        if (receiver is null)
         {
             return false;
         }
 
-        var receiver = invocation.Instance?.Type;
-        return receiver != null && receiver.Name.EndsWith("Repository", StringComparison.Ordinal);
+        if (invocation.TargetMethod.Name.Equals("EraseWorkspaceAsync", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (invocation.TargetMethod.Name is not ("Store" or "Remove" or "Add" or "Update" or "Delete"))
+        {
+            return false;
+        }
+
+        return receiver.Name.EndsWith("Repository", StringComparison.Ordinal);
     }
 
     /// <summary>Whether the handler's use case states per-record consistency, which stages several independent instances in one commit.</summary>

@@ -36,7 +36,7 @@ public sealed class AccessMatrixTests
         AdversarialFixture.AddCast(temp.Path);
         AdversarialFixture.AddProbe(temp.Path, "borrow-copy", "scenario/borrow-copy.adversarial-closed", "person/ava", "GET", "/api/loans", null, 200);
 
-        using var server = TestProbeServer.Start((request, body) => (403, """{"code":"authorization.forbidden"}"""));
+        using var server = TestProbeServer.Start((request, body) => (401, """{"code":"authentication.required"}"""));
         var result = AdversarialFixture.RunAdversarial(temp.Path, server.BaseUrl);
 
         Assert.Equal(0, result.Status);

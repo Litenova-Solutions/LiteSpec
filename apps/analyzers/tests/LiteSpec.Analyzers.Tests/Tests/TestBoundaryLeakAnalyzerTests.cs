@@ -364,11 +364,11 @@ public sealed class TestBoundaryLeakAnalyzerTests
 
             public static class Substitute
             {
-                public static T For<T>() where T : class => throw new NotImplementedException();
+                public static T For<T>() where T : class => default!;
 
-                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+                public static T ForPartsOf<T>() where T : class => default!;
 
-                public static object For(params Type[] types) => throw new NotImplementedException();
+                public static object For(params Type[] types) => default!;
             }
 
             public interface IExpenseRepository
@@ -401,11 +401,11 @@ public sealed class TestBoundaryLeakAnalyzerTests
 
             public static class Substitute
             {
-                public static T For<T>() where T : class => throw new NotImplementedException();
+                public static T For<T>() where T : class => default!;
 
-                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+                public static T ForPartsOf<T>() where T : class => default!;
 
-                public static object For(params Type[] types) => throw new NotImplementedException();
+                public static object For(params Type[] types) => default!;
             }
 
             public sealed class SubmitExpenseCommandHandler
@@ -438,11 +438,11 @@ public sealed class TestBoundaryLeakAnalyzerTests
 
             public static class Substitute
             {
-                public static T For<T>() where T : class => throw new NotImplementedException();
+                public static T For<T>() where T : class => default!;
 
-                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+                public static T ForPartsOf<T>() where T : class => default!;
 
-                public static object For(params Type[] types) => throw new NotImplementedException();
+                public static object For(params Type[] types) => default!;
             }
 
             public sealed class ExpenseDbContext
@@ -474,11 +474,11 @@ public sealed class TestBoundaryLeakAnalyzerTests
 
             public static class Substitute
             {
-                public static T For<T>() where T : class => throw new NotImplementedException();
+                public static T For<T>() where T : class => default!;
 
-                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+                public static T ForPartsOf<T>() where T : class => default!;
 
-                public static object For(params Type[] types) => throw new NotImplementedException();
+                public static object For(params Type[] types) => default!;
             }
 
             public interface IDocumentSession
@@ -511,11 +511,11 @@ public sealed class TestBoundaryLeakAnalyzerTests
 
             public static class Substitute
             {
-                public static T For<T>() where T : class => throw new NotImplementedException();
+                public static T For<T>() where T : class => default!;
 
-                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+                public static T ForPartsOf<T>() where T : class => default!;
 
-                public static object For(params Type[] types) => throw new NotImplementedException();
+                public static object For(params Type[] types) => default!;
             }
 
             public sealed class SubmitExpenseCommandHandler
@@ -548,11 +548,11 @@ public sealed class TestBoundaryLeakAnalyzerTests
 
             public static class Substitute
             {
-                public static T For<T>() where T : class => throw new NotImplementedException();
+                public static T For<T>() where T : class => default!;
 
-                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+                public static T ForPartsOf<T>() where T : class => default!;
 
-                public static object For(params Type[] types) => throw new NotImplementedException();
+                public static object For(params Type[] types) => default!;
             }
 
             public sealed class SubmitExpenseCommandHandler
@@ -585,11 +585,11 @@ public sealed class TestBoundaryLeakAnalyzerTests
 
             public static class Substitute
             {
-                public static T For<T>() where T : class => throw new NotImplementedException();
+                public static T For<T>() where T : class => default!;
 
-                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+                public static T ForPartsOf<T>() where T : class => default!;
 
-                public static object For(params Type[] types) => throw new NotImplementedException();
+                public static object For(params Type[] types) => default!;
             }
 
             public interface IPaymentGateway
@@ -620,11 +620,11 @@ public sealed class TestBoundaryLeakAnalyzerTests
 
             public static class Substitute
             {
-                public static T For<T>() where T : class => throw new NotImplementedException();
+                public static T For<T>() where T : class => default!;
 
-                public static T ForPartsOf<T>() where T : class => throw new NotImplementedException();
+                public static T ForPartsOf<T>() where T : class => default!;
 
-                public static object For(params Type[] types) => throw new NotImplementedException();
+                public static object For(params Type[] types) => default!;
             }
 
             public sealed class SubmitExpenseCommandHandler
@@ -635,6 +635,197 @@ public sealed class TestBoundaryLeakAnalyzerTests
             public sealed class OrderTestHarness
             {
                 public SubmitExpenseCommandHandler CreateSubstitute() => Substitute.For<SubmitExpenseCommandHandler>();
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4004 reports a test that substitutes a mediator.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4004 reports a test that substitutes a mediator")]
+    public Task ReportsATestThatSubstitutesAMediator() =>
+        Verify.AnalyzerAsync<TestBoundaryLeakAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public static class Substitute
+            {
+                public static T For<T>() where T : class => default!;
+
+                public static T ForPartsOf<T>() where T : class => default!;
+
+                public static object For(params Type[] types) => default!;
+            }
+
+            public interface IMediator
+            {
+                void Send();
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var mediator = Substitute.For<{|LS4004:IMediator|}>();
+                    mediator.Send();
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4004 reports a test that substitutes an outbox harness.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4004 reports a test that substitutes an outbox harness")]
+    public Task ReportsATestThatSubstitutesAnOutboxHarness() =>
+        Verify.AnalyzerAsync<TestBoundaryLeakAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public static class Substitute
+            {
+                public static T For<T>() where T : class => default!;
+
+                public static T ForPartsOf<T>() where T : class => default!;
+
+                public static object For(params Type[] types) => default!;
+            }
+
+            public interface IOutboxTestHarness
+            {
+                void Drain();
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var harness = Substitute.For<{|LS4004:IOutboxTestHarness|}>();
+                    harness.Drain();
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4004 reports a test that substitutes an own-module port.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4004 reports a test that substitutes an own-module port")]
+    public Task ReportsATestThatSubstitutesAnOwnModulePort() =>
+        Verify.AnalyzerAsync<TestBoundaryLeakAnalyzer>("""
+            using System;
+            using Shop.Orders.Ports;
+
+            namespace Shop.Orders.Ports
+            {
+                public interface IReceiptPrinter
+                {
+                    void Print();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                public sealed class FactAttribute : Attribute;
+
+                public static class Substitute
+                {
+                    public static T For<T>() where T : class => default!;
+
+                    public static T ForPartsOf<T>() where T : class => default!;
+
+                    public static object For(params Type[] types) => default!;
+                }
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void PlaceWhenDraftMarksPlaced()
+                    {
+                        var printer = Substitute.For<{|LS4004:IReceiptPrinter|}>();
+                        printer.Print();
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4004 accepts a test that substitutes an external-system adapter port.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4004 accepts a test that substitutes an external-system adapter port")]
+    public Task AcceptsATestThatSubstitutesAnExternalSystemAdapterPort() =>
+        Verify.AnalyzerAsync<TestBoundaryLeakAnalyzer>("""
+            using System;
+            using Shop.Adapters.TextGateway.Ports;
+
+            namespace Shop.Adapters.TextGateway.Ports
+            {
+                public interface ITextSender
+                {
+                    void Send();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                public sealed class FactAttribute : Attribute;
+
+                public static class Substitute
+                {
+                    public static T For<T>() where T : class => default!;
+
+                    public static T ForPartsOf<T>() where T : class => default!;
+
+                    public static object For(params Type[] types) => default!;
+                }
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void PlaceWhenDraftMarksPlaced()
+                    {
+                        var sender = Substitute.For<ITextSender>();
+                        sender.Send();
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4004 reports a test that mocks a mediator.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4004 reports a test that mocks a mediator")]
+    public Task ReportsATestThatMocksAMediator() =>
+        Verify.AnalyzerAsync<TestBoundaryLeakAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public class Mock<T>
+                where T : class
+            {
+            }
+
+            public interface ICommandMediator
+            {
+                void Send();
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var mediator = new Mock<{|LS4004:ICommandMediator|}>();
+                    _ = mediator;
+                }
             }
             """, assemblyName: "Shop.Domain.Tests");
 }

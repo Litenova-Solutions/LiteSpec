@@ -17,6 +17,8 @@ apps/{frontend}/
     routes/    one folder per address, with a page per folder
     lib/
       app/       the frame: client configuration, session, language, permissions, formatting, shell data
+      components/product/  shared product components
+      screens/   one folder per screen slice, with unprefixed commands, queries, and view files
       modules/   one folder per backend module and use case
   tests/
     unit/      logic tests
@@ -36,7 +38,7 @@ A browser API reached from a use-case module lives in the frame as well. The mod
 
 ### How Locale Dictionaries Stay Checked
 
-`I18nDictionaryChecks` compares the locale folders under `src/lib/app/i18n/` with the browser entry point's `languages`. It checks key parity across locales, duplicate keys inside one locale, and translation keys used at call sites that no dictionary declares. A message-key type widened to `` `${string}.${string}` `` also fails, because it defeats the unknown-key check.
+`I18nDictionaryChecks` compares the flat locale files under `src/lib/app/i18n/` (`<locale>.ts`, with `reader-words.svelte.ts` beside them) with the browser entry point's `languages`. It checks key parity across locales, duplicate keys inside one locale, and translation keys used at call sites that no dictionary declares. A message-key type widened to `` `${string}.${string}` `` also fails, because it defeats the unknown-key check.
 
 ### How Marks Tie Screens to Use Cases
 
@@ -46,7 +48,7 @@ A route entry exports the same typed constant from the `<script module>` of its 
 
 ### How Modules Separate API Slices from Components
 
-A module folder holds verb-named use-case API slices beside UI component and panel folders under `src/lib/modules/{module}/{aggregate}/`. Each use-case slice holds `command.ts` for a command or `query.ts` for a query with `types.ts` and `litespec.ts`; the legacy `action.ts` and `queries.ts` names are retired. The API slice carries the query and command calls for its verb, while the component folder carries the markup and local presenters for its UI job. Screen slices live under `src/lib/modules/{module}/screens/{screen}/` as `{screen}-commands.ts`, `{screen}-queries.ts`, `{screen}-view.ts`, and `{screen}-{part}-cell.svelte`, with no legacy `{aggregate}/*-screen/` folders under aggregates. One `index.ts` entry point per module re-exports the public slices, so routes import from the module instead of reaching into slice internals.
+A module folder holds verb-named use-case API slices beside UI component and panel folders under `src/lib/modules/{module}/{aggregate}/`. Each use-case slice holds `command.ts` for a command or `query.ts` for a query with `types.ts` and `litespec.ts`; the legacy `action.ts` and `queries.ts` names are retired. The API slice carries the query and command calls for its verb, while the component folder carries the markup and local presenters for its UI job. Shared product components live under `src/lib/components/product/`. Screen slices live under `src/lib/screens/{screen}/` as unprefixed `commands.ts`, `queries.ts`, `view.ts`, `state.svelte.ts`, `prefetch.ts`, and `{part}-cell.svelte`, with no legacy `{aggregate}/*-screen/` folders under aggregates and no screen prefix on the slice file names. One `index.ts` entry point per module re-exports the public slices, so routes import from the module instead of reaching into slice internals.
 
 ### How Routes Stay Thin
 
@@ -121,11 +123,11 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Statement:** A frontend MUST pass `I18nDictionaryChecks` for its declared locales, dictionary keys, translation call sites, and message-key types.
 
-**Rationale:** A dictionary can look complete while a locale folder is missing, one key is duplicated, or a call site names a key no locale declares. A widened message-key type hides the same defect from TypeScript. One model check compares every locale and call site with the entry point's `languages` before a missing translation reaches a reader.
+**Rationale:** A dictionary can look complete while a locale file is missing, one key is duplicated, or a call site names a key no locale declares. A widened message-key type hides the same defect from TypeScript. One model check compares every locale and call site with the entry point's `languages` before a missing translation reaches a reader.
 
-**Example:** The Claimwick web frontend declares English and Dutch, keeps the same expense keys in both locale folders, and uses literal key types so an unknown key fails the model check.
+**Example:** The Claimwick web frontend declares English and Dutch, keeps the same expense keys in the flat `en.ts` and `nl.ts` files under `src/lib/app/i18n/`, and uses literal key types so an unknown key fails the model check.
 
-**Checked by:** `litespec model check` runs `I18nDictionaryChecks` and reports `ui-i18n-locale-missing`, `ui-i18n-key-missing`, `ui-i18n-key-duplicate`, `ui-i18n-key-unknown`, and `ui-i18n-key-wide` (all level G) for locale-folder mismatches, missing or extra keys, duplicate keys, unknown call-site keys, and widened message-key types.
+**Checked by:** `litespec model check` runs `I18nDictionaryChecks` and reports `ui-i18n-locale-missing`, `ui-i18n-key-missing`, `ui-i18n-key-duplicate`, `ui-i18n-key-unknown`, and `ui-i18n-key-wide` (all level G) for missing locale files, missing or extra keys, duplicate keys, unknown call-site keys, and widened message-key types.
 
 ### Refuse Stack-Specific Folder Names
 
@@ -247,11 +249,11 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Applies to:** artifact: any
 
-**Statement:** A use-case slice under `modules/{module}/{aggregate}/{use-case}/` MUST hold `command.ts` or `query.ts` with `types.ts` and `litespec.ts`, while a screen slice under `modules/{module}/screens/{screen}/` holds `{screen}-commands.ts`, `{screen}-queries.ts`, `{screen}-view.ts`, `{screen}-{part}-cell.svelte`, and `{screen}-*.svelte`, with no legacy `action.ts`, `queries.ts`, singular `*-command.ts` or `*-query.ts`, or `{aggregate}/*-screen/` folders.
+**Statement:** A use-case slice under `modules/{module}/{aggregate}/{use-case}/` MUST hold `command.ts` or `query.ts` with `types.ts` and `litespec.ts`, while a screen slice under `src/lib/screens/{screen}/` holds unprefixed `commands.ts`, `queries.ts`, `view.ts`, `state.svelte.ts`, `prefetch.ts`, and `{part}-cell.svelte`, with no legacy `action.ts`, `queries.ts`, singular `*-command.ts` or `*-query.ts`, screen-prefixed slice file names, or `{aggregate}/*-screen/` folders.
 
-**Rationale:** Two spellings for one role force every reader and every check to handle both, so the retired spelling spreads by copy. One fixed name per role lets the check decide placement from the path alone, and the plural command and query slices read as the collections they hold. Screens gather their slices in one folder so a reader finds every call a screen makes without opening aggregate internals.
+**Rationale:** Two spellings for one role force every reader and every check to handle both, so the retired spelling spreads by copy. One fixed name per role lets the check decide placement from the path alone, and the plural command and query slices read as the collections they hold. Screens gather their slices in one folder under `src/lib/screens/{screen}/` so a reader finds every call a screen makes without opening aggregate internals, and the folder name states the screen, so the files inside need no prefix.
 
-**Example:** The Claimwick `spending/expenses/submit-expense/` slice holds `command.ts`, `types.ts`, and `litespec.ts`, and the `spending/screens/expense-list/` slice holds `expense-list-commands.ts`, `expense-list-queries.ts`, `expense-list-view.ts`, and `expense-list-row-cell.svelte`, with no `*-screen/` folder under `spending/expenses/`.
+**Example:** The Claimwick `spending/expenses/submit-expense/` slice holds `command.ts`, `types.ts`, and `litespec.ts`, and the `src/lib/screens/expense-list/` slice holds `commands.ts`, `queries.ts`, `view.ts`, and `row-cell.svelte`, with no `*-screen/` folder under `spending/expenses/` and no `expense-list-` prefix on its files.
 
 **Checked by:** `litespec model check` reports `code-placement-drift` for `action.ts`, `queries.ts`, singular `*-command.ts` or `*-query.ts`, and for a `*-screen/` folder under a module aggregate folder.
 
@@ -285,7 +287,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Example:** A Claimwick report route imports the spending list query through the spending entry point, with no import that reaches past it into the `list-expenses/` internals.
 
-**Reviewed for:** Does any import reach inside another module past its entry point? Check the lint output the consumer's configuration produces in CI.
+**Checked by:** `pnpm eslint` reports `@litespec/module-entry-imports` for an import in a module or screen file that reaches into another module past its `index` entry point, or into another screen slice.
 
 ### Keep Routes Thin
 
@@ -301,7 +303,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Example:** The Claimwick expense list page keeps its query readback concise, with row mapping in `toListExpensesRows`, a pure function that the spending entry point exports.
 
-**Reviewed for:** Does any route entry hold decision, filter, or mapping logic outside pure modules? Check the route sources beside the module entry points they read.
+**Checked by:** `pnpm eslint` reports `@litespec/thin-route-script` for a data call, a `$state` declaration, or a function declaration in a `+page.svelte` instance script.
 
 ### Refuse Generic Utility Folder Names
 
@@ -333,7 +335,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Example:** The Claimwick web app, the starter, and the UI Registry Preview each set the four listed flags, so an unchecked index read fails the build beside the line that reads it.
 
-**Reviewed for:** Does the frontend `tsconfig.json` set each listed flag? Check the compiler options.
+**Checked by:** `litespec model check` reports `tsconfig-strictness-drift` (level S) for a declared frontend `tsconfig.json` that omits a required strict compiler flag.
 
 ### Name Route Variables Apart from Rune Names
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
@@ -10,7 +11,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace LiteSpec.Analyzers.Rules.Tests;
 
-/// <summary>LS4004: a test constructs, resolves, or substitutes a handler, repository, DbContext, or document session directly outside the test harness.</summary>
+/// <summary>LS4004: a test constructs, resolves, or substitutes a handler, repository, mediator, outbox, DbContext, document session, or own-module port directly outside the test harness.</summary>
 /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
@@ -48,7 +49,33 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
         }
 
         var creation = (IObjectCreationOperation)context.Operation;
-        if (creation.Type == null || !IsBoundaryTypeName(creation.Type.Name))
+        if (creation.Type == null)
+        {
+            return;
+        }
+
+        if (creation.Type is INamedTypeSymbol namedCreation
+            && namedCreation.Name == "Mock"
+            && namedCreation.TypeArguments.Length > 0)
+        {
+            foreach (var typeArgument in namedCreation.TypeArguments)
+            {
+                if (IsBoundaryType(typeArgument))
+                {
+                    var mockLocation = creation.Syntax is ObjectCreationExpressionSyntax mockSyntax
+                        && mockSyntax.Type is GenericNameSyntax generic
+                        && generic.TypeArgumentList.Arguments.Count > 0
+                            ? generic.TypeArgumentList.Arguments[0].GetLocation()
+                            : creation.Syntax.GetLocation();
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        Descriptors.LS4004, mockLocation, TestName(context.ContainingSymbol), typeArgument.Name));
+                }
+            }
+
+            return;
+        }
+
+        if (!IsBoundaryType(creation.Type))
         {
             return;
         }
@@ -72,7 +99,7 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
         }
 
         var invocation = (IInvocationOperation)context.Operation;
-        if (IsSubstituteCall(invocation))
+        if (IsSubstituteCall(invocation) || IsMockOfCall(invocation))
         {
             ReportSubstituteTypeArguments(context, invocation);
             return;
@@ -148,7 +175,7 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
         for (var index = 0; index < method.TypeArguments.Length; index++)
         {
             var typeArgument = method.TypeArguments[index];
-            if (IsBoundaryTypeName(typeArgument.Name))
+            if (IsBoundaryType(typeArgument))
             {
                 Report(typeArgument.Name, GenericTypeArgumentLocation(invocation, index) ?? invocation.Syntax.GetLocation());
             }
@@ -161,7 +188,7 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
             var current = pending.Pop();
             if (current is ITypeOfOperation typeOf
                 && typeOf.TypeOperand is { } resolved
-                && IsBoundaryTypeName(resolved.Name))
+                && IsBoundaryType(resolved))
             {
                 var location = typeOf.Syntax is TypeOfExpressionSyntax typeOfSyntax
                     ? typeOfSyntax.Type.GetLocation()
@@ -221,7 +248,7 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
         typeName = string.Empty;
         location = invocation.Syntax.GetLocation();
         var method = invocation.TargetMethod;
-        if (method.TypeArguments.Length == 1 && IsBoundaryTypeName(method.TypeArguments[0].Name))
+        if (method.TypeArguments.Length == 1 && IsBoundaryType(method.TypeArguments[0]))
         {
             typeName = method.TypeArguments[0].Name;
             location = GenericTypeArgumentLocation(invocation) ?? location;
@@ -231,7 +258,7 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
         foreach (var argument in invocation.Arguments)
         {
             if (argument.Value is ITypeOfOperation typeOf && typeOf.TypeOperand is { } resolved
-                && IsBoundaryTypeName(resolved.Name))
+                && IsBoundaryType(resolved))
             {
                 typeName = resolved.Name;
                 location = TypeOfLocation(argument) ?? location;
@@ -239,7 +266,7 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
             }
         }
 
-        if (invocation.Type is { } returnType && IsBoundaryTypeName(returnType.Name))
+        if (invocation.Type is { } returnType && IsBoundaryType(returnType))
         {
             typeName = returnType.Name;
             location = MemberLocation(invocation);
@@ -249,14 +276,76 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the name ends in Handler, Repository, DbContext, or DocumentSession; otherwise false.</summary>
+    /// <summary>Returns true when the invocation calls Mock.Of; otherwise false.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <returns>True when the invocation mocks a type through Mock.Of; otherwise false.</returns>
+    private static bool IsMockOfCall(IInvocationOperation invocation) =>
+        invocation.TargetMethod.ContainingType?.Name == "Mock"
+        && invocation.TargetMethod.Name == "Of";
+
+    /// <summary>Returns true when the type is a handler, repository, mediator, outbox, persistence context, or own-module port this rule bans; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type is a boundary type; otherwise false.</returns>
+    private static bool IsBoundaryType(ITypeSymbol type) =>
+        IsBoundaryTypeName(type.Name) || IsOwnModulePort(type);
+
+    /// <summary>Returns true when the name ends in Handler, Repository, DbContext, or DocumentSession, names a mediator or an outbox contract; otherwise false.</summary>
     /// <param name="name">The type name under inspection.</param>
     /// <returns>True when the name is a boundary type name; otherwise false.</returns>
     private static bool IsBoundaryTypeName(string name) =>
         name.EndsWith("Handler", StringComparison.Ordinal)
         || name.EndsWith("Repository", StringComparison.Ordinal)
         || name.EndsWith("DbContext", StringComparison.Ordinal)
-        || name.EndsWith("DocumentSession", StringComparison.Ordinal);
+        || name.EndsWith("DocumentSession", StringComparison.Ordinal)
+        || name is "IMediator" or "ICommandMediator" or "IQueryMediator"
+        || name.StartsWith("IOutbox", StringComparison.Ordinal);
+
+    /// <summary>
+    ///     Returns true when the type is an interface declared under a Ports folder or namespace
+    ///     outside an Adapters home: an own-module port a scenario drives through the public
+    ///     boundary instead of substituting. A port under Adapters serves an external system,
+    ///     so substituting it stays allowed.
+    /// </summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type is an own-module port interface; otherwise false.</returns>
+    private static bool IsOwnModulePort(ITypeSymbol type)
+    {
+        if (type.TypeKind != TypeKind.Interface)
+        {
+            return false;
+        }
+
+        var namespaceSegments = new List<string>();
+        for (var current = type.ContainingNamespace; current is { IsGlobalNamespace: false }; current = current.ContainingNamespace)
+        {
+            namespaceSegments.Add(current.Name);
+        }
+
+        if (namespaceSegments.Contains("Ports", StringComparer.Ordinal)
+            && !namespaceSegments.Contains("Adapters", StringComparer.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var syntaxReference in type.DeclaringSyntaxReferences)
+        {
+            var segments = (syntaxReference.SyntaxTree.FilePath ?? string.Empty).Replace('\\', '/').Split('/');
+            var hasPorts = false;
+            var hasAdapters = false;
+            foreach (var segment in segments)
+            {
+                hasPorts |= segment.Equals("Ports", StringComparison.Ordinal);
+                hasAdapters |= segment.Equals("Adapters", StringComparison.Ordinal);
+            }
+
+            if (hasPorts && !hasAdapters)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Returns true when the symbol sits in Support or in a harness type; otherwise false.</summary>
     /// <param name="symbol">The symbol declared by the element under inspection.</param>

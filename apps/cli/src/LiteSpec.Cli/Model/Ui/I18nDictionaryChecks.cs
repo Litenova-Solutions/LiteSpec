@@ -48,6 +48,9 @@ sealed class I18nDictionaryChecks
     /// <summary>The member of the reader's words that holds the dictionary of the reader's language.</summary>
     const string ReaderWordsRoot = "current";
 
+    /// <summary>The key count past which a locale may split its dictionary across area files in its locale folder.</summary>
+    const int SplitLocaleKeyThreshold = 200;
+
     /// <summary>Matches dotted property access on an imported <c>words</c> dictionary object, skipping method calls and string paths.</summary>
     static readonly Regex WordsMemberAccess = new(@"(?<![A-Za-z0-9_$./'""`])words((?:\.[A-Za-z_$][\w$]*)+)(?![A-Za-z0-9_$]|\s*\()", RegexOptions.Compiled);
 
@@ -82,7 +85,7 @@ sealed class I18nDictionaryChecks
             return;
         }
 
-        var (i18nRoot, localeFiles) = DiscoverDictionaries(frontendRoot, declaredLanguages);
+        var (i18nRoot, localeFiles) = DiscoverDictionaries(label, frontendRoot, declaredLanguages);
 
         if (i18nRoot is null || localeFiles.Count == 0)
         {
@@ -175,46 +178,37 @@ sealed class I18nDictionaryChecks
         return languages;
     }
 
-    /// <summary>Discovers the frontend's i18n directory and maps each locale tag to its dictionary files.</summary>
+    /// <summary>Discovers the frontend's i18n directory and maps each locale tag to its dictionary files. Only <c>src/lib/app/i18n</c> is the dictionary root.</summary>
+    /// <param name="label">The frontend label.</param>
     /// <param name="frontendRoot">The frontend root directory.</param>
     /// <param name="declaredLanguages">The languages declared on the entry point.</param>
     /// <returns>The i18n root folder and the locale-to-files map.</returns>
-    static (string? I18nRoot, Dictionary<string, List<string>> LocaleFiles) DiscoverDictionaries(
+    (string? I18nRoot, Dictionary<string, List<string>> LocaleFiles) DiscoverDictionaries(
+        string label,
         string frontendRoot,
         IReadOnlyList<string> declaredLanguages)
     {
         var declaredSet = new HashSet<string>(declaredLanguages, StringComparer.OrdinalIgnoreCase);
-        var candidateRoots = new[]
+        var root = Path.Combine(frontendRoot, "src", "lib", "app", "i18n");
+
+        if (!Directory.Exists(root))
         {
-            Path.Combine(frontendRoot, "src", "lib", "app", "i18n"),
-            Path.Combine(frontendRoot, "src", "lib", "i18n"),
-            Path.Combine(frontendRoot, "src", "i18n"),
-            Path.Combine(frontendRoot, "src", "locales"),
-        };
-
-        foreach (var root in candidateRoots)
-        {
-            if (!Directory.Exists(root))
-            {
-                continue;
-            }
-
-            var map = CollectLocaleFiles(root, declaredSet);
-
-            if (map.Count > 0)
-            {
-                return (root, map);
-            }
+            return (null, new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase));
         }
 
-        return (null, new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase));
+        var map = CollectLocaleFiles(label, root, declaredSet);
+
+        return map.Count > 0
+            ? (root, map)
+            : (null, new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase));
     }
 
-    /// <summary>Collects locale folders and locale files under one i18n directory.</summary>
+    /// <summary>Collects locale files under the i18n directory: flat locale files, plus a locale folder split across area files when the locale holds more than the split threshold of keys.</summary>
+    /// <param name="label">The frontend label.</param>
     /// <param name="root">The i18n directory.</param>
     /// <param name="declaredSet">The declared entry-point language tags.</param>
     /// <returns>A dictionary mapping each discovered locale tag to its files.</returns>
-    static Dictionary<string, List<string>> CollectLocaleFiles(string root, HashSet<string> declaredSet)
+    Dictionary<string, List<string>> CollectLocaleFiles(string label, string root, HashSet<string> declaredSet)
     {
         var map = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 
@@ -238,25 +232,22 @@ sealed class I18nDictionaryChecks
         {
             var folderName = Path.GetFileName(dir);
 
-            if (folderName is "dictionaries" or "locales")
-            {
-                foreach (var nested in CollectLocaleFiles(dir, declaredSet))
-                {
-                    foreach (var file in nested.Value)
-                    {
-                        AddFile(nested.Key, file);
-                    }
-                }
-
-                continue;
-            }
-
             if (!IsLocaleIdentifier(folderName, declaredSet))
             {
                 continue;
             }
 
-            foreach (var file in FileWalk.Walk(dir, IsDictionaryExtension))
+            var files = FileWalk.Walk(dir, IsDictionaryExtension)
+                .Where(file => !SourceFiles.TestDir.IsMatch(file) && !SourceFiles.TestFile.IsMatch(file))
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToList();
+
+            if (files.Count == 0 || CountLocaleKeys(label, folderName, files) <= SplitLocaleKeyThreshold)
+            {
+                continue;
+            }
+
+            foreach (var file in files)
             {
                 AddFile(folderName, file);
             }
@@ -278,6 +269,26 @@ sealed class I18nDictionaryChecks
         }
 
         return map;
+    }
+
+    /// <summary>Counts the distinct translation keys the split files of one locale hold, without reporting duplicate keys a second time.</summary>
+    /// <param name="label">The frontend label.</param>
+    /// <param name="locale">The locale tag whose split files are counted.</param>
+    /// <param name="files">The split dictionary files of the locale.</param>
+    /// <returns>The number of distinct keys across the files.</returns>
+    int CountLocaleKeys(string label, string locale, List<string> files)
+    {
+        var before = session.Errors.Count;
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var file in files)
+        {
+            keys.UnionWith(ParseDictionaryFile(label, locale, file, files.Count > 1));
+        }
+
+        session.Errors.RemoveRange(before, session.Errors.Count - before);
+
+        return keys.Count;
     }
 
     /// <summary>Whether a file extension is a supported dictionary source format.</summary>

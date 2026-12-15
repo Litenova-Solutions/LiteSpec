@@ -1,14 +1,13 @@
-// The query behind the __PROJECT__ check-ins list: one key the list loader
-// prefetches and the list page reads back. A signed-out reader gets
-// SignInRequiredError, so the page shows its failure state instead of rows.
-import { listCheckIns } from "@__SCOPE__/api";
+// The query behind the __PROJECT__ check-ins list: the generated key the
+// list loader prefetches and the list page reads back. A signed-out reader
+// gets SignInRequiredError, so the page shows its failure state instead of
+// rows.
+import { listCheckIns, listCheckInsQueryKey } from "@__SCOPE__/api";
 import { SignInRequiredError } from "../../sign-in-required.ts";
-
-export const listCheckInsQueryKey = ["health", "check-ins"] as const;
 
 export function listCheckInsQueryOptions() {
   return {
-    queryKey: listCheckInsQueryKey,
+    queryKey: listCheckInsQueryKey(),
     queryFn: () => loadCheckIns(),
   };
 }

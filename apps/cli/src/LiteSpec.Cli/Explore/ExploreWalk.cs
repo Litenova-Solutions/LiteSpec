@@ -96,11 +96,12 @@ static class ExploreWalk
         return new Result(steps, faults, statusCounts, operations.Count, skipped, stoppedEarly);
     }
 
-    /// <summary>Whether a response is a fault: a 5xx, or a 4xx that is not problem details.</summary>
+    /// <summary>Whether a response is a fault: a 5xx, or a 4xx that is not valid problem details.</summary>
     /// <param name="statusCode">The response status code.</param>
     /// <param name="contentType">The response content type, or null.</param>
+    /// <param name="body">The response body.</param>
     /// <returns>Whether the response is a fault.</returns>
-    internal static bool IsFault(int statusCode, string? contentType)
+    internal static bool IsFault(int statusCode, string? contentType, string body)
     {
         if (statusCode >= 500)
         {
@@ -108,7 +109,63 @@ static class ExploreWalk
         }
 
         return statusCode is >= 400 and < 500
-            && contentType?.Contains(ProblemDetailsMediaType, StringComparison.OrdinalIgnoreCase) != true;
+            && (contentType?.Contains(ProblemDetailsMediaType, StringComparison.OrdinalIgnoreCase) != true
+                || !HasProblemMembers(statusCode, body));
+    }
+
+    /// <summary>Whether a problem details body carries a non-empty code and trace identifier, and errors on a 400.</summary>
+    /// <param name="statusCode">The response status code.</param>
+    /// <param name="body">The response body.</param>
+    /// <returns>Whether the body is a JSON object holding every required member.</returns>
+    internal static bool HasProblemMembers(int statusCode, string body)
+    {
+        JsonObject? problem;
+
+        try
+        {
+            problem = JsonNode.Parse(body) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            // A body that is not JSON carries no problem details members.
+            return false;
+        }
+
+        if (problem is null)
+        {
+            return false;
+        }
+
+        if (!NonEmptyString(problem["code"]) || !NonEmptyString(problem["traceId"]))
+        {
+            return false;
+        }
+
+        return statusCode != 400 || HasErrors(problem["errors"]);
+    }
+
+    /// <summary>Whether a JSON value is a string with non-whitespace content.</summary>
+    /// <param name="node">The JSON value, or null when the member is absent.</param>
+    /// <returns>Whether the value is a non-empty string.</returns>
+    static bool NonEmptyString(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text);
+
+    /// <summary>Whether an errors member carries at least one field failure.</summary>
+    /// <param name="node">The errors value, or null when the member is absent.</param>
+    /// <returns>Whether the value holds a failure.</returns>
+    static bool HasErrors(JsonNode? node)
+    {
+        if (node is JsonArray array)
+        {
+            return array.Count > 0;
+        }
+
+        if (node is JsonObject obj)
+        {
+            return obj.Count > 0;
+        }
+
+        return NonEmptyString(node);
     }
 
     /// <summary>Reads the problem detail from a response body.</summary>
@@ -208,7 +265,7 @@ static class ExploreWalk
             }
         }
 
-        if (IsFault(status, contentType))
+        if (IsFault(status, contentType, responseBody))
         {
             faults.Add(new ExploreFault(
                 status >= 500 ? ExploreFault.ServerError : ExploreFault.ClientFormat,
@@ -219,7 +276,7 @@ static class ExploreWalk
                 requestBody,
                 status,
                 Excerpt(responseBody, ResponseExcerptLength),
-                status >= 500 ? ProblemDetail(responseBody) : null,
+                ProblemDetail(responseBody),
                 step));
         }
 

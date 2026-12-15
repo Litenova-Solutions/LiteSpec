@@ -317,6 +317,7 @@ public sealed partial class StandardsValidatorTests
     public void StarterCopyMatchingItsBlock() => Check(
         root =>
         {
+            StandardsFixture.WriteBootstrapProject(root);
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
             StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks/Sample.svelte", "<div>Sample block.</div>\n");
             WriteStarterCopiesForTemplates(root);
@@ -357,6 +358,7 @@ public sealed partial class StandardsValidatorTests
     public void StarterCopyWithWindowsLineEndings() => Check(
         root =>
         {
+            StandardsFixture.WriteBootstrapProject(root);
             StandardsFixture.Write(root, "registry/blocks/Sample.svelte", "<div>Sample block.</div>\n");
             var starterDirectory = Path.Combine(root, "templates/bootstrap/dotnet-svelte/apps/web/src/lib/components/blocks");
             Directory.CreateDirectory(starterDirectory);
@@ -398,6 +400,7 @@ public sealed partial class StandardsValidatorTests
     public void StarterTokenBlockMatchingThePreviewBlock() => Check(
         root =>
         {
+            StandardsFixture.WriteBootstrapProject(root);
             StandardsFixture.Write(root, "apps/registry/src/app.css", "@import \"tailwindcss\";\n/* litespec-tokens:start */\n:root { --page-gutter: 1rem; }\n/* litespec-tokens:end */\n");
             StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/web/src/app.css", "@import \"tailwindcss\";\n.brand { color: red; }\n/* litespec-tokens:start */\n:root { --page-gutter: 1rem; }\n/* litespec-tokens:end */\n");
         },

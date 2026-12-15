@@ -174,9 +174,18 @@ public sealed class TautologicalAssertionAnalyzer : LayerAnalyzer
         {
             return IsAssertCall(invocation)
                 && arguments.Count >= 2
-                && IsConstantOperand(arguments[0].Expression)
-                && IsConstantOperand(arguments[1].Expression)
+                && IsSelfComparableOperand(arguments[0].Expression)
+                && IsSelfComparableOperand(arguments[1].Expression)
                 && Normalized(arguments[0].Expression) == Normalized(arguments[1].Expression);
+        }
+
+        if (name == "ShouldBe")
+        {
+            return invocation.Expression is MemberAccessExpressionSyntax receiver
+                && arguments.Count > 0
+                && IsSelfComparableOperand(receiver.Expression)
+                && IsSelfComparableOperand(arguments[0].Expression)
+                && Normalized(receiver.Expression) == Normalized(arguments[0].Expression);
         }
 
         if (name is "NotEqual" or "DoesNotContain" or "NotBe" or "ShouldNotBe" or "NotContain" or "ShouldNotContain" or "NotBeEquivalentTo")
@@ -194,12 +203,12 @@ public sealed class TautologicalAssertionAnalyzer : LayerAnalyzer
             return ChainedSubject(invocation) is { } falseSubject && IsLiteralBool(falseSubject, "false");
         }
 
-        if (name == "Be")
+        if (name is "Be" or "BeEquivalentTo")
         {
             return ChainedSubject(invocation) is { } subject
                 && arguments.Count > 0
-                && IsConstantOperand(subject)
-                && IsConstantOperand(arguments[0].Expression)
+                && IsSelfComparableOperand(subject)
+                && IsSelfComparableOperand(arguments[0].Expression)
                 && Normalized(subject) == Normalized(arguments[0].Expression);
         }
 
@@ -275,6 +284,12 @@ public sealed class TautologicalAssertionAnalyzer : LayerAnalyzer
         _ => false,
     };
 
+    /// <summary>Returns true when the operand can prove a self-comparison: a literal, a name, a member chain, or an invocation; otherwise false.</summary>
+    /// <param name="expression">The expression under inspection.</param>
+    /// <returns>True when the operand holds a comparable value; otherwise false.</returns>
+    private static bool IsSelfComparableOperand(ExpressionSyntax expression) =>
+        IsConstantOperand(expression) || Unwrap(expression) is InvocationExpressionSyntax;
+
     /// <summary>Returns true when the expression names a refusal code constant; otherwise false.</summary>
     /// <param name="expression">The expression under inspection.</param>
     /// <returns>True when any name in the expression contains RefusalCodes; otherwise false.</returns>
@@ -288,6 +303,11 @@ public sealed class TautologicalAssertionAnalyzer : LayerAnalyzer
     /// <returns>True when the argument names a refusal code through a refusal-code constant or a code-member literal; otherwise false.</returns>
     private static bool IsNegatedRefusalArgument(InvocationExpressionSyntax invocation, ExpressionSyntax argument)
     {
+        if (ChainedSubject(invocation) is { } literalSubject && IsRefusalLikeStringLiteral(literalSubject))
+        {
+            return true;
+        }
+
         var unwrapped = Unwrap(argument);
         if (ContainsRefusalCode(unwrapped))
         {
@@ -308,25 +328,9 @@ public sealed class TautologicalAssertionAnalyzer : LayerAnalyzer
             }
         }
 
-        if (!IsRefusalLikeStringLiteral(unwrapped))
-        {
-            return false;
-        }
-
-        if (ChainedSubject(invocation) is { } subject && AccessesCode(subject))
-        {
-            return true;
-        }
-
-        foreach (var sibling in invocation.ArgumentList.Arguments)
-        {
-            if (AccessesCode(sibling.Expression))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        // A negated refusal-shaped string literal proves nothing about the refusal
+        // actually raised, with or without a .Code member on the other operand.
+        return IsRefusalLikeStringLiteral(unwrapped);
     }
 
     /// <summary>Returns the rightmost identifier of an expression, or null when it carries none.</summary>
@@ -338,13 +342,6 @@ public sealed class TautologicalAssertionAnalyzer : LayerAnalyzer
         MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
         _ => null,
     };
-
-    /// <summary>Returns true when the expression accesses a Code or RefusalCode member; otherwise false.</summary>
-    /// <param name="expression">The expression under inspection.</param>
-    /// <returns>True when the outermost member name is Code or RefusalCode; otherwise false.</returns>
-    private static bool AccessesCode(ExpressionSyntax expression) =>
-        Unwrap(expression) is MemberAccessExpressionSyntax member
-        && member.Name.Identifier.ValueText is "Code" or "RefusalCode";
 
     /// <summary>Returns true when the expression is a string literal shaped like a refusal code; otherwise false.</summary>
     /// <param name="expression">The expression under inspection.</param>

@@ -10,10 +10,10 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the pipeline definitions the use case records declare: per use case one
-///     generated file holding its authorization, audit, tenancy and idempotency
-///     definition classes, each built from the record's access, audit and idempotency
-///     facts so a record update regenerates the declarations instead of leaving the
-///     scaffold-once copies stale. The file lands in the Definitions folder of the use
+///     generated file per declared concern holding its authorization, audit, tenancy,
+///     idempotency or hold definition class, each built from the record's access, audit,
+///     idempotency and consistency facts so a record update regenerates the declarations
+///     instead of leaving the scaffold-once copies stale. The file lands in the Definitions folder of the use
 ///     case Application folder the scaffold renders, under
 ///     <c>Application/UseCases/{Aggregates}/{Stem}/</c> when the use case belongs to an
 ///     aggregate and under <c>Application/UseCases/Module/{Stem}/</c> when it is
@@ -25,15 +25,15 @@ namespace LiteSpec.Cli.Sync;
 static class PipelineDefinitionsRenderer
 {
     /// <summary>
-    ///     Collects one generated definitions file per use case that declares a pipeline
+    ///     Collects one generated definitions file per declared concern of a use case that declares a pipeline
     ///     position: a command or query record, under
     ///     <c>Application/UseCases/{Aggregates}/{Stem}/Definitions/</c> when an aggregate
     ///     holds the use case and under
     ///     <c>Application/UseCases/Module/{Stem}/Definitions/</c> when none does.
     ///     A concern whose definition class a non-generated C# file in the use case
     ///     folder or its Definitions folder already defines is left to that hand-written
-    ///     file: the generated file omits that class, and when every declared concern
-    ///     is hand-written, or the record declares none, no file is collected. A
+    ///     file: no generated file renders for that concern, and when every declared
+    ///     concern is hand-written, or the record declares none, no file is collected. A
     ///     generated file from an earlier sync never suppresses a concern, so it never
     ///     blocks the next render.
     /// </summary>
@@ -80,14 +80,20 @@ static class PipelineDefinitionsRenderer
                 : Path.Combine(moduleFolder, "Application", "UseCases", segment, stem, "Definitions");
             var handWritten = HandWrittenConcerns(message, folder);
 
-            if (declared.All(concern => handWritten.Contains(concern)))
+            foreach (var concern in declared)
             {
-                continue;
-            }
+                if (handWritten.Contains(concern))
+                {
+                    continue;
+                }
 
-            files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(folder, message + "Definitions.generated.cs"),
-                RenderDotnet(record, message, appNamespace + ".Definitions", appNamespace + ".Inputs", handWritten)));
+                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", appNamespace + ".Inputs") is { } content)
+                {
+                    files.Add(new SyncPlan.SyncedFile(
+                        Path.Combine(folder, message + concern + "Definition.generated.cs"),
+                        content));
+                }
+            }
         }
     }
 
@@ -126,6 +132,7 @@ static class PipelineDefinitionsRenderer
             ("Audit", () => AuditBlock(useCase, message)),
             ("Tenancy", () => TenancyBlock(useCase, message)),
             ("Idempotency", () => IdempotencyBlock(useCase, message)),
+            ("Hold", () => HoldBlock(useCase, message)),
         })
         {
             if (handWrittenConcerns.Contains(concern))
@@ -157,6 +164,133 @@ static class PipelineDefinitionsRenderer
         }
 
         return string.Join('\n', all) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders one pipeline definition file as C#: the header, the inputs using,
+    ///     and the sealed definition class of one declared concern, or null when the
+    ///     record states no such concern. The hold concern renders the hold definition
+    ///     of a command that declares cross-aggregate guards.
+    /// </summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="message">The message type name, such as SubmitExpenseCommand.</param>
+    /// <param name="concern">The pipeline concern: Authorization, Audit, Tenancy, Idempotency or Hold.</param>
+    /// <param name="definitionsNamespace">The C# namespace of the synced file.</param>
+    /// <param name="inputsNamespace">The C# namespace holding the message type.</param>
+    /// <returns>The file text with LF line endings, or null when the record declares no such concern.</returns>
+    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace)
+    {
+        var block = concern switch
+        {
+            "Authorization" => AuthorizationBlock(useCase, message),
+            "Audit" => AuditBlock(useCase, message),
+            "Tenancy" => TenancyBlock(useCase, message),
+            "Idempotency" => IdempotencyBlock(useCase, message),
+            "Hold" => HoldBlock(useCase, message),
+            _ => null,
+        };
+
+        if (block is null)
+        {
+            return null;
+        }
+
+        var usings = new SortedSet<string>(StringComparer.Ordinal) { inputsNamespace };
+
+        if (concern == "Hold")
+        {
+            usings.Add("System");
+        }
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated />",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {definitionsNamespace};");
+        lines.Add("");
+        lines.AddRange(block);
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Renders the hold definition from the consistency guards of a command, or null when the record declares no guard.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="message">The message type name.</param>
+    /// <returns>The class lines, or null.</returns>
+    private static List<string>? HoldBlock(Record useCase, string message)
+    {
+        if (useCase.Field(RecordFields.Kind) != "command")
+        {
+            return null;
+        }
+
+        var guards = GuardsOf(useCase);
+
+        if (guards.Count == 0)
+        {
+            return null;
+        }
+
+        var names = guards.Select(guard => Naming.Kebab(NameOfGuard(guard)));
+        var key = string.Join("+", names);
+        var lines = DefinitionDocs($"Declares an exclusive hold over {string.Join(", ", names)} for {useCase.Title}.", useCase.Id);
+        lines.Add($"internal sealed class {message}HoldDefinition : IHoldDefinition<{message}>");
+        lines.Add("{");
+        lines.Add("    /// <summary>Gets the hold the pipeline takes for the message.</summary>");
+        lines.Add($"    public HoldSpecification Hold => HoldSpecification.Exclusive(key: \"{SyncNaming.EscapeLiteral(key)}\", patience: TimeSpan.FromSeconds(30));");
+        lines.Add("}");
+
+        return lines;
+    }
+
+    /// <summary>The aggregate identifiers a use case record declares in its consistency guards.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>The guarded aggregate identifiers, or none when the record guards nothing.</returns>
+    private static List<string> GuardsOf(Record useCase)
+    {
+        if (ObjectOf(useCase.Raw, RecordFields.Consistency) is not { } consistency
+            || !consistency.TryGetProperty(RecordFields.Guards, out var guards))
+        {
+            return [];
+        }
+
+        if (guards.ValueKind == JsonValueKind.String && guards.GetString() is { Length: > 0 } single)
+        {
+            return [single];
+        }
+
+        if (guards.ValueKind == JsonValueKind.Array)
+        {
+            return guards.EnumerateArray()
+                .Where(entry => entry.ValueKind == JsonValueKind.String)
+                .Select(entry => entry.GetString()!)
+                .Where(name => name.Length > 0)
+                .ToList();
+        }
+
+        return [];
+    }
+
+    /// <summary>The aggregate name segment of one guard identifier, without its type or module segments.</summary>
+    /// <param name="guard">The guard identifier, such as aggregate/spending.period.</param>
+    /// <returns>The aggregate name in kebab-case, or an empty string when it names none.</returns>
+    private static string NameOfGuard(string guard)
+    {
+        var slash = guard.LastIndexOf('/');
+        var tail = slash >= 0 ? guard[(slash + 1)..] : guard;
+        var dot = tail.LastIndexOf('.');
+
+        return dot >= 0 ? tail[(dot + 1)..] : tail;
     }
 
     /// <summary>The folder segment holding the use case: its aggregate plural, or null for a module-level use case.</summary>
@@ -203,11 +337,16 @@ static class PipelineDefinitionsRenderer
             concerns.Add("Idempotency");
         }
 
+        if (kind == "command" && GuardsOf(record).Count > 0)
+        {
+            concerns.Add("Hold");
+        }
+
         return concerns;
     }
 
     /// <summary>The pipeline concern names a definition class carries, in pipeline order.</summary>
-    private static readonly string[] Concerns = ["Authorization", "Audit", "Tenancy", "Idempotency"];
+    private static readonly string[] Concerns = ["Authorization", "Audit", "Tenancy", "Idempotency", "Hold"];
 
     /// <summary>The concerns whose definition class a hand-written file already defines for the message.</summary>
     /// <param name="message">The message type name, such as SubmitExpenseCommand.</param>

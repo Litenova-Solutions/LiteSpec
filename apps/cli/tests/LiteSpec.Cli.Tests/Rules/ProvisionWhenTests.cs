@@ -206,7 +206,7 @@ public sealed class ProvisionWhenTests : IClassFixture<ProvisionWhenTests.LargeF
     public void RulesRecordIdShowsWhenCondition()
     {
         var root = large.Folder.Path;
-        var result = TestCli.Run("rules", "--root", root, "use-case/lending.borrow-copy");
+        var result = TestCli.Run("rules", "--root", root, "use-case/lending.list-loans", "--all");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("- litespec/core/backend-application#validate-query-input:", result.Output);

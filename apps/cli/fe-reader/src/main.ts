@@ -12,6 +12,7 @@ import { parseRequest, Diagnostic, FrontendFacts, FrontendRequest, PROTOCOL_VERS
 import * as ts from "typescript";
 import { VERSION as SVELTE_VERSION } from "svelte/compiler";
 import { readModules, readSvelteRoutes } from "./svelte";
+import { readFrontendV2Facts } from "./index";
 
 function readStdin(): string {
   return readFileSync(0, "utf8");
@@ -61,9 +62,22 @@ function readFrontend(request: FrontendRequest, cacheDir: string | null): Fronte
     request.platform === "svelte"
       ? readSvelteRoutes(routesAbs, modulesAbs, frameAbs, { operations, aliases }, context)
       : [];
-  const tests = readTests(request.testRoots.map(at), context);
+  const testRootsAbs = request.testRoots.map(at);
+  const tests = readTests(testRootsAbs, context);
+  const v2Facts = readFrontendV2Facts({ routesAbs, modulesAbs, testRootsAbs }, context);
   diagnostics.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
-  return { name: request.name, modules: scan.modules, routes, tests, diagnostics };
+  return {
+    name: request.name,
+    modules: scan.modules,
+    routes,
+    tests,
+    diagnostics,
+    vitestTests: v2Facts.vitestTests,
+    invalidations: v2Facts.invalidations,
+    refusalSwitches: v2Facts.refusalSwitches,
+    prefetchCatches: v2Facts.prefetchCatches,
+    tsconfigFlags: v2Facts.tsconfigFlags,
+  };
 }
 
 async function writeStdout(payload: string): Promise<void> {

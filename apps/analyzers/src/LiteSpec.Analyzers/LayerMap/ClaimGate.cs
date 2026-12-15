@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -9,7 +11,7 @@ namespace LiteSpec.Analyzers.LayerMap;
 
 /// <summary>
 ///     Whether a rule runs for the record layers the project claims. The traceability rules
-///     (<c>LS5001</c> to <c>LS5014</c>) run when Implementation is claimed with either practice.
+///     (<c>LS5001</c> to <c>LS5015</c>) run when Implementation is claimed with either practice.
 ///     The mark rule on tests (<c>LS4001</c>) runs when Proof is claimed with either practice.
 ///     Every other rule states LiteSpec's practice for Implementation and runs only when that
 ///     practice is <c>litespec</c>. A layer left out of the claim runs nothing for it.
@@ -23,14 +25,30 @@ internal static class ClaimGate
     /// <summary>The analyzer config key the package's build props make visible for Proof.</summary>
     public const string ProofKey = "build_property.LiteSpecProof";
 
+    /// <summary>The analyzer config key the package's build props make visible for the declared layer.</summary>
+    public const string LayerKey = "build_property.LiteSpecLayer";
+
+    /// <summary>The file classification rule, which runs when either Implementation or Proof follows LiteSpec's practice.</summary>
+    private const string UnclassifiedFileRule = "LS5015";
+
     /// <summary>The mark rule on tests, which governs the Proof layer.</summary>
     private const string ScenarioMarkRule = "LS4001";
 
-    /// <summary>Reads the claim from the build properties.</summary>
-    /// <param name="options">The analyzer options carrying the build properties.</param>
+    /// <summary>Reads each analyzer options' claim once, so the project file text reads at most once per compilation.</summary>
+    private static readonly ConditionalWeakTable<AnalyzerOptions, LayerClaims> Cache = new ConditionalWeakTable<AnalyzerOptions, LayerClaims>();
+
+    /// <summary>
+    ///     Reads the claim from the project file among the additional files, parsed as structured
+    ///     YAML, and falls back to the build properties when no project file is present there.
+    ///     A build property the build sets still decides its layer over the project file, empty
+    ///     included; a layer no build property sets reads as the project file states it.
+    ///     Only the project file's text reads here, never a record file's, and the result is
+    ///     cached per analyzer options instance, so one compilation reads that text once.
+    /// </summary>
+    /// <param name="options">The analyzer options carrying the additional files and build properties.</param>
     /// <returns>The record layers the compilation claims.</returns>
     public static LayerClaims Declared(AnalyzerOptions options) =>
-        Declared(options.AnalyzerConfigOptionsProvider);
+        Cache.GetValue(options, DeclaredCore);
 
     /// <summary>
     ///     Reads the claim from the build properties. A property the build does not set reads as
@@ -44,6 +62,14 @@ internal static class ClaimGate
         var global = provider.GlobalOptions;
         return new LayerClaims(true, true, Practice(global, ImplementationKey), Practice(global, ProofKey));
     }
+
+    /// <summary>Reads the declared layer the build sets through the LiteSpecLayer property, or null when it sets none.</summary>
+    /// <param name="provider">The analyzer configuration options.</param>
+    /// <returns>The declared layer name, or null when the build sets none.</returns>
+    public static string? DeclaredLayer(AnalyzerConfigOptionsProvider provider) =>
+        provider.GlobalOptions.TryGetValue(LayerKey, out var value) && !string.IsNullOrWhiteSpace(value)
+            ? value.Trim()
+            : null;
 
     /// <summary>Whether the traceability rules run: Implementation is claimed with either practice.</summary>
     /// <param name="claims">The claim.</param>
@@ -65,6 +91,17 @@ internal static class ClaimGate
     {
         foreach (var diagnostic in diagnostics)
         {
+            if (diagnostic.Id == UnclassifiedFileRule)
+            {
+                if (!claims.Covers(RecordLayer.Implementation, trace: false)
+                    && !claims.Covers(RecordLayer.Proof, trace: false))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
             var (layer, trace) = Governs(diagnostic.Id);
             if (!claims.Covers(layer, trace))
             {
@@ -73,6 +110,50 @@ internal static class ClaimGate
         }
 
         return true;
+    }
+
+    /// <summary>Reads the claim for one analyzer options instance, merging the project file and the build properties.</summary>
+    /// <param name="options">The analyzer options carrying the additional files and build properties.</param>
+    /// <returns>The record layers the compilation claims.</returns>
+    private static LayerClaims DeclaredCore(AnalyzerOptions options)
+    {
+        if (DeclaredFromProjectFile(options) is not LayerClaims fromFile)
+        {
+            return Declared(options.AnalyzerConfigOptionsProvider);
+        }
+
+        var global = options.AnalyzerConfigOptionsProvider.GlobalOptions;
+        return new LayerClaims(
+            fromFile.Intent,
+            fromFile.Behavior,
+            global.TryGetValue(ImplementationKey, out _) ? Practice(global, ImplementationKey) : fromFile.Implementation,
+            global.TryGetValue(ProofKey, out _) ? Practice(global, ProofKey) : fromFile.Proof);
+    }
+
+    /// <summary>Reads the claim from the project file among the additional files, or null when none reads there.</summary>
+    /// <param name="options">The analyzer options carrying the additional files.</param>
+    /// <returns>The claim the project file states, or null when no project file is present or none parses.</returns>
+    private static LayerClaims? DeclaredFromProjectFile(AnalyzerOptions options)
+    {
+        foreach (var file in options.AdditionalFiles)
+        {
+            if (!ProjectPaths.IsProjectFile(file.Path))
+            {
+                continue;
+            }
+
+            if (file.GetText(CancellationToken.None) is not { } text)
+            {
+                continue;
+            }
+
+            if (ProjectSettings.TryParse(text.ToString(), out var settings, out _))
+            {
+                return settings.Layers;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The record layer and whether the diagnostic ties it to the records.</summary>
@@ -90,27 +171,32 @@ internal static class ClaimGate
             : (RecordLayer.Implementation, false);
     }
 
-    /// <summary>Reads one practice from the build properties.</summary>
+    /// <summary>Reads one explicit practice from the build properties, or null when the build sets none for it.</summary>
     /// <param name="options">The global options.</param>
     /// <param name="key">The property key.</param>
-    /// <returns>The practice, or null when the property is set empty.</returns>
-    private static LayerPractice? Practice(AnalyzerConfigOptions options, string key)
+    /// <returns>The practice the build sets, or null when it sets none or an empty value.</returns>
+    private static LayerPractice? ExplicitPractice(AnalyzerConfigOptions options, string key)
     {
-        if (!options.TryGetValue(key, out var value))
-        {
-            return LayerPractice.LiteSpec;
-        }
-
-        var name = value.Trim();
-        if (name.Length == 0)
+        if (!options.TryGetValue(key, out var value) || value.Trim().Length == 0)
         {
             return null;
         }
 
-        return name == "own" ? LayerPractice.Own : LayerPractice.LiteSpec;
+        return value.Trim() == "own" ? LayerPractice.Own : LayerPractice.LiteSpec;
     }
 
-    /// <summary>Whether the diagnostic is a traceability rule, LS5001 to LS5014.</summary>
+    /// <summary>Reads one practice from the build properties.</summary>
+    /// <param name="options">The global options.</param>
+    /// <param name="key">The property key.</param>
+    /// <returns>The practice, or null when the property is set empty.</returns>
+    private static LayerPractice? Practice(AnalyzerConfigOptions options, string key) =>
+        ExplicitPractice(options, key) is { } practice
+            ? practice
+            : options.TryGetValue(key, out _)
+                ? null
+                : LayerPractice.LiteSpec;
+
+    /// <summary>Whether the diagnostic is a traceability rule, LS5001 to LS5015.</summary>
     /// <param name="id">The diagnostic identifier, such as LS5003.</param>
     /// <returns>True when the identifier names a traceability rule; otherwise false.</returns>
     private static bool IsTraceability(string id) =>
@@ -118,5 +204,5 @@ internal static class ClaimGate
         && id.StartsWith("LS", StringComparison.Ordinal)
         && int.TryParse(id.Substring(2), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
         && number >= 5001
-        && number <= 5014;
+        && number <= 5015;
 }

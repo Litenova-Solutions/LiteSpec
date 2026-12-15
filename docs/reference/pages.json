@@ -125,7 +125,7 @@
       "path": "analyzers/rules/ls1006",
       "style": "reference",
       "area": "analyzers",
-      "title": "LS1006: Domain Exception Is Misnamed or Open",
+      "title": "LS1006: Domain Exception Is Open or Carries No Code",
       "intent": "",
       "sections": [
         "Reference",
@@ -342,6 +342,30 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS1024: Domain Exception Lacks DomainException Suffix",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls1025.md",
+      "path": "analyzers/rules/ls1025",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS1025: Closed Set Record Lacks Code or Code Factory",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls1026.md",
+      "path": "analyzers/rules/ls1026",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS1026: Shared Kernel Contract Redeclared Outside Kernel",
       "intent": "",
       "sections": [
         "Reference",
@@ -1069,6 +1093,78 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls2064.md",
+      "path": "analyzers/rules/ls2064",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2064: Input Validator Holds Outer Dependency or Declares No Rule",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2065.md",
+      "path": "analyzers/rules/ls2065",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2065: Command Handler Calls Multiple Acts or Branches on Root State",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2066.md",
+      "path": "analyzers/rules/ls2066",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2066: Stored Aggregate Configuration Omits Optimistic Concurrency",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2067.md",
+      "path": "analyzers/rules/ls2067",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2067: Commit Called Outside the Single Platform Post Handler",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2068.md",
+      "path": "analyzers/rules/ls2068",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2068: Raw HttpClient Construction or Registration Without Resilience",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2069.md",
+      "path": "analyzers/rules/ls2069",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2069: Seed Type Compiles Without DEBUG",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
       "file": "docs/analyzers/rules/ls3001.md",
       "path": "analyzers/rules/ls3001",
       "style": "reference",
@@ -1386,6 +1482,18 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS5014: Development Shortcut Compiled Without DEBUG",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls5015.md",
+      "path": "analyzers/rules/ls5015",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS5015: Code File Inside Claimed Root Resolves to No Layer",
       "intent": "",
       "sections": [
         "Reference",
@@ -4222,6 +4330,21 @@
       ]
     },
     {
+      "file": "docs/intent/decisions/0138-software-factory-completeness/0138-software-factory-completeness.md",
+      "path": "intent/decisions/0138-software-factory-completeness/0138-software-factory-completeness",
+      "style": "decision",
+      "area": "intent",
+      "title": "Software Factory Completeness Across Generators, Layers and Proof",
+      "intent": "",
+      "sections": [
+        "Context",
+        "Options",
+        "Decision",
+        "Consequences",
+        "Revisit Conditions"
+      ]
+    },
+    {
       "file": "docs/intent/research/agent-delivery-empirical-evidence/agent-delivery-empirical-evidence.md",
       "path": "intent/research/agent-delivery-empirical-evidence/agent-delivery-empirical-evidence",
       "style": "research",
@@ -5574,7 +5697,7 @@
       "style": "command",
       "area": "tools",
       "title": "Upgrade Check",
-      "intent": "\u0060litespec upgrade --check\u0060 reports the release changes between the reviewed LiteSpec version of the consumer and the carried release.",
+      "intent": "\u0060litespec upgrade --check\u0060 reports the release changes between the reviewed LiteSpec version of the consumer and the carried release. \u0060litespec upgrade --apply\u0060 applies the deterministic mechanical changes, updates the reviewed version, and runs the format, sync, and agent sync steps.",
       "sections": [
         "Name",
         "Synopsis",
@@ -5628,7 +5751,7 @@
       "style": "command",
       "area": "tools",
       "title": "Verify",
-      "intent": "\u0060litespec verify\u0060 runs every scenario probe against the running product and reports each failed expectation. With \u0060--full\u0060 it runs the whole verification chain in stage order and writes one report for the run.",
+      "intent": "\u0060litespec verify\u0060 runs every scenario probe against the running product and reports each failed expectation. With \u0060--full\u0060 it runs the whole verification chain in stage order and writes one report for the run. With \u0060--release\u0060 it runs the release sign-off: the full factory verification, then the persistence compatibility check, the production smoke, and the API explore walk.",
       "sections": [
         "Name",
         "Synopsis",

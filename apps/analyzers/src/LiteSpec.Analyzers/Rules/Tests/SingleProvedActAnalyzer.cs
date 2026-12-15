@@ -45,6 +45,7 @@ public sealed class SingleProvedActAnalyzer : LayerAnalyzer
         }
 
         var root = context.Tree.GetRoot(context.CancellationToken);
+        var helpers = HelperMethodsByName(root);
         foreach (var node in root.DescendantNodes())
         {
             if (node is not InvocationExpressionSyntax call)
@@ -62,7 +63,7 @@ public sealed class SingleProvedActAnalyzer : LayerAnalyzer
             var count = 0;
             foreach (var lambda in lambdas)
             {
-                count += CountProvedActs(lambda);
+                count += CountProvedActs(lambda, helpers);
             }
 
             if (count > 1)
@@ -118,28 +119,140 @@ public sealed class SingleProvedActAnalyzer : LayerAnalyzer
         return lambdas;
     }
 
-    /// <summary>Counts the proved acts one When lambda sends or queries directly.</summary>
+    /// <summary>
+    ///     Counts the proved acts one When lambda sends or queries, directly or through a helper
+    ///     method or local function declared in the same file, so hiding two sends behind one
+    ///     helper call still counts as two proved acts.
+    /// </summary>
     /// <param name="lambda">The When lambda under inspection.</param>
+    /// <param name="helpers">The helper methods and local functions declared in the file, by invoked name.</param>
     /// <returns>The number of proved acts in the lambda.</returns>
-    private static int CountProvedActs(LambdaExpressionSyntax lambda)
+    private static int CountProvedActs(
+        LambdaExpressionSyntax lambda,
+        Dictionary<string, List<SyntaxNode>> helpers)
     {
         var count = 0;
+        var active = new HashSet<string>(StringComparer.Ordinal);
         foreach (var node in lambda.DescendantNodes(DescendInto))
         {
-            if (node is InvocationExpressionSyntax call && IsProvedAct(call))
+            if (node is InvocationExpressionSyntax call)
             {
-                count++;
+                count += ActsOf(call, helpers, active);
             }
         }
 
         return count;
     }
 
-    /// <summary>Returns true when the walk may descend into the node: a nested When phase counts on its own; otherwise false.</summary>
+    /// <summary>Counts the proved acts one invocation performs, directly or through the helpers it calls.</summary>
+    /// <param name="call">The invocation under inspection.</param>
+    /// <param name="helpers">The helper methods and local functions declared in the file, by invoked name.</param>
+    /// <param name="active">The helper names currently being traced, used to stop a helper that calls itself.</param>
+    /// <returns>The number of proved acts the invocation performs.</returns>
+    private static int ActsOf(
+        InvocationExpressionSyntax call,
+        Dictionary<string, List<SyntaxNode>> helpers,
+        HashSet<string> active)
+    {
+        if (IsProvedAct(call))
+        {
+            return 1;
+        }
+
+        var name = InvokedName(call.Expression);
+        if (name is null
+            || !helpers.TryGetValue(name.Identifier.ValueText, out var bodies)
+            || !active.Add(name.Identifier.ValueText))
+        {
+            return 0;
+        }
+
+        try
+        {
+            var count = 0;
+            foreach (var body in bodies)
+            {
+                count += CountHelperActs(body, helpers, active);
+            }
+
+            return count;
+        }
+        finally
+        {
+            active.Remove(name.Identifier.ValueText);
+        }
+    }
+
+    /// <summary>Counts the proved acts one helper body sends or queries, through helpers it calls.</summary>
+    /// <param name="declaration">The helper method or local function declaration under inspection.</param>
+    /// <param name="helpers">The helper methods and local functions declared in the file, by invoked name.</param>
+    /// <param name="active">The helper names currently being traced, used to stop a helper that calls itself.</param>
+    /// <returns>The number of proved acts in the helper body.</returns>
+    private static int CountHelperActs(
+        SyntaxNode declaration,
+        Dictionary<string, List<SyntaxNode>> helpers,
+        HashSet<string> active)
+    {
+        SyntaxNode? body = declaration switch
+        {
+            MethodDeclarationSyntax method => (SyntaxNode?)method.Body ?? method.ExpressionBody,
+            LocalFunctionStatementSyntax localFunction => (SyntaxNode?)localFunction.Body ?? localFunction.ExpressionBody,
+            _ => null,
+        };
+        if (body is null)
+        {
+            return 0;
+        }
+
+        var count = 0;
+        foreach (var node in body.DescendantNodes(DescendInto))
+        {
+            if (node is InvocationExpressionSyntax call)
+            {
+                count += ActsOf(call, helpers, active);
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>Collects the methods and local functions a file declares, by invoked name.</summary>
+    /// <param name="root">The root node of the tree under inspection.</param>
+    /// <returns>The declarations by invoked name, in source order.</returns>
+    private static Dictionary<string, List<SyntaxNode>> HelperMethodsByName(SyntaxNode root)
+    {
+        var helpers = new Dictionary<string, List<SyntaxNode>>(StringComparer.Ordinal);
+        foreach (var node in root.DescendantNodes())
+        {
+            string? name = node switch
+            {
+                MethodDeclarationSyntax method => method.Identifier.ValueText,
+                LocalFunctionStatementSyntax localFunction => localFunction.Identifier.ValueText,
+                _ => null,
+            };
+            if (name is null)
+            {
+                continue;
+            }
+
+            if (!helpers.TryGetValue(name, out var bodies))
+            {
+                bodies = [];
+                helpers.Add(name, bodies);
+            }
+
+            bodies.Add(node);
+        }
+
+        return helpers;
+    }
+
+    /// <summary>Returns true when the walk may descend into the node: a nested When phase counts on its own, and a local function counts only through the calls that reach it; otherwise false.</summary>
     /// <param name="node">The syntax node under inspection.</param>
     /// <returns>True when the walk may descend into the node; otherwise false.</returns>
     private static bool DescendInto(SyntaxNode node) =>
-        node is not InvocationExpressionSyntax call || !IsWhenPhaseCall(call);
+        node is not LocalFunctionStatementSyntax
+        && (node is not InvocationExpressionSyntax call || !IsWhenPhaseCall(call));
 
     /// <summary>Returns true when the invocation sends a command or query; otherwise false.</summary>
     /// <param name="call">The invocation under inspection.</param>

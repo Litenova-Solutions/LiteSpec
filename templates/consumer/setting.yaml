@@ -14,5 +14,11 @@ setBy: <product|operator|tenant>
 configurationPath: <Section:Key, or remove this line>
 meaning: <what the setting tunes, or remove this line>
 secret: <true|false, or remove this line>
+# A feature-flag setting carries its rollout:
+rollout:
+  kind: feature-flag
+  defaultEnabled: <true|false, or remove this line>
+  expiresOn: <date the flag retires, such as 2026-03-02, or remove this line>
+  owner: <who owns retiring the flag, or remove this line>
 fulfills:
   - requirement/<feature>.<name, or remove this line>

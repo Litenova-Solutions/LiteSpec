@@ -13,6 +13,9 @@ via:
 - entry-point/library-app
 raises:
 - domain-event/loan.loan-extended
+http:
+  method: POST
+  route: /api/lending/loans/{loanId}/extend
 inputs:
 - name: loanId
   meaning: The loan the reader extends.

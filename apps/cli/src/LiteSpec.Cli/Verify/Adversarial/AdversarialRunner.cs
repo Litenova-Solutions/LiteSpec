@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Verify.Probes;
 using LiteSpec.Model;
 
@@ -10,11 +11,13 @@ namespace LiteSpec.Cli.Verify.Adversarial;
 
 /// <summary>
 ///     Runs the adversarial matrices over the collected probes: the access replay with no
-///     session, the wrong-role replay as a cast person who lacks the use case access grant,
-///     the five parallel requests of an idempotent command, and the wrong-type and oversized
-///     input variants of every object body. Read probes run in parallel batches on sessions
-///     seeded from the one cached sign-in per cast person; each mutating probe runs alone, so
-///     its five-request race matrix never overlaps another mutating probe.
+///     session, which must answer 401; the wrong-role replay as every cast person who lacks
+///     the use case access grant, which must answer the declared forbidden status; the
+///     sequential repeat and the five parallel requests of an idempotent command, judged by
+///     the replay the command states; and the input variants of every object body. Read
+///     probes run in parallel batches on sessions seeded from the one cached sign-in per
+///     cast person; each mutating probe runs alone, so its race matrix never overlaps
+///     another mutating probe.
 /// </summary>
 /// <follows>litespec/core/backend-application#enforce-target-authorization-in-the-pipeline</follows>
 /// <follows>litespec/core/concurrency#store-idempotency-state-atomically</follows>
@@ -23,6 +26,32 @@ internal static class AdversarialRunner
 {
     /// <summary>How many parallel requests the race matrix sends for one probe.</summary>
     private const int RaceRepeatCount = 5;
+
+    /// <summary>What the adversarial matrices read from one use case record: its grant and the people who lack it, the status a forbidden answer carries, its required inputs, and its stated replay.</summary>
+    /// <param name="Permission">The permission the use case access grant names, or null when it names none.</param>
+    /// <param name="PeopleWithoutGrant">The cast people who lack the grant, in cast order.</param>
+    /// <param name="ForbiddenStatus">The HTTP status the project declares for a forbidden answer.</param>
+    /// <param name="RequiredInputs">The names of the required inputs, in declaration order.</param>
+    /// <param name="Replay">The replay the idempotency states for a repeat, or null when it states none.</param>
+    private sealed record UseCaseFacts(
+        string? Permission,
+        IReadOnlyList<string> PeopleWithoutGrant,
+        int ForbiddenStatus,
+        IReadOnlyList<string> RequiredInputs,
+        string? Replay);
+
+    /// <summary>How a sequential repeat ended, telling the caller whether the parallel repeat still runs.</summary>
+    private enum RepeatOutcome
+    {
+        /// <summary>The sequential repeat held, so the parallel repeat still runs.</summary>
+        Continue,
+
+        /// <summary>The sequential repeat settled the race matrix, with any finding recorded.</summary>
+        Settled,
+
+        /// <summary>The host could not be reached, so no later matrix of this probe runs.</summary>
+        Unreachable,
+    }
 
     /// <summary>Runs the adversarial matrices over the probes, building the project model the wrong-role replay reads.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
@@ -65,21 +94,21 @@ internal static class AdversarialRunner
         IReadOnlyList<ProbeCase> probes,
         IReadOnlySet<string> raceOwners,
         ProjectModel model) =>
-        RunCore(config, baseUrl, probes, raceOwners, WrongRolePeopleByUseCase(model));
+        RunCore(config, baseUrl, probes, raceOwners, FactsByUseCase(model));
 
     /// <summary>Runs the adversarial matrices over the probes with the wrong-role people already read.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address the replays run against.</param>
     /// <param name="probes">The probes in run order.</param>
     /// <param name="raceOwners">The use-case ids whose command carries key or state idempotency.</param>
-    /// <param name="wrongRolePeople">The grant each use case names and the cast people who lack it, in cast order, by use-case id.</param>
+    /// <param name="factsByUseCase">The facts each use case record states for the matrices: its grant, the people who lack it, the declared forbidden status, its required inputs and its stated replay, by use-case id.</param>
     /// <returns>The findings, in probe order with the access, wrong-role, race, then input finding of each probe.</returns>
     private static List<Finding> RunCore(
         ConsumerConfig config,
         string baseUrl,
         IReadOnlyList<ProbeCase> probes,
         IReadOnlySet<string> raceOwners,
-        IReadOnlyDictionary<string, (string Permission, IReadOnlyList<string> People)> wrongRolePeople)
+        IReadOnlyDictionary<string, UseCaseFacts> factsByUseCase)
     {
         IReadOnlyDictionary<string, string> values;
 
@@ -136,12 +165,12 @@ internal static class AdversarialRunner
             Parallel.ForEach(
                 parallelIndices,
                 options,
-                slot => slots[slot] = RunProbe(config, baseUrl, values, probes[slot], raceOwners, cache, failedPersons, wrongRolePeople));
+                slot => slots[slot] = RunProbe(config, baseUrl, values, probes[slot], raceOwners, cache, failedPersons, factsByUseCase));
         }
 
         foreach (var slot in serialIndices)
         {
-            slots[slot] = RunProbe(config, baseUrl, values, probes[slot], raceOwners, cache, failedPersons, wrongRolePeople);
+            slots[slot] = RunProbe(config, baseUrl, values, probes[slot], raceOwners, cache, failedPersons, factsByUseCase);
         }
 
         var findings = new List<Finding>();
@@ -162,7 +191,7 @@ internal static class AdversarialRunner
     /// <param name="raceOwners">The use-case ids whose command carries key or state idempotency.</param>
     /// <param name="cache">The sign-in snapshots shared by the access and input matrices of this run.</param>
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
-    /// <param name="wrongRolePeople">The grant each use case names and the cast people who lack it, in cast order, by use-case id.</param>
+    /// <param name="factsByUseCase">The facts each use case record states for the matrices: its grant, the people who lack it, the declared forbidden status, its required inputs and its stated replay, by use-case id.</param>
     /// <returns>The findings of this probe.</returns>
     private static List<Finding> RunProbe(
         ConsumerConfig config,
@@ -172,11 +201,11 @@ internal static class AdversarialRunner
         IReadOnlySet<string> raceOwners,
         ProbeSignInCache cache,
         ConcurrentDictionary<string, string> failedPersons,
-        IReadOnlyDictionary<string, (string Permission, IReadOnlyList<string> People)> wrongRolePeople)
+        IReadOnlyDictionary<string, UseCaseFacts> factsByUseCase)
     {
         if (probe.Steps.Count > 1)
         {
-            return RunMultiStepProbe(config, baseUrl, values, probe, raceOwners, cache, failedPersons, wrongRolePeople);
+            return RunMultiStepProbe(config, baseUrl, values, probe, raceOwners, cache, failedPersons, factsByUseCase);
         }
 
         var findings = new List<Finding>();
@@ -186,17 +215,17 @@ internal static class AdversarialRunner
             return findings;
         }
 
-        if (!RunWrongRole(config, baseUrl, values, cache, failedPersons, findings, probe, wrongRolePeople))
+        if (!RunWrongRole(config, baseUrl, values, cache, failedPersons, findings, probe, factsByUseCase))
         {
             return findings;
         }
 
-        if (!RunRace(config, baseUrl, values, failedPersons, findings, probe, raceOwners))
+        if (!RunRace(config, baseUrl, values, failedPersons, findings, probe, raceOwners, factsByUseCase))
         {
             return findings;
         }
 
-        RunInput(config, baseUrl, values, cache, failedPersons, findings, probe);
+        RunInput(config, baseUrl, values, cache, failedPersons, findings, probe, factsByUseCase);
 
         return findings;
     }
@@ -209,7 +238,7 @@ internal static class AdversarialRunner
     /// <param name="raceOwners">The use-case ids whose command carries key or state idempotency.</param>
     /// <param name="cache">The sign-in snapshots shared by the replays of this run.</param>
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
-    /// <param name="wrongRolePeople">The grant each use case names and the cast people who lack it, in cast order, by use-case id.</param>
+    /// <param name="factsByUseCase">The facts each use case record states for the matrices: its grant, the people who lack it, the declared forbidden status, its required inputs and its stated replay, by use-case id.</param>
     /// <returns>The findings of this probe.</returns>
     private static List<Finding> RunMultiStepProbe(
         ConsumerConfig config,
@@ -219,7 +248,7 @@ internal static class AdversarialRunner
         IReadOnlySet<string> raceOwners,
         ProbeSignInCache cache,
         ConcurrentDictionary<string, string> failedPersons,
-        IReadOnlyDictionary<string, (string Permission, IReadOnlyList<string> People)> wrongRolePeople)
+        IReadOnlyDictionary<string, UseCaseFacts> factsByUseCase)
     {
         var findings = new List<Finding>();
 
@@ -228,17 +257,17 @@ internal static class AdversarialRunner
             return findings;
         }
 
-        if (!RunMultiWrongRole(config, baseUrl, values, cache, failedPersons, findings, probe, wrongRolePeople))
+        if (!RunMultiWrongRole(config, baseUrl, values, cache, failedPersons, findings, probe, factsByUseCase))
         {
             return findings;
         }
 
-        if (!RunMultiRace(config, baseUrl, values, failedPersons, findings, probe, raceOwners, cache))
+        if (!RunMultiRace(config, baseUrl, values, failedPersons, findings, probe, raceOwners, cache, factsByUseCase))
         {
             return findings;
         }
 
-        RunMultiInput(config, baseUrl, values, cache, failedPersons, findings, probe);
+        RunMultiInput(config, baseUrl, values, cache, failedPersons, findings, probe, factsByUseCase);
 
         return findings;
     }
@@ -397,14 +426,9 @@ internal static class AdversarialRunner
                     return false;
                 }
 
-                if (status is >= 200 and <= 299)
+                if (AnonymousAccessFinding(probe, final.Status, person, status) is { } finding)
                 {
-                    findings.Add(new Finding(
-                        "access-limit-failed",
-                        $"Probe '{probe.ScenarioId}' expects {final.Status} as {person} and answers {status} with no session; an anonymous caller reaches the use case.",
-                        probe.File,
-                        probe.Line,
-                        probe.ScenarioId));
+                    findings.Add(finding);
                 }
             }
 
@@ -416,7 +440,7 @@ internal static class AdversarialRunner
         }
     }
 
-    /// <summary>Replays the final step of one multi-step probe as a cast person who lacks its grant when it names a caller and expects success.</summary>
+    /// <summary>Replays the final step of one multi-step probe as every cast person who lacks its grant when it names a caller and expects success.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
     /// <param name="verifyValues">The fixed values a path or body names as {name}.</param>
@@ -424,7 +448,7 @@ internal static class AdversarialRunner
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
     /// <param name="findings">The findings of this probe so far.</param>
     /// <param name="probe">The multi-step probe to replay.</param>
-    /// <param name="wrongRolePeople">The grant each use case names and the cast people who lack it, in cast order, by use-case id.</param>
+    /// <param name="factsByUseCase">The facts each use case record states for the matrices: its grant, the people who lack it, the declared forbidden status, its required inputs and its stated replay, by use-case id.</param>
     /// <returns>False when the replay cannot continue, so the caller skips the later matrices of this probe.</returns>
     private static bool RunMultiWrongRole(
         ConsumerConfig config,
@@ -434,7 +458,7 @@ internal static class AdversarialRunner
         ConcurrentDictionary<string, string> failedPersons,
         List<Finding> findings,
         ProbeCase probe,
-        IReadOnlyDictionary<string, (string Permission, IReadOnlyList<string> People)> wrongRolePeople)
+        IReadOnlyDictionary<string, UseCaseFacts> factsByUseCase)
     {
         var final = probe.Steps[^1];
 
@@ -443,14 +467,7 @@ internal static class AdversarialRunner
             return true;
         }
 
-        if (!wrongRolePeople.TryGetValue(probe.OwnerId, out var wrongRole))
-        {
-            return true;
-        }
-
-        var wrongRolePerson = wrongRole.People.FirstOrDefault(candidate => !string.Equals(candidate, person, StringComparison.Ordinal));
-
-        if (wrongRolePerson is null)
+        if (!factsByUseCase.TryGetValue(probe.OwnerId, out var facts) || facts.Permission is null)
         {
             return true;
         }
@@ -464,38 +481,39 @@ internal static class AdversarialRunner
                 return false;
             }
 
-            // A contender who cannot sign in proves nothing about access, so that failure stays out of the findings.
-            var signInFindings = new List<Finding>();
+            var request = ResolvedProbeRequest.From(final, values, ShortNameOf(person));
 
-            if (SessionFor(config, baseUrl, verifyValues, cache, failedPersons, signInFindings, probe, wrongRolePerson) is not { } session)
+            foreach (var wrongRolePerson in facts.PeopleWithoutGrant)
             {
-                return true;
-            }
-
-            using (session)
-            {
-                var request = ResolvedProbeRequest.From(final, values, ShortNameOf(person));
-
-                int status;
-
-                try
+                if (string.Equals(wrongRolePerson, person, StringComparison.Ordinal))
                 {
-                    (status, _) = session.Send(request);
-                }
-                catch (ProbeUnreachableException exception)
-                {
-                    findings.Add(Unreachable(probe, exception));
-                    return false;
+                    continue;
                 }
 
-                if (status is >= 200 and <= 299)
+                // A declared cast person who cannot sign in is a finding, never a silent skip.
+                if (SessionFor(config, baseUrl, verifyValues, cache, failedPersons, findings, probe, wrongRolePerson) is not { } session)
                 {
-                    findings.Add(new Finding(
-                        "access-limit-failed",
-                        $"Probe '{probe.ScenarioId}' expects {final.Status} as {person} and answers {status} as {wrongRolePerson}; a caller without {wrongRole.Permission} reaches the use case.",
-                        probe.File,
-                        probe.Line,
-                        probe.ScenarioId));
+                    continue;
+                }
+
+                using (session)
+                {
+                    int status;
+
+                    try
+                    {
+                        (status, _) = session.Send(request);
+                    }
+                    catch (ProbeUnreachableException exception)
+                    {
+                        findings.Add(Unreachable(probe, exception));
+                        return false;
+                    }
+
+                    if (WrongRoleFinding(probe, final.Status, person, wrongRolePerson, facts, status) is { } finding)
+                    {
+                        findings.Add(finding);
+                    }
                 }
             }
 
@@ -507,7 +525,7 @@ internal static class AdversarialRunner
         }
     }
 
-    /// <summary>Sends the final step of one multi-step probe five times at once when its command carries idempotency.</summary>
+    /// <summary>Sends the final step of one multi-step probe twice in sequence and five times at once when its command carries idempotency.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
     /// <param name="verifyValues">The fixed values a path or body names as {name}.</param>
@@ -516,6 +534,7 @@ internal static class AdversarialRunner
     /// <param name="probe">The multi-step probe to replay.</param>
     /// <param name="raceOwners">The use-case ids whose command carries key or state idempotency.</param>
     /// <param name="cache">The sign-in snapshots shared by this run.</param>
+    /// <param name="factsByUseCase">The facts each use case record states for the matrices: its grant, the people who lack it, the declared forbidden status, its required inputs and its stated replay, by use-case id.</param>
     /// <returns>False when the host could not be reached, so the caller skips the input matrix of this probe.</returns>
     private static bool RunMultiRace(
         ConsumerConfig config,
@@ -525,7 +544,8 @@ internal static class AdversarialRunner
         List<Finding> findings,
         ProbeCase probe,
         IReadOnlySet<string> raceOwners,
-        ProbeSignInCache cache)
+        ProbeSignInCache cache,
+        IReadOnlyDictionary<string, UseCaseFacts> factsByUseCase)
     {
         var final = probe.Steps[^1];
 
@@ -559,6 +579,19 @@ internal static class AdversarialRunner
             try
             {
                 var request = ResolvedProbeRequest.From(final, values, ShortNameOf(final.As));
+                var replay = factsByUseCase.TryGetValue(probe.OwnerId, out var facts) ? facts.Replay : null;
+                var sequential = RunSequentialRepeat(session, request, replay, probe, findings);
+
+                if (sequential == RepeatOutcome.Unreachable)
+                {
+                    return false;
+                }
+
+                if (sequential == RepeatOutcome.Settled)
+                {
+                    return true;
+                }
+
                 var outcomes = new (bool Reached, int Status, string Body)[RaceRepeatCount];
 
                 Parallel.For(0, RaceRepeatCount, index =>
@@ -604,7 +637,7 @@ internal static class AdversarialRunner
                     .Distinct(StringComparer.Ordinal)
                     .ToList();
 
-                if (bodies.Count > 1)
+                if (bodies.Count > 1 && replay != "acts-again")
                 {
                     findings.Add(new Finding(
                         "idempotency-failed",
@@ -638,6 +671,7 @@ internal static class AdversarialRunner
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
     /// <param name="findings">The findings of this probe so far.</param>
     /// <param name="probe">The multi-step probe to replay.</param>
+    /// <param name="factsByUseCase">The facts each use case record states for the matrices: its grant, the people who lack it, the declared forbidden status, its required inputs and its stated replay, by use-case id.</param>
     private static void RunMultiInput(
         ConsumerConfig config,
         string baseUrl,
@@ -645,7 +679,8 @@ internal static class AdversarialRunner
         ProbeSignInCache cache,
         ConcurrentDictionary<string, string> failedPersons,
         List<Finding> findings,
-        ProbeCase probe)
+        ProbeCase probe,
+        IReadOnlyDictionary<string, UseCaseFacts> factsByUseCase)
     {
         var final = probe.Steps[^1];
 
@@ -676,7 +711,7 @@ internal static class AdversarialRunner
                     return;
                 }
 
-                var variants = AdversarialVariants.Build(body);
+                var variants = AdversarialVariants.Build(body, RequiredInputsOf(factsByUseCase, probe.OwnerId));
                 variantCount = variants.Count;
 
                 if (variantCount == 0)
@@ -737,7 +772,7 @@ internal static class AdversarialRunner
                     return;
                 }
 
-                var variants = AdversarialVariants.Build(body);
+                var variants = AdversarialVariants.Build(body, RequiredInputsOf(factsByUseCase, probe.OwnerId));
 
                 if (variantIndex >= variants.Count)
                 {
@@ -825,7 +860,7 @@ internal static class AdversarialRunner
             {
                 findings.Add(new Finding(
                     "input-validation-failed",
-                    $"Probe '{probe.ScenarioId}' variant '{variant.Label}' succeeds with the wrong type; the product must refuse it.",
+                    $"Probe '{probe.ScenarioId}' variant '{variant.Label}' succeeds; the product must refuse it.",
                     probe.File,
                     probe.Line,
                     probe.ScenarioId));
@@ -902,21 +937,16 @@ internal static class AdversarialRunner
                 return false;
             }
 
-            if (status is >= 200 and <= 299)
+            if (AnonymousAccessFinding(probe, probe.Status, person, status) is { } finding)
             {
-                findings.Add(new Finding(
-                    "access-limit-failed",
-                    $"Probe '{probe.ScenarioId}' expects {probe.Status} as {person} and answers {status} with no session; an anonymous caller reaches the use case.",
-                    probe.File,
-                    probe.Line,
-                    probe.ScenarioId));
+                findings.Add(finding);
             }
         }
 
         return true;
     }
 
-    /// <summary>Replays one probe as a cast person who lacks its grant when it names a caller and expects success.</summary>
+    /// <summary>Replays one probe as every cast person who lacks its grant when it names a caller and expects success.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
     /// <param name="verifyValues">The fixed values a path or body names as {name}.</param>
@@ -924,7 +954,7 @@ internal static class AdversarialRunner
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
     /// <param name="findings">The findings of this probe so far.</param>
     /// <param name="probe">The probe to replay.</param>
-    /// <param name="wrongRolePeople">The grant each use case names and the cast people who lack it, in cast order, by use-case id.</param>
+    /// <param name="factsByUseCase">The facts each use case record states for the matrices: its grant, the people who lack it, the declared forbidden status, its required inputs and its stated replay, by use-case id.</param>
     /// <returns>False when the host could not be reached, so the caller skips the later matrices of this probe.</returns>
     private static bool RunWrongRole(
         ConsumerConfig config,
@@ -934,64 +964,58 @@ internal static class AdversarialRunner
         ConcurrentDictionary<string, string> failedPersons,
         List<Finding> findings,
         ProbeCase probe,
-        IReadOnlyDictionary<string, (string Permission, IReadOnlyList<string> People)> wrongRolePeople)
+        IReadOnlyDictionary<string, UseCaseFacts> factsByUseCase)
     {
         if (probe.As is not { Length: > 0 } person || probe.Status is < 200 or > 299)
         {
             return true;
         }
 
-        if (!wrongRolePeople.TryGetValue(probe.OwnerId, out var wrongRole))
+        if (!factsByUseCase.TryGetValue(probe.OwnerId, out var facts) || facts.Permission is null)
         {
             return true;
         }
 
-        var wrongRolePerson = wrongRole.People.FirstOrDefault(candidate => !string.Equals(candidate, person, StringComparison.Ordinal));
+        var request = ResolvedProbeRequest.From(probe, verifyValues, ShortNameOf(person));
 
-        if (wrongRolePerson is null)
+        foreach (var wrongRolePerson in facts.PeopleWithoutGrant)
         {
-            return true;
-        }
-
-        // A contender who cannot sign in proves nothing about access, so that failure stays out of the findings.
-        var signInFindings = new List<Finding>();
-
-        if (SessionFor(config, baseUrl, verifyValues, cache, failedPersons, signInFindings, probe, wrongRolePerson) is not { } session)
-        {
-            return true;
-        }
-
-        using (session)
-        {
-            var request = ResolvedProbeRequest.From(probe, verifyValues, ShortNameOf(person));
-
-            int status;
-
-            try
+            if (string.Equals(wrongRolePerson, person, StringComparison.Ordinal))
             {
-                (status, _) = session.Send(request);
-            }
-            catch (ProbeUnreachableException exception)
-            {
-                findings.Add(Unreachable(probe, exception));
-                return false;
+                continue;
             }
 
-            if (status is >= 200 and <= 299)
+            // A declared cast person who cannot sign in is a finding, never a silent skip.
+            if (SessionFor(config, baseUrl, verifyValues, cache, failedPersons, findings, probe, wrongRolePerson) is not { } session)
             {
-                findings.Add(new Finding(
-                    "access-limit-failed",
-                    $"Probe '{probe.ScenarioId}' expects {probe.Status} as {person} and answers {status} as {wrongRolePerson}; a caller without {wrongRole.Permission} reaches the use case.",
-                    probe.File,
-                    probe.Line,
-                    probe.ScenarioId));
+                continue;
+            }
+
+            using (session)
+            {
+                int status;
+
+                try
+                {
+                    (status, _) = session.Send(request);
+                }
+                catch (ProbeUnreachableException exception)
+                {
+                    findings.Add(Unreachable(probe, exception));
+                    return false;
+                }
+
+                if (WrongRoleFinding(probe, probe.Status, person, wrongRolePerson, facts, status) is { } finding)
+                {
+                    findings.Add(finding);
+                }
             }
         }
 
         return true;
     }
 
-    /// <summary>Sends one probe of a keyed or stateful command five times at once.</summary>
+    /// <summary>Sends one probe of a keyed or stateful command twice in sequence and five times at once.</summary>
     /// <param name="config">The consumer configuration holding the verify block.</param>
     /// <param name="baseUrl">The API host address.</param>
     /// <param name="verifyValues">The fixed values a path or body names as {name}.</param>
@@ -999,6 +1023,7 @@ internal static class AdversarialRunner
     /// <param name="findings">The findings of this probe so far.</param>
     /// <param name="probe">The probe to replay.</param>
     /// <param name="raceOwners">The use-case ids whose command carries key or state idempotency.</param>
+    /// <param name="factsByUseCase">The facts each use case record states for the matrices: its grant, the people who lack it, the declared forbidden status, its required inputs and its stated replay, by use-case id.</param>
     /// <returns>False when the host could not be reached, so the caller skips the input matrix of this probe.</returns>
     private static bool RunRace(
         ConsumerConfig config,
@@ -1007,7 +1032,8 @@ internal static class AdversarialRunner
         ConcurrentDictionary<string, string> failedPersons,
         List<Finding> findings,
         ProbeCase probe,
-        IReadOnlySet<string> raceOwners)
+        IReadOnlySet<string> raceOwners,
+        IReadOnlyDictionary<string, UseCaseFacts> factsByUseCase)
     {
         // Only a succeeding write can run twice for idempotency: a read probe on a command's scenario reads back what
         // the command left, and a refusal (4xx) probe does not test idempotent success replay.
@@ -1028,6 +1054,19 @@ internal static class AdversarialRunner
         using (session)
         {
             var request = ResolvedProbeRequest.From(probe, verifyValues, ShortNameOf(probe.As));
+            var replay = factsByUseCase.TryGetValue(probe.OwnerId, out var facts) ? facts.Replay : null;
+            var sequential = RunSequentialRepeat(session, request, replay, probe, findings);
+
+            if (sequential == RepeatOutcome.Unreachable)
+            {
+                return false;
+            }
+
+            if (sequential == RepeatOutcome.Settled)
+            {
+                return true;
+            }
+
             var outcomes = new (bool Reached, int Status, string Body)[RaceRepeatCount];
 
             Parallel.For(0, RaceRepeatCount, index =>
@@ -1073,7 +1112,7 @@ internal static class AdversarialRunner
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
 
-            if (bodies.Count > 1)
+            if (bodies.Count > 1 && replay != "acts-again")
             {
                 findings.Add(new Finding(
                     "idempotency-failed",
@@ -1095,6 +1134,7 @@ internal static class AdversarialRunner
     /// <param name="failedPersons">The cast person keys whose sign-in already failed, with the failure message.</param>
     /// <param name="findings">The findings of this probe so far.</param>
     /// <param name="probe">The probe to replay.</param>
+    /// <param name="factsByUseCase">The facts each use case record states for the matrices: its grant, the people who lack it, the declared forbidden status, its required inputs and its stated replay, by use-case id.</param>
     private static void RunInput(
         ConsumerConfig config,
         string baseUrl,
@@ -1102,7 +1142,8 @@ internal static class AdversarialRunner
         ProbeSignInCache cache,
         ConcurrentDictionary<string, string> failedPersons,
         List<Finding> findings,
-        ProbeCase probe)
+        ProbeCase probe,
+        IReadOnlyDictionary<string, UseCaseFacts> factsByUseCase)
     {
         if (probe.Body is null)
         {
@@ -1115,7 +1156,7 @@ internal static class AdversarialRunner
             return;
         }
 
-        var variants = AdversarialVariants.Build(body);
+        var variants = AdversarialVariants.Build(body, RequiredInputsOf(factsByUseCase, probe.OwnerId));
 
         if (variants.Count == 0)
         {
@@ -1181,7 +1222,7 @@ internal static class AdversarialRunner
                 {
                     local.Add(new Finding(
                         "input-validation-failed",
-                        $"Probe '{probe.ScenarioId}' variant '{label}' succeeds with the wrong type; the product must refuse it.",
+                        $"Probe '{probe.ScenarioId}' variant '{label}' succeeds; the product must refuse it.",
                         probe.File,
                         probe.Line,
                         probe.ScenarioId));
@@ -1195,10 +1236,10 @@ internal static class AdversarialRunner
         }
     }
 
-    /// <summary>The cast people who lack each use case grant, through person to actor to held roles to granted roles.</summary>
+    /// <summary>The facts the matrices read from each use case record, by use-case id: its grant, the cast people who lack it, the declared forbidden status, its required inputs and its stated replay.</summary>
     /// <param name="model">The built project model holding the cast, actors, permissions and use cases.</param>
-    /// <returns>The permission each use case grant names and the people who lack it, in cast order, by use-case id. A use case whose grant names no permission, or that every person holds, has no entry.</returns>
-    private static Dictionary<string, (string Permission, IReadOnlyList<string> People)> WrongRolePeopleByUseCase(ProjectModel model)
+    /// <returns>The facts of every use case, by use-case id. A use case whose grant names no permission carries no people without a grant.</returns>
+    private static Dictionary<string, UseCaseFacts> FactsByUseCase(ProjectModel model)
     {
         var rolesByActor = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
@@ -1242,30 +1283,106 @@ internal static class AdversarialRunner
             people.Add((record.Id, roles));
         }
 
-        var result = new Dictionary<string, (string Permission, IReadOnlyList<string> People)>(StringComparer.Ordinal);
+        var forbiddenStatus = ForbiddenStatusOf(model);
+        var result = new Dictionary<string, UseCaseFacts>(StringComparer.Ordinal);
 
         foreach (var record in model.Records)
         {
             if (record.Derived
-                || !string.Equals(record.Type, RecordTypes.UseCase, StringComparison.Ordinal)
-                || ModelBuilder.GrantedPermission(record) is not { } permission)
+                || !string.Equals(record.Type, RecordTypes.UseCase, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            var grantedRoles = rolesByPermission.TryGetValue(permission, out var roles) ? roles : new HashSet<string>(StringComparer.Ordinal);
-            var lacking = people
-                .Where(person => !person.Roles.Overlaps(grantedRoles))
-                .Select(person => person.PersonId)
-                .ToList();
+            var permission = ModelBuilder.GrantedPermission(record);
+            IReadOnlyList<string> lacking = [];
 
-            if (lacking.Count > 0)
+            if (permission is not null)
             {
-                result[record.Id] = (permission, lacking);
+                var grantedRoles = rolesByPermission.TryGetValue(permission, out var roles) ? roles : new HashSet<string>(StringComparer.Ordinal);
+                lacking = people
+                    .Where(person => !person.Roles.Overlaps(grantedRoles))
+                    .Select(person => person.PersonId)
+                    .ToList();
             }
+
+            result[record.Id] = new UseCaseFacts(
+                permission,
+                lacking,
+                forbiddenStatus,
+                RequiredInputsOf(record),
+                ReplayOf(record));
         }
 
         return result;
+    }
+
+    /// <summary>The HTTP status a forbidden answer carries in this project: the status the project declares for its forbidden refusal, else 403.</summary>
+    /// <param name="model">The built project model holding the configuration and the refusal sets.</param>
+    /// <returns>The declared forbidden status, or 403 when the project declares none.</returns>
+    private static int ForbiddenStatusOf(ProjectModel model)
+    {
+        if (model.Config.RefusalStatuses.TryGetValue(model.Config.ForbiddenCode, out var declared))
+        {
+            return declared;
+        }
+
+        foreach (var entry in model.RefusalSets)
+        {
+            if (string.Equals(entry.Code, model.Config.ForbiddenCode, StringComparison.Ordinal) && entry.Status is { } status)
+            {
+                return status;
+            }
+        }
+
+        return 403;
+    }
+
+    /// <summary>The names of the required inputs a use case declares, in declaration order and without repeats.</summary>
+    /// <param name="record">The use case record whose inputs are read.</param>
+    /// <returns>The required input names; empty when the use case declares none.</returns>
+    private static List<string> RequiredInputsOf(Record record)
+    {
+        var names = new List<string>();
+
+        foreach (var input in record.Objects(RecordFields.Inputs))
+        {
+            if (input.TryGetProperty(RecordFields.Required, out var required)
+                && required.ValueKind == JsonValueKind.True
+                && input.TryGetProperty(RecordFields.Name, out var name)
+                && name.ValueKind == JsonValueKind.String
+                && name.GetString() is { Length: > 0 } text
+                && !names.Contains(text, StringComparer.Ordinal))
+            {
+                names.Add(text);
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary>The required input names the facts of one use case carry, or none when the model holds no facts for it.</summary>
+    /// <param name="factsByUseCase">The facts each use case record states, by use-case id.</param>
+    /// <param name="ownerId">The use-case id whose required inputs are read.</param>
+    /// <returns>The required input names, or an empty list.</returns>
+    private static IReadOnlyList<string> RequiredInputsOf(IReadOnlyDictionary<string, UseCaseFacts> factsByUseCase, string ownerId) =>
+        factsByUseCase.TryGetValue(ownerId, out var facts) ? facts.RequiredInputs : [];
+
+    /// <summary>The replay a use case states for a repeat of its command, or null when it states none.</summary>
+    /// <param name="record">The use case record whose idempotency is read.</param>
+    /// <returns>The stated replay answer, or null when the idempotency states none.</returns>
+    private static string? ReplayOf(Record record)
+    {
+        if (record.Raw.ValueKind != JsonValueKind.Object
+            || !record.Raw.TryGetProperty(RecordFields.Idempotency, out var idempotency)
+            || idempotency.ValueKind != JsonValueKind.Object
+            || !idempotency.TryGetProperty(RecordFields.Replay, out var replay)
+            || replay.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        return replay.GetString() is { Length: > 0 } text ? text : null;
     }
 
     /// <summary>Gets a fresh session seeded from the cached sign-in snapshot of one cast person.</summary>
@@ -1344,6 +1461,161 @@ internal static class AdversarialRunner
             findings.Add(SignInFinding(probe, person, exception.Message));
             return null;
         }
+    }
+
+    /// <summary>The idempotency-failed finding one repeat carries.</summary>
+    /// <param name="probe">The probe whose repeat ran.</param>
+    /// <param name="message">The finding message.</param>
+    /// <returns>The finding.</returns>
+    private static Finding IdempotencyFinding(ProbeCase probe, string message) => new(
+        "idempotency-failed",
+        message,
+        probe.File,
+        probe.Line,
+        probe.ScenarioId);
+
+    /// <summary>Sends one request twice in sequence and judges the repeat by the replay the command states.</summary>
+    /// <param name="session">The session the two requests share.</param>
+    /// <param name="request">The resolved probe request to send twice.</param>
+    /// <param name="replay">The replay the idempotency states for a repeat, or null when it states none.</param>
+    /// <param name="probe">The probe whose request repeats.</param>
+    /// <param name="findings">The findings of this probe so far.</param>
+    /// <returns>Whether the parallel repeat still runs, the matrix settled, or the host was unreachable.</returns>
+    private static RepeatOutcome RunSequentialRepeat(
+        ProbeSession session,
+        ResolvedProbeRequest request,
+        string? replay,
+        ProbeCase probe,
+        List<Finding> findings)
+    {
+        int firstStatus;
+        string firstBody;
+
+        try
+        {
+            (firstStatus, firstBody) = session.Send(request);
+        }
+        catch (ProbeUnreachableException)
+        {
+            findings.Add(new Finding(
+                "probe-unreachable",
+                $"Probe '{probe.ScenarioId}' could not reach the host for the sequential repeat.",
+                probe.File,
+                probe.Line,
+                probe.ScenarioId));
+            return RepeatOutcome.Unreachable;
+        }
+
+        if (firstStatus is >= 500 and <= 599)
+        {
+            findings.Add(IdempotencyFinding(probe, $"Probe '{probe.ScenarioId}' answered {firstStatus} to the first request; a repeatable command must not fail with a server error."));
+            return RepeatOutcome.Settled;
+        }
+
+        if (firstStatus is < 200 or > 299)
+        {
+            // The first request refused, so no success exists to repeat and idempotency has nothing to prove here.
+            return RepeatOutcome.Settled;
+        }
+
+        if (replay is not ("returns-first-result" or "refuses" or "acts-again"))
+        {
+            return RepeatOutcome.Continue;
+        }
+
+        int secondStatus;
+        string secondBody;
+
+        try
+        {
+            (secondStatus, secondBody) = session.Send(request);
+        }
+        catch (ProbeUnreachableException)
+        {
+            findings.Add(new Finding(
+                "probe-unreachable",
+                $"Probe '{probe.ScenarioId}' could not reach the host for the sequential repeat.",
+                probe.File,
+                probe.Line,
+                probe.ScenarioId));
+            return RepeatOutcome.Unreachable;
+        }
+
+        if (secondStatus is >= 500 and <= 599)
+        {
+            findings.Add(IdempotencyFinding(probe, $"Probe '{probe.ScenarioId}' answered {secondStatus} to the sequential repeat; an idempotent command must not fail a repeat with a server error."));
+            return RepeatOutcome.Settled;
+        }
+
+        var secondSucceeded = secondStatus is >= 200 and <= 299;
+        string? failure = null;
+
+        if (replay == "returns-first-result" && secondSucceeded && !string.Equals(secondBody, firstBody, StringComparison.Ordinal))
+        {
+            failure = $"Probe '{probe.ScenarioId}' states replay 'returns-first-result' but the sequential repeat answered a different success body; a repeat must return the first result.";
+        }
+        else if (replay == "returns-first-result" && !secondSucceeded)
+        {
+            failure = $"Probe '{probe.ScenarioId}' states replay 'returns-first-result' but the sequential repeat answered {secondStatus}; a repeat must return the first result.";
+        }
+        else if (replay == "refuses" && secondSucceeded)
+        {
+            failure = $"Probe '{probe.ScenarioId}' states replay 'refuses' but the sequential repeat succeeded with {secondStatus}; a repeat must refuse.";
+        }
+        else if (replay == "acts-again" && !secondSucceeded)
+        {
+            failure = $"Probe '{probe.ScenarioId}' states replay 'acts-again' but the sequential repeat refused with {secondStatus}; a repeat must act again.";
+        }
+
+        if (failure is not null)
+        {
+            findings.Add(IdempotencyFinding(probe, failure));
+            return RepeatOutcome.Settled;
+        }
+
+        return RepeatOutcome.Continue;
+    }
+
+    /// <summary>The access-limit-failed finding one anonymous replay carries, or null when it answered 401.</summary>
+    /// <param name="probe">The probe whose replay ran.</param>
+    /// <param name="expectedStatus">The status the probe expects as its signed-in caller.</param>
+    /// <param name="person">The cast person id the probe names.</param>
+    /// <param name="status">The status the anonymous replay answered.</param>
+    /// <returns>The finding, or null when the replay answered 401.</returns>
+    private static Finding? AnonymousAccessFinding(ProbeCase probe, int expectedStatus, string person, int status)
+    {
+        if (status == 401)
+        {
+            return null;
+        }
+
+        var message = status is >= 200 and <= 299
+            ? $"Probe '{probe.ScenarioId}' expects {expectedStatus} as {person} and answers {status} with no session; an anonymous caller reaches the use case."
+            : $"Probe '{probe.ScenarioId}' expects {expectedStatus} as {person} and answers {status} with no session; an anonymous caller must answer 401.";
+
+        return new Finding("access-limit-failed", message, probe.File, probe.Line, probe.ScenarioId);
+    }
+
+    /// <summary>The access-limit-failed finding one wrong-role replay carries, or null when it answered the declared forbidden status.</summary>
+    /// <param name="probe">The probe whose replay ran.</param>
+    /// <param name="expectedStatus">The status the probe expects as its caller.</param>
+    /// <param name="person">The cast person id the probe names.</param>
+    /// <param name="wrongRolePerson">The cast person id that lacks the grant and replayed.</param>
+    /// <param name="facts">The facts of the carrying use case, holding the grant and the declared forbidden status.</param>
+    /// <param name="status">The status the wrong-role replay answered.</param>
+    /// <returns>The finding, or null when the replay answered the declared forbidden status.</returns>
+    private static Finding? WrongRoleFinding(ProbeCase probe, int expectedStatus, string person, string wrongRolePerson, UseCaseFacts facts, int status)
+    {
+        if (status == facts.ForbiddenStatus)
+        {
+            return null;
+        }
+
+        var message = status is >= 200 and <= 299
+            ? $"Probe '{probe.ScenarioId}' expects {expectedStatus} as {person} and answers {status} as {wrongRolePerson}; a caller without {facts.Permission} reaches the use case."
+            : $"Probe '{probe.ScenarioId}' expects {expectedStatus} as {person} and answers {status} as {wrongRolePerson}; a caller without {facts.Permission} must answer {facts.ForbiddenStatus}.";
+
+        return new Finding("access-limit-failed", message, probe.File, probe.Line, probe.ScenarioId);
     }
 
     /// <summary>The finding one probe carries when its cast person could not sign in.</summary>

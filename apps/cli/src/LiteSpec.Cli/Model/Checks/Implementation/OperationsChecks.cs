@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Readers.Operations;
+using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 
@@ -15,9 +16,10 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 /// <follows>litespec/ext/delivery#tie-alert-thresholds-to-requirement-measures</follows>
 /// <follows>litespec/ext/delivery#cover-every-quality-requirement-with-an-alert-or-a-check</follows>
 /// <follows>litespec/ext/delivery#link-each-operations-file-to-its-decision</follows>
+/// <follows>litespec/core/automation#write-every-runbook-to-run-or-recover</follows>
 internal static class OperationsChecks
 {
-    /// <summary>Runs alert-link-missing, alert-threshold-drift, quality-alert-missing and the operations-file marks.</summary>
+    /// <summary>Runs alert-link-missing, alert-threshold-drift, quality-alert-missing, runbook-section-missing and the operations-file marks.</summary>
     /// <param name="model">The loaded project model that holds every record, each measure run and the project configuration.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     public static void Run(ProjectModel model, List<Finding> findings)
@@ -27,6 +29,7 @@ internal static class OperationsChecks
         CheckAlertLinked(model, alerts, findings);
         CheckAlertThreshold(model, alerts, findings);
         CheckQualityAlerted(model, alerts, findings);
+        CheckRunbookSections(model, findings);
         CheckOperationsMarks(model, findings);
     }
 
@@ -260,6 +263,110 @@ internal static class OperationsChecks
             findings.Add(new Finding("mark-unknown", $"{name} follows '{id}', which is a {other.Type} record, not a provision, decision, waiver, or convention.", mark.File, mark.Line, id));
         }
     }
+
+    /// <summary>Reports each runbook that omits a required Trigger, Procedure, Verification or Recovery section in its Markdown or its fields.</summary>
+    /// <param name="model">The loaded project model that holds every runbook record.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckRunbookSections(ProjectModel model, List<Finding> findings)
+    {
+        foreach (var runbook in model.RecordsOfType(RecordTypes.Runbook).Where(record => !record.Derived))
+        {
+            var (text, markdownFile) = RunbookMarkdown(runbook);
+            var headings = HeadingsOf(text);
+            var missing = new List<string>();
+
+            foreach (var (section, field, aliases) in RequiredSections)
+            {
+                var stated = runbook.Field(field) is { Length: > 0 };
+                var headed = aliases.Any(alias => headings.Contains(alias));
+
+                if (!stated && !headed)
+                {
+                    missing.Add(section);
+                }
+            }
+
+            var anyPresent = missing.Count < RequiredSections.Length;
+
+            if (missing.Count == 0 || (text is null && !anyPresent))
+            {
+                continue;
+            }
+
+            var subject = runbook.Id.Length > 0 ? runbook.Id : null;
+            var list = string.Join(", ", missing.Select(section => $"'{section}'"));
+            var plural = missing.Count == 1 ? "section" : "sections";
+
+            findings.Add(new Finding(
+                "runbook-section-missing",
+                $"Runbook '{runbook.Id}' omits required {plural} {list}.",
+                markdownFile ?? runbook.File,
+                markdownFile is null ? runbook.Line : 1,
+                subject));
+        }
+    }
+
+    /// <summary>The Markdown text and file of one runbook: its loaded explanation, its explanation file, or the Markdown beside its record file.</summary>
+    /// <param name="runbook">The runbook record whose Markdown is read.</param>
+    /// <returns>The Markdown text and its file, or nulls when no Markdown source exists.</returns>
+    private static (string? Text, string? File) RunbookMarkdown(Record runbook)
+    {
+        if (runbook.Explanation is { } loaded)
+        {
+            return (loaded, runbook.ExplanationFile);
+        }
+
+        foreach (var candidate in new[] { runbook.ExplanationFile, Path.ChangeExtension(runbook.File, ".md") })
+        {
+            if (candidate is { Length: > 0 } file && File.Exists(file))
+            {
+                try
+                {
+                    return (File.ReadAllText(file), file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    return (null, null);
+                }
+            }
+        }
+
+        return (null, null);
+    }
+
+    /// <summary>The level-two heading texts of one Markdown text, lower-case.</summary>
+    /// <param name="text">The Markdown text to read, or null for none.</param>
+    /// <returns>The heading texts, or an empty set for no text.</returns>
+    private static HashSet<string> HeadingsOf(string? text)
+    {
+        var headings = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (text is null)
+        {
+            return headings;
+        }
+
+        foreach (var line in text.Split('\n'))
+        {
+            var trimmed = line.Trim();
+
+            if (trimmed.StartsWith("## ", StringComparison.Ordinal))
+            {
+                headings.Add(trimmed[3..].Trim().TrimEnd('#').Trim());
+            }
+        }
+
+        return headings;
+    }
+
+    /// <summary>Every required runbook section: its canonical name, its record field, and the heading texts that state it.</summary>
+    private static readonly (string Section, string Field, string[] Aliases)[] RequiredSections =
+    [
+        ("Trigger", RecordFields.Trigger, ["Trigger"]),
+        ("Procedure", RecordFields.Procedure, ["Procedure", "Steps"]),
+        ("Verification", RecordFields.Verification, ["Verification"]),
+        ("Recovery", RecordFields.Recovery, ["Recovery"]),
+    ];
 
     /// <summary>One rule label, or null when the rule carries no value for the key.</summary>
     /// <param name="rule">The alert rule whose labels are read.</param>

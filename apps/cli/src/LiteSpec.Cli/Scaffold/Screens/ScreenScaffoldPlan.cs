@@ -99,10 +99,37 @@ static class ScreenScaffoldPlan
 
             try
             {
-                var rendered = ScreenScaffoldRender.Render(new RouteContext(model, record, contract, template.Component));
+                var hooksModule = HooksModuleOf(model, frontend);
+                var context = new RouteContext(model, record, contract, template.Component, hooksModule);
+                var folder = ScreenScaffoldRender.FolderOf(id);
+                var sliceDir = $"src/lib/screens/{folder}";
                 files.Add(new ScaffoldPlan.ScaffoldFile(
                     ConsumerRelative(model.Config.Root, frontend.Path, RouteFile(route, "+page.svelte")),
-                    rendered));
+                    ScreenScaffoldRender.Render(context)));
+                files.Add(new ScaffoldPlan.ScaffoldFile(
+                    ConsumerRelative(model.Config.Root, frontend.Path, RouteFile(route, "+page.ts")),
+                    ScreenScaffoldRender.RenderPageLoad(context)));
+                files.Add(new ScaffoldPlan.ScaffoldFile(
+                    ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/commands.ts"),
+                    ScreenScaffoldRender.RenderCommands(context)));
+                files.Add(new ScaffoldPlan.ScaffoldFile(
+                    ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/queries.ts"),
+                    ScreenScaffoldRender.RenderQueries(context)));
+                files.Add(new ScaffoldPlan.ScaffoldFile(
+                    ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/view.ts"),
+                    ScreenScaffoldRender.RenderView(context)));
+                files.Add(new ScaffoldPlan.ScaffoldFile(
+                    ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/state.svelte.ts"),
+                    ScreenScaffoldRender.RenderState(context)));
+                files.Add(new ScaffoldPlan.ScaffoldFile(
+                    ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/prefetch.ts"),
+                    ScreenScaffoldRender.RenderPrefetch(context)));
+                files.Add(new ScaffoldPlan.ScaffoldFile(
+                    ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/view.test.ts"),
+                    ScreenScaffoldRender.RenderViewTest(context)));
+                files.Add(new ScaffoldPlan.ScaffoldFile(
+                    ConsumerRelative(model.Config.Root, frontend.Path, $"tests/routes/{folder}.spec.ts"),
+                    ScreenScaffoldRender.RenderRouteTest(context)));
             }
             catch (ScreenRouteException exception)
             {
@@ -158,6 +185,30 @@ static class ScreenScaffoldPlan
         }
 
         return frontends;
+    }
+
+    /// <summary>The import specifier of the generated use-case hooks file of one frontend.</summary>
+    /// <param name="model">The built project model holding the sync targets.</param>
+    /// <param name="frontend">The frontend whose hooks file the slice imports.</param>
+    /// <returns>The <c>#lib/</c> import specifier of <c>use-case-hooks.generated.ts</c>.</returns>
+    private static string HooksModuleOf(ProjectModel model, FrontendConfig frontend)
+    {
+        var target = model.Config.Sync.FirstOrDefault(candidate => candidate.Kind == "svelte-use-case-hooks");
+
+        if (target is null)
+        {
+            return "#lib/litespec/use-case-hooks.generated.ts";
+        }
+
+        var folder = Path.GetFullPath(Path.Combine(model.Config.Root, target.Path.Replace('/', Path.DirectorySeparatorChar)));
+        var relative = Path.GetRelativePath(frontend.Path, folder).Replace(Path.DirectorySeparatorChar, '/');
+
+        if (relative.StartsWith("src/lib/", StringComparison.Ordinal))
+        {
+            relative = relative["src/lib/".Length..];
+        }
+
+        return $"#lib/{relative}/use-case-hooks.generated.ts";
     }
 
     /// <summary>The consumer-relative path of a frontend-relative route file.</summary>

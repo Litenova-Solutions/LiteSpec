@@ -113,7 +113,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Example:** The Claimwick expense form builds on the shared Zod-backed form creator, with no form library of its own. Its fields validate against the generated schema extended with app rules.
 
-**Reviewed for:** Does every web form build on the stated form entry point? Check the form files under `src`.
+**Checked by:** `pnpm eslint` reports `@litespec/use-shared-form-creator` for a form element in a route, screen, or module component whose file imports no shared form creator.
 
 ### Expose Generated Schemas and Query Options from the Product Package
 
@@ -145,7 +145,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Example:** The Claimwick expense list validates its filter form against the generated schema and reads back the generated list key, with no copied request type or hand-written key.
 
-**Reviewed for:** Does any route or module copy contract types, keys, or schemas by hand or cast payloads with an unchecked wrapper? Check the route and module sources.
+**Checked by:** `pnpm eslint` reports `@litespec/no-manual-query-keys` for a hand-written query key array in a route, screen, or module file, and `litespec model check` reports `cache-invalidation-missing` (level S) for a frontend command slice that omits invalidation for a query its generated `invalidates` list names.
 
 ### Keep Dictionaries in One Folder per Locale
 
@@ -155,13 +155,13 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Applies to:** artifact: any
 
-**Statement:** A frontend MUST hold every locale dictionary in `src/lib/app/i18n/`, in one folder per locale (`src/lib/app/i18n/<locale>/`) holding one file per module or frame area and, when the frontend keeps screen words apart, one `screens/` folder with one file per screen record, with no other dictionary home and no dictionary file over about 250 lines.
+**Statement:** A frontend MUST hold every locale dictionary in `src/lib/app/i18n/` as one flat file per locale (`src/lib/app/i18n/<locale>.ts`) beside `reader-words.svelte.ts`, with no other dictionary home; a locale may split into `src/lib/app/i18n/<locale>/<area>.ts` files only when that locale exceeds 200 keys.
 
-**Rationale:** Scattered dictionaries force each author to guess which home holds a sentence, and each extra home holds another copy of the same fill and fallback rules. One folder per locale gives each sentence one home, and one file per module keeps every file short enough to review and lets the key check compare the same file across locales.
+**Rationale:** Scattered dictionaries force each author to guess which home holds a sentence, and each extra home holds another copy of the same fill and fallback rules. One flat file per locale gives each sentence one home, keeps every file short enough to review, and lets the key check compare the same file across locales. The split stays available for a locale past 200 keys, where one file stops staying reviewable.
 
-**Example:** The Claimwick web frontend holds `src/lib/app/i18n/en/spending.ts` and `src/lib/app/i18n/nl/spending.ts`, and the expense form reads its required-field sentence from the spending file of the reader's locale.
+**Example:** The Claimwick web frontend holds `src/lib/app/i18n/en.ts` and `src/lib/app/i18n/nl.ts` beside `reader-words.svelte.ts`, and the expense form reads its required-field sentence from the reader's locale file.
 
-**Reviewed for:** Does every dictionary live in a locale folder under `src/lib/app/i18n/`, split by module or frame area, with no file over about 250 lines? Check the frame tree and the copy call sites.
+**Reviewed for:** Does every dictionary live as a flat `<locale>.ts` file under `src/lib/app/i18n/` beside `reader-words.svelte.ts`, with a `<locale>/<area>.ts` split only past 200 keys? Check the frame tree and the copy call sites.
 
 ### Keep Request State in Svelte Context
 
@@ -193,7 +193,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Example:** The Claimwick expense console reads the current address through `$app/state` with a runes getter, with no store subscription in the component.
 
-**Reviewed for:** Does any component read `$app/stores` or `toStore`? Check the component sources.
+**Checked by:** `pnpm eslint` reports `@litespec/no-legacy-svelte-stores` for an import from `svelte/store` or `$app/stores`.
 
 ### Derive Synced Values from Source State
 
@@ -209,7 +209,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Example:** The Claimwick expense list derives its filtered rows with `$derived` from the cached entries and the filter value, with no syncing block between them.
 
-**Reviewed for:** Does any state-syncing `$effect` block duplicate what `$derived` states? Check the component sources.
+**Checked by:** `pnpm eslint` reports `@litespec/no-state-sync-effect` for an `$effect` whose whole body assigns one value into a `$state` variable instead of deriving it.
 
 ### Name Every Filter Axis in Query Keys
 
@@ -257,7 +257,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Example:** The Claimwick expense list load calls `queryClient.query({ queryKey: options.queryKey, queryFn: options.queryFn }).catch(noop)` and returns `{}`, so a failed list read draws the list's error state with its retry command.
 
-**Reviewed for:** Does any route load await a query read without catching its rejection, or call `ensureQueryData` for a read the page can draw an error state for? Check each `+page.ts` beside a route.
+**Checked by:** `litespec model check` reports `prefetch-uncaught` (level S) for a frontend `+page.ts` prefetch call that omits rejection handling.
 
 ## Conventions
 

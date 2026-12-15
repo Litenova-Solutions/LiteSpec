@@ -27,6 +27,46 @@ static class SyncNaming
     /// <returns>The key in PascalCase.</returns>
     public static string ConstName(string key) => Naming.Pascal(key);
 
+    /// <summary>The PascalCase form of a kebab-case or snake_case name, delegated to the shared naming rules.</summary>
+    /// <param name="name">The name to convert.</param>
+    /// <returns>The name in PascalCase.</returns>
+    public static string Pascal(string name) => Naming.Pascal(name);
+
+    /// <summary>The camelCase form of a name, delegated to the shared naming rules.</summary>
+    /// <param name="name">The name to convert.</param>
+    /// <returns>The name in camelCase.</returns>
+    public static string Camel(string name) => Naming.Camel(name);
+
+    /// <summary>The kebab-case form of a name, delegated to the shared naming rules.</summary>
+    /// <param name="name">The name to convert.</param>
+    /// <returns>The name in kebab-case.</returns>
+    public static string Kebab(string name) => Naming.Kebab(name);
+
+    /// <summary>The snake_case form of a name, delegated to the shared naming rules.</summary>
+    /// <param name="name">The name to convert.</param>
+    /// <returns>The name in snake_case.</returns>
+    public static string Snake(string name) => Naming.Snake(name);
+
+    /// <summary>The singular kebab-case form of a plural name, delegated to the shared naming rules.</summary>
+    /// <param name="name">The plural name to convert.</param>
+    /// <returns>The name in singular kebab-case.</returns>
+    public static string Singular(string name) => Naming.Singular(name);
+
+    /// <summary>The plural kebab-case form of a name, delegated to the shared naming rules.</summary>
+    /// <param name="name">The singular name to convert.</param>
+    /// <returns>The name in plural kebab-case.</returns>
+    public static string Plural(string name) => Naming.Plural(name);
+
+    /// <summary>The name with any trailing fragment suffix removed, delegated to the shared naming rules.</summary>
+    /// <param name="value">The identifier or reference string.</param>
+    /// <returns>The portion before any fragment suffix.</returns>
+    public static string StripFragment(string value) => Naming.StripFragment(value);
+
+    /// <summary>The full kebab-case stem of a record identifier, delegated to the shared naming rules.</summary>
+    /// <param name="recordId">The record identifier, such as use-case/health.record-check-in.</param>
+    /// <returns>The kebab-case stem, such as record-check-in.</returns>
+    public static string UseCaseStem(string recordId) => Naming.UseCaseStem(recordId);
+
     /// <summary>
     ///     Resolves the module placeholders of a target pattern: {Module} reads the
     ///     PascalCase module name and {module} the record module name.
@@ -54,28 +94,21 @@ static class SyncNaming
     /// <returns>The sanitized constant name.</returns>
     public static string SanitizeConstName(string text)
     {
-        var built = new StringBuilder(text.Length);
+        var cleaned = new StringBuilder(text.Length);
 
-        foreach (var part in text.Split(WordSeparators, StringSplitOptions.RemoveEmptyEntries))
+        foreach (var character in text)
         {
-            var word = new StringBuilder(part.Length);
-
-            foreach (var character in part)
+            if (char.IsLetterOrDigit(character) || character is '-' or '_')
             {
-                if (char.IsLetterOrDigit(character))
-                {
-                    word.Append(character);
-                }
+                cleaned.Append(character);
             }
-
-            if (word.Length > 0)
+            else if (character is ' ' or '.' or '/' or ':')
             {
-                built.Append(char.ToUpperInvariant(word[0]));
-                built.Append(word.ToString(1, word.Length - 1));
+                cleaned.Append('-');
             }
         }
 
-        var name = built.ToString();
+        var name = Naming.Pascal(cleaned.ToString());
 
         if (name.Length == 0)
         {
@@ -84,9 +117,6 @@ static class SyncNaming
 
         return char.IsDigit(name[0]) ? "_" + name : name;
     }
-
-    /// <summary>The word separators a closed-set value splits on before its words join in PascalCase.</summary>
-    private static readonly char[] WordSeparators = ['-', '_', ' ', '.', '/', ':'];
 
     /// <summary>
     ///     A constant name unused in the set: the candidate, or the candidate with a

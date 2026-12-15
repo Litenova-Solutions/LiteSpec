@@ -14,7 +14,7 @@ namespace LiteSpec.Cli.Model.Checks.Proof;
 /// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 internal static class ProbeContractChecks
 {
-    /// <summary>Reports probe-verb-drift and probe-path-unknown for every scenario probe of a use case declaring an HTTP method or route.</summary>
+    /// <summary>Reports probe-verb-drift, probe-path-unknown, and probe-assertion-vague for every scenario probe of a use case declaring an HTTP method or route.</summary>
     /// <param name="model">The loaded project model that holds every record, each scanned endpoint, and the scenario probes.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
@@ -38,6 +38,7 @@ internal static class ProbeContractChecks
 
             CheckVerb(probe, useCase, declaredMethod, findings);
             CheckPath(probe, useCase, declaredRoutes, findings);
+            CheckVagueAssertion(model, probe, useCase, findings);
         }
     }
 
@@ -119,6 +120,82 @@ internal static class ProbeContractChecks
                 probe.Line,
                 probe.ScenarioId));
         }
+    }
+
+    /// <summary>
+    ///     Reports a success probe that asserts only its HTTP status: the expected status is a
+    ///     success status, no step carries a fields check, and the use case's success result
+    ///     declares output fields a fields check could assert.
+    /// </summary>
+    /// <param name="model">The loaded project model that holds every record.</param>
+    /// <param name="probe">The scenario probe under inspection.</param>
+    /// <param name="useCase">The use case the probe scenario sits under.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckVagueAssertion(ProjectModel model, ProbeCase probe, Record useCase, List<Finding> findings)
+    {
+        if (probe.Status is < 200 or >= 300)
+        {
+            return;
+        }
+
+        if (probe.Fields.Count > 0 || probe.Steps.Any(step => step.Fields.Count > 0))
+        {
+            return;
+        }
+
+        if (!SuccessResultDeclaresFields(model, useCase))
+        {
+            return;
+        }
+
+        findings.Add(new Finding(
+            "probe-assertion-vague",
+            $"Probe '{probe.ScenarioId}' asserts only HTTP status {probe.Status} while use case '{useCase.Id}' declares output fields; assert response fields in the probe's expect.fields.",
+            probe.File,
+            probe.Line,
+            probe.ScenarioId));
+    }
+
+    /// <summary>Whether a use case's success result declares output fields, on the result record or on the use case outputs.</summary>
+    /// <param name="model">The loaded project model that holds every record.</param>
+    /// <param name="useCase">The use case record under inspection.</param>
+    /// <returns>True when a success result or the use case outputs declare a non-empty fields list; otherwise false.</returns>
+    private static bool SuccessResultDeclaresFields(ProjectModel model, Record useCase)
+    {
+        if (useCase.Raw.ValueKind == JsonValueKind.Object
+            && useCase.Raw.TryGetProperty(RecordFields.Outputs, out var outputs)
+            && DeclaresFields(outputs))
+        {
+            return true;
+        }
+
+        return Identifiers.TrySplit(useCase.Id, out _, out _, out var name)
+            && name is not null
+            && model.RecordsByHome[name].Any(record =>
+                record.Type == RecordTypes.Result
+                && record.Field(RecordFields.Outcome) == "success"
+                && DeclaresFields(record.Raw));
+    }
+
+    /// <summary>Whether a JSON value declares a non-empty fields list anywhere inside it.</summary>
+    /// <param name="value">The JSON value to search.</param>
+    /// <returns>True when a non-empty fields array appears inside the value.</returns>
+    private static bool DeclaresFields(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Object)
+        {
+            if (value.TryGetProperty(RecordFields.Fields, out var fields)
+                && fields.ValueKind == JsonValueKind.Array
+                && fields.GetArrayLength() > 0)
+            {
+                return true;
+            }
+
+            return value.EnumerateObject().Any(property => DeclaresFields(property.Value));
+        }
+
+        return value.ValueKind == JsonValueKind.Array
+            && value.EnumerateArray().Any(DeclaresFields);
     }
 
     /// <summary>The use case a scenario probe sits under, from its carrying page or from its scenario home.</summary>

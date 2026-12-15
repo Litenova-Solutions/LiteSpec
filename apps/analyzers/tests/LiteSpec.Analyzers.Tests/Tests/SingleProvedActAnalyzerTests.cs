@@ -530,4 +530,144 @@ public sealed class SingleProvedActAnalyzerTests
                 }
             }
             """, assemblyName: "Shop.Orders.Tests");
+
+    /// <summary>LS4003 reports a When phase whose helper method sends two commands.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4003 reports a When phase whose helper method sends two commands")]
+    public Task ReportsAWhenPhaseWhoseHelperMethodSendsTwoCommands() =>
+        Verify.AnalyzerAsync<SingleProvedActAnalyzer>("""
+            using System;
+            using System.Threading.Tasks;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed record PlaceOrderCommand(string OrderId);
+
+            public sealed class Sender
+            {
+                public Task SendAsync(object command) => Task.CompletedTask;
+            }
+
+            public sealed class ScenarioContext
+            {
+                public Task When(Func<Task> act) => act();
+            }
+
+            public sealed class PlaceOrderScenarios
+            {
+                private readonly Sender _sender = new();
+
+                [Fact]
+                public async Task Placing_a_draft_order_succeeds()
+                {
+                    var context = new ScenarioContext();
+                    await context.{|LS4003:When|}(async () =>
+                    {
+                        await PlaceBothOrdersAsync();
+                    });
+                }
+
+                private async Task PlaceBothOrdersAsync()
+                {
+                    await _sender.SendAsync(new PlaceOrderCommand("order-1"));
+                    await _sender.SendAsync(new PlaceOrderCommand("order-2"));
+                }
+            }
+            """, assemblyName: "Shop.Orders.Tests");
+
+    /// <summary>LS4003 reports a When phase that calls a one-send helper twice.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4003 reports a When phase that calls a one-send helper twice")]
+    public Task ReportsAWhenPhaseThatCallsAOneSendHelperTwice() =>
+        Verify.AnalyzerAsync<SingleProvedActAnalyzer>("""
+            using System;
+            using System.Threading.Tasks;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed record PlaceOrderCommand(string OrderId);
+
+            public sealed class Sender
+            {
+                public Task SendAsync(object command) => Task.CompletedTask;
+            }
+
+            public sealed class ScenarioContext
+            {
+                public Task When(Func<Task> act) => act();
+            }
+
+            public sealed class PlaceOrderScenarios
+            {
+                private readonly Sender _sender = new();
+
+                [Fact]
+                public async Task Placing_a_draft_order_succeeds()
+                {
+                    var context = new ScenarioContext();
+                    await context.{|LS4003:When|}(async () =>
+                    {
+                        await PlaceOneOrderAsync("order-1");
+                        await PlaceOneOrderAsync("order-2");
+                    });
+                }
+
+                private async Task PlaceOneOrderAsync(string orderId)
+                {
+                    await _sender.SendAsync(new PlaceOrderCommand(orderId));
+                }
+            }
+            """, assemblyName: "Shop.Orders.Tests");
+
+    /// <summary>LS4003 accepts a When phase whose helper method sends one command.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4003 accepts a When phase whose helper method sends one command")]
+    public Task AcceptsAWhenPhaseWhoseHelperMethodSendsOneCommand() =>
+        Verify.AnalyzerAsync<SingleProvedActAnalyzer>("""
+            using System;
+            using System.Threading.Tasks;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed record PlaceOrderCommand(string OrderId);
+
+            public sealed class Sender
+            {
+                public Task SendAsync(object command) => Task.CompletedTask;
+            }
+
+            public sealed class ScenarioContext
+            {
+                public Task When(Func<Task> act) => act();
+            }
+
+            public sealed class PlaceOrderScenarios
+            {
+                private readonly Sender _sender = new();
+
+                [Fact]
+                public async Task Placing_a_draft_order_succeeds()
+                {
+                    var context = new ScenarioContext();
+                    await context.When(async () =>
+                    {
+                        await PlaceOneOrderAsync("order-1");
+                    });
+                }
+
+                private async Task PlaceOneOrderAsync(string orderId)
+                {
+                    await _sender.SendAsync(new PlaceOrderCommand(orderId));
+                }
+            }
+            """, assemblyName: "Shop.Orders.Tests");
 }

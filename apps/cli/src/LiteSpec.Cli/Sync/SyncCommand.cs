@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json.Nodes;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.CommandLine;
@@ -16,19 +17,23 @@ static class SyncCommand
 {
     /// <summary>The usage text for the sync command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec sync [--root <consumer>] [--check] [--help]
+        Usage: litespec sync [--root <consumer>] [--check] [--clients] [--help]
 
         Writes the pure data the records determine: the refusal codes, permission ids,
         domain event decisions, closed value sets and module wiring each module already
         gets, the refusal, permission, capability and screen contract tables of each
         frontend with a client, and the navigation of each Svelte frontend.
         With --check it writes nothing and exits 1 when any file would change.
+        With --clients it also runs each configured client's OpenAPI export script and
+        @hey-api/openapi-ts regeneration in its package folder, after the sync files
+        are written. --clients cannot combine with --check, because regeneration writes files.
 
           --root      The consumer repository to read. Defaults to the working directory.
           --check     Write nothing; list each file that would change and exit 1 when any would.
+          --clients   Run each configured OpenAPI export and client regeneration step.
           --help      Print this text and exit.
 
-        Exit codes: 0 the files are written, or --check found every file current, 1 a file would change with --check, the records cannot be read, a file cannot be written, or a sync target is invalid (the valid targets are still written), 2 the options are invalid or the project file is missing.
+        Exit codes: 0 the files are written, or --check found every file current, 1 a file would change with --check, the records cannot be read, a file cannot be written, a sync target is invalid (the valid targets are still written), or a client step fails (the sync files are still written), 2 the options are invalid or the project file is missing.
         """;
 
     /// <summary>Runs the sync command.</summary>
@@ -44,7 +49,7 @@ static class SyncCommand
 
         var parsed = CliArgs.Parse(
             args,
-            ["--check"],
+            ["--check", "--clients"],
             ["--root"],
             maxPositionals: 0);
 
@@ -57,6 +62,14 @@ static class SyncCommand
         if (parsed.Error is { } error)
         {
             return CommandFailure.UsageError(error, Usage, json: false);
+        }
+
+        if (parsed.Has("--check") && parsed.Has("--clients"))
+        {
+            return CommandFailure.UsageError(
+                "--clients cannot be combined with --check, because client regeneration writes files.",
+                Usage,
+                json: false);
         }
 
         var config = ConsumerRoot.Open(parsed.Value("--root"), json: false, out var openExit);
@@ -147,7 +160,227 @@ static class SyncCommand
         var total = changed.Count + plan.Deletions.Count;
         CliHost.Out.WriteLine(check ? $"{total} files would change." : $"{total} files rewritten.");
 
-        return plan.Errors.Count > 0 || (check && total > 0) ? 1 : 0;
+        var exit = plan.Errors.Count > 0 || (check && total > 0) ? 1 : 0;
+
+        if (parsed.Has("--clients") && !RegenerateClients(config))
+        {
+            exit = 1;
+        }
+
+        return exit;
+    }
+
+    /// <summary>
+    ///     Runs each configured client's OpenAPI export and regeneration steps in
+    ///     its package folder: the package export script when one is configured
+    ///     (<c>api:export</c>, <c>openapi:export</c>, or <c>export:openapi</c>),
+    ///     then the <c>api:codegen</c> script, or <c>openapi-ts</c> against the
+    ///     package <c>openapi.config.ts</c> when the package declares no script.
+    /// </summary>
+    /// <param name="config">The consumer declaration holding the frontend clients.</param>
+    /// <returns>True when every configured client regenerated; otherwise false.</returns>
+    private static bool RegenerateClients(ConsumerConfig config)
+    {
+        var packages = ClientPackages(config);
+
+        if (packages.Count == 0)
+        {
+            CliHost.Error.WriteLine(
+                "No configured frontend client to regenerate: name a frontend client contract and generated folder in the project file.");
+            return false;
+        }
+
+        var regenerated = true;
+        foreach (var package in packages)
+        {
+            var relative = PathText.Relative(config.Root, package);
+            var scripts = ReadScripts(package, relative, ref regenerated);
+
+            if (scripts is null)
+            {
+                continue;
+            }
+
+            var exportScript = ExportScriptOf(scripts);
+            if (exportScript is not null
+                && !RunStep(package, relative, "pnpm", ["run", exportScript], ref regenerated))
+            {
+                continue;
+            }
+
+            if (scripts.Contains("api:codegen"))
+            {
+                RunStep(package, relative, "pnpm", ["run", "api:codegen"], ref regenerated);
+            }
+            else if (File.Exists(Path.Combine(package, "openapi.config.ts")))
+            {
+                RunStep(package, relative, "pnpm", ["exec", "openapi-ts", "-c", "openapi.config.ts"], ref regenerated);
+            }
+            else
+            {
+                CliHost.Error.WriteLine(
+                    $"Cannot regenerate the client in '{relative}': no api:codegen script and no openapi.config.ts configure the @hey-api/openapi-ts generator there.");
+                regenerated = false;
+            }
+        }
+
+        return regenerated;
+    }
+
+    /// <summary>The package folders holding a configured client, in path order, without duplicates.</summary>
+    /// <param name="config">The consumer declaration holding the frontend clients.</param>
+    /// <returns>The client package folders.</returns>
+    private static List<string> ClientPackages(ConsumerConfig config)
+    {
+        var seeds = new List<string>();
+
+        foreach (var frontend in config.Frontends)
+        {
+            if (frontend.Client is { } client)
+            {
+                seeds.Add(Path.GetDirectoryName(client.Contract) ?? client.Contract);
+                seeds.Add(client.Generated);
+            }
+        }
+
+        if (config.ContractPath is { } contract)
+        {
+            seeds.Add(Path.GetDirectoryName(contract) ?? contract);
+        }
+
+        if (config.ApiClientSrc.Length > 0)
+        {
+            seeds.Add(config.ApiClientSrc);
+        }
+
+        var packages = new List<string>();
+        foreach (var seed in seeds)
+        {
+            if (PackageOf(seed, config.Root) is { } package
+                && !packages.Contains(package, StringComparer.Ordinal))
+            {
+                packages.Add(package);
+            }
+        }
+
+        packages.Sort(StringComparer.Ordinal);
+        return packages;
+    }
+
+    /// <summary>
+    ///     The folder holding <c>openapi.config.ts</c> at or above a seed folder,
+    ///     up to and including the consumer root, or null when none holds one.
+    /// </summary>
+    /// <param name="seed">The folder to start from: a contract folder, a generated folder, or the client sources.</param>
+    /// <param name="root">The consumer root the walk stops at.</param>
+    /// <returns>The package folder, or null.</returns>
+    private static string? PackageOf(string seed, string root)
+    {
+        for (var folder = Path.GetFullPath(seed); ; folder = Path.GetDirectoryName(folder) ?? folder)
+        {
+            if (File.Exists(Path.Combine(folder, "openapi.config.ts")))
+            {
+                return folder;
+            }
+
+            if (string.Equals(folder, Path.GetFullPath(root), StringComparison.Ordinal)
+                || Path.GetDirectoryName(folder) is null)
+            {
+                return null;
+            }
+        }
+    }
+
+    /// <summary>The script names a package folder declares, or null when its package file cannot be read.</summary>
+    /// <param name="package">The client package folder.</param>
+    /// <param name="relative">The package folder relative to the consumer root, for messages.</param>
+    /// <param name="regenerated">Set false when the package file cannot be read.</param>
+    /// <returns>The script names, or null.</returns>
+    private static HashSet<string>? ReadScripts(string package, string relative, ref bool regenerated)
+    {
+        var file = Path.Combine(package, "package.json");
+        var scripts = new HashSet<string>(StringComparer.Ordinal);
+
+        if (!File.Exists(file))
+        {
+            return scripts;
+        }
+
+        try
+        {
+            if (JsonNode.Parse(File.ReadAllText(file)) is JsonObject document
+                && document["scripts"] is JsonObject declared)
+            {
+                foreach (var pair in declared)
+                {
+                    scripts.Add(pair.Key);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
+        {
+            CliHost.Error.WriteLine($"Cannot read '{relative}/package.json': {exception.Message}");
+            regenerated = false;
+            return null;
+        }
+
+        return scripts;
+    }
+
+    /// <summary>The configured OpenAPI export script name, or null when the package declares none.</summary>
+    /// <param name="scripts">The script names the package declares.</param>
+    /// <returns>The export script name, or null.</returns>
+    private static string? ExportScriptOf(HashSet<string> scripts)
+    {
+        foreach (var candidate in new[] { "api:export", "openapi:export", "export:openapi" })
+        {
+            if (scripts.Contains(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Runs one client step in its package folder and reports the outcome.</summary>
+    /// <param name="package">The client package folder.</param>
+    /// <param name="relative">The package folder relative to the consumer root, for messages.</param>
+    /// <param name="file">The program to run.</param>
+    /// <param name="args">The program arguments, in order.</param>
+    /// <param name="regenerated">Set false when the step fails.</param>
+    /// <returns>True when the step exits 0; otherwise false.</returns>
+    private static bool RunStep(
+        string package, string relative, string file, IReadOnlyList<string> args, ref bool regenerated)
+    {
+        var result = ProcessRunner.Capture(file, args, package, TimeSpan.FromMinutes(5));
+        var command = file + " " + string.Join(" ", args);
+
+        if (result.Status == 0)
+        {
+            CliHost.Out.WriteLine($"{relative}: ran {command}.");
+            return true;
+        }
+
+        var detail = result.Error.Trim().Length > 0 ? result.Error.Trim() : result.Stdout.Trim();
+        CliHost.Error.WriteLine(detail.Length > 0
+            ? $"Cannot regenerate the client in '{relative}': {command} failed: {TailOf(detail)}"
+            : $"Cannot regenerate the client in '{relative}': {command} failed.");
+        regenerated = false;
+        return false;
+    }
+
+    /// <summary>The last lines of a step failure, kept short enough for one message.</summary>
+    /// <param name="detail">The captured failure text.</param>
+    /// <returns>The last three non-empty lines.</returns>
+    private static string TailOf(string detail)
+    {
+        var lines = detail.Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0)
+            .TakeLast(3)
+            .ToList();
+        return string.Join(" ", lines);
     }
 
     /// <summary>Whether the finding reports a file the reader could not read, rather than a record the file holds.</summary>

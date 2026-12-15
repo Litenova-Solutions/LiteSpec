@@ -3,17 +3,12 @@ using LiteBus.Extensions.AspNetCore;
 using LiteBus.Messaging.Abstractions;
 using LiteBus.Outbox.Abstractions;
 using Marten;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Inputs;
 using __NAMESPACE__.Health.Domain.HealthChecks;
 using __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 using __NAMESPACE__.Health.Domain.HealthChecks.Events;
-using __NAMESPACE__.Health.WebApi.HealthChecks.ListCheckIns;
-using __NAMESPACE__.Health.WebApi.HealthChecks.ReadCheckIn;
-using __NAMESPACE__.Health.WebApi.HealthChecks.RecordCheckIn;
 using __NAMESPACE__.Platform.Modules;
 
 namespace __NAMESPACE__.Health;
@@ -35,10 +30,7 @@ public sealed class HealthModule : IModule
     public void ConfigureStore(StoreOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var checks = options.Schema.For<HealthCheck>();
-        checks.DatabaseSchemaName("health");
-        checks.Identity(check => check.Id);
-        checks.UseOptimisticConcurrency(true);
+        HealthCheckStoreConfiguration.Configure(options);
     }
 
     /// <inheritdoc />
@@ -69,16 +61,6 @@ public sealed class HealthModule : IModule
         outbox.HarvestDomainEvents<HealthCheck>(
             check => check.StagedDomainEvents.Select(domainEvent => (object)domainEvent),
             check => check.DrainDomainEvents());
-        outbox.IgnoreDomainEvent<HealthCheckRecordedDomainEvent>();
-    }
-
-    /// <inheritdoc />
-    public void MapEndpoints(IEndpointRouteBuilder endpoints)
-    {
-        ArgumentNullException.ThrowIfNull(endpoints);
-        var group = endpoints.MapGroup("/api/health").WithTags("Health");
-        RecordCheckInEndpoint.Map(group);
-        ReadCheckInEndpoint.Map(group);
-        ListCheckInsEndpoint.Map(group);
+        outbox.IgnoreDomainEvent<HealthCheckCheckInRecordedDomainEvent>();
     }
 }

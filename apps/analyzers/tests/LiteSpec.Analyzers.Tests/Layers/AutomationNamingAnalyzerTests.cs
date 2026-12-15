@@ -174,25 +174,17 @@ public sealed class AutomationNamingAnalyzerTests
             }
             """, path: "Shop.Spending/Infrastructure/Source.cs");
 
-    /// <summary>LS2007 accepts Job, Worker, and Recurring names.</summary>
+    /// <summary>LS2007 accepts a job named Job.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
-    [Fact(DisplayName = "LS2007 accepts Job, Worker, and Recurring names")]
-    public Task AcceptsJobWorkerAndRecurringNames() =>
+    [Fact(DisplayName = "LS2007 accepts a job named Job")]
+    public Task AcceptsAJobNamedJob() =>
         Verify.AnalyzerAsync<AutomationNamingAnalyzer>("""
             namespace Shop.Orders;
 
             public abstract class BackgroundService { }
 
             internal sealed class ReminderJob : BackgroundService
-            {
-            }
-
-            internal sealed class ReminderWorker : BackgroundService
-            {
-            }
-
-            internal sealed class RecurringReminderSender : BackgroundService
             {
             }
             """, path: "Shop.Spending/Application/Source.cs");

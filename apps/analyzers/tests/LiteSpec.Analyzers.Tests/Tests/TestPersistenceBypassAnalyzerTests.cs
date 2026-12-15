@@ -81,7 +81,7 @@ public sealed class TestPersistenceBypassAnalyzerTests
                 [Fact]
                 public void PlaceWhenDraftMarksPlaced()
                 {
-                    var context = new {|LS4005:LendingDbContext|}();
+                    var {|LS4005:context|} = new {|LS4005:LendingDbContext|}();
                     _ = context;
                 }
             }
@@ -112,7 +112,7 @@ public sealed class TestPersistenceBypassAnalyzerTests
                 [Fact]
                 public void PlaceWhenDraftMarksPlaced()
                 {
-                    var context = new {|LS4005:ExpensesContext|}();
+                    var {|LS4005:context|} = new {|LS4005:ExpensesContext|}();
                     _ = context;
                 }
             }
@@ -146,7 +146,7 @@ public sealed class TestPersistenceBypassAnalyzerTests
                 [Fact]
                 public void PlaceWhenDraftMarksPlaced()
                 {
-                    using var connection = new {|LS4005:SqliteConnection|}("Data Source=:memory:");
+                    using var {|LS4005:connection|} = new {|LS4005:SqliteConnection|}("Data Source=:memory:");
                     _ = connection;
                 }
             }
@@ -214,7 +214,7 @@ public sealed class TestPersistenceBypassAnalyzerTests
                 public void PlaceWhenDraftMarksPlaced()
                 {
                     var registry = new ServiceRegistry();
-                    var context = registry.GetService<{|LS4005:DbContext|}>();
+                    var {|LS4005:context|} = registry.GetService<{|LS4005:DbContext|}>();
                     _ = context;
                 }
             }
@@ -242,7 +242,7 @@ public sealed class TestPersistenceBypassAnalyzerTests
                     [Fact]
                     public void PlaceWhenDraftMarksPlaced()
                     {
-                        var context = new Microsoft.EntityFrameworkCore.{|LS4005:DbContext|}();
+                        var {|LS4005:context|} = new Microsoft.EntityFrameworkCore.{|LS4005:DbContext|}();
                         _ = context;
                     }
                 }
@@ -298,7 +298,7 @@ public sealed class TestPersistenceBypassAnalyzerTests
                     _ = context;
                 }
             }
-            """, assemblyName: "Shop.Acceptance.Tests", path: "Shop.Acceptance.Tests/OrderPersistenceTests.cs");
+            """, assemblyName: "Shop.Acceptance.Tests", path: "Shop.Acceptance.Tests/Plumbing/OrderPersistenceTests.cs");
 
     /// <summary>LS4005 ignores persistence access in a migration plumbing test file.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -332,7 +332,7 @@ public sealed class TestPersistenceBypassAnalyzerTests
                     _ = connection;
                 }
             }
-            """, assemblyName: "Shop.Acceptance.Tests", path: "Shop.Acceptance.Tests/OrderMigrationTests.cs");
+            """, assemblyName: "Shop.Acceptance.Tests", path: "Shop.Acceptance.Tests/Plumbing/OrderMigrationTests.cs");
 
     /// <summary>LS4005 ignores persistence access in an audit plumbing test file.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -359,7 +359,7 @@ public sealed class TestPersistenceBypassAnalyzerTests
                     _ = context;
                 }
             }
-            """, assemblyName: "Shop.Acceptance.Tests", path: "Shop.Acceptance.Tests/OrderAuditTests.cs");
+            """, assemblyName: "Shop.Acceptance.Tests", path: "Shop.Acceptance.Tests/Plumbing/OrderAuditTests.cs");
 
     /// <summary>LS4005 ignores persistence access in a fixture class.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -500,4 +500,97 @@ public sealed class TestPersistenceBypassAnalyzerTests
                 }
             }
             """, assemblyName: "Shop.Acceptance.Tests");
+
+    /// <summary>LS4005 reports a var context inferred from a factory return type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4005 reports a var context inferred from a factory return type")]
+    public Task ReportsAContextInferredFromAReturnType() =>
+        Verify.AnalyzerAsync<TestPersistenceBypassAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class LendingDbContext
+            {
+            }
+
+            public sealed class ContextFactory
+            {
+                public LendingDbContext Create() => new();
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var factory = new ContextFactory();
+                    var {|LS4005:ctx|} = factory.Create();
+                    _ = ctx;
+                }
+            }
+            """, assemblyName: "Shop.Acceptance.Tests");
+
+    /// <summary>LS4005 reports a var session inferred as a document session.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4005 reports a var session inferred as a document session")]
+    public Task ReportsASessionInferredAsADocumentSession() =>
+        Verify.AnalyzerAsync<TestPersistenceBypassAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public interface IDocumentSession
+            {
+            }
+
+            public sealed class SessionFactory
+            {
+                public IDocumentSession Open() => null!;
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var opener = new SessionFactory();
+                    var {|LS4005:session|} = opener.Open();
+                    _ = session;
+                }
+            }
+            """, assemblyName: "Shop.Acceptance.Tests");
+
+    /// <summary>LS4005 reports persistence access in a persistence-named file outside a Plumbing folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4005 reports persistence access in a persistence-named file outside a Plumbing folder")]
+    public Task ReportsPersistenceInAPersistenceNamedFileOutsidePlumbing() =>
+        Verify.AnalyzerAsync<TestPersistenceBypassAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class DbContext
+            {
+            }
+
+            public sealed class OrderPersistenceTests
+            {
+                [Fact]
+                public void ContextMapsTheOrderTable()
+                {
+                    var {|LS4005:context|} = new {|LS4005:DbContext|}();
+                    _ = context;
+                }
+            }
+            """, assemblyName: "Shop.Acceptance.Tests", path: "Shop.Acceptance.Tests/OrderPersistenceTests.cs");
 }

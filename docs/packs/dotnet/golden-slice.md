@@ -16,19 +16,20 @@ The slice holds a minimal health aggregate with one command recording a check-in
 
 ### How Files Are Organized
 
-Each use case owns its folder under its aggregate, and each file in the folder holds one thing. The command folder holds the command, the handler, the validator, the result, and the authorization, audit, and idempotency definitions. The query folder holds the query, the handler, and the result. No file is shared between the two use cases, so a change to one does not touch the other.
+Each use case owns its folder under the `UseCases/` wrapper and its aggregate, and each file in the folder holds one thing. The command folder holds the command in `Inputs/`, the handler, the validator, the result in `Outputs/`, and the authorization, audit, and idempotency definitions in `Definitions/`. The query folder holds the query, the handler, and the result the same way. No file is shared between the two use cases, so a change to one does not touch the other.
 
 ```text
 Modules/Health/HealthModule.cs
 Modules/Health/Domain/Checks/HealthCheck.cs
 Modules/Health/Domain/Checks/States/HealthCheckState.cs
-Modules/Health/Application/Checks/RecordCheckIn/RecordCheckInCommand.cs
-Modules/Health/Application/Checks/RecordCheckIn/RecordCheckInCommandHandler.cs
-Modules/Health/Application/Checks/RecordCheckIn/RecordCheckInCommandValidator.cs
-Modules/Health/Application/Checks/RecordCheckIn/RecordCheckInResult.cs
-Modules/Health/Application/Checks/ReadCheckIn/ReadCheckInQuery.cs
-Modules/Health/Application/Checks/ReadCheckIn/ReadCheckInQueryHandler.cs
-Modules/Health/Application/Checks/ReadCheckIn/ReadCheckInResult.cs
+Modules/Health/Application/UseCases/Checks/RecordCheckIn/Inputs/RecordCheckInCommand.cs
+Modules/Health/Application/UseCases/Checks/RecordCheckIn/RecordCheckInCommandHandler.cs
+Modules/Health/Application/UseCases/Checks/RecordCheckIn/RecordCheckInCommandValidator.cs
+Modules/Health/Application/UseCases/Checks/RecordCheckIn/Outputs/RecordCheckInResult.cs
+Modules/Health/Application/UseCases/Checks/RecordCheckIn/Definitions/RecordCheckInCommandAuthorizationDefinition.cs
+Modules/Health/Application/UseCases/Checks/ReadCheckIn/Inputs/ReadCheckInQuery.cs
+Modules/Health/Application/UseCases/Checks/ReadCheckIn/ReadCheckInQueryHandler.cs
+Modules/Health/Application/UseCases/Checks/ReadCheckIn/Outputs/ReadCheckInResult.cs
 Modules/Health/WebApi/Checks/RecordCheckIn/RecordCheckInEndpoint.cs
 Modules/Health/WebApi/Checks/ReadCheckIn/ReadCheckInEndpoint.cs
 ```

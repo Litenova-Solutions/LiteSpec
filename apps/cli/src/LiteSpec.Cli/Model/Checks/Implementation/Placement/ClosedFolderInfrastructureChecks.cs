@@ -184,7 +184,7 @@ internal static partial class ClosedFolderChecks
     private static bool IsAdapterType(PortDeclaredType type, string port) =>
         !type.IsInterface
         && (type.Name.EndsWith("Adapter", StringComparison.Ordinal)
-            || type.BaseNames.Any(baseName => string.Equals(baseName, "I" + port, StringComparison.OrdinalIgnoreCase) || string.Equals(baseName, "I" + port + "Port", StringComparison.OrdinalIgnoreCase)));
+            || type.BaseNames.Any(baseName => string.Equals(baseName, "I" + port, StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>The simple type names the C# files directly in one adapter folder name anywhere in their text: the names the adapter and options files state.</summary>
     /// <param name="adapter">The absolute adapter folder under Infrastructure.</param>
@@ -224,7 +224,7 @@ internal static partial class ClosedFolderChecks
         return names;
     }
 
-    /// <summary>Reports every folder under a module Persistence folder that names no declared aggregate of the module and no declared read model of the module under ReadModels, every file directly at the root outside module-wide store or model setup, at any count, every use case message, result or transport model under it, and every adapter file under it. The Persistence root holds only module-wide store or model setup; each aggregate's repository implementation, entity configuration, stored documents and hybrid row mappings sit in its own aggregate folder, and each read model's table mapping, SQL indexes and optional reader or backfill source sit in its own folder under ReadModels.</summary>
+    /// <summary>Reports every folder under a module Persistence folder that names no declared aggregate of the module and no declared read model of the module under ReadModelMappings, every file directly at the root outside module-wide store setup and the module DbContext, at any count, every use case message, result or transport model under it, and every adapter file under it. The Persistence root holds only module-wide store setup, the module DbContext and one Upgrades folder; each aggregate's repository implementation, entity configuration, stored documents and hybrid row mappings sit in its own aggregate folder, and each read model's table mapping, SQL indexes and optional reader or backfill source sit in its own folder under ReadModelMappings.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="persistence">The absolute Persistence folder of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
@@ -238,9 +238,15 @@ internal static partial class ClosedFolderChecks
         {
             var name = Path.GetFileName(child);
 
-            if (string.Equals(name, "ReadModels", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(name, "ReadModelMappings", StringComparison.OrdinalIgnoreCase))
             {
-                CheckPersistenceReadModelsLevel(config, child, moduleName, homes, findings);
+                CheckPersistenceReadModelMappingsLevel(config, child, moduleName, homes, findings);
+                continue;
+            }
+
+            if (string.Equals(name, "Upgrades", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckUseCaseFilesOnly(config, child, "folder", findings);
                 continue;
             }
 
@@ -257,9 +263,11 @@ internal static partial class ClosedFolderChecks
         }
 
         CheckPersistenceReadModelReferences(config, persistence, moduleName, homes, findings, model);
+        CheckPersistenceAggregateConfigurationReferences(config, persistence, moduleName, aggregates, findings, model);
 
         var storeSetup = moduleName + "StoreConfiguration.cs";
         var modelSetup = moduleName + "ModelConfiguration.cs";
+        var dbContext = moduleName + "DbContext.cs";
         var expectedSetup = $"'{storeSetup}' and '{modelSetup}'";
 
         foreach (var file in ChildFiles(persistence))
@@ -270,6 +278,7 @@ internal static partial class ClosedFolderChecks
             // below with its own remedy, so the root stays silent for those shapes.
             if (string.Equals(fileName, storeSetup, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, modelSetup, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fileName, dbContext, StringComparison.OrdinalIgnoreCase)
                 || fileName.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
                 || MessageUseCaseModelSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal))
                 || AdapterSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
@@ -327,7 +336,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every read model entity configuration outside its Persistence ReadModels folder: each read model table mapping sits in its own plural folder under ReadModels/.</summary>
+    /// <summary>Reports every read model entity configuration outside its Persistence ReadModelMappings folder: each read model table mapping sits in its own plural folder under ReadModelMappings/.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="persistence">The absolute Persistence folder of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
@@ -365,7 +374,7 @@ internal static partial class ClosedFolderChecks
             var relative = PathText.Relative(persistence, file);
             var segments = relative.Split('/');
 
-            if (segments.Length > 0 && string.Equals(segments[0], "ReadModels", StringComparison.OrdinalIgnoreCase))
+            if (segments.Length > 0 && string.Equals(segments[0], "ReadModelMappings", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -398,29 +407,96 @@ internal static partial class ClosedFolderChecks
                 if (text.Contains("IEntityTypeConfiguration<" + singular, StringComparison.Ordinal)
                     || text.Contains("IEntityTypeConfiguration<" + plural, StringComparison.Ordinal))
                 {
-                    findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' configures the read model '{plural}' outside 'Persistence/ReadModels/{plural}/'.", file, 1, null));
+                    findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' configures the read model '{plural}' outside 'Persistence/ReadModelMappings/{plural}/'.", file, 1, null));
                     break;
                 }
             }
         }
     }
 
+    /// <summary>Reports every per-aggregate EF Core configuration file under a module Persistence folder that names another file than the aggregate root configuration: a configuration of the aggregate root sits in {Root}Configuration.cs, or its generated sync file, in the aggregate folder.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="persistence">The absolute Persistence folder of one module.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
+    /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    private static void CheckPersistenceAggregateConfigurationReferences(ConsumerConfig config, string persistence, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, List<Finding> findings, ProjectModel? model = null)
+    {
+        List<string> files;
+
+        try
+        {
+            files = CsFilesUnder(model, persistence)
+                .Where(file => !PathText.Relative(persistence, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
+                .Order(StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        foreach (var file in files)
+        {
+            var relative = PathText.Relative(persistence, file);
+            var segments = relative.Split('/');
+            var folder = segments.Length > 1 ? segments[0] : null;
+
+            if (folder is null
+                || !aggregates.Any(aggregate => SameName(moduleName, aggregate.Module) && SameName(folder, aggregate.Expected)))
+            {
+                continue;
+            }
+
+            var rootName = SingularOf(folder);
+            var fileName = Path.GetFileName(file);
+
+            if (string.Equals(fileName, rootName + "Configuration.cs", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fileName, rootName + "Configuration.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string text;
+
+            try
+            {
+                if (!File.Exists(file))
+                {
+                    continue;
+                }
+
+                text = TextOf(model, file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if (text.Contains("IEntityTypeConfiguration<" + rootName + ">", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds the EF Core configuration of '{rootName}' under another name; it belongs in '{rootName}Configuration.cs' in 'Persistence/{folder}/'.", file, 1, null));
+            }
+        }
+    }
+
     /// <summary>
-    ///     Reports every folder under a module Persistence ReadModels folder that names no declared read model of
+    ///     Reports every folder under a module Persistence ReadModelMappings folder that names no declared read model of
     ///     the module, every file directly beside them, every handler under a named read model folder, and every
     ///     folder under a named read model folder, which holds files only. Each read model's table mapping sits in
     ///     its own plural folder as a read model configuration with its optional reader; event handlers never sit
     ///     under Persistence/.
     /// </summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
-    /// <param name="readModels">The absolute ReadModels folder under Persistence of one module.</param>
+    /// <param name="mappings">The absolute ReadModelMappings folder under Persistence of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
-    private static void CheckPersistenceReadModelsLevel(ConsumerConfig config, string readModels, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
+    private static void CheckPersistenceReadModelMappingsLevel(ConsumerConfig config, string mappings, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
     {
-        foreach (var child in ChildFolders(readModels))
+        foreach (var child in ChildFolders(mappings))
         {
             var name = Path.GetFileName(child);
 
@@ -433,15 +509,15 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no read model of module '{moduleName}'.", child, 1, null));
         }
 
-        foreach (var file in ChildFiles(readModels))
+        foreach (var file in ChildFiles(mappings))
         {
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Persistence/ReadModels/, which holds only one folder per read model.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Persistence/ReadModelMappings/, which holds only one folder per read model.", file, 1, null));
         }
     }
 
     /// <summary>Reports every event handler under one Persistence read model folder and every subfolder under it, which holds files only: each read model folder holds its read model configuration with its optional reader.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
-    /// <param name="folder">The absolute read model folder under Persistence ReadModels.</param>
+    /// <param name="folder">The absolute read model folder under Persistence ReadModelMappings.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckPersistenceReadModelLevel(ConsumerConfig config, string folder, List<Finding> findings)
     {
@@ -456,7 +532,7 @@ internal static partial class ClosedFolderChecks
 
             if (fileName.EndsWith("EventHandler.cs", StringComparison.Ordinal) || fileName.EndsWith("Handler.cs", StringComparison.Ordinal))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' is an event handler under 'Persistence/ReadModels/'; projections sit under 'ReadModels/<Plural>/Projections/'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' is an event handler under 'Persistence/ReadModelMappings/'; projections sit under 'ReadModels/<Plural>/Projections/'.", file, 1, null));
                 continue;
             }
 

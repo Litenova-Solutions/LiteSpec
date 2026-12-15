@@ -53,7 +53,7 @@ static class InitCommand
 
     /// <summary>The command's usage text.</summary>
     public const string Usage = """
-        Usage: litespec init --preset <name> --size <small|large> [--install <tool|standalone>] [--root <path>] [--name <project>] [--skill <agent>[,<agent>]] [--skill-global] [--bootstrap] [--help]
+        Usage: litespec init --preset <name> --size <small|large> [--install <tool|standalone>] [--root <path>] [--name <project>] [--persistence <marten|efcore>] [--skill <agent>[,<agent>]] [--skill-global] [--bootstrap] [--help]
 
         Writes .litespec/project.yaml into root from the named preset, stamped with the
         LiteSpec release this tool carries, and copies the starting agent context,
@@ -74,7 +74,10 @@ static class InitCommand
         no frontends writes a project with none. A preset that declares sync
         targets writes them into the project file, with __NAMESPACE__ and __SCOPE__
         filled from the project name; a bootstrap overlay that declares its own
-        sync targets replaces them. --size and --name complete the
+        sync targets replaces them. --persistence selects the .NET persistence
+        pairing written as provider and orm under stackConfig.dotnet.persistence
+        (marten with postgresql, efcore with sqlite; the default is marten) and,
+        with --bootstrap, selects the matching runnable starter. --size and --name complete the
         project record. The command never overwrites an existing file: it writes
         each missing file and leaves existing ones alone, except for the region it
         inserts into an existing AGENTS.md. With --skill, the command also installs
@@ -85,8 +88,8 @@ static class InitCommand
         skill add command as its last line instead of installing. When the root holds
         a CLAUDE.md that does not import AGENTS.md, the command prints a line saying so.
         With --bootstrap, valid only with a preset that carries a runnable starter
-        (dotnet-svelte), the command also copies
-        templates/bootstrap/<preset>/ from the carried release into the root after
+        (dotnet-svelte, or dotnet-svelte-efcore with --persistence efcore), the command also copies
+        templates/bootstrap/<starter>/ from the carried release into the root after
         writing the project file, filling __PROJECT__, __NAMESPACE__ (the PascalCase name
         with letters and digits only) and __SCOPE__ (the lowercase package scope) in file
         contents and path segments, and copying binary files unchanged. The template file
@@ -101,6 +104,7 @@ static class InitCommand
           --install  How the project installs the CLI: tool, a local .NET tool (the default), or standalone, the native binary.
           --root     The consumer repository to write into. Defaults to the working directory.
           --name     The project name. Defaults to the root folder's name.
+          --persistence  The .NET persistence pairing: marten (the default) writes provider postgresql with orm marten; efcore writes provider sqlite with orm efcore and, with --bootstrap, copies the EF Core starter. Valid only with a preset that carries a .NET backend.
           --skill    The agents to install the skill for at project scope: one or more of claude, opencode, agents, comma separated. With --skill-global the copies are written at global scope instead.
           --skill-global  Write the skill copies under the user's home instead of the consumer. Without --skill it installs the default agents.
           --bootstrap  Copy the runnable starter of the preset from the carried release into the root. Valid only with a preset that carries one.
@@ -114,7 +118,7 @@ static class InitCommand
     /// <returns>The process exit code: 0 when the project is written, 1 when a release file cannot be read or written, a skill target holds a folder this tool did not write, or a bootstrap target file already exists, and 2 when the project file exists, an option or agent is invalid, or --bootstrap names a preset with no starter.</returns>
     public static int Run(string[] args)
     {
-        var parsed = CliArgs.Parse(args, ["--skill-global", "--bootstrap"], ["--preset", "--size", "--install", "--root", "--name", "--skill"]);
+        var parsed = CliArgs.Parse(args, ["--skill-global", "--bootstrap"], ["--preset", "--size", "--install", "--root", "--name", "--persistence", "--skill"]);
 
         if (parsed.Help)
         {
@@ -152,6 +156,22 @@ static class InitCommand
             return CommandFailure.UsageError(exception.Message, Usage, json: false);
         }
 
+        var persistenceOption = parsed.Value("--persistence");
+        var persistence = persistenceOption ?? "marten";
+
+        if (persistence is not ("marten" or "efcore"))
+        {
+            return CommandFailure.UsageError($"Unknown persistence '{persistence}'; use marten or efcore.", Usage, json: false);
+        }
+
+        if (persistenceOption is not null && preset != "dotnet-svelte")
+        {
+            return CommandFailure.UsageError($"--persistence needs a preset with a .NET backend; preset '{preset}' has none.", Usage, json: false);
+        }
+
+        // EF Core selects its own runnable starter beside the preset starter;
+        // every other pairing bootstraps from the preset folder itself.
+        var starterPreset = persistence == "efcore" ? "dotnet-svelte-efcore" : preset;
         var bootstrap = parsed.Has("--bootstrap");
 
         if (bootstrap)
@@ -160,10 +180,10 @@ static class InitCommand
             // bootstraps when the release carries its starter folder or archive.
             var starters = StarterFiles.Presets(home);
 
-            if (!starters.Contains(preset))
+            if (!starters.Contains(starterPreset))
             {
                 var known = starters.Count > 0 ? string.Join(", ", starters) : "none yet";
-                return CommandFailure.UsageError($"--bootstrap needs a preset with a runnable starter; presets with one: {known}. Preset '{preset}' cannot bootstrap.", Usage, json: false);
+                return CommandFailure.UsageError($"--bootstrap needs a preset with a runnable starter; presets with one: {known}. Preset '{starterPreset}' cannot bootstrap.", Usage, json: false);
             }
         }
 
@@ -407,7 +427,7 @@ static class InitCommand
         {
             var namespaceName = ToNamespace(name);
             var scopeName = PackageScope(name);
-            if (StarterFiles.Read(home, preset, out var starterError) is not { } starter)
+            if (StarterFiles.Read(home, starterPreset, out var starterError) is not { } starter)
             {
                 CliHost.Error.WriteLine(starterError);
                 return 1;
@@ -450,13 +470,13 @@ static class InitCommand
                 }
                 catch (JsonTextException exception)
                 {
-                    CliHost.Error.WriteLine($"The LiteSpec release holds no readable templates/bootstrap/{preset}/.litespec/project.bootstrap.yaml: {exception.Message}");
+                    CliHost.Error.WriteLine($"The LiteSpec release holds no readable templates/bootstrap/{starterPreset}/.litespec/project.bootstrap.yaml: {exception.Message}");
                     return 1;
                 }
 
                 if (overlayNode is not JsonObject overlayObject)
                 {
-                    CliHost.Error.WriteLine($"The LiteSpec release holds no readable templates/bootstrap/{preset}/.litespec/project.bootstrap.yaml.");
+                    CliHost.Error.WriteLine($"The LiteSpec release holds no readable templates/bootstrap/{starterPreset}/.litespec/project.bootstrap.yaml.");
                     return 1;
                 }
 
@@ -465,6 +485,34 @@ static class InitCommand
                     project[property.Key] = property.Value?.DeepClone();
                 }
             }
+        }
+
+        // The selected persistence pairing is written after the bootstrap
+        // overlay merges, so the flag the caller named wins over the starter
+        // default. Marten pairs with PostgreSQL; EF Core pairs with SQLite.
+        if (preset == "dotnet-svelte")
+        {
+            var stackConfig = project["stackConfig"] as JsonObject;
+
+            if (stackConfig is null)
+            {
+                stackConfig = [];
+                project["stackConfig"] = stackConfig;
+            }
+
+            var dotnetConfig = stackConfig["dotnet"] as JsonObject;
+
+            if (dotnetConfig is null)
+            {
+                dotnetConfig = [];
+                stackConfig["dotnet"] = dotnetConfig;
+            }
+
+            dotnetConfig["persistence"] = new JsonObject
+            {
+                ["provider"] = persistence == "efcore" ? "sqlite" : "postgresql",
+                ["orm"] = persistence,
+            };
         }
 
         var unfilled = Placeholders(project).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();

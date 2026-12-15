@@ -134,6 +134,24 @@ Each link between records holds in each run: `litespec model check` blocks on re
 
 A Claimwick use case with no endpoint yet stays on its branch until the endpoint lands or a gap waiver parks it. Parking covers reachability only, and excuses no broken link elsewhere.
 
+### Everything the Records Determine Is Generated
+
+A code artifact whose shape the records fully determine has one source in the records and one writer in the tool. `litespec sync` or compile-time generation writes it continuously and a drift check compares the output with the records, so a hand edit or a stale copy fails the check instead of shipping beside its source.
+
+Hand-written files hold only what the records leave open: business behavior, a non-trivial query or projection, external wire translation, and host composition. Claimwick's EF Core configurations, read models and contract events come from records through `litespec sync`, while its submit-expense handler stays hand-written because the reimbursement behavior lives in code the records cite but do not spell out. Generation covers record-determined shape only, and hand-writes no behavior the records state.
+
+### Every Claimed Layer Enforced to Equal Depth
+
+A project claims its layers in `.litespec/project.yaml`, and each claimed layer carries the same two kinds of mechanical check: placement, where a file or type belongs, and invariants, what holds inside it. Domain, Application, Infrastructure, Transport, Frontend Code and Proof each carry both kinds. Folder order and visual styling never stand in for a persistence, contract, client-data or runtime behavior check.
+
+The library enforces loan placement and loan invariants in Domain, persistence mapping and store constraints in Infrastructure, route contracts in Transport, and query keys and refusal handling in Frontend Code, with the same blocking strength in each layer. Equal depth covers claimed layers only, and an unclaimed layer carries no LiteSpec check.
+
+### Proof Across Every Stack and Boundary
+
+A stack or boundary that executes business behavior carries executable proof of that behavior, not only proof of the layer below it. Backend domain rules prove on the Domain plane, persistence proves the stored ending through the real store, HTTP transport proves routing and refusal through the real host, background delivery proves the follow-on effect after one drain, and frontend client logic proves the rendered or queried ending in the browser. Each proof takes its expected ending from the record above the code it runs.
+
+Claimwick proves a submitted expense through the handler, repository and outbox drain and asserts the stored expense, then proves the submit route with a mutating probe on its declared route. The library proves a loan fine from the scenario examples table and a borrow screen from its rendered refusal. Proof across stacks covers executed behavior only, and a prose citation with no executable check proves no boundary.
+
 ## Standards
 
 ### Take Every Name from the Intent Above It
@@ -365,6 +383,54 @@ A Claimwick use case with no endpoint yet stays on its branch until the endpoint
 **Example:** Claimwick stores every expense amount as `Money` (minor units plus currency code) and resolves per-diem rules by country and date from `Claimwick.Travel` even while its first release operates in one country; the library records the branch identifier on each loan even when only one branch is open.
 
 **Reviewed for:** Does the change hardcode a country, currency, language, time zone, tenant, or actor kind that a declared direction or multi-variant requirement varies, or omit it from a stored record? Inspect new constants, value objects, and stored document shapes.
+
+### Generate Everything the Records Determine
+
+**ID:** `litespec/core/principles#generate-everything-the-records-determine`
+
+**Strength:** required
+
+**Applies to:** artifact: any; layer: implementation; trace: yes
+
+**Statement:** Every code artifact whose shape the records fully determine MUST be continuously generated and drift-checked by `litespec sync` or compile-time generation, never hand-written or scaffolded once and left to drift.
+
+**Rationale:** A record-determined artifact written by hand drifts from the record that determines it with the next record change, and nothing reports the drift. Continuous generation keeps the record as the one authored source under `litespec/core/principles#keep-one-authored-source`, and a drift check fails the build the day the copy and the record disagree. Hand-written files hold only business behavior, a non-trivial query or projection, external wire translation, and host composition, because the records cite that behavior without spelling out its shape. Settled by [decision/0138-software-factory-completeness](decision/0138-software-factory-completeness).
+
+**Example:** Claimwick generates its EF Core configurations, read models, contract events and rule tables from records through `litespec sync --check`, while the submit-expense handler stays hand-written. The library generates its loan contract events the same way and hand-writes only the lending behavior its rules state.
+
+**Reviewed for:** Does any hand-written file hold a shape the records fully determine, or does any generated file lack a drift check? List hand-written files beside the records that determine them and run `litespec sync --check`.
+
+### Enforce Every Claimed Layer to Equal Depth
+
+**ID:** `litespec/core/principles#enforce-every-claimed-layer-to-equal-depth`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Every claimed layer MUST enforce both placement and layer invariants mechanically, covering Domain, Application, Infrastructure, Transport, Frontend Code, and Proof.
+
+**Rationale:** A layer checked only by folder order or visual styling holds until the first change that ignores it. Placement without invariants lets a correctly placed file break its layer contract, and invariants without placement let the right code live where no check expects it. Mechanical checks in each claimed layer fail the build at the boundary that broke instead of at a later layer that inherited the defect. Settled by [decision/0138-software-factory-completeness](decision/0138-software-factory-completeness).
+
+**Example:** The library checks loan placement and rule invariants in Domain, store mapping and uniqueness in Infrastructure, route and refusal contracts in Transport, and query invalidation and refusal handling in Frontend Code. Claimwick checks reimbursement placement and invariants in Application with the same blocking strength.
+
+**Checked by:** `dotnet build` reports `LS2068` and `LS2069` in claimed layers within the scope each descriptor states.
+
+### Close the Proof Loop Across Every Stack and Boundary
+
+**ID:** `litespec/core/principles#close-the-proof-loop-across-every-stack-and-boundary`
+
+**Strength:** required
+
+**Applies to:** artifact: any; layer: proof; trace: yes
+
+**Statement:** Every stack and boundary that executes business behavior MUST prove its behavior against record-derived oracles with executable checks that verify both the act and the persisted or rendered outcome.
+
+**Rationale:** Proof of a lower layer shows that layer only: a Domain pass leaves wiring, persistence, delivery and rendering unproven, and a status-only probe leaves the stored or rendered ending unasserted. Record-derived oracles keep expected endings fixed while code moves, under `litespec/core/principles#separate-the-author-from-the-oracle`. Verifying the act and the ending at each executed boundary - backend domain, persistence, HTTP transport, background delivery, and frontend client logic - fails the build the day any boundary stops keeping the record. Settled by [decision/0138-software-factory-completeness](decision/0138-software-factory-completeness).
+
+**Example:** Claimwick proves submit-expense through the real handler and repository with one outbox drain, asserts the stored expense and staged event, and probes the submit route with its declared mutating method. The library proves the loan fine from its scenario examples table and the borrow screen refusal from the rendered page.
+
+**Checked by:** `litespec model check` reports `probe-assertion-vague` for a success proof that asserts only HTTP status, and `dotnet build` reports `LS4001` for a test with no real assertion.
 
 ## Conventions
 

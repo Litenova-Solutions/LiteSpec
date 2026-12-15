@@ -9,13 +9,13 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace LiteSpec.Analyzers.Tests.LayerMap;
 
-/// <summary>Proves a transport Mcp file reads as WebApi and maps to its module and use case, while Platform Mcp plumbing stays Infrastructure.</summary>
+/// <summary>Proves a transport Mcp file reads as Mcp and maps to its module and use case, while Platform Mcp plumbing stays Infrastructure.</summary>
 public sealed class CodeMapTests
 {
-    /// <summary>A transport Mcp file maps to the WebApi layer.</summary>
+    /// <summary>A transport Mcp file maps to the Mcp layer.</summary>
     /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder</proves>
     [Fact]
-    public void McpFileMapsToTheWebApiLayer()
+    public void McpFileMapsToTheMcpLayer()
     {
         const string path = "Claimwick.Modules/Spending/Mcp/Expenses/ReimburseExpense/ReimburseExpenseTool.cs";
         var map = MapFor(
@@ -25,7 +25,7 @@ public sealed class CodeMapTests
 
         Assert.True(CodeMap.IsMcp(path));
         Assert.False(CodeMap.IsMcp("Claimwick.Modules/Spending/WebApi/Expenses/ReimburseExpense/ReimburseExpenseEndpoint.cs"));
-        Assert.Equal(ArchitectureLayer.WebApi, map.LayerOf(path));
+        Assert.Equal(ArchitectureLayer.Mcp, map.LayerOf(path));
     }
 
     /// <summary>A transport Mcp file under an aggregate maps to its module and shares its use case key with the WebApi sibling.</summary>
@@ -51,12 +51,12 @@ public sealed class CodeMapTests
         const string path = "Claimwick.Modules/Spending/Mcp/ReimburseExpense/ReimburseExpenseTool.cs";
         var map = MapFor("Claimwick.Modules", (path, "namespace Fixture;\n"));
 
-        Assert.Equal(ArchitectureLayer.WebApi, map.LayerOf(path));
+        Assert.Equal(ArchitectureLayer.Mcp, map.LayerOf(path));
         Assert.Equal("Claimwick.Modules/Spending", map.ModuleOf(path));
         Assert.Equal("Claimwick.Modules/Spending/ReimburseExpense", map.UseCaseOf(path));
     }
 
-    /// <summary>A file directly in a module Mcp folder reads as WebApi and sits in no use case.</summary>
+    /// <summary>A file directly in a module Mcp folder reads as Mcp and sits in no use case.</summary>
     /// <proves>litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder</proves>
     [Fact]
     public void FileDirectlyInMcpFolderSitsInNoUseCase()
@@ -67,7 +67,7 @@ public sealed class CodeMapTests
             (path, "namespace Fixture;\n"),
             ("Claimwick.Modules/Spending/Domain/Expenses/Expense.cs", "namespace Fixture;\n"));
 
-        Assert.Equal(ArchitectureLayer.WebApi, map.LayerOf(path));
+        Assert.Equal(ArchitectureLayer.Mcp, map.LayerOf(path));
         Assert.Equal("Claimwick.Modules/Spending", map.ModuleOf(path));
         Assert.Null(map.UseCaseOf(path));
     }

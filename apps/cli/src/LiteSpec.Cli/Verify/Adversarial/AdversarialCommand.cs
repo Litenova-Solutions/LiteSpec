@@ -9,7 +9,7 @@ namespace LiteSpec.Cli.Verify.Adversarial;
 
 /// <summary>
 ///     The <c>litespec verify --adversarial</c> command: replays every scenario probe through
-///     three hostile matrices and reports each weakness the replay exposes.
+///     the hostile matrices and reports each weakness the replay exposes.
 /// </summary>
 /// <follows>litespec/core/backend-application#enforce-target-authorization-in-the-pipeline</follows>
 /// <follows>litespec/core/concurrency#store-idempotency-state-atomically</follows>
@@ -20,9 +20,12 @@ internal static class AdversarialCommand
     public const string Usage = """
         Usage: litespec verify --adversarial [--root <consumer>] [--base-url <url>] [--use-case <id>] [--allow-empty] [--help]
 
-        Replays every scenario probe through three hostile matrices and reports each weakness:
-        an access replay with no session, five parallel requests of an idempotent command, and
-        wrong-type and oversized input variants of every object body.
+        Replays every scenario probe through hostile matrices and reports each weakness:
+        an anonymous replay that must answer 401, a wrong-role replay of every cast person
+        without the grant that must answer 403 or the declared 404, a sequential repeat and
+        five parallel requests of an idempotent command, and input variants of every object
+        body: swapped types at every level, oversized string fields, missing required
+        properties, one unexpected property, and a 10,000-character body.
 
           --root        The consumer repository to read. Defaults to the working directory.
           --base-url    The API host address. Overrides verify.baseUrl of the project file.

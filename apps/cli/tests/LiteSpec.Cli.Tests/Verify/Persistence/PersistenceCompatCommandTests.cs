@@ -131,7 +131,7 @@ public sealed class PersistenceCompatCommandTests
         using var consumer = ModelFixture.Prepare("small");
         AppendPersistence(consumer.Path, WriteRecordHarness(consumer.Path, ".litespec/proof/persistence-snapshots/v2/expense.json"));
 
-        var result = RunCommand("--root", consumer.Path, "--record", "--release", "v2");
+        var result = RunCommand("--root", consumer.Path, "--record", "--release=v2");
 
         Assert.Equal(0, result.Status);
         Assert.True(Directory.Exists(Path.Combine(consumer.Path, ".litespec", "proof", "persistence-snapshots", "v2")), "release folder");

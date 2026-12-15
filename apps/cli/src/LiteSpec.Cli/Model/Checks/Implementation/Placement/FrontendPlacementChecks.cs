@@ -40,6 +40,12 @@ internal static class FrontendPlacementChecks
 
             foreach (var frontend in model.Config.Frontends)
             {
+                // Top-level screen slices and product components sit outside the modules root and name no use case folder.
+                if (IsScreenOrProductSlice(frontend, folder))
+                {
+                    continue;
+                }
+
                 if (SegmentsUnder(frontend, folder) is not { } segments)
                 {
                     continue;
@@ -191,6 +197,21 @@ internal static class FrontendPlacementChecks
             "code-placement-drift",
             $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RecordId}', so it belongs in '{expected}/'.",
             mark.File, mark.Line, mark.RecordId));
+
+    /// <summary>Whether the folder sits in a top-level screen slice or product component folder: lib/screens/{screen}/ and lib/components/product/ sit outside the modules root.</summary>
+    /// <param name="frontend">The frontend whose lib folders the folder is judged against.</param>
+    /// <param name="folder">The absolute folder path.</param>
+    /// <returns>True when the folder sits under lib/screens/ or lib/components/product/.</returns>
+    private static bool IsScreenOrProductSlice(FrontendConfig frontend, string folder)
+    {
+        var lib = Path.GetFullPath(Path.Combine(frontend.Path, "src", "lib"));
+        var segments = PathText.Relative(lib, Path.GetFullPath(folder)).Split('/', '\\');
+
+        return segments.Length >= 2
+            && (string.Equals(segments[0], "screens", StringComparison.OrdinalIgnoreCase)
+                || (string.Equals(segments[0], "components", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(segments[1], "product", StringComparison.OrdinalIgnoreCase)));
+    }
 
     /// <summary>The folder segments under the frontend modules root, or null outside it.</summary>
     /// <param name="frontend">The frontend whose modules root the folder sits under.</param>

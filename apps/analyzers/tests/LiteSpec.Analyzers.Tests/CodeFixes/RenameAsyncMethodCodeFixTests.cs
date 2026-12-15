@@ -14,7 +14,7 @@ public sealed class RenameAsyncMethodCodeFixTests
     public Task RenamesTheMethodAndItsCallSiteInASecondFile() =>
         Verify.CodeFixFilesAsync<AsyncMethodAnalyzer, RenameAsyncMethodCodeFixProvider>(
             [
-                ("Shop.Spending/Domain/Billing.cs", """
+                ("Shop.Spending/Application/Billing.cs", """
                     using System.Threading.Tasks;
 
                     namespace Shop.Billing;
@@ -24,7 +24,7 @@ public sealed class RenameAsyncMethodCodeFixTests
                         public Task PlaceOrder(string name) => Task.CompletedTask;
                     }
                     """),
-                ("Shop.Spending/Domain/Checkout.cs", """
+                ("Shop.Spending/Application/Checkout.cs", """
                     using System.Threading.Tasks;
 
                     namespace Shop.Billing;
@@ -36,7 +36,7 @@ public sealed class RenameAsyncMethodCodeFixTests
                     """),
             ],
             [
-                ("Shop.Spending/Domain/Billing.cs", """
+                ("Shop.Spending/Application/Billing.cs", """
                     using System.Threading.Tasks;
 
                     namespace Shop.Billing;
@@ -46,7 +46,7 @@ public sealed class RenameAsyncMethodCodeFixTests
                         public Task PlaceOrderAsync(string name) => Task.CompletedTask;
                     }
                     """),
-                ("Shop.Spending/Domain/Checkout.cs", """
+                ("Shop.Spending/Application/Checkout.cs", """
                     using System.Threading.Tasks;
 
                     namespace Shop.Billing;
@@ -75,7 +75,7 @@ public sealed class RenameAsyncMethodCodeFixTests
             {
                 public Task PlaceAsync(string name) => Task.CompletedTask;
             }
-            """, path: "Shop.Spending/Domain/Source.cs");
+            """, path: "Shop.Spending/Application/Source.cs");
 
     /// <summary>Renames a method with an optional default parameter.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -104,7 +104,7 @@ public sealed class RenameAsyncMethodCodeFixTests
             }
             """,
             "Rename to 'PlaceOrderAsync'",
-            path: "Shop.Spending/Domain/Source.cs");
+            path: "Shop.Spending/Application/Source.cs");
 
     /// <summary>Rename offers no Fix All.</summary>
     /// <proves>litespec/workspace/naming#reveal-asynchrony-and-cancellation-in-operation-names</proves>

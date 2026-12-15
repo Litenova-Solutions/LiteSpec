@@ -53,7 +53,7 @@ public sealed class SaveChangesInHandlerOrRepoAnalyzer : LayerAnalyzer
         }
 
         var handler = InnermostType(context.ContainingSymbol);
-        if (handler == null || !IsHandlerOrRepository(handler))
+        if (handler == null || !IsHandlerOrRepository(handler, context.Operation.Syntax?.SyntaxTree.FilePath ?? string.Empty))
         {
             return;
         }
@@ -83,34 +83,60 @@ public sealed class SaveChangesInHandlerOrRepoAnalyzer : LayerAnalyzer
 
     /// <summary>Returns true when the type is a handler or a repository; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type name ends in Handler or Repository, or an implemented contract does; otherwise false. Pipeline commit types and System or Microsoft framework contracts are excluded, because the post-handler is the one place that commits.</returns>
-    private static bool IsHandlerOrRepository(INamedTypeSymbol type)
+    /// <param name="filePath">The file path as the host reports it.</param>
+    /// <returns>True when the type name ends in Handler or Repository, when it is a pipeline behavior or middleware, or when an implemented contract does; otherwise false. The single Platform commit post-handler and System or Microsoft framework contracts are excluded, because the post-handler is the one place that commits.</returns>
+    private static bool IsHandlerOrRepository(INamedTypeSymbol type, string filePath)
     {
         if (type.TypeKind != TypeKind.Class)
         {
             return false;
         }
 
-        if (IsPipelineCommitName(type.Name))
+        if (IsPlatformCommitPostHandler(type.Name, filePath))
         {
             return false;
         }
 
         if (type.Name.EndsWith("Handler", StringComparison.Ordinal)
-            || type.Name.EndsWith("Repository", StringComparison.Ordinal))
+            || type.Name.EndsWith("Repository", StringComparison.Ordinal)
+            || IsPipelineBehaviorOrMiddleware(type.Name, filePath))
         {
             return true;
         }
 
         foreach (var contract in type.AllInterfaces)
         {
-            if (IsPipelineCommitName(contract.Name) || IsFrameworkContract(contract))
+            if (IsPlatformCommitPostHandler(contract.Name, filePath) || IsFrameworkContract(contract))
             {
                 continue;
             }
 
             if (contract.Name.EndsWith("Handler", StringComparison.Ordinal)
-                || contract.Name.EndsWith("Repository", StringComparison.Ordinal))
+                || contract.Name.EndsWith("Repository", StringComparison.Ordinal)
+                || IsPipelineBehaviorOrMiddleware(contract.Name, filePath))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the name is a pipeline behavior or middleware name inside a Pipeline folder; otherwise false.</summary>
+    /// <param name="name">The type or contract name under inspection.</param>
+    /// <param name="filePath">The file path as the host reports it.</param>
+    /// <returns>True when the name ends in Behavior or Middleware and the file sits under a Pipeline folder; otherwise false.</returns>
+    private static bool IsPipelineBehaviorOrMiddleware(string name, string filePath)
+    {
+        if (!name.EndsWith("Behavior", StringComparison.Ordinal)
+            && !name.EndsWith("Middleware", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        foreach (var segment in filePath.Replace('\\', '/').Split('/'))
+        {
+            if (segment.Equals("Pipeline", StringComparison.Ordinal))
             {
                 return true;
             }
@@ -132,14 +158,28 @@ public sealed class SaveChangesInHandlerOrRepoAnalyzer : LayerAnalyzer
                 || name.StartsWith("Microsoft.", StringComparison.Ordinal));
     }
 
-    /// <summary>Returns true when the name belongs to a pipeline commit type; otherwise false.</summary>
+    /// <summary>Returns true when the name belongs to the single Platform commit post-handler; otherwise false.</summary>
     /// <param name="name">The type or contract name under inspection.</param>
-    /// <returns>True when the name ends in PostHandler, Middleware, or Behavior (including PipelineBehavior); otherwise false. A handler or repository name that only holds Pipeline stays a handler or repository.</returns>
-    private static bool IsPipelineCommitName(string name) =>
-        name.EndsWith("PostHandler", StringComparison.Ordinal)
-        || name.EndsWith("Middleware", StringComparison.Ordinal)
-        || name.EndsWith("PipelineBehavior", StringComparison.Ordinal)
-        || name.EndsWith("Behavior", StringComparison.Ordinal);
+    /// <param name="filePath">The file path as the host reports it.</param>
+    /// <returns>True when the name ends in PostHandler and the file sits under a Platform folder; otherwise false. Behavior and Middleware types outside that one type stay handlers or repositories when their name or contract says so.</returns>
+    private static bool IsPlatformCommitPostHandler(string name, string filePath)
+    {
+        if (!name.EndsWith("PostHandler", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        foreach (var segment in filePath.Replace('\\', '/').Split('/'))
+        {
+            if (segment.Equals("Platform", StringComparison.Ordinal)
+                || segment.EndsWith(".Platform", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Returns true when the type is a session, context, or unit of work; otherwise false.</summary>
     /// <param name="type">The receiver type under inspection.</param>

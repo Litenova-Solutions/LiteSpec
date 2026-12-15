@@ -28,6 +28,7 @@ Most design rules are already provisions on the page that owns their subject. A 
 | Explanations | `litespec/core/writing#write-human-docs-for-the-cold-reader` |
 | Tools | `litespec/core/designing#give-every-type-field-and-value-a-reader`, `litespec/core/principles#add-new-machinery-only-for-a-current-requirement`, `litespec/core/model#render-generated-regions-from-the-model` |
 | Future-driven core | `litespec/core/principles#weigh-declared-directions-on-core-changes`, `litespec/core/principles#keep-varying-facts-in-data-not-hardcoded-assumptions`, `litespec/core/intent#build-nothing-from-a-direction`, `litespec/core/intent#cite-the-direction-a-decision-keeps-open` |
+| Generation, layer depth and proof closure | `litespec/core/principles#generate-everything-the-records-determine`, `litespec/core/principles#enforce-every-claimed-layer-to-equal-depth`, `litespec/core/principles#close-the-proof-loop-across-every-stack-and-boundary`, `litespec/core/designing#keep-generators-templates-and-analyzers-on-one-contract`, `litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes`, `litespec/core/designing#automate-every-deterministic-step-from-init-to-release-gate` |
 | Consumers and releases | `litespec/core/maintaining#derive-a-general-rule-from-a-consumer-need`, `litespec/core/maintaining#keep-consumers-out-of-litespec`, `litespec/core/authoring#exclude-cross-release-compatibility-work`, `litespec/core/maintaining#record-the-reasoning-behind-each-release` |
 
 ### A Record and an Entry
@@ -37,6 +38,24 @@ A record file holds one record at its top level. An entry is a record held in a 
 ### The Shape a Record Type Ships With
 
 A record type is more than its schema definition. It ships with a home in the folder table, its explanation sections, its link phrases in both directions, its rows in the field table, its template, its book page, the checks that read it, and the pages that teach it. A type missing one of these teaches a consumer half a shape.
+
+### One Contract for Generators, Templates and Analyzers
+
+Three tools emit or judge the same consumer code: `litespec init --bootstrap`, `litespec scaffold` and `litespec sync` emit it, Roslyn analyzers and ESLint rules judge .NET and frontend code, and `litespec model check` judges records and their marks. When the three disagree on one shape, generated code fails checks the consumer did not write, or unchecked code ships because no analyzer covers the emitted shape.
+
+Claimwick's scaffolded submit-expense endpoint, messages and handler compile cleanly and pass every analyzer and model check with no exemption, and the library's scaffolded borrow screen passes every ESLint rule. One contract covers emitted shapes across every supported stack option, and a meta-test proves each analyzer fires on the exact shape the generators emit.
+
+### Resolved Semantics and Unknown Shapes
+
+A blocking check that scans raw text matches comments, strings and names that merely resemble the shape it guards, and misses the shape when formatting moves it. Resolved symbols, types and abstract syntax trees name the actual declaration, call or member, so the check reports the code that runs. A file inside a claimed codebase root that no layer map or stack reader classifies has no resolved layer, and silently treating it as unlayered hides it from every layer check.
+
+Claimwick's checks resolve the submit-expense handler's symbols instead of searching its file text for a handler name, and an unclassified file under its source root blocks with a finding that names the file. Resolved inspection covers blocking checks, and unknown shapes fail loudly instead of resolving to no layer.
+
+### Deterministic Steps from Init to Release Gate
+
+Bootstrap sync activation, OpenAPI contract regeneration, mechanical diagnostic fixes and mechanical release upgrades each follow fixed inputs to a fixed output. Running each step by hand lets an agent or owner skip, reorder or partially apply it, so the same starting state reaches different endings. One command per workflow runs the whole sequence or reports the step that stopped it.
+
+Claimwick regenerates its HTTP contracts and applies a mechanical release upgrade through one command each, while the library owner approves the release itself. Automation covers deterministic steps only, and Intent, Domain behavior, UX judgment and release approval stay with the agent and owner.
 
 ## Standards
 
@@ -169,6 +188,50 @@ A record type is more than its schema definition. It ships with a home in the fo
 **Example:** A closed style block in a design contract defines orthogonal axes applied through root attributes and verified by token floors, shipping only the surface and header values current products render in the gallery and adding further closed values through a decision when another product needs them, while an entry-point region stays declared on the entry-point record.
 
 **Reviewed for:** Does a new LiteSpec mechanism allow future consumers to grow additively by adding closed values or extensions, ship no unexercised speculative values, and keep structural capabilities on their owning records? Inspect the schema, package options, and gallery fixtures.
+
+### Keep Generators, Templates, and Analyzers on One Contract
+
+**ID:** `litespec/core/designing#keep-generators-templates-and-analyzers-on-one-contract`
+
+**Strength:** required
+
+**Statement:** Every artifact emitted by `litespec init --bootstrap`, `litespec scaffold`, and `litespec sync` across every supported stack option MUST compile cleanly and pass every Roslyn analyzer, ESLint rule, and `litespec model check` with zero silent exemptions.
+
+**Rationale:** Generated code that fails its own checks teaches consumers to suppress the check instead of fixing the generator, and an exemption with no record hides whole shape classes from every consumer. Passing with zero silent exemptions keeps the generator, the template and the analyzer on one shape. A meta-test proves each analyzer fires on the exact shape the generators emit, so coverage follows emission instead of a hand-written example that drifts from it.
+
+**Example:** Claimwick's bootstrapped and scaffolded submit-expense files build with every analyzer enabled and no exemption, and the library's scaffolded borrow screen passes ESLint and model check in the same state `litespec sync` leaves it.
+
+**Reviewed for:** Does any emitted artifact fail to compile, fail an analyzer, ESLint rule or model check, or pass only under an exemption? Build and check a bootstrapped, scaffolded and synced consumer across stack options and read each exemption beside it.
+
+### Check Resolved Semantics and Fail Loudly on Unknown Shapes
+
+**ID:** `litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes`
+
+**Strength:** required
+
+**Statement:** Blocking checks MUST inspect resolved symbols, types, and AST structure rather than raw substring scans and fail loudly on any file inside a claimed codebase root that a layer map or stack reader cannot classify, instead of silently resolving it to `None`.
+
+**Rationale:** A substring scan matches a comment or string that names the guarded shape and misses the declaration when formatting moves it, so the check passes code it meant to block. Resolved symbols, types and AST structure describe the declaration that runs. An unclassified file inside a claimed root has no layer for placement or invariant checks to read, and a silent fallback to `None` removes it from every layer result without a finding.
+
+**Example:** Claimwick's layer checks resolve the submit-expense endpoint's symbols and report a blocking finding for a source file no layer map classifies, instead of scanning endpoint text or treating the file as unlayered. The library's frontend reader leaves no screen file unclassified inside its claimed roots.
+
+**Checked by:** `dotnet build` reports `LS5015` for a non-generated code file inside a claimed source or test root that resolves to no layer.
+
+### Automate Every Deterministic Step from Init to Release Gate
+
+**ID:** `litespec/core/designing#automate-every-deterministic-step-from-init-to-release-gate`
+
+**Strength:** advisory
+
+**Statement:** Deterministic consumer workflows SHOULD execute through one CLI command, covering bootstrap sync activation, OpenAPI contract regeneration, code fixes for mechanical diagnostics, and mechanical release upgrades.
+
+**Deviation:** An agent or owner may run a step by hand only while recording why the command cannot run it; judgment work needs no deviation because it sits outside this provision.
+
+**Rationale:** Each hand-run deterministic step can be skipped, reordered or half-applied, so the same starting state reaches different endings and the difference surfaces stages later. One command runs the sequence or stops at the step that failed, with inputs and outputs a reviewer can rerun. Agent and owner effort stays reserved for Intent, Domain behavior, UX judgment, and release approval, where judgment changes the outcome.
+
+**Example:** Claimwick regenerates OpenAPI contracts and applies a mechanical release upgrade through single commands, and the library activates bootstrap sync through one command after init. Neither product hand-runs a regeneration step partway.
+
+**Reviewed for:** Does any deterministic workflow - bootstrap sync activation, contract regeneration, mechanical diagnostic fix, or release upgrade - run as hand steps outside one command without a recorded reason? Walk the workflow beside the commands the CLI offers.
 
 ## Conventions
 

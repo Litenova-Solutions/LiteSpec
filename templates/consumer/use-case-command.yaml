@@ -57,6 +57,18 @@ inputs:
       - <allowed value>
     origin: <caller|claim|derived|verified-claim>
     classification: <public|internal|personal|sensitive>
+  - name: <field name>
+    meaning: <what the file holds>
+    type: file
+    contentTypes:
+      - <media type, such as application/pdf>
+    maxSize: 10 MB
+    storage:
+      tenantScopedPath: <storage path pattern scoped by tenant, such as tenants/{tenantId}/receipts/{expenseId}>
+      scanRequired: <true|false>
+      retentionDays: <days the stored file is kept>
+    origin: <caller|claim|derived|verified-claim>
+    classification: <public|internal|personal|sensitive>
 outputs:
   - name: <field name>
     meaning: <what the field holds>

@@ -54,7 +54,7 @@ if (app.Environment.IsDevelopment())
 #endif
 
 app.MapHealth();
-health.MapEndpoints(app);
+app.MapEndpoints(health);
 
 app.Run();
 

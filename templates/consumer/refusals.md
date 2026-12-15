@@ -8,4 +8,4 @@ Say what each refusal tells the caller to do next, one refusal at a time, withou
 
 ## Mapping
 
-Say how each problem type maps to the status the caller sees, and what a reader might assume a refusal covers but it does not.
+Say how each problem type maps through its `category` to the status the caller sees, and what a reader might assume a refusal covers but it does not.

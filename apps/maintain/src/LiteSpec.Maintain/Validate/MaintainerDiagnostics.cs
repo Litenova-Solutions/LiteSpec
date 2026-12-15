@@ -125,6 +125,9 @@ internal static class MaintainerDiagnostics
         Codes.TemplateCitedUnknown,
         Codes.TemplateCitationUnknown,
         Codes.StandardStrengthModal,
+        Codes.AnalyzerMetadataDrift,
+        Codes.SkillSurfaceDrift,
+        Codes.BootstrapContractDrift,
     ];
 
     /// <summary>Gets the diagnostic codes reported as warnings, in declaration order: the sentence, modal, casing, and wording findings that print but do not fail validation.</summary>
@@ -506,5 +509,14 @@ internal static class MaintainerDiagnostics
 
         /// <summary>A provision whose Strength line disagrees with its Statement or Default.</summary>
         public const string StandardStrengthModal = "STANDARD_STRENGTH_MODAL";
+
+        /// <summary>An analyzer descriptor whose ID, category, severity, or class name differs between the descriptor source, the shipped release list, and the analyzer README.</summary>
+        public const string AnalyzerMetadataDrift = "ANALYZER_METADATA_DRIFT";
+
+        /// <summary>A serve tool name, tool count, or packet cap that differs between the serve source and the skill surface.</summary>
+        public const string SkillSurfaceDrift = "SKILL_SURFACE_DRIFT";
+
+        /// <summary>A bootstrap template that misses a required sync target, disagrees on an operation ID, carries a stale placeholder token, or duplicates a typed identifier.</summary>
+        public const string BootstrapContractDrift = "BOOTSTRAP_CONTRACT_DRIFT";
     }
 }

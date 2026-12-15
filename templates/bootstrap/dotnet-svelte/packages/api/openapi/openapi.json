@@ -8,7 +8,7 @@
     "/api/health/check-ins": {
       "get": {
         "summary": "List the check-ins the caller may read.",
-        "operationId": "listCheckIns",
+        "operationId": "ListCheckIns",
         "x-litespec-use-case": "use-case/health.list-check-ins",
         "responses": {
           "200": {
@@ -25,7 +25,7 @@
       },
       "post": {
         "summary": "Record a check-in.",
-        "operationId": "recordCheckIn",
+        "operationId": "RecordCheckIn",
         "x-litespec-use-case": "use-case/health.record-check-in",
         "requestBody": {
           "required": true,
@@ -67,7 +67,7 @@
       ],
       "get": {
         "summary": "Read one check-in by its identifier.",
-        "operationId": "readCheckIn",
+        "operationId": "ReadCheckIn",
         "x-litespec-use-case": "use-case/health.read-check-in",
         "responses": {
           "200": {

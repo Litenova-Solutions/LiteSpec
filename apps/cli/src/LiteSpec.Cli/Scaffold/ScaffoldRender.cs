@@ -66,18 +66,21 @@ static class ScaffoldRender
             var requestsDir = Path.Combine(webDir, "Requests");
             var responsesDir = Path.Combine(webDir, "Responses");
             files.Add(new(At(webDir, plan.Stem + "Endpoint.cs"), Endpoint(plan, names)));
-            files.Add(new(At(requestsDir, plan.Stem + "Request.cs"), Request(plan, names)));
+            files.Add(new(At(requestsDir, plan.Stem + InboundName(plan) + ".cs"), Request(plan, names)));
 
             foreach (var row in RequestRows(plan))
             {
                 files.Add(new(At(requestsDir, row.Name + ".cs"), RowFile(names.Requests, plan, row)));
             }
 
-            files.Add(new(At(responsesDir, plan.Stem + "Response.cs"), Response(plan, names)));
-
-            foreach (var row in ResponseRows(plan))
+            if (!IsOutputLessCommand(plan))
             {
-                files.Add(new(At(responsesDir, row.Name + ".cs"), RowFile(names.Responses, plan, row)));
+                files.Add(new(At(responsesDir, plan.Stem + "Response.cs"), Response(plan, names)));
+
+                foreach (var row in ResponseRows(plan))
+                {
+                    files.Add(new(At(responsesDir, row.Name + ".cs"), RowFile(names.Responses, plan, row)));
+                }
             }
         }
 
@@ -155,9 +158,9 @@ static class ScaffoldRender
             $"using {names.Outputs};",
         };
 
-        if (plan.Inputs.Any(InputNeedsValues))
+        if (plan.Inputs.Any(InputNeedsIdentifiers))
         {
-            lines.Add($"using {names.Domain}.Values;");
+            lines.Add($"using {names.Domain}.Identifiers;");
         }
 
         lines.Add("");
@@ -181,16 +184,16 @@ static class ScaffoldRender
     /// <summary>The most positional record parameters the style budget allows before a record takes init properties.</summary>
     private const int MaxPositionalFields = 6;
 
-    /// <summary>Whether an input names a typed identifier type from the Domain values folder.</summary>
+    /// <summary>Whether an input names a typed identifier type from the Domain identifiers folder.</summary>
     /// <param name="input">The input to check.</param>
     /// <returns>True when the input type or a row leaf type is an identity.</returns>
-    private static bool InputNeedsValues(ScaffoldInput input) =>
+    private static bool InputNeedsIdentifiers(ScaffoldInput input) =>
         input.Type == "id" || (input.RowFields?.Any(leaf => leaf.Type == "id") ?? false);
 
-    /// <summary>Whether any field names a typed identifier type from the Domain values folder.</summary>
+    /// <summary>Whether any field names a typed identifier type from the Domain identifiers folder.</summary>
     /// <param name="fields">The fields to check.</param>
     /// <returns>True when a field or a row leaf type is an identity.</returns>
-    private static bool NeedsValues(IEnumerable<FieldShape> fields) =>
+    private static bool NeedsIdentifiers(IEnumerable<FieldShape> fields) =>
         fields.Any(field => field.Type == "id" || (field.RowFields?.Any(leaf => leaf.Type == "id") ?? false));
 
     /// <summary>The product root segment of the namespace base, such as Library for Library.Lending.</summary>
@@ -294,9 +297,9 @@ static class ScaffoldRender
     {
         var lines = new List<string>();
 
-        if (NeedsValues(row.Leaves))
+        if (NeedsIdentifiers(row.Leaves))
         {
-            lines.Add($"using {NamesOf(plan).Domain}.Values;");
+            lines.Add($"using {NamesOf(plan).Domain}.Identifiers;");
             lines.Add("");
         }
 
@@ -466,7 +469,9 @@ static class ScaffoldRender
             lines.Add($"        {variable}.{plan.Act}({arguments});");
         }
 
-        lines.Add($"        {field}.Store({variable});");
+        lines.Add(IsRemoval(plan)
+            ? $"        {field}.Remove({variable});"
+            : $"        {field}.Store({variable});");
         var resultValue = ResultValue(plan, names, variable);
 
         lines.Add(resultValue is null
@@ -527,6 +532,30 @@ static class ScaffoldRender
         plan.Kind == "command"
         && LoadInput(plan) is null
         && string.Equals(plan.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether the command removes its aggregate: it answers on DELETE, so the handler stages a removal.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <returns>True for a DELETE command; otherwise false.</returns>
+    private static bool IsRemoval(ScaffoldedUseCase plan) =>
+        plan.Kind == "command"
+        && string.Equals(plan.HttpMethod, "DELETE", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether the use case answers on GET, so its inbound binding is a query string and never a body.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <returns>True for a GET use case; otherwise false.</returns>
+    private static bool IsGet(ScaffoldedUseCase plan) =>
+        string.Equals(plan.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The inbound binding suffix of the use case: QueryString on GET, Request otherwise.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <returns>The suffix, without the stem.</returns>
+    private static string InboundName(ScaffoldedUseCase plan) => IsGet(plan) ? "QueryString" : "Request";
+
+    /// <summary>Whether the command declares no outputs, so its endpoint answers 204 No Content with no response model.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <returns>True for a command with no output fields; otherwise false.</returns>
+    private static bool IsOutputLessCommand(ScaffoldedUseCase plan) =>
+        plan.Kind == "command" && (plan.CommandOutputs is null || plan.CommandOutputs.Count == 0);
 
     /// <summary>The result value the command handler returns, or null when an output cannot be mapped from the aggregate.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
@@ -691,9 +720,9 @@ static class ScaffoldRender
                 ? meaning
                 : plan.Title + ".";
 
-            if ((outputs.Count == 0 && plan.AggregateName is not null) || NeedsValues(outputs))
+            if ((outputs.Count == 0 && plan.AggregateName is not null) || NeedsIdentifiers(outputs))
             {
-                lines.Add($"using {names.Domain}.Values;");
+                lines.Add($"using {names.Domain}.Identifiers;");
                 lines.Add("");
             }
 
@@ -726,9 +755,9 @@ static class ScaffoldRender
             var summary = plan.SuccessMeaning is { Length: > 0 } meaning ? meaning : plan.Title + ".";
             var fields = (plan.QueryGroups ?? []).SelectMany(group => group.Fields).ToList();
 
-            if (NeedsValues(fields))
+            if (NeedsIdentifiers(fields))
             {
-                lines.Add($"using {names.Domain}.Values;");
+                lines.Add($"using {names.Domain}.Identifiers;");
                 lines.Add("");
             }
 
@@ -1052,6 +1081,7 @@ static class ScaffoldRender
     private static string MessageConstruction(ScaffoldedUseCase plan, ScaffoldNames names)
     {
         var routes = new HashSet<string>(RouteIds(plan).Select(routeId => routeId.Name), StringComparer.Ordinal);
+        var source = IsGet(plan) ? "query" : "request";
         var values = plan.Inputs.Select(input =>
             routes.Contains(input.Name)
                 ? input.Name
@@ -1059,7 +1089,7 @@ static class ScaffoldRender
                     ? "session." + ScaffoldNaming.PropertyName(input.Name)
                     : input.Origin == Derived
                         ? DerivedValue(input)
-                        : "request." + ScaffoldNaming.PropertyName(input.Name)).ToList();
+                        : source + "." + ScaffoldNaming.PropertyName(input.Name)).ToList();
 
         if (values.Count > MaxPositionalFields)
         {
@@ -1136,13 +1166,16 @@ static class ScaffoldRender
         var isCommand = plan.Kind == "command";
         var mediator = isCommand ? "ICommandMediator" : "IQueryMediator";
         var mediatorName = isCommand ? "commands" : "queries";
-        var request = plan.Stem + "Request";
+        var get = IsGet(plan);
+        var inbound = plan.Stem + InboundName(plan);
+        var inboundName = get ? "query" : "request";
         var response = plan.Stem + "Response";
+        var outputLess = IsOutputLessCommand(plan);
         var routeIds = RouteIds(plan);
         var body = BodyInputs(plan);
         var claimed = plan.Inputs.Any(input => input.Origin == VerifiedClaim);
         var clock = NeedsTimeProvider(plan);
-        var creation = IsCreation(plan);
+        var creation = !outputLess && IsCreation(plan);
         var route = RouteTemplate(plan);
         var parameters = routeIds
             .Select(routeId => $"{ScaffoldNaming.IdType(routeId.Identifies)} {routeId.Name}")
@@ -1150,7 +1183,7 @@ static class ScaffoldRender
 
         if (body.Count > 0)
         {
-            parameters.Add($"{request} request");
+            parameters.Add($"{inbound} {inboundName}");
         }
 
         if (claimed)
@@ -1170,25 +1203,30 @@ static class ScaffoldRender
             isCommand ? "using LiteBus.Commands.Abstractions;" : "using LiteBus.Queries.Abstractions;",
             $"using {names.Inputs};",
             $"using {names.Requests};",
-            $"using {names.Responses};",
             "using Microsoft.AspNetCore.Http.HttpResults;",
             "using Microsoft.AspNetCore.Routing;",
+            $"using {RootSegment(names)}.Platform.Http;",
             "",
             $"namespace {names.Web};",
             "",
             $"/// <summary>Serves {plan.Title} over HTTP.</summary>",
             $"/// <implements>{plan.UseCaseId}</implements>",
-            $"internal static class {plan.Stem}Endpoint",
+            $"internal sealed class {plan.Stem}Endpoint : IEndpoint",
             "{",
-            "    /// <summary>Maps the route the use case answers on.</summary>",
-            "    /// <param name=\"group\">The route builder the endpoint maps on.</param>",
-            "    public static void Map(IEndpointRouteBuilder group)",
+            "    /// <inheritdoc />",
+            "    public void Map(IEndpointRouteBuilder group)",
             "    {",
+            "        ArgumentNullException.ThrowIfNull(group);",
             $"        group.{map}(\"{route}\", HandleAsync).WithName(\"{plan.Stem}\");",
             "    }",
             "",
             "    /// <summary>Handles the HTTP call: converts the request, sends the message, and maps the result back.</summary>",
         };
+
+        if (!outputLess)
+        {
+            lines.Insert(3, $"using {names.Responses};");
+        }
 
         foreach (var routeId in routeIds)
         {
@@ -1197,7 +1235,9 @@ static class ScaffoldRender
 
         if (body.Count > 0)
         {
-            lines.Add($"    /// <param name=\"request\">The HTTP request.</param>");
+            lines.Add(get
+                ? "    /// <param name=\"query\">The HTTP query string.</param>"
+                : "    /// <param name=\"request\">The HTTP request.</param>");
         }
 
         if (claimed)
@@ -1213,13 +1253,18 @@ static class ScaffoldRender
         lines.Add($"    /// <param name=\"{mediatorName}\">The mediator the endpoint sends through.</param>");
         lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
         lines.Add("    /// <returns>The HTTP response.</returns>");
-        lines.Add($"    private static async Task<{(creation ? $"Created<{response}>" : $"Ok<{response}>")}> HandleAsync({string.Join(", ", parameters)})");
+        var returnType = outputLess ? "NoContent" : creation ? $"Created<{response}>" : $"Ok<{response}>";
+        lines.Add($"    private async Task<{returnType}> HandleAsync({string.Join(", ", parameters)})");
         lines.Add("    {");
         var send = isCommand ? "SendAsync" : "QueryAsync";
-        lines.Add($"        var result = await {mediatorName}.{send}({MessageConstruction(plan, names)}, cancellationToken);");
-        lines.Add(creation
-            ? $"        return TypedResults.Created(\"{route}\", {ResponseValue(plan, names)});"
-            : $"        return TypedResults.Ok({ResponseValue(plan, names)});");
+        lines.Add(outputLess
+            ? $"        _ = await {mediatorName}.{send}({MessageConstruction(plan, names)}, cancellationToken);"
+            : $"        var result = await {mediatorName}.{send}({MessageConstruction(plan, names)}, cancellationToken);");
+        lines.Add(outputLess
+            ? "        return TypedResults.NoContent();"
+            : creation
+                ? $"        return TypedResults.Created(\"{route}\", {ResponseValue(plan, names)});"
+                : $"        return TypedResults.Ok({ResponseValue(plan, names)});");
         lines.Add("    }");
         lines.Add("}");
 
@@ -1261,11 +1306,22 @@ static class ScaffoldRender
     private static string Request(ScaffoldedUseCase plan, ScaffoldNames names)
     {
         var body = BodyInputs(plan);
+        var get = IsGet(plan);
+        var typeName = plan.Stem + InboundName(plan);
         var lines = new List<string>();
 
-        if (body.Any(InputNeedsValues))
+        if (get && body.Count > 0)
         {
-            lines.Add($"using {names.Domain}.Values;");
+            lines.Add("using Microsoft.AspNetCore.Mvc;");
+        }
+
+        if (body.Any(InputNeedsIdentifiers))
+        {
+            lines.Add($"using {names.Domain}.Identifiers;");
+        }
+
+        if (lines.Count > 0)
+        {
             lines.Add("");
         }
 
@@ -1279,10 +1335,49 @@ static class ScaffoldRender
         }
 
         lines.Add($"/// <implements>{plan.UseCaseId}</implements>");
-        var fields = body.Select(input => (RequestType(input, plan.Stem + "Request"), ScaffoldNaming.PropertyName(input.Name))).ToList();
-        lines.AddRange(RecordLines(plan.Stem + "Request", fields));
+        var fields = body.Select(input => (RequestType(input, typeName), ScaffoldNaming.PropertyName(input.Name))).ToList();
+        lines.AddRange(get ? QueryStringLines(typeName, body, fields) : RecordLines(typeName, fields));
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The declaration lines of the query string record: one FromQuery attribute with the camelCase name per property.</summary>
+    /// <param name="typeName">The query string type name.</param>
+    /// <param name="body">The bound inputs in record order.</param>
+    /// <param name="fields">The field types and names in record order.</param>
+    /// <returns>The declaration lines.</returns>
+    private static List<string> QueryStringLines(string typeName, List<ScaffoldInput> body, List<(string Type, string Name)> fields)
+    {
+        if (fields.Count == 0)
+        {
+            return [$"internal sealed record {typeName};"];
+        }
+
+        if (fields.Count > MaxPositionalFields)
+        {
+            var lines = new List<string> { $"internal sealed record {typeName}", "{" };
+
+            for (var index = 0; index < fields.Count; index++)
+            {
+                var queryName = LiteSpec.Model.Naming.Camel(body[index].Name);
+                lines.Add($"    [FromQuery(Name = \"{queryName}\")] public required {fields[index].Type} {fields[index].Name} {{ get; init; }}");
+            }
+
+            lines.Add("}");
+
+            return lines;
+        }
+
+        var positional = new List<string> { $"internal sealed record {typeName}(" };
+
+        for (var index = 0; index < fields.Count; index++)
+        {
+            var queryName = LiteSpec.Model.Naming.Camel(body[index].Name);
+            var comma = index == fields.Count - 1 ? ");" : ",";
+            positional.Add($"    [FromQuery(Name = \"{queryName}\")] {fields[index].Type} {fields[index].Name}{comma}");
+        }
+
+        return positional;
     }
 
     /// <summary>The C# type of a request field, mirroring the message with rows and groups from the Requests folder.</summary>
@@ -1310,7 +1405,7 @@ static class ScaffoldRender
     /// <returns>The request rows, one per object input carrying groups and one per list input carrying rows.</returns>
     private static List<ScaffoldRow> RequestRows(ScaffoldedUseCase plan)
     {
-        var owner = plan.Stem + "Request";
+        var owner = plan.Stem + InboundName(plan);
         var rows = new List<ScaffoldRow>();
 
         foreach (var input in BodyInputs(plan))
@@ -1335,9 +1430,9 @@ static class ScaffoldRender
             : (plan.QueryGroups ?? []).SelectMany(group => group.Fields).ToList();
         var lines = new List<string>();
 
-        if ((plan.Kind == "command" && (plan.CommandOutputs is null || plan.CommandOutputs.Count == 0)) || NeedsValues(fields))
+        if ((plan.Kind == "command" && (plan.CommandOutputs is null || plan.CommandOutputs.Count == 0)) || NeedsIdentifiers(fields))
         {
-            lines.Add($"using {names.Domain}.Values;");
+            lines.Add($"using {names.Domain}.Identifiers;");
             lines.Add("");
         }
 

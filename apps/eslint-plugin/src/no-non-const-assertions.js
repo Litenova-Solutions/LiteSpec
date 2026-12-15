@@ -1,6 +1,6 @@
 // The non-const assertion refusal. A type assertion other than `as const`
-// silences the checker instead of stating the shape, so route, module, and
-// domain files state types at their declarations and keep `as const` for
+// silences the checker instead of stating the shape, so route, module,
+// product, and screen files state types at their declarations and keep `as const` for
 // literal values. Generated contracts and the app API client keep their own
 // assertions because generated code and transport glue are not hand typed.
 
@@ -33,7 +33,7 @@ function isApiFile(fileName) {
 }
 
 /**
- * Whether the file is one the rule covers: a route, module, or domain file
+ * Whether the file is one the rule covers: a route, module, product, or screen file
  * that is neither a generated contract nor the app API client.
  * @param {string} fileName the normalized file name.
  * @returns {boolean} true for a covered file.
@@ -45,7 +45,8 @@ function isScopedFile(fileName) {
   return (
     fileName.includes("src/routes/") ||
     fileName.includes("src/lib/modules/") ||
-    fileName.includes("src/lib/domain/")
+    fileName.includes("src/lib/components/product/") ||
+    fileName.includes("src/lib/screens/")
   );
 }
 
@@ -72,7 +73,7 @@ const noNonConstAssertions = {
     type: "problem",
     docs: {
       description:
-        "Refuse type assertions other than `as const` in route, module, and domain files.",
+        "Refuse type assertions other than `as const` in route, module, product, and screen files.",
     },
     messages: {
       nonConstAssertion:

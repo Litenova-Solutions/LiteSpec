@@ -590,6 +590,64 @@ public sealed class ModuleContractsAnalyzerTests
             ],
             assemblyName: "Claimwick.Modules");
 
+    /// <summary>LS2029 accepts a type in Application Processes naming another module's public command.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2029 accepts a process in Application Processes naming another module's public command")]
+    public Task AcceptsAProcessInApplicationProcessesNamingAnotherModulesCommand() =>
+        Verify.AnalyzerAsync<ModuleContractsAnalyzer>(
+            [
+                ("Claimwick.Modules/Reading/Application/Processes/BorrowBook/BorrowBookProcess.cs", """
+                    using Claimwick.Books.Contracts.Books.LendBook;
+
+                    namespace Claimwick.Reading.Application.Processes.BorrowBook;
+
+                    internal sealed class BorrowBookProcess
+                    {
+                        internal void Handle(LendBookCommand command)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Books/Contracts/Books/LendBook/LendBookCommand.cs", """
+                    namespace Claimwick.Books.Contracts.Books.LendBook;
+
+                    internal sealed class LendBookCommand
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2029 accepts a ProcessOrchestrator naming another module's public command.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2029 accepts a ProcessOrchestrator naming another module's public command")]
+    public Task AcceptsAProcessOrchestratorNamingAnotherModulesCommand() =>
+        Verify.AnalyzerAsync<ModuleContractsAnalyzer>(
+            [
+                ("Claimwick.Modules/Reading/Application/BorrowBook/BorrowBookProcessOrchestrator.cs", """
+                    using Claimwick.Books.Contracts.Books.LendBook;
+
+                    namespace Claimwick.Reading.Application.BorrowBook;
+
+                    internal sealed class BorrowBookProcessOrchestrator
+                    {
+                        internal void Handle(LendBookCommand command)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Books/Contracts/Books/LendBook/LendBookCommand.cs", """
+                    namespace Claimwick.Books.Contracts.Books.LendBook;
+
+                    internal sealed class LendBookCommand
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
+
     /// <summary>LS2030 reports an interface declared in a Contracts project and accepts data beside it.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</proves>

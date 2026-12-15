@@ -779,7 +779,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every message file under one Application Inputs folder that names no use case command or query: the folder holds the top-level message with its input sub-parts under the use case name.</summary>
+    /// <summary>Reports every message file under one Application Inputs folder that names no use case command, query or parsed input: the folder holds the top-level message with its input sub-parts and the optional Parsed{UseCase}.cs under the use case name.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="inputs">The absolute Inputs folder under an Application use case folder.</param>
     /// <param name="useCase">The use case folder name as written on disk.</param>
@@ -797,10 +797,11 @@ internal static partial class ClosedFolderChecks
                 || fileName.StartsWith("I" + useCase + "Command", StringComparison.Ordinal);
             var isQuery = fileName.StartsWith(useCase + "Query", StringComparison.Ordinal)
                 || fileName.StartsWith("I" + useCase + "Query", StringComparison.Ordinal);
+            var isParsed = string.Equals(fileName, "Parsed" + useCase + ".cs", StringComparison.Ordinal);
 
-            if (!isCommand && !isQuery)
+            if (!isCommand && !isQuery && !isParsed)
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Inputs/', which holds only '{useCase}Command.cs' or '{useCase}Query.cs' with its input sub-parts.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Inputs/', which holds only '{useCase}Command.cs', '{useCase}Query.cs' and 'Parsed{useCase}.cs' with its input sub-parts.", file, 1, null));
             }
         }
     }
@@ -829,7 +830,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every definition file under one Application Definitions folder that names no use case pipeline definition: the folder holds pipeline definitions under the use case name, each hand-written in its own file with a PascalCase concern or together in the synced generated definitions file.</summary>
+    /// <summary>Reports every definition file under one Application Definitions folder that names no use case pipeline definition: the folder holds pipeline definitions under the use case name, each hand-written in its own file with a PascalCase concern, together in the synced generated definitions file, or in its own synced per-concern generated file.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="definitions">The absolute Definitions folder under an Application use case folder.</param>
     /// <param name="useCase">The use case folder name as written on disk.</param>
@@ -842,7 +843,9 @@ internal static partial class ClosedFolderChecks
         {
             var fileName = Path.GetFileName(file);
             var generated = string.Equals(fileName, useCase + "CommandDefinitions.generated.cs", StringComparison.Ordinal)
-                || string.Equals(fileName, useCase + "QueryDefinitions.generated.cs", StringComparison.Ordinal);
+                || string.Equals(fileName, useCase + "QueryDefinitions.generated.cs", StringComparison.Ordinal)
+                || IsGeneratedDefinition(fileName, useCase + "Command")
+                || IsGeneratedDefinition(fileName, useCase + "Query");
             var handWritten = IsHandWrittenDefinition(fileName, useCase + "Command")
                 || IsHandWrittenDefinition(fileName, useCase + "Query");
 
@@ -860,6 +863,25 @@ internal static partial class ClosedFolderChecks
     private static bool IsHandWrittenDefinition(string fileName, string message)
     {
         const string suffix = "Definition.cs";
+        var concernLength = fileName.Length - message.Length - suffix.Length;
+
+        if (concernLength <= 0
+            || !fileName.StartsWith(message, StringComparison.Ordinal)
+            || !fileName.EndsWith(suffix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return IsPascalCaseConcern(fileName.AsSpan(message.Length, concernLength));
+    }
+
+    /// <summary>Decides whether a file name is a generated pipeline definition for one message: the message name, a non-empty PascalCase ASCII concern, and the generated Definition suffix.</summary>
+    /// <param name="fileName">The file name as written on disk.</param>
+    /// <param name="message">The use case message name, such as BorrowCopyCommand.</param>
+    /// <returns>True when the file name names one generated pipeline definition of the message.</returns>
+    private static bool IsGeneratedDefinition(string fileName, string message)
+    {
+        const string suffix = "Definition.generated.cs";
         var concernLength = fileName.Length - message.Length - suffix.Length;
 
         if (concernLength <= 0
@@ -929,6 +951,7 @@ internal static partial class ClosedFolderChecks
         CheckUngrouped(config, useCase, children, "keep the use case folder flat and small, so move fan-out into a job", findings, [".cs"], files);
 
         var endpoint = name + "Endpoint.cs";
+        var generatedEndpoint = name + "Endpoint.generated.cs";
         var endpointContract = name + "EndpointContract.generated.cs";
         var handWrittenEndpointContract = name + "EndpointContract.cs";
 
@@ -952,7 +975,8 @@ internal static partial class ClosedFolderChecks
             }
 
             if (string.Equals(fileName, endpointContract, StringComparison.Ordinal)
-                || string.Equals(fileName, handWrittenEndpointContract, StringComparison.Ordinal))
+                || string.Equals(fileName, handWrittenEndpointContract, StringComparison.Ordinal)
+                || string.Equals(fileName, generatedEndpoint, StringComparison.Ordinal))
             {
                 continue;
             }

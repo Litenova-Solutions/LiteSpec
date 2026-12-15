@@ -215,19 +215,28 @@ export default [...litespec.configs.recommended];
 |:---|:---|:---|
 | `@litespec/no-raw-color` | A raw color literal outside the application stylesheet | `src/**/*.{svelte,ts}` except `app.css` |
 | `@litespec/route-imports` | A route import outside the boundary the provision below states and outside every `allow` entry, where an `allow` entry is an exact path or a wildcard prefix ending in `/*` or `*`; `@sveltejs/kit` is allowed, a dynamic `import()` with a static source is checked the same way, and `#lib/app/api/` is refused in page files | `src/routes/**` |
-| `@litespec/no-non-const-assertions` | An `as` assertion other than `as const` | `src/routes/**`, `src/lib/modules/**`, and `src/lib/domain/**`, except `*.generated.ts` and `src/lib/app/api/**` |
-| `@litespec/no-style-element` | A `<style>` element in route, UI Registry item, or domain component code | `src/routes/**`, `src/lib/components/blocks/**`, and `src/lib/domain/**/*.svelte` |
-| `@litespec/no-unpaired-overflow-x` | `overflow-x-auto` or `overflow-x-scroll` without `overflow-y-hidden` on the same element and without `role="region"` with `tabindex="0"` | `src/lib/components/blocks/**` and `src/lib/domain/**/*.svelte` |
-| `@litespec/no-sm-container-in-blocks` | An `@sm:` container variant in a UI Registry item or domain component | `src/lib/components/blocks/**` and `src/lib/domain/**/*.svelte` |
+| `@litespec/no-non-const-assertions` | An `as` assertion other than `as const` | `src/routes/**`, `src/lib/modules/**`, and `src/lib/components/product/**`, except `*.generated.ts` and `src/lib/app/api/**` |
+| `@litespec/no-style-element` | A `<style>` element in route, UI Registry item, or product component code | `src/routes/**`, `src/lib/components/blocks/**`, and `src/lib/components/product/**/*.svelte` |
+| `@litespec/no-unpaired-overflow-x` | `overflow-x-auto` or `overflow-x-scroll` without `overflow-y-hidden` on the same element and without `role="region"` with `tabindex="0"` | `src/lib/components/blocks/**` and `src/lib/components/product/**/*.svelte` |
+| `@litespec/no-sm-container-in-blocks` | An `@sm:` container variant in a UI Registry item or product component | `src/lib/components/blocks/**` and `src/lib/components/product/**/*.svelte` |
 | `@litespec/no-iso-date-constructor` | A `new Date("YYYY-MM-DD")` literal call, which parses as UTC midnight and shifts the calendar day by timezone | `src/**/*.{svelte,ts}` |
 | `@litespec/block-imports` | A UI Registry item importing `#lib/modules/*` or `src/routes/*` | `src/lib/components/blocks/**` |
-| `@litespec/logical-direction` | A physical direction class, such as `pl-4` or `text-left`, where a logical class exists, such as `ps-4` or `text-start` | `src/lib/components/blocks/**`, `src/lib/domain/**/*.svelte`, and `registry/blocks/**` |
+| `@litespec/logical-direction` | A physical direction class, such as `pl-4` or `text-left`, where a logical class exists, such as `ps-4` or `text-start` | `src/lib/components/blocks/**`, `src/lib/components/product/**/*.svelte`, and `registry/blocks/**` |
 | `@litespec/route-layout-vocabulary` | A spacing, sizing, typography, color, border, radius, or shadow utility, an arbitrary value, or an inline style in route markup under `src/routes/**/*.svelte` only | `src/routes/**/*.svelte` |
 | `@litespec/no-block-outer-margin` | An outer margin, `mx-auto`, or a fixed width on the root of a UI Registry item | `src/lib/components/blocks/**` and `registry/blocks/**` |
 | `@litespec/block-chrome` | A frame on the root of an item whose usage contract says it owns no chrome | `src/lib/components/blocks/**` and `registry/blocks/**` |
 | `@litespec/route-template` | A route that does not render the template its screen's contract names in `template`, or a `+page.svelte` with no `litespec` screen mark or no contract entry for its screen when a generated screen contract file exists | `src/routes/**/+page.svelte` |
+| `@litespec/no-raw-fetch` | A call to the global `fetch` outside transport glue, so reads and writes go through the generated client | `src/**/*.svelte`, `src/**/*.ts`, except `src/lib/app/api/**` and `**/*.gen.ts` |
+| `@litespec/no-manual-query-keys` | A hand-written query key array in a route, screen, or module file, where keys come from the generated query options | `src/routes/**`, `src/lib/screens/**`, `src/lib/modules/**`, except `**/*.generated.ts` |
+| `@litespec/no-legacy-svelte-stores` | An import from `svelte/store` or `$app/stores`, where state lives in runes and app state reads through `$app/state` | `src/**/*.svelte`, `src/**/*.ts` |
+| `@litespec/no-state-sync-effect` | An `$effect` whose whole body assigns one value into a `$state` variable instead of deriving it with `$derived` | `src/**/*.svelte`, `src/**/*.svelte.ts` |
+| `@litespec/module-entry-imports` | An import in a module or screen file that reaches into another module past its `index` entry point, or into another screen slice | `src/lib/modules/**`, `src/lib/screens/**` |
+| `@litespec/use-shared-form-creator` | A `<form>` element in a route, screen, or module component whose file imports no shared form creator | `src/routes/**/*.svelte`, `src/lib/screens/**/*.svelte`, `src/lib/modules/**/*.svelte` |
+| `@litespec/exhaustive-refusal-handling` | A switch on a refusal code, status, kind, state, or problem value with no `default` case, or an else-if chain on one refusal code with no final `else` | `src/routes/**`, `src/lib/screens/**`, `src/lib/modules/**` |
+| `@litespec/route-permission-gate` | A route or screen component implementing a screen whose generated contract names permissions, while the file carries no permission gate | `src/routes/**/*.svelte`, `src/lib/screens/**/*.svelte`, `src/lib/modules/**/screens/**` |
+| `@litespec/thin-route-script` | A data call, a `$state` declaration, or a function declaration in a `+page.svelte` instance script, where screen logic lives in the screen slice | `src/routes/**/+page.svelte` |
 
-The table above names each of the thirteen rules with what it fails on and the files it covers. The recommended config applies all thirteen with strict file scoping so installed primitives under `ui/**` and generated files never false-positive; `route-template` takes no options because it reads the route's `litespec` mark and the `template` line of that screen in `screen-contracts.generated.ts`. Upstream primitives use arbitrary CSS variables and data attribute selectors, so no rule bans those forms and review reads them as upstream code.
+The table above names each of the twenty-two rules with what it fails on and the files it covers. The recommended config applies all twenty-two with strict file scoping so installed primitives under `ui/**` and generated files never false-positive; `route-template` takes no options because it reads the route's `litespec` mark and the `template` line of that screen in `screen-contracts.generated.ts`. Upstream primitives use arbitrary CSS variables and data attribute selectors, so no rule bans those forms and review reads them as upstream code.
 
 ### How a Page Template Draws a Page
 
@@ -371,7 +380,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Applies to:** artifact: route
 
-**Statement:** A route file MUST import only installed primitives, owned UI Registry items, domain components, module entry points, the query library, SvelteKit helpers including `@sveltejs/kit`, generated contracts and records and language files, and stylesheets, with app frame code allowed only in layout files that draw no screen and `#lib/app/api/` allowed in no page file.
+**Statement:** A route file MUST import only installed primitives, owned UI Registry items, product components, module entry points, the query library, SvelteKit helpers including `@sveltejs/kit`, generated contracts and records and language files, and stylesheets, with app frame code allowed only in layout files that draw no screen and `#lib/app/api/` allowed in no page file.
 
 **Rationale:** A route that reaches past its boundary couples its address to files that move with another module, so the next module edit breaks the route while entry points keep each public surface in one place the route reads.
 

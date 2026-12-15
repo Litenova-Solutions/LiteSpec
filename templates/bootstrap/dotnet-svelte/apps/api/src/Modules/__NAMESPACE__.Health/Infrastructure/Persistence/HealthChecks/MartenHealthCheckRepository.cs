@@ -1,7 +1,7 @@
 using Marten;
 using __NAMESPACE__.Health.Domain.HealthChecks;
 using __NAMESPACE__.Health.Domain.HealthChecks.Exceptions;
-using __NAMESPACE__.Health.Domain.HealthChecks.Values;
+using __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
 
 namespace __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 

@@ -74,20 +74,20 @@ public sealed class I18nDictionaryChecksTests
     public void MissingKeyParityReportsFinding()
     {
         using var root = CreateFrontend(["en", "nl"]);
-        WriteFile(root.Path, "apps/web/src/lib/app/i18n/en/common.json", """
-            {
-              "loans": {
-                "title": "Loans",
-                "empty": "No active loans."
-              }
-            }
+        WriteFile(root.Path, "apps/web/src/lib/app/i18n/en.ts", """
+            export const words = {
+              loans: {
+                title: "Loans",
+                empty: "No active loans.",
+              },
+            } as const;
             """);
-        WriteFile(root.Path, "apps/web/src/lib/app/i18n/nl/common.json", """
-            {
-              "loans": {
-                "title": "Leningen"
-              }
-            }
+        WriteFile(root.Path, "apps/web/src/lib/app/i18n/nl.ts", """
+            export const words = {
+              loans: {
+                title: "Leningen",
+              },
+            } as const;
             """);
 
         var report = UiValidator.Validate(root.Path);
@@ -308,7 +308,7 @@ public sealed class I18nDictionaryChecksTests
     public void LocalTableExportedThroughAliasSuppliesKeys()
     {
         using var root = CreateFrontend(["en"]);
-        WriteFile(root.Path, "apps/web/src/lib/app/i18n/en/frame.ts", """
+        WriteFile(root.Path, "apps/web/src/lib/app/i18n/en.ts", """
             const frameEn = {
               "screen.home.title": "Home",
             } as const;

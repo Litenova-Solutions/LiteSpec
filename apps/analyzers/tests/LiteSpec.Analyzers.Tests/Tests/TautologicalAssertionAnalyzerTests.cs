@@ -939,4 +939,127 @@ public sealed class TautologicalAssertionAnalyzerTests
                 }
             }
             """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4007 reports a fluent self-comparison through AwesomeAssertions.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4007 reports a fluent self-comparison through AwesomeAssertions")]
+    public Task ReportsAFluentSelfComparisonThroughAwesomeAssertions() =>
+        Verify.AnalyzerAsync<TautologicalAssertionAnalyzer>("""
+            using System;
+
+            namespace AwesomeAssertions
+            {
+                public sealed class IntAssertions
+                {
+                    public void Be(int expected) { }
+                }
+
+                public static class IntAssertionExtensions
+                {
+                    public static IntAssertions Should(this int value) => new IntAssertions();
+                }
+            }
+
+            namespace Shop.Orders.Tests
+            {
+                using AwesomeAssertions;
+
+                public sealed class FactAttribute : Attribute;
+
+                public sealed class OrderTests
+                {
+                    [Fact]
+                    public void PlaceWhenDraftMarksPlaced()
+                    {
+                        var total = 42;
+                        {|LS4007:total.Should().Be(total)|};
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4007 reports Assert.Equal against itself with a variable.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4007 reports Assert.Equal against itself with a variable")]
+    public Task ReportsAssertEqualAgainstItselfWithAVariable() =>
+        Verify.AnalyzerAsync<TautologicalAssertionAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public static class Assert
+            {
+                public static void Equal<T>(T expected, T actual) { }
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var status = "placed";
+                    {|LS4007:Assert.Equal(status, status)|};
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4007 reports ShouldBe against itself.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4007 reports ShouldBe against itself")]
+    public Task ReportsShouldBeAgainstItself() =>
+        Verify.AnalyzerAsync<TautologicalAssertionAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public static class ShouldBeExtensions
+            {
+                public static void ShouldBe<T>(this T actual, T expected) { }
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    var status = "placed";
+                    {|LS4007:status.ShouldBe(status)|};
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4007 reports a negated refusal literal without a Code member.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4007 reports a negated refusal literal without a Code member")]
+    public Task ReportsANegatedRefusalLiteralWithoutACodeMember() =>
+        Verify.AnalyzerAsync<TautologicalAssertionAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public static class Assert
+            {
+                public static void NotEqual<T>(T notExpected, T actual) { }
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenPlacedIsRefused()
+                {
+                    var code = "order-refused";
+                    {|LS4007:Assert.NotEqual("order-already-placed", code)|};
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
 }

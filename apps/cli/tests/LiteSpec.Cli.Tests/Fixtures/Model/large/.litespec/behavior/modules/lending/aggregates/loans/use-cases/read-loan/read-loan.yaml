@@ -12,6 +12,9 @@ fulfills:
 via:
 - entry-point/library-app
 raises: []
+http:
+  method: GET
+  route: /api/lending/loans/{loanId}
 inputs:
 - name: loanId
   meaning: The loan to read.

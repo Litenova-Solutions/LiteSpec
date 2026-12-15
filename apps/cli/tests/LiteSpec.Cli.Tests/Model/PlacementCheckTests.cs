@@ -434,7 +434,7 @@ public sealed class PlacementCheckTests
 
         var placed = Run(model);
 
-        Assert.Contains(placed, finding => finding.Message == "Technical class 'ReimbursedExpenseOnLoanBorrowedProjection' sits in folder 'Projections', but marks 'read-model/lending.reimbursed-expense', so it belongs in 'Lending/ReadModels/ReimbursedExpenses/' or 'Lending/Infrastructure/Persistence/ReadModels/ReimbursedExpenses/'.");
+        Assert.Contains(placed, finding => finding.Message == "Technical class 'ReimbursedExpenseOnLoanBorrowedProjection' sits in folder 'Projections', but marks 'read-model/lending.reimbursed-expense', so it belongs in 'Lending/ReadModels/ReimbursedExpenses/' or 'Lending/Infrastructure/Persistence/ReadModelMappings/ReimbursedExpenses/'.");
     }
 
     /// <summary>A command in its use case's Inputs folder reports nothing.</summary>
@@ -464,7 +464,7 @@ public sealed class PlacementCheckTests
 
         Assert.Equal(2, placed.Count);
         Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/Domain/Loans/BorrowCopyCommand.cs' names no aggregate root prefix; every type under 'Loan' starts with 'Loan'.");
-        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/Domain/Loans/BorrowCopyCommand.cs' holds a message, result or transport model outside a use case folder; it belongs in 'Lending/Application/UseCases/Loans/BorrowCopy'.");
+        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/Domain/Loans/BorrowCopyCommand.cs' holds a message, result or transport model outside a use case folder; it belongs in 'Lending/Application/UseCases/Loans/BorrowCopy/Inputs'.");
     }
 
     /// <summary>A declared aggregate root whose name ends in a message suffix reports nothing: the file is the aggregate, not a message.</summary>
@@ -632,8 +632,8 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         WriteSource(
-            ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<PackRate> CurrentRate(string countryCode, CancellationToken cancellationToken);\n}\n");
+            ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<PackRate> CurrentRate(string countryCode, CancellationToken cancellationToken);\n}\n");
         WriteSource(
             ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "Models", "PackRate.cs"),
             "namespace Library.Lending.Ports.CountryPack.Models;\n\npublic sealed record PackRate(string CountryCode, decimal Rate);\n");
@@ -670,8 +670,8 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         WriteSource(
-            ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n}\n");
+            ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n}\n");
         WriteSource(
             ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryRates.cs"),
             "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryRates\n{\n}\n");
@@ -694,8 +694,8 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         WriteSource(
-            ProductFile(temp.Path, "Lending", "Ports", "Pack", "ICountryPackPort.cs"),
-            "namespace Library.Lending.Ports.Pack;\n\npublic interface ICountryPackPort\n{\n}\n");
+            ProductFile(temp.Path, "Lending", "Ports", "Pack", "ICountryPack.cs"),
+            "namespace Library.Lending.Ports.Pack;\n\npublic interface ICountryPack\n{\n}\n");
         WriteSource(
             ProductFile(temp.Path, "Lending", "Infrastructure", "Pack", "PackAdapter.cs"),
             "namespace Library.Lending.Infrastructure.Pack;\n\npublic sealed class PackAdapter\n{\n}\n");
@@ -704,7 +704,7 @@ public sealed class PlacementCheckTests
 
         var finding = Assert.Single(placed);
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("whose interface is 'IPackPort'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("whose interface is 'IPack'", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>A port folder holding no interface reports the interface it holds.</summary>
@@ -736,8 +736,8 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         WriteSource(
-            ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<int> Ping();\n}\n");
+            ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<int> Ping();\n}\n");
         var stray = ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "Models", "RateCache.cs");
         WriteSource(stray, "namespace Library.Lending.Ports.CountryPack.Models;\n\npublic sealed class RateCache\n{\n}\n");
         WriteSource(
@@ -760,8 +760,8 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         WriteSource(
-            ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<PackPage> CurrentPage(string countryCode);\n}\n");
+            ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<PackPage> CurrentPage(string countryCode);\n}\n");
         WriteSource(
             ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "Models", "PackPage.cs"),
             "namespace Library.Lending.Ports.CountryPack.Models;\n\npublic sealed record PackPage(PackRate Rate, int Total);\n");
@@ -783,8 +783,8 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         WriteSource(
-            ProductFile(temp.Path, "Lending", "Ports", "PayoutProvider", "IPayoutProviderPort.cs"),
-            "namespace Library.Lending.Ports.PayoutProvider;\n\npublic interface IPayoutProviderPort\n{\n    Task<PayoutOutcome> PayAsync(string key);\n}\n");
+            ProductFile(temp.Path, "Lending", "Ports", "PayoutProvider", "IPayoutProvider.cs"),
+            "namespace Library.Lending.Ports.PayoutProvider;\n\npublic interface IPayoutProvider\n{\n    Task<PayoutOutcome> PayAsync(string key);\n}\n");
         WriteSource(
             ProductFile(temp.Path, "Lending", "Ports", "PayoutProvider", "Models", "PayoutOutcome.cs"),
             "namespace Library.Lending.Ports.PayoutProvider.Models;\n\npublic abstract record PayoutOutcome;\n");
@@ -819,8 +819,8 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         WriteSource(
-            ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<PackPage> CurrentPage(string countryCode);\n}\n");
+            ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<PackPage> CurrentPage(string countryCode);\n}\n");
         WriteSource(
             ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "Models", "PackPage.cs"),
             "namespace Library.Lending.Ports.CountryPack.Models;\n\npublic sealed record PackPage(PackRate Rate, int Total);\n");
@@ -843,8 +843,8 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         WriteSource(
-            ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n    Task<int> Ping();\n}\n");
+            ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n    Task<int> Ping();\n}\n");
         WriteSource(
             ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "PackRateExtensions.cs"),
             "namespace Library.Lending.Ports.CountryPack;\n\nextension(PackRate rate)\n{\n    public bool IsZero => rate.Rate == 0;\n}\n");
@@ -942,11 +942,11 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         model.Records.Add(Rec(RecordTypes.ExternalSystem, "external-system/text-gateway", "text-gateway", temp.Path));
-        var port = ProductFile(temp.Path, "Lending", "Ports", "TextGateway", "ITextGatewayPort.cs");
-        WriteSource(port, "namespace Library.Lending.Ports.TextGateway;\n\npublic interface ITextGatewayPort\n{\n}\n");
+        var port = ProductFile(temp.Path, "Lending", "Ports", "TextGateway", "ITextGateway.cs");
+        WriteSource(port, "namespace Library.Lending.Ports.TextGateway;\n\npublic interface ITextGateway\n{\n}\n");
         var adapter = ProductFile(temp.Path, "Lending", "Infrastructure", "TextGateway", "TextGatewaySmtpClient.cs");
-        WriteSource(adapter, "namespace Library.Lending.Infrastructure.TextGateway;\n\npublic sealed class TextGatewaySmtpClient : ITextGatewayPort\n{\n}\n");
-        model.Code.Elements.Add(Element(CodeKind.Port, "ITextGatewayPort", port, "external-system/text-gateway"));
+        WriteSource(adapter, "namespace Library.Lending.Infrastructure.TextGateway;\n\npublic sealed class TextGatewaySmtpClient : ITextGateway\n{\n}\n");
+        model.Code.Elements.Add(Element(CodeKind.Port, "ITextGateway", port, "external-system/text-gateway"));
         model.Code.Elements.Add(Element(CodeKind.Adapter, "TextGatewaySmtpClient", adapter, "external-system/text-gateway"));
 
         Assert.Empty(Run(model));
@@ -960,11 +960,11 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         model.Records.Add(Rec(RecordTypes.ExternalSystem, "external-system/text-gateway", "text-gateway", temp.Path));
-        var port = ProductFile(temp.Path, "Lending", "Ports", "TextGateway", "ITextGatewayPort.cs");
-        WriteSource(port, "namespace Library.Lending.Ports.TextGateway;\n\npublic interface ITextGatewayPort\n{\n}\n");
+        var port = ProductFile(temp.Path, "Lending", "Ports", "TextGateway", "ITextGateway.cs");
+        WriteSource(port, "namespace Library.Lending.Ports.TextGateway;\n\npublic interface ITextGateway\n{\n}\n");
         var adapter = ProductFile(temp.Path, "Lending", "Infrastructure", "ExternalSystems", "TextGatewaySmtpClient.cs");
         WriteSource(adapter, "namespace Library.Lending.Infrastructure.ExternalSystems;\n\npublic sealed class TextGatewaySmtpClient\n{\n}\n");
-        model.Code.Elements.Add(Element(CodeKind.Port, "ITextGatewayPort", port, "external-system/text-gateway"));
+        model.Code.Elements.Add(Element(CodeKind.Port, "ITextGateway", port, "external-system/text-gateway"));
         model.Code.Elements.Add(Element(CodeKind.Adapter, "TextGatewaySmtpClient", adapter, "external-system/text-gateway"));
 
         var placed = Run(model);
@@ -984,8 +984,8 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         WriteSource(
-            ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPackPort.cs"),
-            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPackPort\n{\n}\n");
+            ProductFile(temp.Path, "Lending", "Ports", "CountryPack", "ICountryPack.cs"),
+            "namespace Library.Lending.Ports.CountryPack;\n\npublic interface ICountryPack\n{\n}\n");
 
         var placed = Run(model);
 
@@ -1061,8 +1061,8 @@ public sealed class PlacementCheckTests
         var model = PlacementModel(temp.Path);
         model.Records.Add(Rec(RecordTypes.Module, "module/spending", "spending", temp.Path));
         WriteSource(
-            ProductFile(temp.Path, "Lending", "Ports", "Spending", "ISpendingPort.cs"),
-            "namespace Library.Lending.Ports.Spending;\n\npublic interface ISpendingPort\n{\n    Task<int> Ping();\n}\n");
+            ProductFile(temp.Path, "Lending", "Ports", "Spending", "ISpending.cs"),
+            "namespace Library.Lending.Ports.Spending;\n\npublic interface ISpending\n{\n    Task<int> Ping();\n}\n");
         WriteSource(
             ProductFile(temp.Path, "Lending", "Infrastructure", "Spending", "SpendingAdapter.cs"),
             "namespace Library.Lending.Infrastructure.Spending;\n\npublic sealed class SpendingAdapter\n{\n}\n");
@@ -1082,12 +1082,12 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         model.Records.Add(Rec(RecordTypes.ExternalSystem, "external-system/mail-relay", "mail-relay", temp.Path));
-        var file = ProductFile(temp.Path, "Lending", "Ports", "EmailMessenger", "IEmailMessengerPort.cs");
-        WriteSource(file, "namespace Library.Lending.Ports.EmailMessenger;\n\npublic interface IEmailMessengerPort\n{\n    Task SendAsync(string key);\n}\n");
+        var file = ProductFile(temp.Path, "Lending", "Ports", "EmailMessenger", "IEmailMessenger.cs");
+        WriteSource(file, "namespace Library.Lending.Ports.EmailMessenger;\n\npublic interface IEmailMessenger\n{\n    Task SendAsync(string key);\n}\n");
         WriteSource(
             ProductFile(temp.Path, "Lending", "Infrastructure", "EmailMessenger", "EmailMessengerAdapter.cs"),
             "namespace Library.Lending.Infrastructure.EmailMessenger;\n\npublic sealed class EmailMessengerAdapter\n{\n}\n");
-        model.Code.Elements.Add(Element(CodeKind.Port, "IEmailMessengerPort", file, "external-system/mail-relay"));
+        model.Code.Elements.Add(Element(CodeKind.Port, "IEmailMessenger", file, "external-system/mail-relay"));
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("Port folder 'apps/api/src/Library.Modules/Lending/Ports/EmailMessenger' carries the port for 'external-system/mail-relay', so it belongs in 'Ports/MailRelay/'.", finding.Message);
@@ -1102,12 +1102,12 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         model.Records.Add(Rec(RecordTypes.ExternalSystem, "external-system/mail-relay", "mail-relay", temp.Path));
-        var file = ProductFile(temp.Path, "Lending", "Ports", "MailRelay", "IMailRelayPort.cs");
-        WriteSource(file, "namespace Library.Lending.Ports.MailRelay;\n\npublic interface IMailRelayPort\n{\n    Task SendAsync(string key);\n}\n");
+        var file = ProductFile(temp.Path, "Lending", "Ports", "MailRelay", "IMailRelay.cs");
+        WriteSource(file, "namespace Library.Lending.Ports.MailRelay;\n\npublic interface IMailRelay\n{\n    Task SendAsync(string key);\n}\n");
         WriteSource(
             ProductFile(temp.Path, "Lending", "Infrastructure", "MailRelay", "MailRelayAdapter.cs"),
             "namespace Library.Lending.Infrastructure.MailRelay;\n\npublic sealed class MailRelayAdapter\n{\n}\n");
-        model.Code.Elements.Add(Element(CodeKind.Port, "IMailRelayPort", file, "external-system/mail-relay"));
+        model.Code.Elements.Add(Element(CodeKind.Port, "IMailRelay", file, "external-system/mail-relay"));
 
         Assert.Empty(Run(model));
     }

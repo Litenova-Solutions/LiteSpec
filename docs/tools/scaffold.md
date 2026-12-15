@@ -16,7 +16,7 @@ litespec scaffold screen/<id> [--root <consumer>] [--diff]
 
 ## Description
 
-The command reads the built project model and writes normal, single-file, non-partial C# files for the one named use case. Names follow the record id: `use-case/books.post-entry` becomes `PostEntryCommand` in `Application/{Aggregates}/PostEntry/`. An existing file is never overwritten: it is skipped and listed. The command creates the folder for each file it writes when that folder does not exist.
+The command reads the built project model and writes normal, single-file, non-partial C# files for the one named use case. Names follow the record id: `use-case/books.post-entry` becomes `PostEntryCommand` in `Application/UseCases/{Aggregates}/PostEntry/Inputs/`, with its result in `Outputs/` and its pipeline definitions in `Definitions/`; a module-level use case takes the `Module` segment in `Application/UseCases/Module/{UseCase}/`. An existing file is never overwritten: it is skipped and listed. The command creates the folder for each file it writes when that folder does not exist.
 
 For the use case the command writes the command or query message, its handler, a validator for a command with structural input rules, the result, and one definition file each for authorization, audit, tenancy and idempotency, filled from the record: the access grant, audit, tenant and idempotency fields. A concern the record does not state still gets its definition file, with an explicit exemption or none declaration.
 

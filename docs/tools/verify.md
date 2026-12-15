@@ -2,7 +2,7 @@
 
 ## Name
 
-`litespec verify` runs every scenario probe against the running product and reports each failed expectation. With `--full` it runs the whole verification chain in stage order and writes one report for the run.
+`litespec verify` runs every scenario probe against the running product and reports each failed expectation. With `--full` it runs the whole verification chain in stage order and writes one report for the run. With `--release` it runs the release sign-off: the full factory verification, then the persistence compatibility check, the production smoke, and the API explore walk.
 
 ## Synopsis
 
@@ -11,6 +11,8 @@ litespec verify [--root <consumer>] [--base-url <url>] [--use-case <id>] [--allo
 litespec verify --adversarial [--root <consumer>] [--base-url <url>] [--use-case <id>] [--allow-empty]
 litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json]
 litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json]
+litespec verify --release [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--format json]
+litespec verify release [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--format json]
 ```
 
 ## Description
@@ -63,6 +65,8 @@ In Claimwick, the submit-expense probe files a train fare as `person/ava` and ex
 
 `--factory` beside `--full` or `full` runs the same stages with no stage skipped. Any `--skip-*` flag beside `--factory` is a usage error: the command reports it and exits 2 before any stage runs. The run also fails when `verify.tests` is not configured, when the project holds money-risk calculation or refusal rules and `verify.withheld` is not configured, and when the project declares HTTP endpoints but the `scenario-probes` stage collects 0 probes; in that case the stage fails instead of recording `skipped`. A factory run therefore proves a configured test suite, an executed withheld suite where money-risk rules exist, and at least one live probe where HTTP endpoints exist, or it fails.
 
+`--release` (and the `release` form) is the release sign-off. It runs the full factory verification with no stage skipped, then runs the persistence compatibility check, the production smoke, and the API explore walk in order, and writes the same full report with those three stages appended. No `--skip-*` flag is accepted beside `--release`: the command reports the combination and exits 2 before any stage runs. An unconfigured `verify.persistence` harness, production block, or base address fails its stage. `--allow-empty` beside `--release` is refused with exit 2 when a prior release tag exists, because the persistence compatibility check must prove the stored snapshots of that release.
+
 1. `backend-tests` (when `verify.tests` is set): runs the `verify.tests` shell command from the consumer root before the model builds, so test result files are current for `model-check` (10-minute timeout; `--skip-tests` records `skipped`).
 2. `model-check`: builds the project model and collects the model findings; any open blocking finding fails the stage, including `withheld-proof-missing` (level S, Proof layer) when a money-risk calculation or refusal rule has no held-back proof citing it under `.litespec/proof/withheld/`, and `withheld-execution-missing` (level S, Proof layer) when a project with money-risk calculation or refusal rules holds no configured or executed withheld proof suite or no structured withheld cases.
 3. `sync-check`: builds the sync plan and checks the synced files; any `sync-drift` finding fails the stage.
@@ -102,6 +106,7 @@ None.
 | `--allow-empty` | off | Passes when no probes are collected. Without it, collecting 0 probes exits 1. Beside `--full` it is accepted; stages with nothing to run record `skipped`. |
 | `--full` | off | Runs the configured stages described above in order and writes `.litespec/verify/full-report.json`, continuing through every configured stage after a failed one. The `full` form runs the same stages. |
 | `--factory` | off | Only `--full` reads it. Runs the full stages with no stage skipped: it rejects any `--skip-*` flag with exit 2, and fails the run when `verify.tests` is unconfigured, when `verify.withheld` is unconfigured while money-risk rules exist, or when HTTP endpoints exist and no probes are collected. |
+| `--release` | off | Release sign-off. Runs the full factory verification, then the persistence compatibility check, the production smoke, and the API explore walk in order. No `--skip-*` flag is accepted, `--allow-empty` is refused when a prior release tag exists, and an unconfigured persistence harness, production block, or base address fails its stage. The `release` form runs the same stages. |
 | `--ui-url <url>` | `verify.uiBaseUrl` | Only `--full` reads it. The web UI host address the `ui-audit` stage opens, overriding `verify.uiBaseUrl` for one run. |
 | `--concurrency <n>` | half the processor count, between 4 and 16 | Only `--full` reads it. The number of browser routes the `ui-audit` stage audits at one time. |
 | `--skip-tests` | off | Only `--full` reads it. Records a configured `backend-tests` stage `skipped` for this run. |
@@ -156,6 +161,12 @@ Run every full-verification stage with none skipped. The run fails until the pro
 
 ```bash
 litespec verify --full --factory --root ../consumer
+```
+
+Run the release sign-off for the Claimwick consumer: the full factory run, then the persistence compatibility check, the production smoke, and the API explore walk:
+
+```bash
+litespec verify --release --root ../consumer
 ```
 
 Set the full-verification keys in `.litespec/project.yaml`:

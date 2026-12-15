@@ -1,0 +1,132 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "vitest";
+import { RuleTester } from "eslint";
+import * as svelteParser from "svelte-eslint-parser";
+import tseslint from "typescript-eslint";
+import routePermissionGate from "../src/route-permission-gate.js";
+
+const ruleTester = new RuleTester();
+const svelte = {
+  parser: svelteParser,
+  parserOptions: { parser: tseslint.parser, extraFileExtensions: [".svelte"] },
+};
+
+// The shape `litespec sync` writes: one screen entry under its quoted id,
+// its permissions line inside the entry. The home entry names no
+// permission; the expense list entry names two.
+const contract = `export const screens = {
+  "screen/claimwick-app.home": {
+    id: "screen/claimwick-app.home",
+    route: "/",
+    template: "HomePage",
+    permissions: [] as const,
+  },
+  "screen/claimwick-app.expense-list": {
+    id: "screen/claimwick-app.expense-list",
+    route: "/expenses",
+    template: "ListPage",
+    permissions: ["permission/list-expenses", "permission/request-expense"] as const,
+  },
+} as const;
+`;
+
+/**
+ * A temp project root. It holds the screen contract when text is given.
+ * @param {string | null} text the contract text, or null for no contract.
+ * @returns {string} the project root.
+ */
+function projectRoot(text) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "route-permission-gate-"));
+  if (text !== null) {
+    const file = path.join(root, "src", "lib", "app", "screen-contracts.generated.ts");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+  return root;
+}
+
+const withContract = projectRoot(contract);
+const withoutContract = projectRoot(null);
+
+/**
+ * A route page file under a project root.
+ * @param {string} root the project root.
+ * @param {string} route the route folder under src/routes.
+ * @returns {string} the page file path.
+ */
+function pageOf(root, route) {
+  return path.join(root, "src", "routes", route, "+page.svelte");
+}
+
+/**
+ * The module script that marks a route as a screen.
+ * @param {string} screen the screen id.
+ * @returns {string} the script element.
+ */
+function markOf(screen) {
+  return `<script module lang="ts">\n  export const litespec = { implements: "${screen}" } as const satisfies LiteSpecMark;\n</script>\n\n`;
+}
+
+const expenseList = "screen/claimwick-app.expense-list";
+const home = "screen/claimwick-app.home";
+
+describe("route-permission-gate", () => {
+  it("refuses an ungated route whose screen names permissions", () => {
+    ruleTester.run("route-permission-gate", routePermissionGate, {
+      valid: [
+        {
+          code: `${markOf(home)}<HomePage />`,
+          filename: pageOf(withContract, ""),
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}<script>const allowed = hasPermission("permission/list-expenses");</script>{#if allowed}<ListPage />{/if}`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}<ListPage />`,
+          filename: pageOf(withoutContract, "expenses"),
+          languageOptions: svelte,
+        },
+        {
+          code: `<ListPage />`,
+          filename: path.join(withContract, "src", "lib", "components", "blocks", "list-page.svelte"),
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `${markOf(expenseList)}<ListPage title="Expenses" />`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}<script>let { data } = $props();</script><ListPage rows={data.rows} />`,
+          filename: path.join(withContract, "src", "lib", "screens", "expense-list", "view.svelte"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+      ],
+    });
+  });
+});

@@ -47,7 +47,7 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("Task<IReadOnlyList<StagedEnvelope<TEvent>>> ReadStagedAsync<TEvent>(string? tenantId = null, CancellationToken cancellationToken = default);", text);
         Assert.Contains("Task AssertNothingElseStagedAsync(params Type[] expectedEventTypes);", text);
         Assert.Contains("Task<int> DeliverOneHopAsync(CancellationToken cancellationToken = default);", text);
-        Assert.Contains("Task DrainToSettledAsync(CancellationToken cancellationToken = default);", text);
+        Assert.Contains("Task<int> DrainToSettledAsync(CancellationToken cancellationToken = default);", text);
         Assert.Contains("Task RedeliverAsync(Guid messageId, CancellationToken cancellationToken = default);", text);
         Assert.Contains("Task<IReadOnlyList<DeadLetterEnvelope<TEvent>>> ReadDeadLettersAsync<TEvent>(CancellationToken cancellationToken = default);", text);
         Assert.Contains("Task<DeadLetterEnvelope<TEvent>> AssertDeadLetteredAsync<TEvent>(int? expectedAttempts = null, CancellationToken cancellationToken = default);", text);

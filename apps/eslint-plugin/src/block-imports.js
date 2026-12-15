@@ -1,7 +1,7 @@
 import { fileNameOf, isBlockFile } from "./markup.js";
 
 // The block import refusal. A reusable block is composed from upstream
-// primitives, domain pieces, and app glue, so it never imports a module
+// primitives, product pieces, and app glue, so it never imports a module
 // internal or a route. Data enters a block as props from the route that
 // composes it.
 
@@ -73,7 +73,7 @@ const blockImports = {
     },
     messages: {
       disallowedImport:
-        'Move "{{source}}" out of this block file. Blocks import upstream primitives from #lib/components/ui/, domain pieces, and app glue, and take data as props from the route that composes them.',
+        'Move "{{source}}" out of this block file. Blocks import upstream primitives from #lib/components/ui/, product pieces from #lib/components/product/, and app glue, and take data as props from the route that composes them.',
     },
     schema: [],
   },

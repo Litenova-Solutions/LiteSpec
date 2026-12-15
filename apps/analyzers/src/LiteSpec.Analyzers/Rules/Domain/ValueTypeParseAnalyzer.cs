@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1017: a typed identifier or value type whose constructor throws on invalid input offers a non-throwing parse.</summary>
+/// <summary>LS1017: a typed identifier or value type whose constructor or static factory throws on invalid input offers a non-throwing parse.</summary>
 /// <follows>litespec/packs/dotnet/domain#offer-a-non-throwing-parse-on-validated-value-types</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ValueTypeParseAnalyzer : LayerAnalyzer
@@ -49,7 +49,7 @@ public sealed class ValueTypeParseAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (!HasThrowingConstructor(type))
+        if (!HasThrowingConstructor(type) && !HasThrowingFactory(type))
         {
             return;
         }
@@ -79,6 +79,38 @@ public sealed class ValueTypeParseAnalyzer : LayerAnalyzer
             foreach (var reference in constructor.DeclaringSyntaxReferences)
             {
                 if (reference.GetSyntax() is ConstructorDeclarationSyntax declaration
+                    && ((declaration.Body is not null && ContainsThrow(declaration.Body))
+                        || (declaration.ExpressionBody is not null && ContainsThrow(declaration.ExpressionBody))))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when a static factory method returning the type throws on invalid input; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when a static From, Create or Parse method of the type has a throw in its body; otherwise false.</returns>
+    private static bool HasThrowingFactory(INamedTypeSymbol type)
+    {
+        foreach (var member in type.GetMembers())
+        {
+            if (member is not IMethodSymbol factory
+                || !factory.IsStatic
+                || factory.MethodKind != MethodKind.Ordinary
+                || (!factory.Name.Equals("From", StringComparison.Ordinal)
+                    && !factory.Name.Equals("Create", StringComparison.Ordinal)
+                    && !factory.Name.Equals("Parse", StringComparison.Ordinal))
+                || !SymbolEqualityComparer.Default.Equals(factory.ReturnType, type))
+            {
+                continue;
+            }
+
+            foreach (var reference in factory.DeclaringSyntaxReferences)
+            {
+                if (reference.GetSyntax() is MethodDeclarationSyntax declaration
                     && ((declaration.Body is not null && ContainsThrow(declaration.Body))
                         || (declaration.ExpressionBody is not null && ContainsThrow(declaration.ExpressionBody))))
                 {

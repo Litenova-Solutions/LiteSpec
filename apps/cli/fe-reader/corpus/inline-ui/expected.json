@@ -69,7 +69,12 @@
         }
       ],
       "tests": [],
-      "diagnostics": []
+      "diagnostics": [],
+      "vitestTests": [],
+      "invalidations": [],
+      "refusalSwitches": [],
+      "prefetchCatches": [],
+      "tsconfigFlags": null
     }
   ]
 }

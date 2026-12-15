@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns;
 using __NAMESPACE__.Health.WebApi.HealthChecks.ListCheckIns.Responses;
+using __NAMESPACE__.Platform.Http;
 
 namespace __NAMESPACE__.Health.WebApi.HealthChecks.ListCheckIns;
 
@@ -15,15 +16,15 @@ namespace __NAMESPACE__.Health.WebApi.HealthChecks.ListCheckIns;
 /// and answers 200 with them.
 /// </summary>
 /// <implements>use-case/health.list-check-ins</implements>
-internal static class ListCheckInsEndpoint
+internal sealed class ListCheckInsEndpoint : IEndpoint
 {
-    /// <summary>Maps the list-check-ins endpoint on the health group.</summary>
-    /// <param name="group">The health route group.</param>
-    public static void Map(RouteGroupBuilder group)
+    /// <inheritdoc />
+    public void Map(IEndpointRouteBuilder endpoints)
     {
-        ArgumentNullException.ThrowIfNull(group);
+        ArgumentNullException.ThrowIfNull(endpoints);
+        var group = endpoints.MapGroup("/api/health").WithTags("Health");
         group.MapGet("/check-ins", GetAsync)
-            .WithName("list-check-ins")
+            .WithName("ListCheckIns")
             .WithSummary("List check-ins")
             .Produces<ListCheckInsResponse>(StatusCodes.Status200OK);
     }
@@ -32,7 +33,7 @@ internal static class ListCheckInsEndpoint
     /// <param name="queries">The query mediator.</param>
     /// <param name="cancellationToken">The request cancellation token.</param>
     /// <returns>200 with the listed check-ins.</returns>
-    private static async Task<Ok<ListCheckInsResponse>> GetAsync(
+    private async Task<Ok<ListCheckInsResponse>> GetAsync(
         IQueryMediator queries,
         CancellationToken cancellationToken)
     {

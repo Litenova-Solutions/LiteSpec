@@ -1,4 +1,6 @@
 using LiteSpec.Cli.Model.Checks;
+using LiteSpec.Cli.Model.Code;
+using LiteSpec.Cli.Model.Screens;
 using LiteSpec.Cli.Model.Links;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
@@ -40,6 +42,12 @@ sealed class CompletionLookups
     /// <summary>For each proving test name or title, whether the test asserts something; the first test with a name wins.</summary>
     readonly Dictionary<string, bool> asserting;
 
+    /// <summary>The read routes naming each screen record, by screen record id.</summary>
+    readonly Dictionary<string, List<CodeScreen>> screensById;
+
+    /// <summary>The screen record ids a frontend route element marks.</summary>
+    readonly HashSet<string> implementedScreens;
+
     /// <summary>Gets the built project model.</summary>
     public ProjectModel Model { get; }
 
@@ -76,6 +84,8 @@ sealed class CompletionLookups
             .GroupBy(link => link.Claim, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
         asserting = AssertingTests(model);
+        screensById = ScreensByIdOf(model);
+        implementedScreens = ImplementedScreensOf(model);
         ProvenPassing = model.Proves
             .Where(link => link.Confirmed && link.Passing == true)
             .Select(link => link.Claim)
@@ -137,6 +147,65 @@ sealed class CompletionLookups
     /// <returns>True when the proving test asserts something.</returns>
     public bool TestAsserts(string scenario) =>
         asserting.TryGetValue(scenario, out var asserts) && asserts;
+
+    /// <summary>The read routes naming one screen record, in read order.</summary>
+    /// <param name="screenId">The screen record id.</param>
+    /// <returns>The read routes for the screen, or an empty list when no route names it.</returns>
+    public IReadOnlyList<CodeScreen> RoutesOf(string screenId) =>
+        screensById.TryGetValue(screenId, out var routes) ? routes : [];
+
+    /// <summary>Whether a frontend route element marks the screen record.</summary>
+    /// <param name="screenId">The screen record id.</param>
+    /// <returns>True when a route element carries the screen's mark; otherwise false.</returns>
+    public bool RouteMarks(string screenId) => implementedScreens.Contains(screenId);
+
+    /// <summary>The read routes grouped by the screen record id they name.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The read routes by screen record id.</returns>
+    static Dictionary<string, List<CodeScreen>> ScreensByIdOf(ProjectModel model)
+    {
+        var byScreen = new Dictionary<string, List<CodeScreen>>(StringComparer.Ordinal);
+
+        foreach (var screen in model.Screens.Where(screen => screen.ScreenId is not null))
+        {
+            AddScreen(byScreen, screen.ScreenId!, screen);
+        }
+
+        return byScreen;
+    }
+
+    /// <summary>The screen record ids a frontend route element marks.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The marked screen record ids.</returns>
+    static HashSet<string> ImplementedScreensOf(ProjectModel model)
+    {
+        var implemented = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var element in model.Code.Elements.Where(element => element.Kind == CodeKind.FrontendRoute))
+        {
+            foreach (var mark in element.Marks)
+            {
+                implemented.Add(mark.RecordId);
+            }
+        }
+
+        return implemented;
+    }
+
+    /// <summary>Adds a read route to the list its screen record id holds, starting the list when the key is new.</summary>
+    /// <param name="index">The routes by screen record id.</param>
+    /// <param name="key">The screen record id.</param>
+    /// <param name="screen">The read route to add.</param>
+    static void AddScreen(Dictionary<string, List<CodeScreen>> index, string key, CodeScreen screen)
+    {
+        if (!index.TryGetValue(key, out var list))
+        {
+            list = [];
+            index.Add(key, list);
+        }
+
+        list.Add(screen);
+    }
 
     /// <summary>The records of each type, in id order.</summary>
     /// <param name="model">The built project model.</param>

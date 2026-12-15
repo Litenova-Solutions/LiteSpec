@@ -235,7 +235,7 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.Contains("TenancyDeclaration.None(\"No \\\"tenant\\\" applies.\")", text);
     }
 
-    /// <summary>The sync plan collects one definitions file per fixture use case, at the aggregate folder, identically on a second build.</summary>
+    /// <summary>The sync plan collects one definitions file per declared concern of each fixture use case at the aggregate folder, identically on a second build; the fixture hand-written definitions suppress their concerns.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncPlanCollectsDefinitionsUnderAggregateFolders()
@@ -264,20 +264,23 @@ public sealed class PipelineDefinitionsSyncTests
         var borrow = Assert.Single(
             plan.Files,
             file => file.AbsolutePath.EndsWith(
-                Path.Combine("Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions", "BorrowCopyCommandDefinitions.generated.cs"),
+                Path.Combine("Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions", "BorrowCopyCommandAuditDefinition.generated.cs"),
                 StringComparison.Ordinal));
         Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions;", borrow.Content);
         Assert.Contains("using Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;", borrow.Content);
         Assert.Contains("AuditDeclaration.Exempt(\"Internal state transition covered by its aggregate lifecycle.\")", borrow.Content);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandDefinitions.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
 
         var list = Assert.Single(
             plan.Files,
             file => file.AbsolutePath.EndsWith(
-                Path.Combine("Library.Lending", "Application", "UseCases", "Loans", "ListLoans", "Definitions", "ListLoansQueryDefinitions.generated.cs"),
+                Path.Combine("Library.Lending", "Application", "UseCases", "Loans", "ListLoans", "Definitions", "ListLoansQueryAuditDefinition.generated.cs"),
                 StringComparison.Ordinal));
         Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.ListLoans.Definitions;", list.Content);
         Assert.Contains("using Library.Lending.Application.UseCases.Loans.ListLoans.Inputs;", list.Content);
         Assert.DoesNotContain("IdempotencyDefinition", list.Content);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansQueryAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
     }
 
     /// <summary>A module-level use case collects under Application/UseCases/Module, with the Module segment and no aggregate segment.</summary>
@@ -311,12 +314,18 @@ public sealed class PipelineDefinitionsSyncTests
 
         var plan = SyncPlan.Build(model);
 
-        var file = Assert.Single(plan.Files);
+        Assert.Equal(3, plan.Files.Count);
         Assert.EndsWith(
-            Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ListLoans", "Definitions", "ListLoansQueryDefinitions.generated.cs"),
-            file.AbsolutePath);
-        Assert.Contains("namespace Library.Lending.Application.UseCases.Module.ListLoans.Definitions;", file.Content);
-        Assert.Contains("using Library.Lending.Application.UseCases.Module.ListLoans.Inputs;", file.Content);
+            Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ListLoans", "Definitions", "ListLoansQueryAuthorizationDefinition.generated.cs"),
+            plan.Files[0].AbsolutePath);
+        Assert.Contains("namespace Library.Lending.Application.UseCases.Module.ListLoans.Definitions;", plan.Files[0].Content);
+        Assert.Contains("using Library.Lending.Application.UseCases.Module.ListLoans.Inputs;", plan.Files[0].Content);
+        Assert.EndsWith(
+            Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ListLoans", "Definitions", "ListLoansQueryAuditDefinition.generated.cs"),
+            plan.Files[1].AbsolutePath);
+        Assert.EndsWith(
+            Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ListLoans", "Definitions", "ListLoansQueryTenancyDefinition.generated.cs"),
+            plan.Files[2].AbsolutePath);
     }
 
     /// <summary>A hand-written audit definition in the module-level Definitions folder suppresses only that concern; the generated authorization and tenancy definitions still render under Application/UseCases/Module.</summary>
@@ -351,15 +360,19 @@ public sealed class PipelineDefinitionsSyncTests
         var plan = SyncPlan.Build(model);
 
         Assert.Empty(plan.Errors);
-        var file = Assert.Single(plan.Files);
+        Assert.Equal(2, plan.Files.Count);
         Assert.EndsWith(
-            Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ListLoans", "Definitions", "ListLoansQueryDefinitions.generated.cs"),
-            file.AbsolutePath);
-        Assert.Contains("namespace Library.Lending.Application.UseCases.Module.ListLoans.Definitions;", file.Content);
-        Assert.Contains("using Library.Lending.Application.UseCases.Module.ListLoans.Inputs;", file.Content);
-        Assert.Contains("internal sealed class ListLoansQueryAuthorizationDefinition : IAuthorizationDefinition<ListLoansQuery>", file.Content);
-        Assert.DoesNotContain("class ListLoansQueryAuditDefinition", file.Content);
-        Assert.Contains("internal sealed class ListLoansQueryTenancyDefinition : ITenancyDefinition<ListLoansQuery>", file.Content);
+            Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ListLoans", "Definitions", "ListLoansQueryAuthorizationDefinition.generated.cs"),
+            plan.Files[0].AbsolutePath);
+        Assert.Contains("namespace Library.Lending.Application.UseCases.Module.ListLoans.Definitions;", plan.Files[0].Content);
+        Assert.Contains("using Library.Lending.Application.UseCases.Module.ListLoans.Inputs;", plan.Files[0].Content);
+        Assert.Contains("internal sealed class ListLoansQueryAuthorizationDefinition : IAuthorizationDefinition<ListLoansQuery>", plan.Files[0].Content);
+        Assert.EndsWith(
+            Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ListLoans", "Definitions", "ListLoansQueryTenancyDefinition.generated.cs"),
+            plan.Files[1].AbsolutePath);
+        Assert.Contains("internal sealed class ListLoansQueryTenancyDefinition : ITenancyDefinition<ListLoansQuery>", plan.Files[1].Content);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansQueryAuditDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.Content.Contains("class ListLoansQueryAuditDefinition", StringComparison.Ordinal));
     }
 
     /// <summary>A hand-written authorization definition in the Definitions folder suppresses only that concern; the generated audit, tenancy and idempotency definitions still render, and a generated file never suppresses one.</summary>
@@ -394,16 +407,23 @@ public sealed class PipelineDefinitionsSyncTests
         var plan = SyncPlan.Build(model);
 
         Assert.Empty(plan.Errors);
-        var file = Assert.Single(plan.Files);
+        Assert.Equal(3, plan.Files.Count);
         Assert.EndsWith(
-            Path.Combine("Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions", "BorrowCopyCommandDefinitions.generated.cs"),
-            file.AbsolutePath);
-        Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions;", file.Content);
-        Assert.Contains("using Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;", file.Content);
-        Assert.DoesNotContain("class BorrowCopyCommandAuthorizationDefinition", file.Content);
-        Assert.Contains("internal sealed class BorrowCopyCommandAuditDefinition : IAuditDefinition<BorrowCopyCommand>", file.Content);
-        Assert.Contains("internal sealed class BorrowCopyCommandTenancyDefinition : ITenancyDefinition<BorrowCopyCommand>", file.Content);
-        Assert.Contains("internal sealed class BorrowCopyCommandIdempotencyDefinition : IIdempotencyDefinition<BorrowCopyCommand>", file.Content);
+            Path.Combine("Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions", "BorrowCopyCommandAuditDefinition.generated.cs"),
+            plan.Files[0].AbsolutePath);
+        Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions;", plan.Files[0].Content);
+        Assert.Contains("using Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;", plan.Files[0].Content);
+        Assert.Contains("internal sealed class BorrowCopyCommandAuditDefinition : IAuditDefinition<BorrowCopyCommand>", plan.Files[0].Content);
+        Assert.EndsWith(
+            Path.Combine("Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions", "BorrowCopyCommandTenancyDefinition.generated.cs"),
+            plan.Files[1].AbsolutePath);
+        Assert.Contains("internal sealed class BorrowCopyCommandTenancyDefinition : ITenancyDefinition<BorrowCopyCommand>", plan.Files[1].Content);
+        Assert.EndsWith(
+            Path.Combine("Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions", "BorrowCopyCommandIdempotencyDefinition.generated.cs"),
+            plan.Files[2].AbsolutePath);
+        Assert.Contains("internal sealed class BorrowCopyCommandIdempotencyDefinition : IIdempotencyDefinition<BorrowCopyCommand>", plan.Files[2].Content);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.Content.Contains("class BorrowCopyCommandAuthorizationDefinition", StringComparison.Ordinal));
     }
 
     /// <summary>Hand-written definitions for every declared concern, beside the handler, collect no generated file at all.</summary>
@@ -466,7 +486,7 @@ public sealed class PipelineDefinitionsSyncTests
         var plan = SyncPlan.Build(model);
 
         Assert.Empty(plan.Errors);
-        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("Definitions.generated.cs", StringComparison.Ordinal));
+        Assert.Empty(plan.Files);
     }
 
     /// <summary>Appends the pipeline-definitions sync target to the fixture project file.</summary>

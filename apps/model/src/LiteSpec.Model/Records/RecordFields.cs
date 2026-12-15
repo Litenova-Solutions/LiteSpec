@@ -389,6 +389,9 @@ public static class RecordFields
     /// <summary>Gets the name of the `include` field.</summary>
     public const string Include = "include";
 
+    /// <summary>Gets the name of the `indexes` field.</summary>
+    public const string Indexes = "indexes";
+
     /// <summary>Gets the name of the `initialDelay` field.</summary>
     public const string InitialDelay = "initialDelay";
 
@@ -611,6 +614,9 @@ public static class RecordFields
     /// <summary>Gets the name of the `recovery` field.</summary>
     public const string Recovery = "recovery";
 
+    /// <summary>Gets the name of the `refersTo` field.</summary>
+    public const string RefersTo = "refersTo";
+
     /// <summary>Gets the name of the `refusal` field.</summary>
     public const string Refusal = "refusal";
 
@@ -775,6 +781,9 @@ public static class RecordFields
 
     /// <summary>Gets the name of the `tenant` field.</summary>
     public const string Tenant = "tenant";
+
+    /// <summary>Gets the name of the `tenantScoped` field.</summary>
+    public const string TenantScoped = "tenantScoped";
 
     /// <summary>Gets the name of the `term` field.</summary>
     public const string Term = "term";

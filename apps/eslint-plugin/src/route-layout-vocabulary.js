@@ -2,7 +2,7 @@
 // primitives and passes them content, so a route file sets no spacing, no
 // width or height, no typography, no color, no border, radius or shadow, no
 // arbitrary value and no inline style. The rule applies only to files under
-// src/routes. A domain component under src/lib/domain is a product component:
+// src/routes. A product component under src/lib/components/product
 // it may style itself with semantic tokens and Tailwind utilities, so this
 // rule does not apply there. Arrangement classes (`flex`, `grid`,
 // `grid-cols-*`, `items-*`, `justify-*`, `hidden`) are not refused: the

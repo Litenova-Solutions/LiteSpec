@@ -98,7 +98,7 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>
     ///     Reports the shape of one port folder: a subfolder outside Models/, no interface or more than
-    ///     one, an interface whose name is not the folder name with an I prefix and a Port suffix,
+    ///     one, an interface whose name is not the folder name with an I prefix,
     ///     a type beside the interface instead of Models/, a Models/ type no member signature of the
     ///     interface names through its transitive type graph and that derives from no named type,
     ///     a nested record in Models/, and an Entity Framework reference anywhere under the port.
@@ -133,22 +133,22 @@ internal static partial class ClosedFolderChecks
 
         if (faces.Count == 0)
         {
-            findings.Add(new Finding("code-placement-drift", $"Port folder '{relative}' holds no interface; it holds the interface 'I{name}Port' with the types its signatures name in Models/.", port, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"Port folder '{relative}' holds no interface; it holds the interface 'I{name}' with the types its signatures name in Models/.", port, 1, null));
             return;
         }
 
         if (faces.Count > 1)
         {
             var held = string.Join(", ", faces.Select(face => $"'{face.Name}'"));
-            findings.Add(new Finding("code-placement-drift", $"Port folder '{relative}' holds {faces.Count} interfaces ({held}); it holds only the interface 'I{name}Port' with the types its signatures name in Models/.", port, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"Port folder '{relative}' holds {faces.Count} interfaces ({held}); it holds only the interface 'I{name}' with the types its signatures name in Models/.", port, 1, null));
             return;
         }
 
         var face = faces[0];
 
-        if (!string.Equals(face.Name, "I" + name + "Port", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(face.Name, "I" + name, StringComparison.OrdinalIgnoreCase))
         {
-            findings.Add(new Finding("code-placement-drift", $"Interface '{face.Name}' sits in port folder '{relative}', whose interface is 'I{name}Port'.", face.File, face.Line, null));
+            findings.Add(new Finding("code-placement-drift", $"Interface '{face.Name}' sits in port folder '{relative}', whose interface is 'I{name}'.", face.File, face.Line, null));
         }
 
         // A named type keeps its own parts: the check follows the interface signatures

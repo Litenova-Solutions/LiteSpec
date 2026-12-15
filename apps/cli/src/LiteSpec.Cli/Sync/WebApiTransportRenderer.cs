@@ -31,13 +31,22 @@ static class WebApiTransportRenderer
     /// <param name="Identifies">The identifies value behind a typed identifier field, or null when the field identifies nothing.</param>
     /// <param name="NestedName">The simple name of the nested record the field carries, or null when it carries none.</param>
     /// <param name="NestedFields">The fields of the nested record the field carries, or null when it carries none.</param>
-    private sealed record TransportField(
+    internal sealed record TransportField(
         string Name,
         string Meaning,
         string CSharpType,
         string? Identifies = null,
         string? NestedName = null,
         IReadOnlyList<TransportField>? NestedFields = null);
+
+    /// <summary>One top-level part record a transport owner carries: its type name, its summary text, and its fields.</summary>
+    /// <param name="TypeName">The part type name, such as RegisterCopyRequestShelfLabel.</param>
+    /// <param name="Summary">The part summary text.</param>
+    /// <param name="Fields">The fields of the part record.</param>
+    private sealed record TransportPart(
+        string TypeName,
+        string Summary,
+        IReadOnlyList<TransportField> Fields);
 
     /// <summary>
     ///     Collects the generated transport files of every HTTP-reachable use case, in
@@ -88,7 +97,9 @@ static class WebApiTransportRenderer
             var requestsFolder = Path.Combine(webFolder, "Requests");
             var responsesFolder = Path.Combine(webFolder, "Responses");
 
-            if (HttpBoundInputs(record).Count > 0
+            var requestFields = FieldsOf(HttpBoundInputs(record), stem + "Request", defaultRequired: false);
+
+            if (requestFields.Count > 0
                 && !File.Exists(Path.Combine(requestsFolder, stem + "Request.cs")))
             {
                 files.Add(new SyncPlan.SyncedFile(
@@ -96,7 +107,10 @@ static class WebApiTransportRenderer
                     RenderRequestDotnet(record, stem, webNamespace + ".Requests", target.Namespace)));
             }
 
-            if (OutputNodes(record).Count > 0
+            AddPartFiles(record, requestFields, stem + "Request", requestsFolder, webNamespace + ".Requests", target.Namespace, files);
+            var responseFields = FieldsOf(OutputNodes(record), stem + "Response", defaultRequired: true);
+
+            if (responseFields.Count > 0
                 && !File.Exists(Path.Combine(responsesFolder, stem + "Response.cs")))
             {
                 files.Add(new SyncPlan.SyncedFile(
@@ -104,11 +118,30 @@ static class WebApiTransportRenderer
                     RenderResponseDotnet(record, stem, webNamespace + ".Responses", target.Namespace)));
             }
 
+            AddPartFiles(record, responseFields, stem + "Response", responsesFolder, webNamespace + ".Responses", target.Namespace, files);
+
             if (!File.Exists(Path.Combine(webFolder, stem + "EndpointContract.cs")))
             {
                 files.Add(new SyncPlan.SyncedFile(
                     Path.Combine(webFolder, stem + "EndpointContract.generated.cs"),
                     RenderEndpointContractDotnet(model, record, stem, webNamespace)));
+            }
+
+            if (!File.Exists(Path.Combine(webFolder, stem + "Endpoint.cs")))
+            {
+                var appNamespace = $"{moduleNamespace}.Application.UseCases.{segment}.{stem}";
+
+                files.Add(new SyncPlan.SyncedFile(
+                    Path.Combine(webFolder, stem + "Endpoint.generated.cs"),
+                    RenderEndpointDotnet(
+                        record,
+                        stem,
+                        webNamespace,
+                        appNamespace + ".Inputs",
+                        appNamespace + ".Outputs",
+                        webNamespace + ".Requests",
+                        webNamespace + ".Responses",
+                        target.Namespace)));
             }
         }
     }
@@ -183,8 +216,7 @@ static class WebApiTransportRenderer
             "",
         };
         lines.AddRange(SyncNaming.XmlDocLines(title + " endpoint contract.", ""));
-        lines.Add($"/// <implements>{SyncNaming.EscapeXml(useCase.Id)}</implements>");
-        lines.Add($"public static partial class {stem}EndpointContract");
+        lines.Add($"internal static partial class {stem}EndpointContract");
         lines.Add("{");
         lines.Add("    /// <summary>Gets the HTTP method the endpoint answers on.</summary>");
         lines.Add($"    public const string Method = \"{SyncNaming.EscapeLiteral(method)}\";");
@@ -237,7 +269,368 @@ static class WebApiTransportRenderer
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders one transport record as C#: the header, the usings its field types need, and one public sealed partial record with one positional parameter per field and its nested records inside it.</summary>
+    /// <summary>Renders the generated endpoint of one HTTP-reachable use case as C#: an internal sealed partial class implementing the Platform endpoint contract, mapping its route with the PascalCase operation name and handling the call through the mediator.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="stem">The use case stem in PascalCase.</param>
+    /// <param name="webNamespace">The C# namespace of the WebApi use case folder.</param>
+    /// <param name="inputsNamespace">The C# namespace holding the message type.</param>
+    /// <param name="outputsNamespace">The C# namespace holding the result type.</param>
+    /// <param name="requestsNamespace">The C# namespace holding the request type.</param>
+    /// <param name="responsesNamespace">The C# namespace holding the response type.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderEndpointDotnet(Record useCase, string stem, string webNamespace, string inputsNamespace, string outputsNamespace, string requestsNamespace, string responsesNamespace, string targetNamespace)
+    {
+        var kind = useCase.Field(RecordFields.Kind) ?? "query";
+        Identifiers.TrySplit(useCase.Id, out _, out var module, out var useCaseName);
+        var method = MethodOf(useCase, kind);
+        var pattern = PatternOf(useCase, module ?? "", useCaseName);
+        var isCommand = kind == "command";
+        var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
+        var inputs = useCase.Objects(RecordFields.Inputs);
+        var routeInputs = RouteInputs(useCase);
+        var routeNames = new HashSet<string>(routeInputs.Select(input => TextOf(input, RecordFields.Name) ?? ""), StringComparer.Ordinal);
+        var hasRequest = HttpBoundInputs(useCase).Count > 0;
+        var hasSession = inputs.Any(input => (TextOf(input, RecordFields.Origin) ?? "caller") == "verified-claim");
+        var hasClock = inputs.Any(input => (TextOf(input, RecordFields.Origin) ?? "") == "derived" && (TextOf(input, RecordFields.Type) ?? "") is "date-time" or "date");
+        var outputs = OutputNodes(useCase);
+        var hasResponse = outputs.Count > 0;
+        var creation = isCommand && method == "POST" && !HasLoadInput(useCase);
+        var messageName = stem + (isCommand ? "Command" : "Query");
+        var mediator = isCommand ? "ICommandMediator" : "IQueryMediator";
+        var mediatorName = isCommand ? "commands" : "queries";
+        var parameters = new List<string>();
+        var parameterDocs = new List<(string Name, string Meaning)>();
+
+        foreach (var routeInput in routeInputs)
+        {
+            var routeName = TextOf(routeInput, RecordFields.Name) ?? "id";
+            parameters.Add($"{ScaffoldNaming.IdType(TextOf(routeInput, RecordFields.Identifies))} {routeName}");
+            parameterDocs.Add((routeName, "The route identity."));
+        }
+
+        if (hasRequest)
+        {
+            parameters.Add($"{stem}Request request");
+            parameterDocs.Add(("request", "The HTTP request."));
+        }
+
+        if (hasSession)
+        {
+            parameters.Add("VerifiedSession session");
+            parameterDocs.Add(("session", "The verified session the shared binder supplies."));
+        }
+
+        if (hasClock)
+        {
+            parameters.Add("TimeProvider timeProvider");
+            parameterDocs.Add(("timeProvider", "The clock the endpoint mints derived timestamps through."));
+        }
+
+        parameters.Add($"{mediator} {mediatorName}");
+        parameterDocs.Add((mediatorName, "The mediator the endpoint sends through."));
+        parameters.Add("CancellationToken cancellationToken");
+        parameterDocs.Add(("cancellationToken", "The request cancellation token."));
+        var namedInputs = inputs.Where(input => TextOf(input, RecordFields.Name) is { Length: > 0 }).ToList();
+        var messageTargetFields = FieldsOf(namedInputs, messageName, defaultRequired: false);
+        var responseTargetFields = FieldsOf(outputs, stem + "Response", defaultRequired: true);
+        var messageValue = MessageValueOf(namedInputs, routeNames, messageName, messageTargetFields);
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "Microsoft.AspNetCore.Builder",
+            "Microsoft.AspNetCore.Http.HttpResults",
+            "Microsoft.AspNetCore.Routing",
+            "System",
+            "System.Threading",
+            "System.Threading.Tasks",
+            webNamespace.Split('.')[0] + ".Platform.Http",
+            isCommand ? "LiteBus.Commands.Abstractions" : "LiteBus.Queries.Abstractions",
+            inputsNamespace,
+            outputsNamespace,
+        };
+
+        foreach (var usingName in IdentifierUsingsOf(inputs, webNamespace, targetNamespace))
+        {
+            usings.Add(usingName);
+        }
+
+        if (hasRequest)
+        {
+            usings.Add(requestsNamespace);
+        }
+
+        if (hasResponse)
+        {
+            usings.Add(responsesNamespace);
+        }
+
+        if (ContainsListPart(messageTargetFields) || ContainsListPart(responseTargetFields))
+        {
+            usings.Add("System.Linq");
+        }
+
+        if (DerivedNeedsMoney(inputs))
+        {
+            usings.Add(webNamespace.Split('.')[0] + ".Kernel.Values");
+        }
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated />",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {webNamespace};");
+        lines.Add("");
+        lines.AddRange(SyncNaming.XmlDocLines(title + " endpoint.", ""));
+        lines.Add($"/// <implements>{SyncNaming.EscapeXml(useCase.Id)}</implements>");
+        lines.Add($"internal sealed partial class {stem}Endpoint : IEndpoint");
+        lines.Add("{");
+        lines.Add("    /// <summary>Maps the route the use case answers on.</summary>");
+        lines.Add("    /// <param name=\"group\">The route builder the endpoint maps on.</param>");
+        lines.Add("    public void Map(IEndpointRouteBuilder group)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(group);");
+        lines.Add($"        group.{MapNameOf(method)}(\"{SyncNaming.EscapeLiteral(pattern)}\", HandleAsync).WithName(\"{SyncNaming.EscapeLiteral(stem)}\");");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <summary>Handles the HTTP call: converts the request, sends the message, and maps the result back.</summary>");
+
+        foreach (var (docName, docMeaning) in parameterDocs)
+        {
+            lines.Add($"    /// <param name=\"{docName}\">{SyncNaming.EscapeXml(docMeaning)}</param>");
+        }
+
+        lines.Add("    /// <returns>The HTTP response.</returns>");
+        var returnType = !hasResponse
+            ? "Task<NoContentHttpResult>"
+            : creation ? $"Task<Created<{stem}Response>>" : $"Task<Ok<{stem}Response>>";
+        lines.Add($"    private static async {returnType} HandleAsync({string.Join(", ", parameters)})");
+        lines.Add("    {");
+        var send = isCommand ? "SendAsync" : "QueryAsync";
+
+        if (hasResponse)
+        {
+            lines.Add($"        var result = await {mediatorName}.{send}({messageValue}, cancellationToken).ConfigureAwait(false);");
+            var responseValue = ResponseValueOf(stem, responseTargetFields);
+            lines.Add(creation
+                ? $"        return TypedResults.Created(\"{SyncNaming.EscapeLiteral(pattern)}\", {responseValue});"
+                : $"        return TypedResults.Ok({responseValue});");
+        }
+        else
+        {
+            lines.Add($"        await {mediatorName}.{send}({messageValue}, cancellationToken).ConfigureAwait(false);");
+            lines.Add("        return TypedResults.NoContent();");
+        }
+
+        lines.Add("    }");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The Minimal API mapping method of one HTTP method: MapGet, MapPost, MapPut, MapPatch or MapDelete.</summary>
+    /// <param name="method">The HTTP method in upper case.</param>
+    /// <returns>The mapping method name.</returns>
+    private static string MapNameOf(string method) => method switch
+    {
+        "GET" => "MapGet",
+        "PUT" => "MapPut",
+        "PATCH" => "MapPatch",
+        "DELETE" => "MapDelete",
+        _ => "MapPost",
+    };
+
+    /// <summary>The most positional parameters a generated message or response construction writes before it switches to named assignments.</summary>
+    private const int MaxEndpointFields = 6;
+
+    /// <summary>The message construction of the generated endpoint: route identities as route parameters, caller values mapped from the request part records onto the message part records, verified claims from the session, and derived values minted beside the handler.</summary>
+    /// <param name="inputs">The named input nodes as written.</param>
+    /// <param name="routeNames">The route identity input names.</param>
+    /// <param name="messageName">The message type name.</param>
+    /// <param name="targetFields">The typed message fields aligned with the named inputs.</param>
+    /// <returns>The message construction expression.</returns>
+    private static string MessageValueOf(IReadOnlyList<JsonElement> inputs, HashSet<string> routeNames, string messageName, IReadOnlyList<TransportField> targetFields)
+    {
+        var values = inputs.Zip(targetFields, (input, field) =>
+        {
+            var name = TextOf(input, RecordFields.Name) ?? "value";
+            var origin = TextOf(input, RecordFields.Origin) ?? "caller";
+
+            return routeNames.Contains(name)
+                ? name
+                : origin == "verified-claim"
+                    ? "session." + ScaffoldNaming.PropertyName(name)
+                    : origin == "derived"
+                        ? DerivedValueOf(input)
+                        : PartValueOf("request." + ScaffoldNaming.PropertyName(name), field);
+        }).ToList();
+
+        if (values.Count > MaxEndpointFields)
+        {
+            var assignments = string.Join(", ", inputs.Zip(values, (input, value) => $"{ScaffoldNaming.PropertyName(TextOf(input, RecordFields.Name) ?? "value")} = {value}"));
+
+            return $"new {messageName} {{ {assignments} }}";
+        }
+
+        return $"new {messageName}({string.Join(", ", values)})";
+    }
+
+    /// <summary>The derived value the generated endpoint mints for one derived input: a fresh identity, the clock moment for a timestamp or a day, and the empty value of every remaining scalar type.</summary>
+    /// <param name="input">The derived input node as written.</param>
+    /// <returns>The value expression.</returns>
+    private static string DerivedValueOf(JsonElement input)
+    {
+        var type = TextOf(input, RecordFields.Type) ?? "text";
+
+        if (type == "id")
+        {
+            var id = ScaffoldNaming.IdType(TextOf(input, RecordFields.Identifies));
+
+            return id == "Guid" ? "Guid.CreateVersion7()" : id + ".New()";
+        }
+
+        if (type == "date-time")
+        {
+            return "timeProvider.GetUtcNow()";
+        }
+
+        if (type == "date")
+        {
+            return "DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime)";
+        }
+
+        return type switch
+        {
+            "boolean" => "false",
+            "integer" => "0",
+            "decimal" => "0m",
+            "duration" => "TimeSpan.Zero",
+            "money" => "new Money(0m, \"XXX\")",
+            "file" => "Array.Empty<byte>()",
+            "list" => $"Array.Empty<{ItemTypeOf(input)}>()",
+            "object" => "default",
+            _ => "string.Empty",
+        };
+    }
+
+    /// <summary>The item type of a derived list input: the scalar type its item node states, or string when it states none.</summary>
+    /// <param name="input">The derived list input node as written.</param>
+    /// <returns>The item type text.</returns>
+    private static string ItemTypeOf(JsonElement input) =>
+        ItemNodeOf(input) is { } item ? ScalarTypeOf(item) : "string";
+
+    /// <summary>Whether any derived input mints a money value the generated endpoint writes, directly or as a list item.</summary>
+    /// <param name="inputs">The input nodes as written.</param>
+    /// <returns>True when a derived money value needs the Kernel money using.</returns>
+    private static bool DerivedNeedsMoney(IReadOnlyList<JsonElement> inputs) =>
+        inputs.Any(input =>
+            (TextOf(input, RecordFields.Origin) ?? "") == "derived"
+            && ((TextOf(input, RecordFields.Type) ?? "") == "money"
+                || ((TextOf(input, RecordFields.Type) ?? "") == "list" && ItemTypeOf(input) == "Money")));
+
+    /// <summary>Whether any mapped part field at any depth is a list of part rows, so the generated endpoint projects it with LINQ.</summary>
+    /// <param name="fields">The typed fields to read.</param>
+    /// <returns>True when a list-of-rows part field exists.</returns>
+    private static bool ContainsListPart(IReadOnlyList<TransportField> fields) =>
+        fields.Any(field => field.NestedFields is not null
+            && (field.CSharpType.Contains("IReadOnlyList<", StringComparison.Ordinal) || ContainsListPart(field.NestedFields)));
+
+    /// <summary>The construction that maps one source part value onto the target part record of a field: the source itself for a scalar, a part construction for an object, and a LINQ projection for a list of rows.</summary>
+    /// <param name="source">The source value expression, such as request.ShelfLabel or result.Copies.</param>
+    /// <param name="field">The target field whose part record the construction builds.</param>
+    /// <param name="depth">The list projection depth, naming each projection parameter item0, item1 and so on.</param>
+    /// <returns>The mapping expression.</returns>
+    private static string PartValueOf(string source, TransportField field, int depth = 0)
+    {
+        if (field.NestedFields is null || field.NestedName is null)
+        {
+            return source;
+        }
+
+        if (field.CSharpType.Contains("IReadOnlyList<", StringComparison.Ordinal))
+        {
+            var itemName = "item" + depth;
+            var itemValues = field.NestedFields.Select(child => PartValueOf(itemName + "." + ScaffoldNaming.PropertyName(child.Name), child, depth + 1));
+            var projection = $"new {field.NestedName}({string.Join(", ", itemValues)})";
+
+            return field.CSharpType.EndsWith('?')
+                ? $"{source}?.Select({itemName} => {projection}).ToList()"
+                : $"{source}.Select({itemName} => {projection}).ToList()";
+        }
+
+        var values = field.NestedFields.Select(child => PartValueOf(source + "." + ScaffoldNaming.PropertyName(child.Name), child, depth));
+        var construction = $"new {field.NestedName}({string.Join(", ", values)})";
+
+        return field.CSharpType.EndsWith('?') ? $"{source} is null ? null : {construction}" : construction;
+    }
+
+    /// <summary>The response construction of the generated endpoint: one positional value per declared output, mapping each result part record onto its response part record, or named assignments past the positional cap.</summary>
+    /// <param name="stem">The use case stem in PascalCase.</param>
+    /// <param name="targetFields">The typed response fields.</param>
+    /// <returns>The response construction expression.</returns>
+    private static string ResponseValueOf(string stem, IReadOnlyList<TransportField> targetFields)
+    {
+        var names = targetFields
+            .Select(field => ScaffoldNaming.PropertyName(field.Name))
+            .ToList();
+        var values = targetFields
+            .Select(field => PartValueOf("result." + ScaffoldNaming.PropertyName(field.Name), field))
+            .ToList();
+
+        if (names.Count > MaxEndpointFields)
+        {
+            var assignments = string.Join(", ", names.Zip(values, (name, value) => $"{name} = {value}"));
+
+            return $"new {stem}Response {{ {assignments} }}";
+        }
+
+        return $"new {stem}Response({string.Join(", ", values)})";
+    }
+
+    /// <summary>The identifier folder usings the generated endpoint needs: the folder of each typed identifier its route or derived inputs carry.</summary>
+    /// <param name="inputs">The input nodes as written.</param>
+    /// <param name="webNamespace">The C# namespace of the WebApi use case folder.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <returns>The using namespace names.</returns>
+    private static SortedSet<string> IdentifierUsingsOf(IEnumerable<JsonElement> inputs, string webNamespace, string targetNamespace)
+    {
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+
+        foreach (var input in inputs)
+        {
+            if (TextOf(input, RecordFields.Identifies) is not { Length: > 0 } identifies
+                || ScaffoldNaming.IdType(identifies) == "Guid")
+            {
+                continue;
+            }
+
+            var name = NameOfIdentifies(identifies);
+
+            if (name.Length == 0)
+            {
+                continue;
+            }
+
+            var module = ModuleOf(identifies);
+            var moduleNamespace = module.Length > 0
+                ? SyncNaming.ResolveModule(targetNamespace, module)
+                : ModuleNamespaceOf(webNamespace);
+            usings.Add(moduleNamespace + ".Domain." + Naming.PluralPascal(name) + ".Identifiers");
+        }
+
+        return usings;
+    }
+
+    /// <summary>Renders one transport record as C#: the header, the usings its field types need, and one public sealed partial record with one positional parameter per field, its part records in their own files beside it.</summary>
     /// <param name="useCase">The use case record the model implements.</param>
     /// <param name="typeName">The transport record name, such as ListLoansRequest.</param>
     /// <param name="namespace">The C# namespace of the synced file.</param>
@@ -284,35 +677,60 @@ static class WebApiTransportRenderer
             return string.Join('\n', lines) + "\n";
         }
 
-        var hasNested = fields.Any(field => field.NestedFields is not null);
         var parameters = new HashSet<string>(StringComparer.Ordinal);
         lines.Add($"public sealed partial record {typeName}(");
 
         for (var index = 0; index < fields.Count; index++)
         {
             var field = fields[index];
-            var comma = index + 1 < fields.Count ? "," : hasNested ? ")" : ");";
+            var comma = index + 1 < fields.Count ? "," : ");";
             lines.Add($"    {field.CSharpType} {ParamNameOf(field, parameters)}{comma}");
-        }
-
-        if (hasNested)
-        {
-            lines.Add("{");
-            AddNestedRecords(lines, fields, "    ", typeName);
-            lines.Add("}");
         }
 
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Adds the nested record definition of every field that carries one, in field order, separated by one blank line.</summary>
-    /// <param name="lines">The output lines to append the nested records to.</param>
-    /// <param name="fields">The fields of the record holding the nested records.</param>
-    /// <param name="indent">The indentation of the nested record declarations.</param>
-    /// <param name="ownerName">The simple name of the record holding the nested records, for the summary fallback.</param>
-    private static void AddNestedRecords(List<string> lines, IReadOnlyList<TransportField> fields, string indent, string ownerName)
+    /// <summary>Renders one top-level part record of a transport model as C#: its own file in the Requests or Responses folder, named for its type.</summary>
+    /// <param name="useCase">The use case record the part record implements.</param>
+    /// <param name="partTypeName">The part record name, such as RegisterCopyRequestShelfLabel.</param>
+    /// <param name="fields">The typed fields of the part record, in record order.</param>
+    /// <param name="namespace">The C# namespace of the Requests or Responses folder.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="summary">The part record summary text.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    internal static string RenderPartDotnet(Record useCase, string partTypeName, IReadOnlyList<TransportField> fields, string @namespace, string targetNamespace, string summary) =>
+        RenderRecordDotnet(useCase, partTypeName, @namespace, targetNamespace, fields, summary);
+
+    /// <summary>Adds one generated file per top-level part record the fields carry, in traversal order, skipping a part a hand-written file already defines.</summary>
+    /// <param name="useCase">The use case record the parts implement.</param>
+    /// <param name="fields">The typed fields of the owner record.</param>
+    /// <param name="ownerTypeName">The owner record name, for the summary fallback.</param>
+    /// <param name="folder">The Requests or Responses folder holding the part files.</param>
+    /// <param name="namespace">The C# namespace of the folder.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    private static void AddPartFiles(Record useCase, IReadOnlyList<TransportField> fields, string ownerTypeName, string folder, string @namespace, string targetNamespace, List<SyncPlan.SyncedFile> files)
     {
-        var emitted = 0;
+        foreach (var part in PartsOf(fields, ownerTypeName))
+        {
+            if (File.Exists(Path.Combine(folder, part.TypeName + ".cs")))
+            {
+                continue;
+            }
+
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(folder, part.TypeName + ".generated.cs"),
+                RenderPartDotnet(useCase, part.TypeName, part.Fields, @namespace, targetNamespace, part.Summary)));
+        }
+    }
+
+    /// <summary>Every top-level part record the fields carry, in traversal order: one part per object or list row field, then the parts those parts carry.</summary>
+    /// <param name="fields">The typed fields to read.</param>
+    /// <param name="ownerName">The simple name of the record holding the fields, for the summary fallback.</param>
+    /// <returns>The part records in traversal order.</returns>
+    private static List<TransportPart> PartsOf(IReadOnlyList<TransportField> fields, string ownerName)
+    {
+        var parts = new List<TransportPart>();
 
         foreach (var field in fields)
         {
@@ -321,55 +739,12 @@ static class WebApiTransportRenderer
                 continue;
             }
 
-            if (emitted++ > 0)
-            {
-                lines.Add("");
-            }
-
-            AddNestedRecord(lines, field, indent, ownerName);
-        }
-    }
-
-    /// <summary>Adds one nested record definition: its summary and one positional parameter per nested field, with its own nested records inside it when a field carries one.</summary>
-    /// <param name="lines">The output lines to append the nested record to.</param>
-    /// <param name="field">The field carrying the nested record.</param>
-    /// <param name="indent">The indentation of the nested record declaration.</param>
-    /// <param name="ownerName">The simple name of the record holding the nested records, for the summary fallback.</param>
-    private static void AddNestedRecord(List<string> lines, TransportField field, string indent, string ownerName)
-    {
-        var summary = field.Meaning.Length > 0 ? field.Meaning : $"{field.NestedName} of {ownerName}.";
-        var children = field.NestedFields ?? [];
-        lines.AddRange(SyncNaming.XmlDocLines(summary, indent));
-        var taken = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var child in children)
-        {
-            lines.Add($"{indent}/// <param name=\"{ParamNameOf(child, taken)}\">{SyncNaming.EscapeXml(child.Meaning)}</param>");
+            var summary = field.Meaning.Length > 0 ? field.Meaning : $"{field.NestedName} of {ownerName}.";
+            parts.Add(new TransportPart(field.NestedName, summary, field.NestedFields));
+            parts.AddRange(PartsOf(field.NestedFields, field.NestedName));
         }
 
-        if (children.Count == 0)
-        {
-            lines.Add($"{indent}public sealed partial record {field.NestedName};");
-            return;
-        }
-
-        var hasNested = children.Any(child => child.NestedFields is not null);
-        var parameters = new HashSet<string>(StringComparer.Ordinal);
-        lines.Add($"{indent}public sealed partial record {field.NestedName}(");
-
-        for (var index = 0; index < children.Count; index++)
-        {
-            var child = children[index];
-            var comma = index + 1 < children.Count ? "," : hasNested ? ")" : ");";
-            lines.Add($"{indent}    {child.CSharpType} {ParamNameOf(child, parameters)}{comma}");
-        }
-
-        if (hasNested)
-        {
-            lines.Add($"{indent}{{");
-            AddNestedRecords(lines, children, indent + "    ", field.NestedName ?? ownerName);
-            lines.Add($"{indent}}}");
-        }
+        return parts;
     }
 
     /// <summary>The positional parameter name of one field: its name in PascalCase, made unique among its siblings.</summary>
@@ -596,12 +971,28 @@ static class WebApiTransportRenderer
     /// <summary>The caller identity inputs the endpoint binds from the route through parsable typed identifiers.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <returns>The route identity input nodes, in record order.</returns>
-    private static List<JsonElement> RouteInputs(Record useCase) =>
-        useCase.Objects(RecordFields.Inputs)
-            .Where(input => (TextOf(input, RecordFields.Type) ?? "") == "id"
-                && ((TextOf(input, RecordFields.Origin) ?? "caller") == "caller")
-                && ScaffoldNaming.IdType(TextOf(input, RecordFields.Identifies)) != "Guid")
-            .ToList();
+    private static List<JsonElement> RouteInputs(Record useCase)
+    {
+        var inputs = new List<JsonElement>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var input in useCase.Objects(RecordFields.Inputs))
+        {
+            if ((TextOf(input, RecordFields.Type) ?? "") != "id"
+                || ((TextOf(input, RecordFields.Origin) ?? "caller") != "caller")
+                || ScaffoldNaming.IdType(TextOf(input, RecordFields.Identifies)) == "Guid")
+            {
+                continue;
+            }
+
+            if (TextOf(input, RecordFields.Name) is { Length: > 0 } name && seen.Add(name))
+            {
+                inputs.Add(input);
+            }
+        }
+
+        return inputs;
+    }
 
     /// <summary>Whether the use case loads an aggregate by an identity input: a caller identity first, else any identity.</summary>
     /// <param name="useCase">The use case record.</param>
@@ -670,10 +1061,14 @@ static class WebApiTransportRenderer
         }
 
         var pattern = route.Trim();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var routeInput in RouteInputs(useCase))
         {
-            if (TextOf(routeInput, RecordFields.Name) is { Length: > 0 } name)
+            if (TextOf(routeInput, RecordFields.Name) is { Length: > 0 } name
+                && seen.Add(name)
+                && !pattern.Contains("/{" + name + "}", StringComparison.Ordinal)
+                && !pattern.Contains("{" + name + "}", StringComparison.Ordinal))
             {
                 pattern += "/{" + name + "}";
             }
@@ -754,7 +1149,7 @@ static class WebApiTransportRenderer
         var root = @namespace.Split('.')[0];
         var usings = new SortedSet<string>(StringComparer.Ordinal);
 
-        foreach (var field in AllFieldsOf(fields))
+        foreach (var field in fields)
         {
             if (HoldsType(field.CSharpType, "Guid")
                 || HoldsType(field.CSharpType, "DateTimeOffset")
@@ -792,25 +1187,6 @@ static class WebApiTransportRenderer
         }
 
         return [.. usings];
-    }
-
-    /// <summary>Every field of a record, with the nested fields of each object or list row field following the field that carries them.</summary>
-    /// <param name="fields">The typed fields.</param>
-    /// <returns>The fields and their nested fields, in record order.</returns>
-    private static IEnumerable<TransportField> AllFieldsOf(IReadOnlyList<TransportField> fields)
-    {
-        foreach (var field in fields)
-        {
-            yield return field;
-
-            if (field.NestedFields is not null)
-            {
-                foreach (var nested in AllFieldsOf(field.NestedFields))
-                {
-                    yield return nested;
-                }
-            }
-        }
     }
 
     /// <summary>Whether a rendered field type writes the given simple type name.</summary>

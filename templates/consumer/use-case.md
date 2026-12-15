@@ -4,7 +4,7 @@ Say what this use case changes or returns for its actor, in plain words. A reade
 
 ## Flow
 
-Explains `steps`. Describe what happens, in order, and say why each step is there.
+Explains `steps`. Describe what happens, in order, and say why each step is there. For a file input, also explain its `storage` here: say where an uploaded file is stored, whether it is scanned and how long it is kept.
 
 ## Example
 

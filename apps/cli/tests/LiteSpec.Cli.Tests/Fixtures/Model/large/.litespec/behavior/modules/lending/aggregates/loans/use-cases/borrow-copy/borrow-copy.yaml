@@ -13,6 +13,9 @@ via:
 - entry-point/library-app
 raises:
 - domain-event/loan.loan-borrowed
+http:
+  method: POST
+  route: /api/lending/borrow-copy
 inputs:
 - name: copyId
   meaning: The copy the reader borrows.

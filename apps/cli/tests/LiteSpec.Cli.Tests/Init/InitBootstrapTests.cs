@@ -251,22 +251,39 @@ public sealed class InitBootstrapTests
         Assert.Null(project["sync"]);
     }
 
-    /// <summary>The shipped dotnet-svelte bootstrap overlay declares the five baseline sync targets with their tokens unfilled.</summary>
+    /// <summary>The shipped dotnet-svelte bootstrap overlay declares every activated sync target with its tokens unfilled.</summary>
     /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
-    [Fact(DisplayName = "the shipped bootstrap overlay declares the baseline sync targets")]
-    public void ShippedBootstrapOverlayDeclaresTheBaselineSyncTargets()
+    [Fact(DisplayName = "the shipped bootstrap overlay declares the activated sync targets")]
+    public void ShippedBootstrapOverlayDeclaresTheActivatedSyncTargets()
     {
         var overlay = RecordText.Read(Path.Combine(
             TestCli.Repository, "templates", "bootstrap", "dotnet-svelte", ".litespec", "project.bootstrap.yaml"))!.AsObject();
-
         var sync = SyncTargetsOf(overlay);
         Assert.Equal(
             [
                 ("refusal-codes", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
                 ("permissions", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("event-decisions", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("closed-sets", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("module-wiring", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
                 ("cast", "dotnet", "deploy/__NAMESPACE__.AppHost/Development", "__NAMESPACE__.AppHost.Development"),
                 ("cast", "svelte", "apps/web/src/lib/app/dev", null),
                 ("typed-ids", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("aggregate-states", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("domain-events", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("domain-exceptions", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("marten-repositories", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("marten-configurations", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("pipeline-definitions", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("use-case-messages", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("webapi-transport", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("svelte-use-case-hooks", "svelte", "apps/web/src/lib/litespec", null),
+                ("calculation-examples", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("aggregate-transitions", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("scenario-harness", "dotnet", "apps/api/tests/__NAMESPACE__.Domain.Tests/Support", "__NAMESPACE__.Domain.Tests.Support"),
+                ("read-models", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("contract-events", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("rule-tables", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
             ],
             sync.Select(target => (target.Kind, target.Stack, target.Path, target.Namespace)).ToArray());
     }

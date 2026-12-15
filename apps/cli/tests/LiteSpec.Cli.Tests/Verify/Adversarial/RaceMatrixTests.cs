@@ -6,7 +6,7 @@ namespace LiteSpec.Cli.Tests.Verify.Adversarial;
 /// <summary>Proves the race matrix sends idempotent probes five times at once.</summary>
 public sealed class RaceMatrixTests
 {
-    /// <summary>A repeat that fails with a server error is reported as idempotency-failed.</summary>
+    /// <summary>A first request that fails with a server error is reported as idempotency-failed, and the sequential repeat settles the matrix, so the parallel repeat never runs.</summary>
     [Fact]
     public void RepeatThatFailsReportsIdempotencyRace()
     {
@@ -20,7 +20,7 @@ public sealed class RaceMatrixTests
         Assert.Equal(1, result.Status);
         Assert.Contains("[idempotency-failed]", result.Stdout, StringComparison.Ordinal);
         Assert.Equal(["idempotency-failed"], AdversarialFixture.ReportCodes(temp.Path));
-        Assert.Equal(5, server.Paths.Count);
+        Assert.Single(server.Paths);
     }
 
     /// <summary>A read probe on an idempotent command's scenario is not raced: only a write can run twice.</summary>
@@ -40,7 +40,7 @@ public sealed class RaceMatrixTests
         Assert.True(server.Paths.Count < 5, "the read was raced");
     }
 
-    /// <summary>Repeats that share one success body report nothing.</summary>
+    /// <summary>The sequential repeat and the five parallel repeats sharing one success body report nothing.</summary>
     [Fact]
     public void RepeatsThatShareOneBodyReportNothing()
     {
@@ -54,7 +54,7 @@ public sealed class RaceMatrixTests
         Assert.Equal(0, result.Status);
         Assert.DoesNotContain("[idempotency-failed]", result.Stdout, StringComparison.Ordinal);
         Assert.Empty(AdversarialFixture.ReportCodes(temp.Path));
-        Assert.Equal(5, server.Paths.Count);
+        Assert.Equal(7, server.Paths.Count);
     }
 
     /// <summary>Repeats that answer different success bodies are reported as idempotency-failed.</summary>

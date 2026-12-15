@@ -22,7 +22,7 @@ public sealed class BooleanTrapParameterAnalyzer : LayerAnalyzer
     /// <param name="layer">The architecture layer the file belongs to.</param>
     /// <returns>True when this analyzer applies to the layer; otherwise false.</returns>
     private protected override bool AppliesTo(ArchitectureLayer layer) =>
-        layer != ArchitectureLayer.None && layer != ArchitectureLayer.Test;
+        layer != ArchitectureLayer.None && layer != ArchitectureLayer.Test && layer != ArchitectureLayer.Unknown;
 
     /// <summary>
     ///     Registers the analysis actions for the boolean trap parameter analyzer rule with the

@@ -19,7 +19,7 @@ public sealed class PortLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdf");
         Directory.CreateDirectory(port);
-        File.WriteAllText(Path.Combine(port, "IReceiptPdfPort.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdfPort\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
+        File.WriteAllText(Path.Combine(port, "IReceiptPdf.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdf\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
         var models = Path.Combine(port, "Models");
         Directory.CreateDirectory(models);
         File.WriteAllText(Path.Combine(models, "RenderOrder.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderOrder(Guid ExpenseId);\n");
@@ -40,7 +40,7 @@ public sealed class PortLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdf");
         Directory.CreateDirectory(port);
-        File.WriteAllText(Path.Combine(port, "IReceiptPdfPort.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdfPort\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
+        File.WriteAllText(Path.Combine(port, "IReceiptPdf.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdf\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
         var models = Path.Combine(port, "Models");
         Directory.CreateDirectory(models);
         File.WriteAllText(Path.Combine(models, "RenderOrder.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderOrder(Guid ExpenseId);\n");
@@ -61,7 +61,7 @@ public sealed class PortLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdf");
         Directory.CreateDirectory(port);
-        File.WriteAllText(Path.Combine(port, "IReceiptPdfPort.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdfPort\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
+        File.WriteAllText(Path.Combine(port, "IReceiptPdf.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdf\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
         File.WriteAllText(Path.Combine(port, "ReceiptPdfPortException.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic sealed class ReceiptPdfPortException : Exception\n{\n}\n");
         var models = Path.Combine(port, "Models");
         Directory.CreateDirectory(models);
@@ -81,7 +81,7 @@ public sealed class PortLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdf");
         Directory.CreateDirectory(port);
-        File.WriteAllText(Path.Combine(port, "IReceiptPdfPort.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdfPort\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
+        File.WriteAllText(Path.Combine(port, "IReceiptPdf.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdf\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
         var models = Path.Combine(port, "Models");
         Directory.CreateDirectory(models);
         File.WriteAllText(Path.Combine(models, "RenderOrder.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderOrder(Guid ExpenseId);\n");

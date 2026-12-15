@@ -8,4 +8,5 @@ refusals:
   - id: refusal/<module>.<name>
     title: <Title in Title Case>
     meaning: <what happened, in one sentence>
-    status: <400, 403, 404, 409, 422, or 503; 503 reports an upstream refusing or unreachable, and 500 never appears here, or remove this line>
+    category: not-found
+    status: 404

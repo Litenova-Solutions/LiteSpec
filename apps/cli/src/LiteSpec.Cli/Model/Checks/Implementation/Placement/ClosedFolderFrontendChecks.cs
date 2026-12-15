@@ -22,6 +22,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckFrontendRoot(ConsumerConfig config, FrontendConfig frontend, List<string> modules, List<Finding> findings)
     {
+        CheckLibFolders(config, frontend, findings);
         CheckAppShared(config, frontend, findings);
 
         if (modules.Count == 0 || !Directory.Exists(frontend.ModulesRoot))
@@ -57,6 +58,30 @@ internal static partial class ClosedFolderChecks
                 findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, folder)}' sits outside kebab case; spell it '{Naming.Kebab(name)}'.", folder, 1, null));
             }
         }
+    }
+
+    /// <summary>Reports a retired lib/domain folder and checks the screen slices under lib/screens: product components sit in lib/components/product/, and screen slices sit in lib/screens/{screen}/ with unprefixed files.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="frontend">The frontend whose lib folders are checked.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckLibFolders(ConsumerConfig config, FrontendConfig frontend, List<Finding> findings)
+    {
+        var lib = Path.Combine(frontend.Path, "src", "lib");
+        var domain = Path.Combine(lib, "domain");
+
+        if (Directory.Exists(domain))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, domain)}' uses the retired 'domain/' home; product components sit in 'lib/components/product/'.", domain, 1, null));
+        }
+
+        var screens = Path.Combine(lib, "screens");
+
+        if (Directory.Exists(screens))
+        {
+            CheckScreensLevel(config, screens, findings);
+        }
+
+        // lib/components/product/ is the recognized home of product components, and lib/app/ is checked as the shared frame, so neither reports here.
     }
 
     /// <summary>Reports every aggregate folder under one frontend module outside its use case shape and every screens folder outside its screen shape: aggregates hold one folder per use case, and screens holds one folder per screen.</summary>
@@ -189,7 +214,7 @@ internal static partial class ClosedFolderChecks
 
         foreach (var child in ChildFolders(screen))
         {
-            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in screen '{name}', which holds only '<screen>-commands.ts', '<screen>-queries.ts', '<screen>-view.ts' and '<screen>-<part>-cell.svelte'.", child, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in screen '{name}', which holds only 'commands.ts', 'queries.ts', 'view.ts', 'state.svelte.ts', 'prefetch.ts' and '<part>-cell.svelte'.", child, 1, null));
         }
 
         foreach (var file in ChildFiles(screen))
@@ -199,14 +224,14 @@ internal static partial class ClosedFolderChecks
             if (fileName.EndsWith("-command.ts", StringComparison.Ordinal)
                 || fileName.EndsWith("-command.svelte.ts", StringComparison.Ordinal))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' uses the retired singular '*-command.ts' suffix; screen commands sit in '{name}-commands.ts' or '{name}-commands.svelte.ts'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' uses the retired singular '*-command.ts' suffix; screen commands sit in 'commands.ts' or 'commands.svelte.ts'.", file, 1, null));
                 continue;
             }
 
             if (fileName.EndsWith("-query.ts", StringComparison.Ordinal)
                 || fileName.EndsWith("-query.svelte.ts", StringComparison.Ordinal))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' uses the retired singular '*-query.ts' suffix; screen queries sit in '{name}-queries.ts' or '{name}-queries.svelte.ts'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' uses the retired singular '*-query.ts' suffix; screen queries sit in 'queries.ts' or 'queries.svelte.ts'.", file, 1, null));
                 continue;
             }
 
@@ -216,18 +241,26 @@ internal static partial class ClosedFolderChecks
                 || string.Equals(fileName, name + "-queries.svelte.ts", StringComparison.Ordinal)
                 || string.Equals(fileName, name + "-state.svelte.ts", StringComparison.Ordinal)
                 || string.Equals(fileName, name + "-prefetch.ts", StringComparison.Ordinal)
-                || string.Equals(fileName, name + "-view.ts", StringComparison.Ordinal)
+                || string.Equals(fileName, name + "-view.ts", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' uses the retired prefixed '{fileName}' name; screen slice files sit unprefixed as 'commands.ts', 'queries.ts', 'view.ts', 'state.svelte.ts' and 'prefetch.ts'.", file, 1, null));
+                continue;
+            }
+
+            if (string.Equals(fileName, "commands.ts", StringComparison.Ordinal)
+                || string.Equals(fileName, "commands.svelte.ts", StringComparison.Ordinal)
+                || string.Equals(fileName, "queries.ts", StringComparison.Ordinal)
+                || string.Equals(fileName, "queries.svelte.ts", StringComparison.Ordinal)
+                || string.Equals(fileName, "view.ts", StringComparison.Ordinal)
+                || string.Equals(fileName, "state.svelte.ts", StringComparison.Ordinal)
+                || string.Equals(fileName, "prefetch.ts", StringComparison.Ordinal)
+                || fileName.EndsWith("-cell.svelte", StringComparison.Ordinal)
                 || fileName.EndsWith(".test.ts", StringComparison.Ordinal))
             {
                 continue;
             }
 
-            if (fileName.StartsWith(name + "-", StringComparison.Ordinal) && fileName.EndsWith(".svelte", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in screen '{name}', which holds only '{name}-commands(.svelte).ts', '{name}-queries(.svelte).ts', '{name}-state.svelte.ts', '{name}-prefetch.ts', '{name}-view.ts' and '{name}-<part>.svelte'.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in screen '{name}', which holds only 'commands.ts', 'commands.svelte.ts', 'queries.ts', 'queries.svelte.ts', 'view.ts', 'state.svelte.ts', 'prefetch.ts' and '<part>-cell.svelte'.", file, 1, null));
         }
     }
 
@@ -373,10 +406,11 @@ internal static partial class ClosedFolderChecks
     }
 
     /// <summary>
-    ///     Reports every folder under the frame <c>i18n/</c> folder that names no locale, every subfolder of a locale
-    ///     folder other than <c>screens/</c>, and every subfolder of a locale's <c>screens/</c> folder: the dictionaries
-    ///     sit in one folder per locale, with one file per module or frame area and one file per screen under
-    ///     <c>screens/</c>.
+    ///     Reports every folder under the frame <c>i18n/</c> folder that names no locale, every file directly in
+    ///     <c>i18n/</c> outside the flat dictionary shape, and every subfolder of a locale split folder other
+    ///     than <c>screens/</c>: each locale dictionary sits in one flat <c>&lt;locale&gt;.ts</c> file beside
+    ///     <c>reader-words.svelte.ts</c> and <c>index.ts</c>, with an optional <c>&lt;locale&gt;/</c> split folder
+    ///     holding one <c>&lt;area&gt;.ts</c> file per area past 200 keys and one file per screen under <c>screens/</c>.
     /// </summary>
     /// <param name="config">The consumer configuration the check reads.</param>
     /// <param name="i18n">The absolute <c>i18n/</c> folder.</param>
@@ -384,11 +418,26 @@ internal static partial class ClosedFolderChecks
     /// <follows>litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale</follows>
     private static void CheckLocaleFolders(ConsumerConfig config, string i18n, List<Finding> findings)
     {
+        foreach (var file in ChildFiles(i18n))
+        {
+            var fileName = Path.GetFileName(file);
+            var stem = fileName.EndsWith(".ts", StringComparison.Ordinal) ? fileName[..^3] : fileName;
+
+            if (!string.Equals(fileName, "reader-words.svelte.ts", StringComparison.Ordinal)
+                && !string.Equals(fileName, "index.ts", StringComparison.Ordinal)
+                && !(fileName.EndsWith(".ts", StringComparison.Ordinal)
+                    && !fileName.EndsWith(".svelte.ts", StringComparison.Ordinal)
+                    && IsLocaleName(stem)))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in 'i18n/', which holds one flat '<locale>.ts' file per locale, 'reader-words.svelte.ts' and 'index.ts', with an optional '<locale>/<area>.ts' split past 200 keys.", file, 1, null));
+            }
+        }
+
         foreach (var child in ChildFolders(i18n))
         {
             if (!IsLocaleName(Path.GetFileName(child)))
             {
-                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no locale; the i18n folder holds one folder per locale, such as en/ or nl/.", child, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no locale; the i18n folder holds one flat '<locale>.ts' file per locale, such as 'en.ts', beside 'reader-words.svelte.ts', with an optional '<locale>/' split folder past 200 keys holding one '<area>.ts' file per area.", child, 1, null));
                 continue;
             }
 
@@ -400,12 +449,12 @@ internal static partial class ClosedFolderChecks
                     continue;
                 }
 
-                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, folder)}' sits in locale '{Path.GetFileName(child)}', which holds files and one {ScreenDictionaryFolder}/ folder only.", folder, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, folder)}' sits in locale '{Path.GetFileName(child)}', which holds '<area>.ts' files and one {ScreenDictionaryFolder}/ folder only.", folder, 1, null));
             }
         }
     }
 
-    /// <summary>The one folder a locale folder may hold: one dictionary file per screen record.</summary>
+    /// <summary>The one folder a locale split folder may hold: one dictionary file per screen record.</summary>
     private const string ScreenDictionaryFolder = "screens";
 
     /// <summary>Returns true when the folder name is a language tag: two or three lowercase letters, optionally a hyphen and a two-letter uppercase region.</summary>

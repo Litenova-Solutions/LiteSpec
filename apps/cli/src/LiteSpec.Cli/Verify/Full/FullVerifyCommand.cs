@@ -3,14 +3,17 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Audit;
+using LiteSpec.Cli.Explore;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Checks.Implementation;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Consumer;
+using LiteSpec.Cli.Model.Diff;
 using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Verify.Adversarial;
 using LiteSpec.Cli.Verify.Persistence;
 using LiteSpec.Cli.Verify.Probes;
+using LiteSpec.Cli.Verify.Production;
 using LiteSpec.CommandLine;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -24,7 +27,10 @@ namespace LiteSpec.Cli.Verify.Full
     ///     order, continuing through every stage, and writes one summary report. A stage a project
     ///     does not configure does not appear in the report. With --factory, no --skip-* flag is
     ///     accepted and an unconfigured verify.tests, an unconfigured verify.withheld beside
-    ///     money-risk rules, or zero scenario probes beside HTTP endpoints fails its stage.
+    ///     money-risk rules, or zero scenario probes beside HTTP endpoints fails its stage. The
+    ///     model check also runs the proof drift findings against the merge base automatically.
+    ///     With --release, the command is the release sign-off: the full factory run, then the
+    ///     persistence compatibility check, the production smoke, and the API explore walk.
     /// </summary>
     /// <follows>litespec/core/release#report-verification-exactly</follows>
     /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
@@ -34,6 +40,8 @@ namespace LiteSpec.Cli.Verify.Full
         public const string Usage = """
             Usage: litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json] [--help]
                    litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json] [--help]
+                   litespec verify --release [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--format json] [--help]
+                   litespec verify release [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--format json] [--help]
 
             Runs every verification stage in order and writes one report: the backend tests
             when verify.tests names them, the model check, the sync check, the persistence
@@ -49,6 +57,7 @@ namespace LiteSpec.Cli.Verify.Full
               --adversarial     Accepted beside --full. The full run already runs the adversarial stage, so this records that stage explicitly.
               --allow-empty     Accepted beside --full. Stages with nothing to run record skipped, so an empty project still passes its configured stages.
               --factory         Strict factory mode. No --skip-* flag is accepted, verify.tests must be configured, verify.withheld must be configured when money-risk rules exist, and scenario probes must exist when HTTP endpoints exist.
+              --release         Release sign-off. Runs the full factory verification, then the persistence compatibility check, the production smoke, and the API explore walk in order. No --skip-* flag is accepted, --allow-empty is refused when a prior release tag exists, and an unconfigured persistence harness, production block, or base address fails its stage.
               --skip-ui         Skip the UI audit stage.
               --skip-filmstrip  Skip the filmstrip stage.
               --skip-tests      Skip the backend-tests stage even when verify.tests names a command.
@@ -87,6 +96,12 @@ namespace LiteSpec.Cli.Verify.Full
         /// <summary>The stage name of the filmstrip command.</summary>
         private const string FilmstripStage = "filmstrip";
 
+        /// <summary>The stage name of the production smoke.</summary>
+        private const string ProductionSmokeStage = "production-smoke";
+
+        /// <summary>The stage name of the API explore walk.</summary>
+        private const string ApiExploreStage = "api-explore";
+
         /// <summary>The longest time the filmstrip command may run.</summary>
         private static readonly TimeSpan FilmstripTimeout = TimeSpan.FromMinutes(10);
 
@@ -109,7 +124,7 @@ namespace LiteSpec.Cli.Verify.Full
 
             var parsed = CliArgs.Parse(
                 args,
-                ["--full", "--skip-ui", "--skip-filmstrip", "--skip-tests", "--skip-persistence", "--skip-withheld", "--adversarial", "--allow-empty", "--factory"],
+                ["--full", "--release", "--skip-ui", "--skip-filmstrip", "--skip-tests", "--skip-persistence", "--skip-withheld", "--adversarial", "--allow-empty", "--factory"],
                 ["--root", "--base-url", "--ui-url", "--concurrency", "--format"],
                 maxPositionals: 1);
             var json = parsed.Json;
@@ -121,7 +136,7 @@ namespace LiteSpec.Cli.Verify.Full
                 return CommandFailure.UsageError(error, Usage, json);
             }
 
-            if (parsed.Positionals.Count > 0 && parsed.Positionals[0] != "full")
+            if (parsed.Positionals.Count > 0 && parsed.Positionals[0] is not ("full" or "release"))
             {
                 return CommandFailure.UsageError($"Unexpected argument '{parsed.Positionals[0]}'.", Usage, json);
             }
@@ -146,7 +161,9 @@ namespace LiteSpec.Cli.Verify.Full
                 return CommandFailure.UsageError(concurrencyError, Usage, json);
             }
 
-            var factory = parsed.Has("--factory");
+            var release = parsed.Has("--release")
+                || (parsed.Positionals.Count > 0 && parsed.Positionals[0] == "release");
+            var factory = parsed.Has("--factory") || release;
 
             if (factory)
             {
@@ -154,7 +171,12 @@ namespace LiteSpec.Cli.Verify.Full
                 {
                     if (parsed.Has(skip))
                     {
-                        return CommandFailure.UsageError($"--factory cannot be combined with {skip}: factory mode runs every stage and skips none.", Usage, json);
+                        return CommandFailure.UsageError(
+                            release
+                                ? $"--release cannot be combined with {skip}: a release sign-off runs every stage and skips none."
+                                : $"--factory cannot be combined with {skip}: factory mode runs every stage and skips none.",
+                            Usage,
+                            json);
                     }
                 }
             }
@@ -174,6 +196,14 @@ namespace LiteSpec.Cli.Verify.Full
             if (config is null)
             {
                 return openExit;
+            }
+
+            if (release && parsed.Has("--allow-empty") && HasReleaseTag(config.Root))
+            {
+                return CommandFailure.UsageError(
+                    "--allow-empty is refused for a release sign-off because a prior release tag exists: the persistence compatibility check must prove the stored snapshots of that release.",
+                    Usage,
+                    json);
             }
 
             var baseUrl = parsed.Value("--base-url") ?? config.Verify.BaseUrl;
@@ -220,7 +250,7 @@ namespace LiteSpec.Cli.Verify.Full
             // checks and the network probes run, then record their results in their exact
             // report slots. The persistence-compat lines are captured on its own task and
             // replayed as one block, so no stage output interleaves with another.
-            var persistenceTask = config.Verify.Persistence is not null
+            var persistenceTask = config.Verify.Persistence is not null && !release
                 ? Task.Run(() => PersistenceCompatStageResult(config, skipPersistence))
                 : null;
             var withheldTask = !string.IsNullOrWhiteSpace(config.Verify.Withheld)
@@ -305,6 +335,42 @@ namespace LiteSpec.Cli.Verify.Full
                 ? filmstripTask.GetAwaiter().GetResult()
                 : RunStage(FilmstripStage, () => Filmstrip(config, skipFilmstrip)));
 
+            if (release)
+            {
+                if (config.Verify.Persistence is not null)
+                {
+                    var (persistenceResult, persistenceStdout, persistenceStderr) =
+                        PersistenceCompatStageResult(config, skipPersistence: false);
+
+                    if (!json)
+                    {
+                        if (persistenceStdout.Length > 0)
+                        {
+                            CliHost.Out.Write(persistenceStdout);
+                        }
+
+                        if (persistenceStderr.Length > 0)
+                        {
+                            CliHost.Error.Write(persistenceStderr);
+                        }
+                    }
+
+                    stages.Add(persistenceResult);
+                }
+                else
+                {
+                    stages.Add(new FullVerifyReport.StageResult(
+                        PersistenceCompatStage,
+                        FullVerifyReport.Failed,
+                        0,
+                        1,
+                        "Release sign-off requires a verify.persistence harness in .litespec/project.yaml; none is configured."));
+                }
+
+                stages.Add(RunStage(ProductionSmokeStage, () => ProductionSmoke(config, parsed.Value("--base-url"), json)));
+                stages.Add(RunStage(ApiExploreStage, () => ApiExplore(config, baseUrl, json)));
+            }
+
             var reportPath = FullVerifyReport.Write(config, stages);
 
             if (json)
@@ -360,7 +426,7 @@ namespace LiteSpec.Cli.Verify.Full
             return new FullVerifyReport.StageResult(name, status, watch.ElapsedMilliseconds, blockingCount, detail);
         }
 
-        /// <summary>The model check stage: the built model and its collected findings, failing on any open blocking finding.</summary>
+        /// <summary>The model check stage: the built model and its collected findings, failing on any open blocking finding or proof drift finding against the merge base.</summary>
         /// <param name="model">The built project model.</param>
         /// <param name="config">The consumer configuration of the project.</param>
         /// <returns>The stage status, blocking count and detail.</returns>
@@ -372,10 +438,155 @@ namespace LiteSpec.Cli.Verify.Full
             findings.RemoveAll(finding => finding.Tier == "R");
             var blocking = findings.Count(finding =>
                 ModelCommand.Decide(model, config, finding, release: false).Outcome == Outcome.Blocking);
+            var (driftCount, driftNote) = ProofDrift(model, config);
+            var total = blocking + driftCount;
 
-            return blocking == 0
-                ? (FullVerifyReport.Passed, 0, "0 open blocking findings")
-                : (FullVerifyReport.Failed, blocking, $"{blocking} open blocking findings");
+            if (total == 0)
+            {
+                return (FullVerifyReport.Passed, 0, "0 open blocking findings");
+            }
+
+            var detail = driftNote.Length == 0
+                ? $"{blocking} open blocking findings"
+                : blocking > 0
+                    ? $"{blocking} open blocking findings; {driftNote}"
+                    : driftNote;
+            return (FullVerifyReport.Failed, total, detail);
+        }
+
+        /// <summary>The automatic proof drift findings of a full run: proof-hash-drift and scenario-expectation-drift against the merge base.</summary>
+        /// <param name="model">The built project model of the working tree.</param>
+        /// <param name="config">The consumer configuration of the project.</param>
+        /// <returns>The blocking drift count and its detail note; zero and empty when no merge base can be found.</returns>
+        private static (int Count, string Note) ProofDrift(ProjectModel model, ConsumerConfig config)
+        {
+            var mergeBase = MergeBaseOf(config.Root);
+
+            if (mergeBase is null)
+            {
+                return (0, "");
+            }
+
+            try
+            {
+                using var checkout = DiffBase.Load(config, mergeBase);
+                var drift = ProofChanges.Find(checkout.Model, model)
+                    .Where(finding => config.Layers.Covers(finding.Code, config.Extensions))
+                    .ToList();
+
+                if (drift.Count == 0)
+                {
+                    return (0, "");
+                }
+
+                var codes = string.Join(", ", drift.Select(finding => finding.Code).Distinct(StringComparer.Ordinal));
+                var noun = drift.Count == 1 ? "finding" : "findings";
+                return (drift.Count, $"{drift.Count} proof drift {noun} against the merge base ({codes})");
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or FailFast)
+            {
+                return (1, $"the proof drift check could not build the merge base model: {exception.Message}");
+            }
+        }
+
+        /// <summary>The merge base commit of HEAD with the upstream or main branch, or null when the consumer holds no such history.</summary>
+        /// <param name="root">The consumer root git runs in.</param>
+        /// <returns>The merge base commit, or null.</returns>
+        private static string? MergeBaseOf(string root)
+        {
+            foreach (var candidate in new[] { "@{upstream}", "origin/main", "main", "origin/master", "master" })
+            {
+                var result = ProcessRunner.Git(root, "merge-base", "HEAD", candidate);
+
+                if (result.Status == 0 && result.Stdout.Trim() is { Length: > 0 } commit)
+                {
+                    return commit;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>Whether the consumer repository holds at least one git tag.</summary>
+        /// <param name="root">The consumer root git runs in.</param>
+        /// <returns>True when a release tag exists.</returns>
+        private static bool HasReleaseTag(string root)
+        {
+            var tags = ProcessRunner.Git(root, "tag", "--sort=-creatordate");
+            return tags.Status == 0
+                && tags.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length > 0;
+        }
+
+        /// <summary>The production smoke stage of a release sign-off: the production smoke command, or failed when no production block is configured.</summary>
+        /// <param name="config">The consumer configuration holding the verify block.</param>
+        /// <param name="explicitBaseUrl">The --base-url the caller passed, forwarded so the smoke probes the running host; null to boot the production configuration.</param>
+        /// <param name="json">Whether the report goes to standard output as JSON, so the smoke lines stay off it.</param>
+        /// <returns>The stage status, blocking count and detail.</returns>
+        private static (string Status, int BlockingCount, string Detail) ProductionSmoke(
+            ConsumerConfig config, string? explicitBaseUrl, bool json)
+        {
+            if (config.Verify.Production is null)
+            {
+                return (FullVerifyReport.Failed, 1, "Release sign-off requires a verify.production block in .litespec/project.yaml; none is configured.");
+            }
+
+            var args = new List<string> { "--root", config.Root };
+
+            if (explicitBaseUrl is not null)
+            {
+                args.Add("--base-url");
+                args.Add(explicitBaseUrl);
+            }
+
+            var exit = RunSubcommand(
+                config.Root,
+                () => ProductionSmokeCommand.Run(args.ToArray()),
+                json);
+
+            return exit switch
+            {
+                0 => (FullVerifyReport.Passed, 0, "Production smoke passed."),
+                2 => (FullVerifyReport.Failed, 1, "Production smoke did not run: the smoke command reported a usage error."),
+                _ => (FullVerifyReport.Failed, 1, $"Production smoke exited with {exit}."),
+            };
+        }
+
+        /// <summary>The API explore stage of a release sign-off: the running-API walk at the base address, or failed when none is configured.</summary>
+        /// <param name="config">The consumer configuration holding the verify block.</param>
+        /// <param name="baseUrl">The API host address, or null when none is configured.</param>
+        /// <param name="json">Whether the report goes to standard output as JSON, so the walk lines stay off it.</param>
+        /// <returns>The stage status, blocking count and detail.</returns>
+        private static (string Status, int BlockingCount, string Detail) ApiExplore(
+            ConsumerConfig config, string? baseUrl, bool json)
+        {
+            if (string.IsNullOrWhiteSpace(baseUrl))
+            {
+                return (FullVerifyReport.Failed, 1, "Release sign-off needs a base address: pass --base-url or set verify.baseUrl in .litespec/project.yaml.");
+            }
+
+            var args = new List<string>
+            {
+                "explore",
+                "--base-url", baseUrl,
+                "--out", Path.Combine(config.Root, ".litespec", "explore"),
+            };
+
+            if (Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) && !uri.IsLoopback)
+            {
+                args.Add("--allow-remote");
+            }
+
+            var exit = RunSubcommand(
+                config.Root,
+                () => ApiCommand.Run(args.ToArray()),
+                json);
+
+            return exit switch
+            {
+                0 => (FullVerifyReport.Passed, 0, $"API explore found no server fault at {baseUrl}."),
+                2 => (FullVerifyReport.Failed, 1, "API explore did not run: the explore command reported a usage error."),
+                _ => (FullVerifyReport.Failed, 1, $"API explore exited with {exit}."),
+            };
         }
 
         /// <summary>The sync check stage: the sync plan and its file checks, failing on any sync drift or target error.</summary>

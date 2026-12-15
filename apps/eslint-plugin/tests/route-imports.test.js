@@ -7,13 +7,14 @@ const ruleTester = new RuleTester();
 const svelte = { parser: svelteParser };
 
 describe("route-imports", () => {
-  it("allows components, blocks, domain, app glue, module entry points, the query cache, SvelteKit helpers, generated contracts, i18n and stylesheets", () => {
+  it("allows components, blocks, product, screens, app glue, module entry points, the query cache, SvelteKit helpers, generated contracts, i18n and stylesheets", () => {
     ruleTester.run("route-imports", routeImports, {
       valid: [
         {
           code: `<script>import Button from "#lib/components/ui/button/button.svelte";
 import { PageFrame } from "#lib/components/blocks/page-frame.svelte";
-import { Money } from "#lib/domain/money.svelte";
+import { Money } from "#lib/components/product/money.svelte";
+import { expenseListScreen } from "#lib/screens/expense-list/state.svelte.ts";
 import { buildNavigation } from "#lib/app/navigation.generated";
 import { screenContracts } from "#lib/app/screen-contracts.generated";
 import { listInvoicesQueryOptions } from "#lib/modules/invoicing/index.ts";
@@ -45,6 +46,14 @@ import { load } from "./$types";`,
         },
       ],
       invalid: [
+        {
+          code: `<script>import { Money } from "#lib/domain/money.svelte";</script><p>Text</p>`,
+          filename: "src/routes/invoices/+page.svelte",
+          languageOptions: svelte,
+          errors: [
+            { messageId: "disallowedImport", data: { source: "#lib/domain/money.svelte" } },
+          ],
+        },
         {
           code: `<script>import { Chart } from "#lib/components/charts/chart.svelte";</script><p>Text</p>`,
           filename: "src/routes/check-ins/+page.svelte",

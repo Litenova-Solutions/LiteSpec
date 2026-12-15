@@ -17,6 +17,7 @@ public sealed class WebApiTransportSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         AppendWebApiTarget(temp.Path);
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateRecord(temp.Path),
@@ -27,7 +28,7 @@ public sealed class WebApiTransportSyncTests
         var again = SyncPlan.Build(model);
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(3, plan.Files.Count);
+        Assert.Equal(4, plan.Files.Count);
         Assert.Equal(plan.Files.Select(file => file.AbsolutePath), again.Files.Select(file => file.AbsolutePath));
         Assert.Equal(plan.Files.Select(file => file.Content), again.Files.Select(file => file.Content));
 
@@ -63,7 +64,7 @@ public sealed class WebApiTransportSyncTests
                 Path.Combine("Library.Lending", "WebApi", "Loans", "ListLoans", "ListLoansEndpointContract.generated.cs"),
                 StringComparison.Ordinal));
         Assert.Contains("namespace Library.Lending.WebApi.Loans.ListLoans;", contract.Content);
-        Assert.Contains("public static partial class ListLoansEndpointContract", contract.Content);
+        Assert.Contains("internal static partial class ListLoansEndpointContract", contract.Content);
         Assert.Contains("public const string Method = \"GET\";", contract.Content);
         Assert.Contains("public const string Pattern = \"/api/lending/list-loans\";", contract.Content);
         Assert.Contains("public const int SuccessStatus = 200;", contract.Content);
@@ -71,9 +72,20 @@ public sealed class WebApiTransportSyncTests
         Assert.Contains("public const string ReadLoans = \"permission/read-loans\";", contract.Content);
         Assert.Contains("public static class RefusalCodes", contract.Content);
         Assert.Contains("public const string NotFound = \"lending.not-found\";", contract.Content);
-        Assert.Contains("/// <implements>use-case/lending.list-loans</implements>", contract.Content);
+        Assert.DoesNotContain("<implements>", contract.Content);
         Assert.EndsWith("}\n", contract.Content);
         Assert.False(contract.Content.EndsWith("}\n\n", StringComparison.Ordinal), "exactly one trailing newline");
+
+        var endpoint = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(
+                Path.Combine("Library.Lending", "WebApi", "Loans", "ListLoans", "ListLoansEndpoint.generated.cs"),
+                StringComparison.Ordinal));
+        Assert.Contains("internal sealed partial class ListLoansEndpoint : IEndpoint", endpoint.Content);
+        Assert.Contains("group.MapGet(\"/api/lending/list-loans\", HandleAsync).WithName(\"ListLoans\");", endpoint.Content);
+        Assert.Contains("Task<Ok<ListLoansResponse>>", endpoint.Content);
+        Assert.Contains("new ListLoansQuery(request.Status)", endpoint.Content);
+        Assert.Contains("new ListLoansResponse(result.LoanId, result.DueDate)", endpoint.Content);
     }
 
     /// <summary>A POST creation command with no identity input renders a 201 endpoint contract.</summary>
@@ -83,6 +95,7 @@ public sealed class WebApiTransportSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         AppendWebApiTarget(temp.Path);
+        DeleteHandWrittenEndpoint(temp.Path, "Copies", "RegisterCopy");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             CopyAggregateRecord(temp.Path),
@@ -95,7 +108,7 @@ public sealed class WebApiTransportSyncTests
         var plan = SyncPlan.Build(model);
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(3, plan.Files.Count);
+        Assert.Equal(4, plan.Files.Count);
 
         var request = Assert.Single(
             plan.Files,
@@ -123,6 +136,15 @@ public sealed class WebApiTransportSyncTests
         Assert.Contains("public const int SuccessStatus = 201;", contract.Content);
         Assert.Contains("public const string ManageCopies = \"permission/manage-copies\";", contract.Content);
         Assert.Contains("public const string CopyAlreadyRegistered = \"lending.copy-already-registered\";", contract.Content);
+
+        var endpoint = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(Path.Combine("RegisterCopy", "RegisterCopyEndpoint.generated.cs"), StringComparison.Ordinal));
+        Assert.Contains("internal sealed partial class RegisterCopyEndpoint : IEndpoint", endpoint.Content);
+        Assert.Contains("group.MapPost(\"/api/lending/copies\", HandleAsync).WithName(\"RegisterCopy\");", endpoint.Content);
+        Assert.Contains("Task<Created<RegisterCopyResponse>>", endpoint.Content);
+        Assert.Contains("new RegisterCopyCommand(request.Shelf, request.BookTitle)", endpoint.Content);
+        Assert.Contains("TypedResults.Created(\"/api/lending/copies\", new RegisterCopyResponse(result.CopyId))", endpoint.Content);
     }
 
     /// <summary>A DELETE command with no outputs renders a 204 endpoint contract and no response model; its identity input binds from the route, not the request.</summary>
@@ -132,6 +154,7 @@ public sealed class WebApiTransportSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         AppendWebApiTarget(temp.Path);
+        DeleteHandWrittenEndpoint(temp.Path, "Copies", "RetireCopy");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             CopyAggregateRecord(temp.Path),
@@ -144,7 +167,7 @@ public sealed class WebApiTransportSyncTests
         var plan = SyncPlan.Build(model);
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(2, plan.Files.Count);
+        Assert.Equal(3, plan.Files.Count);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Contains("Responses", StringComparison.Ordinal));
 
         var request = Assert.Single(
@@ -163,6 +186,14 @@ public sealed class WebApiTransportSyncTests
         Assert.Contains("public const string Method = \"DELETE\";", contract.Content);
         Assert.Contains("public const string Pattern = \"/api/lending/copies/{copyId}\";", contract.Content);
         Assert.Contains("public const int SuccessStatus = 204;", contract.Content);
+
+        var endpoint = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(Path.Combine("RetireCopy", "RetireCopyEndpoint.generated.cs"), StringComparison.Ordinal));
+        Assert.Contains("group.MapDelete(\"/api/lending/copies/{copyId}\", HandleAsync).WithName(\"RetireCopy\");", endpoint.Content);
+        Assert.Contains("Task<NoContentHttpResult>", endpoint.Content);
+        Assert.Contains("new RetireCopyCommand(copyId, request.Reason)", endpoint.Content);
+        Assert.Contains("return TypedResults.NoContent();", endpoint.Content);
     }
 
     /// <summary>Server-derived inputs stay out of the request: the verified-claim reader, the derived clock time and the derived tenant never travel over HTTP, and a POST that loads by identity keeps a 200 status.</summary>
@@ -172,6 +203,7 @@ public sealed class WebApiTransportSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         AppendWebApiTarget(temp.Path);
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "BorrowCopy");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateRecord(temp.Path),
@@ -203,6 +235,14 @@ public sealed class WebApiTransportSyncTests
                 StringComparison.Ordinal));
         Assert.Contains("public const string Pattern = \"/api/lending/loans/{copyId}\";", contract.Content);
         Assert.Contains("public const int SuccessStatus = 200;", contract.Content);
+
+        var endpoint = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(Path.Combine("BorrowCopy", "BorrowCopyEndpoint.generated.cs"), StringComparison.Ordinal));
+        Assert.Contains("session.ReaderId", endpoint.Content);
+        Assert.Contains("timeProvider.GetUtcNow()", endpoint.Content);
+        Assert.Contains("new BorrowCopyCommand(copyId, request.Note, session.ReaderId, timeProvider.GetUtcNow(),", endpoint.Content);
+        Assert.Contains("string.Empty)", endpoint.Content);
     }
 
     /// <summary>A use case whose inputs are all server-derived emits no request model, while its response and contract still render.</summary>
@@ -212,6 +252,7 @@ public sealed class WebApiTransportSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         AppendWebApiTarget(temp.Path);
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
         var record = TestModel.Record(
             "use-case",
             "use-case/lending.list-loans",
@@ -222,10 +263,16 @@ public sealed class WebApiTransportSyncTests
         var plan = SyncPlan.Build(model);
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(2, plan.Files.Count);
+        Assert.Equal(3, plan.Files.Count);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Contains("Requests", StringComparison.Ordinal));
         Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansResponse.generated.cs", StringComparison.Ordinal));
         Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpointContract.generated.cs", StringComparison.Ordinal));
+
+        var endpoint = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("internal sealed partial class ListLoansEndpoint : IEndpoint", endpoint.Content);
+        Assert.DoesNotContain("ListLoansRequest request", endpoint.Content);
     }
 
     /// <summary>A hand-written transport file suppresses only the generated file of the same name; an earlier generated file never suppresses one.</summary>
@@ -235,6 +282,7 @@ public sealed class WebApiTransportSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         AppendWebApiTarget(temp.Path);
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateRecord(temp.Path),
@@ -252,7 +300,7 @@ public sealed class WebApiTransportSyncTests
         var first = SyncPlan.Build(model);
 
         Assert.Empty(first.Errors);
-        Assert.Equal(3, first.Files.Count);
+        Assert.Equal(4, first.Files.Count);
         Assert.Contains(first.Files, file => file.AbsolutePath.EndsWith("ListLoansRequest.generated.cs", StringComparison.Ordinal));
 
         File.WriteAllText(
@@ -262,10 +310,11 @@ public sealed class WebApiTransportSyncTests
         var second = SyncPlan.Build(model);
 
         Assert.Empty(second.Errors);
-        Assert.Equal(2, second.Files.Count);
+        Assert.Equal(3, second.Files.Count);
         Assert.DoesNotContain(second.Files, file => file.AbsolutePath.EndsWith("ListLoansRequest.generated.cs", StringComparison.Ordinal));
         Assert.Contains(second.Files, file => file.AbsolutePath.EndsWith("ListLoansResponse.generated.cs", StringComparison.Ordinal));
         Assert.Contains(second.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpointContract.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(second.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
 
         File.WriteAllText(
             Path.Combine(responsesFolder, "ListLoansResponse.cs"),
@@ -273,6 +322,9 @@ public sealed class WebApiTransportSyncTests
         File.WriteAllText(
             Path.Combine(webFolder, "ListLoansEndpointContract.cs"),
             "public static partial class ListLoansEndpointContract\n{\n}\n");
+        File.WriteAllText(
+            Path.Combine(webFolder, "ListLoansEndpoint.cs"),
+            "internal sealed class ListLoansEndpoint : IEndpoint\n{\n}\n");
 
         var third = SyncPlan.Build(model);
 
@@ -327,7 +379,7 @@ public sealed class WebApiTransportSyncTests
         var plan = SyncPlan.Build(model);
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(3, plan.Files.Count);
+        Assert.Equal(4, plan.Files.Count);
 
         var request = Assert.Single(
             plan.Files,
@@ -350,15 +402,24 @@ public sealed class WebApiTransportSyncTests
                 StringComparison.Ordinal));
         Assert.Contains("namespace Library.Lending.WebApi.Module.ListLoans;", contract.Content);
         Assert.Contains("public const string Pattern = \"/api/lending/list-loans\";", contract.Content);
+
+        var endpoint = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(
+                Path.Combine("Library.Lending", "WebApi", "Module", "ListLoans", "ListLoansEndpoint.generated.cs"),
+                StringComparison.Ordinal));
+        Assert.Contains("namespace Library.Lending.WebApi.Module.ListLoans;", endpoint.Content);
+        Assert.Contains("internal sealed partial class ListLoansEndpoint : IEndpoint", endpoint.Content);
     }
 
-    /// <summary>An object input and a list-of-rows output render as nested records inside the partial transport records.</summary>
+    /// <summary>An object input and a list-of-rows output render as top-level part records in their own Requests and Responses files.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void ObjectAndListRowFieldsRenderNestedRecords()
+    public void ObjectAndListRowFieldsRenderTopLevelPartRecords()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendWebApiTarget(temp.Path);
+        DeleteHandWrittenEndpoint(temp.Path, "Copies", "RegisterCopy");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             CopyAggregateRecord(temp.Path),
@@ -376,17 +437,45 @@ public sealed class WebApiTransportSyncTests
             plan.Files,
             file => file.AbsolutePath.EndsWith("RegisterCopyRequest.generated.cs", StringComparison.Ordinal));
         Assert.Contains(
-            "public sealed partial record RegisterCopyRequest(\n    RegisterCopyRequestShelfLabel ShelfLabel)\n{\n    /// <summary>The shelf label of the copy.</summary>",
+            "public sealed partial record RegisterCopyRequest(\n    RegisterCopyRequestShelfLabel ShelfLabel);",
             request.Content);
-        Assert.Contains("    public sealed partial record RegisterCopyRequestShelfLabel(\n        string Room,\n        int Aisle);", request.Content);
+        Assert.DoesNotContain("public sealed partial record RegisterCopyRequestShelfLabel(", request.Content);
+
+        var requestPart = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(
+                Path.Combine("RegisterCopy", "Requests", "RegisterCopyRequestShelfLabel.generated.cs"),
+                StringComparison.Ordinal));
+        Assert.Contains("namespace Library.Lending.WebApi.Copies.RegisterCopy.Requests;", requestPart.Content);
+        Assert.Contains("public sealed partial record RegisterCopyRequestShelfLabel(\n    string Room,\n    int Aisle);", requestPart.Content);
+        Assert.Contains("/// <implements>use-case/lending.register-copy</implements>", requestPart.Content);
 
         var response = Assert.Single(
             plan.Files,
             file => file.AbsolutePath.EndsWith("RegisterCopyResponse.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("using Library.Kernel.Values;", response.Content);
         Assert.Contains("using System.Collections.Generic;", response.Content);
-        Assert.Contains("    IReadOnlyList<RegisterCopyResponseCopyRow> Copies)\n{", response.Content);
-        Assert.Contains("    public sealed partial record RegisterCopyResponseCopyRow(\n        CopyId CopyId,\n        Money Amount);", response.Content);
+        Assert.Contains("    IReadOnlyList<RegisterCopyResponseCopyRow> Copies);", response.Content);
+        Assert.DoesNotContain("using Library.Kernel.Values;", response.Content);
+
+        var responsePart = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(
+                Path.Combine("RegisterCopy", "Responses", "RegisterCopyResponseCopyRow.generated.cs"),
+                StringComparison.Ordinal));
+        Assert.Contains("using Library.Kernel.Values;", responsePart.Content);
+        Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", responsePart.Content);
+        Assert.Contains("public sealed partial record RegisterCopyResponseCopyRow(\n    CopyId CopyId,\n    Money Amount);", responsePart.Content);
+
+        var endpoint = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(Path.Combine("RegisterCopy", "RegisterCopyEndpoint.generated.cs"), StringComparison.Ordinal));
+        Assert.Contains("using System.Linq;", endpoint.Content);
+        Assert.Contains(
+            "new RegisterCopyCommand(new RegisterCopyCommandShelfLabel(request.ShelfLabel.Room, request.ShelfLabel.Aisle))",
+            endpoint.Content);
+        Assert.Contains(
+            "new RegisterCopyResponse(result.Copies.Select(item0 => new RegisterCopyResponseCopyRow(item0.CopyId, item0.Amount)).ToList())",
+            endpoint.Content);
     }
 
     /// <summary>Optional fields render their nullable types with the usings those types need: the framework using for the calendar, clock and identity values, the Kernel using for money, and the identifiers using for a typed identifier.</summary>
@@ -453,8 +542,61 @@ public sealed class WebApiTransportSyncTests
         Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", response.Content);
         Assert.DoesNotContain("Library..Domain", response.Content);
         Assert.Contains("    ReaderId ReaderId,\n    ReaderId? ApproverId,", response.Content);
-        Assert.Contains("BorrowCopyResponseBorrowerRow", response.Content);
-        Assert.Contains("        ReaderId? ReaderId);", response.Content);
+        Assert.Contains("IReadOnlyList<BorrowCopyResponseBorrowerRow>", response.Content);
+
+        var part = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("BorrowCopyResponseBorrowerRow.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", part.Content);
+        Assert.Contains("public sealed partial record BorrowCopyResponseBorrowerRow(\n    ReaderId? ReaderId);", part.Content);
+    }
+
+    /// <summary>A route that already declares its identity parameter, and a duplicated identity input, render the pattern once in the contract and the generated endpoint.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RoutePatternDoesNotDuplicateDeclaredParameter()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendWebApiTarget(temp.Path);
+        DeleteHandWrittenEndpoint(temp.Path, "Copies", "RetireCopy");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            CopyAggregateRecord(temp.Path),
+            TestModel.Record(
+                "use-case",
+                "use-case/lending.retire-copy",
+                CopyUseCaseFile(temp.Path, "retire-copy"),
+                """{"title": "Retire Copy", "kind": "command", "http": {"method": "DELETE", "route": "/api/lending/copies/{copyId}"}, "access": {"grant": "permission/manage-copies", "tenant": "own"}, "inputs": [{"name": "copyId", "meaning": "The copy to retire.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}, {"name": "copyId", "meaning": "The copy to retire, stated twice.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": []}"""));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+
+        var contract = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("RetireCopyEndpointContract.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public const string Pattern = \"/api/lending/copies/{copyId}\";", contract.Content);
+        Assert.DoesNotContain("{copyId}/{copyId}", contract.Content);
+
+        var endpoint = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("RetireCopyEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("group.MapDelete(\"/api/lending/copies/{copyId}\", HandleAsync).WithName(\"RetireCopy\");", endpoint.Content);
+        Assert.DoesNotContain("{copyId}/{copyId}", endpoint.Content);
+    }
+
+    /// <summary>Deletes the hand-written endpoint file the small fixture holds for one use case, so the plan renders the generated endpoint instead of suppressing it.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    /// <param name="aggregates">The plural aggregate folder.</param>
+    /// <param name="stem">The use case stem.</param>
+    private static void DeleteHandWrittenEndpoint(string root, string aggregates, string stem)
+    {
+        var file = Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", aggregates, stem, stem + "Endpoint.cs");
+
+        if (File.Exists(file))
+        {
+            File.Delete(file);
+        }
     }
 
     /// <summary>Appends the webapi-transport sync target to the fixture project file.</summary>

@@ -30,7 +30,7 @@ internal static class TestPlacementChecks
         "DomainTests", "TransitionsTests", "CalculationExamplesTests", "RuleTests", "ScenarioTests",
         "PipelineTests", "ReactionTests", "JobTests", "ProcessTests", "SeamContractTests", "HttpTests",
         "AdapterTests", "PlumbingTests", "ParityTests", "ConcurrencyTests", "WithheldTests",
-        "FlowFeatureTests", "FlowSteps",
+        "FlowFeatureTests",
     ];
 
     /// <summary>The closed role suffixes a support file carries in a V7 test project.</summary>
@@ -55,7 +55,7 @@ internal static class TestPlacementChecks
     /// <summary>The banned vague PascalCase words a test or support file name never carries as a whole word.</summary>
     private static readonly HashSet<string> BannedWords = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Helpers", "Helper", "Utils", "Utility", "Common", "Shared", "Misc", "Other", "General", "Stuff",
+        "Helpers", "Helper", "Utils", "Utility", "Common", "Shared", "Misc", "Other", "General", "Manager", "Stuff",
     };
 
     /// <summary>Where a test file sits under its test project: the segments under the project folder, and the placement segments with a per-module Domain project module restored first.</summary>
@@ -914,8 +914,12 @@ internal static class TestPlacementChecks
                 continue;
             }
 
+            // FlowSteps carry a support suffix in LS4009, so a steps file in its Flows/{Flow}/ home is a support file here too; elsewhere it carries no closed test suffix.
             var inSupport = segments.Any(segment => SameName(segment, "Support"))
-                || IsTestKitProject(project);
+                || IsTestKitProject(project)
+                || (fileName.EndsWith("FlowSteps.cs", StringComparison.Ordinal)
+                    && folders.Length >= 2
+                    && SameName(folders[0], "Flows"));
             var closed = inSupport
                 ? SupportSuffixes.Any(suffix => stem.EndsWith(suffix, StringComparison.Ordinal))
                 : TestSuffixes.Any(suffix => stem.EndsWith(suffix, StringComparison.Ordinal));

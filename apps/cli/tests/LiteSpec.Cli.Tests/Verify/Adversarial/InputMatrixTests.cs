@@ -20,6 +20,11 @@ public sealed class InputMatrixTests
                 return (500, """{"title":"Broken"}""");
             }
 
+            if (body is not null && body.Contains("unexpectedAdversarialProperty", StringComparison.Ordinal))
+            {
+                return (422, """{"code":"request.validation-failed"}""");
+            }
+
             return body is not null && body.Length > 5000 ? (400, """{"title":"Too large"}""") : (200, """{"state":"lent"}""");
         });
         var result = AdversarialFixture.RunAdversarial(temp.Path, server.BaseUrl);
@@ -27,10 +32,10 @@ public sealed class InputMatrixTests
         Assert.Equal(1, result.Status);
         Assert.Contains("[input-handling-failed]", result.Stdout, StringComparison.Ordinal);
         Assert.Equal(["input-handling-failed"], AdversarialFixture.ReportCodes(temp.Path));
-        Assert.Equal(2, server.Paths.Count);
+        Assert.Equal(3, server.Paths.Count);
     }
 
-    /// <summary>A swapped type that succeeds is reported as input-validation-failed, for every top-level type and the oversized body.</summary>
+    /// <summary>Every variant that succeeds is reported as input-validation-failed: the type swaps at every position, the oversized string fields, the unexpected extra property, and the oversized body.</summary>
     [Fact]
     public void SwappedTypesThatSucceedReportInputUnguarded()
     {
@@ -50,9 +55,9 @@ public sealed class InputMatrixTests
 
         Assert.Equal(1, result.Status);
         var codes = AdversarialFixture.ReportCodes(temp.Path);
-        Assert.Equal(5, codes.Count);
+        Assert.Equal(9, codes.Count);
         Assert.All(codes, code => Assert.Equal("input-validation-failed", code));
-        Assert.Equal(5, server.Paths.Count);
+        Assert.Equal(9, server.Paths.Count);
     }
 
     /// <summary>Swapped types that are refused report nothing.</summary>
@@ -64,7 +69,7 @@ public sealed class InputMatrixTests
 
         using var server = TestProbeServer.Start((request, body) =>
         {
-            if (body is not null && (body.Contains("\"amount\":\"x\"", StringComparison.Ordinal) || body.Length > 5000))
+            if (body is not null && (body.Contains("\"amount\":\"x\"", StringComparison.Ordinal) || body.Contains("unexpectedAdversarialProperty", StringComparison.Ordinal) || body.Length > 5000))
             {
                 return (422, """{"code":"request.validation-failed"}""");
             }
@@ -77,7 +82,7 @@ public sealed class InputMatrixTests
         Assert.DoesNotContain("[input-handling-failed]", result.Stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("[input-validation-failed]", result.Stdout, StringComparison.Ordinal);
         Assert.Empty(AdversarialFixture.ReportCodes(temp.Path));
-        Assert.Equal(2, server.Paths.Count);
+        Assert.Equal(3, server.Paths.Count);
     }
 
     /// <summary>A probe whose body is no JSON object is skipped by the input matrix.</summary>

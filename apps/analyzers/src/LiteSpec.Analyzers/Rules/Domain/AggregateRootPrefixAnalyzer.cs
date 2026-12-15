@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1022: every type declared under Domain/{Plural}/ starts with its aggregate root name.</summary>
+/// <summary>LS1022: every type declared under Domain/{Plural}/ starts with its aggregate root name. LS1022 exclusively owns Domain aggregate prefixes.</summary>
 /// <follows>litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class AggregateRootPrefixAnalyzer : LayerAnalyzer

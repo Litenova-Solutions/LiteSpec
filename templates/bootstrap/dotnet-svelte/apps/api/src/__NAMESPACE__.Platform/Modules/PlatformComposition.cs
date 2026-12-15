@@ -30,6 +30,7 @@ using Marten;
 using Marten.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.OpenApi;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -91,6 +92,7 @@ public static class PlatformComposition
             options.AddSchemaTransformer<ClosedSetSchemaTransformer>();
             options.AddSchemaTransformer<StronglyTypedIdSchemaTransformer>();
             options.AddSchemaTransformer<DecimalSchemaTransformer>();
+            options.AddOperationTransformer<UseCaseOperationTransformer>();
         });
         services.AddLiteBusExecutionIdentity(options =>
         {
@@ -118,6 +120,24 @@ public static class PlatformComposition
         AddRefusals(services, modules);
         AddLiteBus(services, platform, modules);
         return services;
+    }
+
+    /// <summary>Maps every endpoint the module assemblies declare, in deterministic type-name order.</summary>
+    /// <param name="endpoints">The endpoint route builder of the host.</param>
+    /// <param name="modules">The modules that run in this host.</param>
+    public static void MapEndpoints(this IEndpointRouteBuilder endpoints, params IModule[] modules)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+        ArgumentNullException.ThrowIfNull(modules);
+
+        foreach (var type in modules.Select(module => module.GetType().Assembly).Distinct()
+            .SelectMany(assembly => assembly.GetTypes())
+            .Where(candidate => !candidate.IsAbstract && typeof(IEndpoint).IsAssignableFrom(candidate))
+            .OrderBy(candidate => candidate.FullName, StringComparer.Ordinal))
+        {
+            var endpoint = (IEndpoint)Activator.CreateInstance(type)!;
+            endpoint.Map(endpoints);
+        }
     }
 
     private static void AddMarten(IServiceCollection services, PlatformBuilder platform, IReadOnlyList<IModule> modules)

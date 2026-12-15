@@ -314,7 +314,7 @@ public sealed class ProbeStepsTests
         Assert.Empty(server.Paths);
     }
 
-    /// <summary>The access matrix replays the setup steps and then the final step with no session and the saved id in its path.</summary>
+    /// <summary>The access matrix replays the setup steps and then the final step with no session and the saved id in its path, and the wrong-role matrix replays the setup steps again before its person loop.</summary>
     [Fact]
     public void AdversarialAccessReplaysSetupAndAppliesToFinalStep()
     {
@@ -354,7 +354,7 @@ public sealed class ProbeStepsTests
 
         Assert.Equal(1, result.Status);
         Assert.Equal(["access-limit-failed"], AdversarialFixture.ReportCodes(temp.Path));
-        Assert.Equal(["/api/loans", "/api/loans/l9"], server.Paths.ToList());
+        Assert.Equal(["/api/loans", "/api/loans/l9", "/api/loans"], server.Paths.ToList());
     }
 
     /// <summary>The race matrix replays the setup steps and then sends the final step five times with the saved id in its path.</summary>

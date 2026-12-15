@@ -370,6 +370,14 @@ internal static partial class ClosedFolderChecks
         }
     }
 
+    /// <summary>The file name a grouping suffix check judges: a synced generated file judges by the hand-written name it generates, so <c>HealthCheckState.generated.cs</c> judges as <c>HealthCheckState.cs</c>.</summary>
+    /// <param name="fileName">The file name as written on disk.</param>
+    /// <returns>The name with any <c>.generated</c> segment before the extension removed.</returns>
+    private static string CheckedFileName(string fileName) =>
+        fileName.EndsWith(".generated.cs", StringComparison.Ordinal)
+            ? fileName[..^".generated.cs".Length] + ".cs"
+            : fileName;
+
     /// <summary>Reports every subfolder under one aggregate Events folder, which stays flat, every exception file under it, and every event file that names no aggregate root prefix or domain event suffix.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="events">The absolute Events folder under Domain.</param>
@@ -394,7 +402,7 @@ internal static partial class ClosedFolderChecks
     {
         foreach (var file in ChildFiles(events))
         {
-            var fileName = Path.GetFileName(file);
+            var fileName = CheckedFileName(Path.GetFileName(file));
 
             if (fileName.EndsWith("Exception.cs", StringComparison.Ordinal))
             {
@@ -421,7 +429,7 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in ChildFiles(states))
         {
-            var fileName = Path.GetFileName(file);
+            var fileName = CheckedFileName(Path.GetFileName(file));
 
             if (fileName.EndsWith("Exception.cs", StringComparison.Ordinal) || fileName.EndsWith("Event.cs", StringComparison.Ordinal))
             {
@@ -470,7 +478,7 @@ internal static partial class ClosedFolderChecks
     {
         foreach (var file in ChildFiles(exceptions))
         {
-            var fileName = Path.GetFileName(file);
+            var fileName = CheckedFileName(Path.GetFileName(file));
 
             if (fileName.EndsWith("Event.cs", StringComparison.Ordinal))
             {

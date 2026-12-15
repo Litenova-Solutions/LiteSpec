@@ -180,21 +180,47 @@ public sealed class DomainExceptionAnalyzerTests
             }
             """, path: "Shop.Spending/Domain/Source.cs");
 
-    /// <summary>LS1006 reports a sealed exception with a name lacking the suffix.</summary>
+    /// <summary>LS1006 reports a sealed exception with no Code property below a base that declares one.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
-    [Fact(DisplayName = "LS1006 reports a sealed exception with a name lacking the suffix")]
-    public Task ReportsMisnamedException() =>
+    [Fact(DisplayName = "LS1006 reports a sealed exception with no Code property")]
+    public Task ReportsSealedExceptionWithoutCode() =>
         Verify.AnalyzerAsync<DomainExceptionAnalyzer>("""
             using System;
 
             namespace Shop.Orders;
 
-            public abstract class DomainException(string message) : Exception(message);
-
-            public sealed class {|LS1006:OrderRuleFailure|} : DomainException
+            public abstract class DomainException(string message) : Exception(message)
             {
-                public OrderRuleFailure() : base("Broken.") { }
+                public virtual string Code => "order-rule";
+            }
+
+            public sealed class {|LS1006:OrderRuleDomainException|} : DomainException
+            {
+                public OrderRuleDomainException() : base("Broken.") { }
+            }
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS1006 accepts a sealed exception with a Code property.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact(DisplayName = "LS1006 accepts a sealed exception with a Code property")]
+    public Task AcceptsSealedExceptionWithCode() =>
+        Verify.AnalyzerAsync<DomainExceptionAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders;
+
+            public abstract class DomainException(string message) : Exception(message)
+            {
+                public virtual string Code => "order-rule";
+            }
+
+            public sealed class OrderRuleDomainException : DomainException
+            {
+                public OrderRuleDomainException() : base("Broken.") { }
+
+                public override string Code => "order-rule-broken";
             }
             """, path: "Shop.Spending/Domain/Source.cs");
 
@@ -216,11 +242,11 @@ public sealed class DomainExceptionAnalyzerTests
             """, path: "Shop.Spending/Domain/Source.cs");
 
 
-    /// <summary>LS1006 reports an unsealed misnamed exception once.</summary>
+    /// <summary>LS1006 reports an unsealed exception once.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
-    [Fact(DisplayName = "LS1006 reports an unsealed misnamed exception once")]
-    public Task ReportsDoubleBreachOnce() =>
+    [Fact(DisplayName = "LS1006 reports an unsealed exception once")]
+    public Task ReportsAnUnsealedExceptionOnce() =>
         Verify.AnalyzerAsync<DomainExceptionAnalyzer>("""
             using System;
 
@@ -374,22 +400,4 @@ public sealed class DomainExceptionAnalyzerTests
                 }
             }
             """, assemblyName: "Claimwick.Travel", path: "src/Rulebooks/Claimwick.Travel/TravelRegistry.cs");
-
-    /// <summary>LS1006 still reports a misnamed exception in a rulebook model.</summary>
-    /// <returns>A task that completes when the assertion finishes.</returns>
-    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
-    [Fact(DisplayName = "LS1006 still reports a misnamed exception in a rulebook model")]
-    public Task StillReportsAMisnamedExceptionInARulebookModel() =>
-        Verify.AnalyzerAsync<DomainExceptionAnalyzer>("""
-            using System;
-
-            namespace Claimwick.Travel;
-
-            public abstract class DomainException(string message) : Exception(message);
-
-            public sealed class {|LS1006:TravelRuleFailure|} : DomainException
-            {
-                public TravelRuleFailure() : base("Broken.") { }
-            }
-            """, assemblyName: "Claimwick.Travel", path: "src/Rulebooks/Claimwick.Travel/TravelRuleFailure.cs");
 }

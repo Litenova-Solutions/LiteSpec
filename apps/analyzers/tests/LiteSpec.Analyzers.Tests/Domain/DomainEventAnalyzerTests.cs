@@ -54,19 +54,6 @@ public sealed class DomainEventAnalyzerTests
             }
             """, path: "Shop.Spending/Domain/Source.cs");
 
-    /// <summary>LS1007 reports an event with a name lacking the suffix.</summary>
-    /// <returns>A task that completes when the assertion finishes.</returns>
-    /// <proves>litespec/packs/dotnet/domain#raise-immutable-domain-facts</proves>
-    [Fact(DisplayName = "LS1007 reports an event with a name lacking the suffix")]
-    public Task ReportsMisnamedEvent() =>
-        Verify.AnalyzerAsync<DomainEventAnalyzer>("""
-            namespace Shop.Orders;
-
-            public interface IDomainEvent;
-
-            public sealed record {|LS1007:OrderPlaced|}(string Note) : IDomainEvent;
-            """, path: "Shop.Spending/Domain/Source.cs");
-
     /// <summary>LS1007 accepts an event with init, readonly and const members.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#raise-immutable-domain-facts</proves>
@@ -131,7 +118,6 @@ public sealed class DomainEventAnalyzerTests
                 public string Note { get; set; } = string.Empty;
             }
             """, assemblyName: "Shop.WebApi");
-
 
     /// <summary>LS1007 reports a multiply breaching event once.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>

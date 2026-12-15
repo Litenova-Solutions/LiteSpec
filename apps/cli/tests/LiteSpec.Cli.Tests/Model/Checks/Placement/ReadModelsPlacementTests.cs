@@ -154,26 +154,26 @@ public sealed class ReadModelsPlacementTests
         Assert.Empty(FolderDrift(model));
     }
 
-    /// <summary>A Persistence ReadModels folder holding the table mapping of a declared read model reports nothing.</summary>
+    /// <summary>A Persistence ReadModelMappings folder holding the table mapping of a declared read model reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void PersistenceReadModelsFolderForDeclaredReadModelPasses()
+    public void PersistenceReadModelMappingsFolderForDeclaredReadModelPasses()
     {
         using var temp = TestCli.Temp("placement");
         var model = ReadModelsModel(temp.Path);
-        Directory.CreateDirectory(ModuleFolder(temp.Path, "Reporting", "Infrastructure", "Persistence", "ReadModels", "ReimbursedExpenses"));
+        Directory.CreateDirectory(ModuleFolder(temp.Path, "Reporting", "Infrastructure", "Persistence", "ReadModelMappings", "ReimbursedExpenses"));
 
         Assert.Empty(FolderDrift(model));
     }
 
-    /// <summary>A Persistence ReadModels folder holding a folder that names no declared read model reports the folder.</summary>
+    /// <summary>A Persistence ReadModelMappings folder holding a folder that names no declared read model reports the folder.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void PersistenceReadModelsFolderNamingNoReadModelReports()
+    public void PersistenceReadModelMappingsFolderNamingNoReadModelReports()
     {
         using var temp = TestCli.Temp("placement");
         var model = ReadModelsModel(temp.Path);
-        var folder = ModuleFolder(temp.Path, "Reporting", "Infrastructure", "Persistence", "ReadModels", "SomethingElse");
+        var folder = ModuleFolder(temp.Path, "Reporting", "Infrastructure", "Persistence", "ReadModelMappings", "SomethingElse");
         Directory.CreateDirectory(folder);
 
         var finding = Assert.Single(FolderDrift(model));
@@ -206,7 +206,7 @@ public sealed class ReadModelsPlacementTests
 
         var finding = Assert.Single(Placed(model));
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("so it belongs in 'Reporting/ReadModels/ReimbursedExpenses/' or 'Reporting/Infrastructure/Persistence/ReadModels/ReimbursedExpenses/'.", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("so it belongs in 'Reporting/ReadModels/ReimbursedExpenses/' or 'Reporting/Infrastructure/Persistence/ReadModelMappings/ReimbursedExpenses/'.", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Runs the placement checks and keeps the code placement findings.</summary>

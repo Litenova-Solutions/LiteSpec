@@ -21,7 +21,7 @@ public sealed class ScaffoldScreenRouteTests
 
         Assert.Equal(0, result.Status);
         Assert.Equal("<p>Kept.</p>\n", File.ReadAllText(file));
-        Assert.Contains("0 files written, 1 files skipped.", result.Stdout);
+        Assert.Contains("8 files written, 1 files skipped.", result.Stdout);
     }
 
     /// <summary>--diff prints the starting route it would create and writes nothing.</summary>

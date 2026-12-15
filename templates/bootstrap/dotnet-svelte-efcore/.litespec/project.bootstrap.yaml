@@ -1,0 +1,126 @@
+stackConfig:
+  dotnet:
+    modules: apps/api/src/Modules/*
+    kernel: apps/api/src/__NAMESPACE__.Kernel
+    platform: apps/api/src/__NAMESPACE__.Platform
+    webapi:
+    - apps/api/src/Hosts/__NAMESPACE__.WebApi
+    persistence:
+      provider: sqlite
+      orm: efcore
+frontends:
+- name: web
+  path: apps/web
+  platform: svelte
+  entryPoint: entry-point/__SCOPE__-app
+  routeSuite: apps/web/tests/routes/route-health.spec.ts
+  client:
+    contract: packages/api/openapi/openapi.json
+    generated: packages/api/src/generated
+  ui:
+    profile: application-balanced
+    globalCss: apps/web/src/app.css
+verify:
+  baseUrl: http://localhost:5005
+  signIn:
+  - method: GET
+    path: /auth/development/{person}
+  valuesFrom: node scripts/verify-values.mjs
+  production:
+    compose: deploy/compose.yaml
+    envFile: deploy/.env.example
+    baseUrl: http://localhost:5005
+    health: /health/ready
+    migrate: docker compose -f deploy/compose.yaml run --rm api --migrate
+sync:
+- kind: refusal-codes
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: permissions
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: event-decisions
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: closed-sets
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: module-wiring
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: cast
+  stack: dotnet
+  path: deploy/__NAMESPACE__.AppHost/Development
+  namespace: __NAMESPACE__.AppHost.Development
+- kind: cast
+  stack: svelte
+  path: apps/web/src/lib/app/dev
+- kind: typed-ids
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: aggregate-states
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: domain-events
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: domain-exceptions
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: efcore-repositories
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+  dbContext: __NAMESPACE__.Platform.Persistence.__NAMESPACE__DbContext
+- kind: efcore-configurations
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: pipeline-definitions
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: use-case-messages
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: webapi-transport
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: svelte-use-case-hooks
+  stack: svelte
+  path: apps/web/src/lib/litespec
+- kind: calculation-examples
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: aggregate-transitions
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: scenario-harness
+  stack: dotnet
+  path: apps/api/tests/__NAMESPACE__.Domain.Tests/Support
+  namespace: __NAMESPACE__.Domain.Tests.Support
+- kind: read-models
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: contract-events
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: rule-tables
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}

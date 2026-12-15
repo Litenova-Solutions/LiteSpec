@@ -4,6 +4,7 @@ using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Links;
 using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Readers;
 using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Cli.Model.Tests;
 using LiteSpec.Cli.Sync;
@@ -95,6 +96,21 @@ static class ProofConfirmation
         foreach (var links in browser)
         {
             model.Proves.AddRange(links);
+        }
+
+        // Vitest unit and component tests from the frontend reader confirm through the
+        // same claim rules: a test with no expect call proves nothing, and a claim on a
+        // requirement, decision, external system, or integration event must cite its
+        // target in the test title, file, or facts.
+        foreach (var fact in ModelBuilder.FrontendCodingFactsOf(model).VitestTests)
+        {
+            var passing = model.TestRun?.PassingOfTitle(fact.Title);
+
+            foreach (var claim in fact.Proves)
+            {
+                model.Proves.Add(new ProvesLink(
+                    fact.Title, claim, VitestConfirm(model, index, fact, claim), passing, Indirect(index, claim)));
+            }
         }
 
         // A result file proves a scenario directly only when the outcome is trusted:
@@ -630,7 +646,7 @@ static class ProofConfirmation
 
         if (claimed.Type is RecordTypes.Requirement or RecordTypes.Decision or RecordTypes.ExternalSystem or RecordTypes.IntegrationEvent)
         {
-            return test.Texts.Count > 0 || test.Codes.Count > 0;
+            return (test.Texts.Count > 0 || test.Codes.Count > 0) && CitesTargetBrowser(test, claimed);
         }
 
         if (claimed.Type == RecordTypes.Rule)
@@ -689,6 +705,175 @@ static class ProofConfirmation
         }
 
         return sentences.Count > 0 && test.Texts.Any(text => sentences.Contains(text.Trim()));
+    }
+
+    /// <summary>
+    ///     Confirms a Vitest test's claim: the test holds at least one expect call, and the
+    ///     claim confirms through its target: a screen with a route, a scenario whose use
+    ///     case a screen offers or an endpoint serves, a rule through a scenario the same
+    ///     test proves, or a requirement, decision, external system, or integration event
+    ///     the test title or file cites.
+    /// </summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="test">The Vitest test fact.</param>
+    /// <param name="claim">The record the test claims to prove.</param>
+    /// <returns>True when the Vitest test confirms the claim.</returns>
+    public static bool VitestConfirm(ProjectModel model, VitestTestFact test, string claim) =>
+        VitestConfirm(model, ProofIndex.Build(model), test, claim);
+
+    /// <summary>Confirms a Vitest test's claim against the pre-indexed lookups; see <see cref="VitestConfirm(ProjectModel, VitestTestFact, string)" /> for the rules.</summary>
+    /// <param name="model">The project model.</param>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
+    /// <param name="test">The Vitest test fact.</param>
+    /// <param name="claim">The record the test claims to prove.</param>
+    /// <returns>True when the Vitest test confirms the claim.</returns>
+    private static bool VitestConfirm(ProjectModel model, ProofIndex index, VitestTestFact test, string claim)
+    {
+        if (claim.StartsWith("litespec/", StringComparison.Ordinal))
+        {
+            return Provisions.IsProvisionId(claim)
+                && (model.Provisions.Count == 0 || model.Provisions.Contains(claim));
+        }
+
+        if (test.Expectations == 0 || !model.ById.TryGetValue(claim, out var claimed))
+        {
+            return false;
+        }
+
+        if (claimed.Type is RecordTypes.Requirement or RecordTypes.Decision or RecordTypes.ExternalSystem or RecordTypes.IntegrationEvent)
+        {
+            return CitesTargetVitest(test, claimed);
+        }
+
+        if (claimed.Type == RecordTypes.Screen)
+        {
+            return model.Screens.Any(screen => screen.ScreenId == claim)
+                || model.Code.Elements
+                    .Where(element => element.Kind == CodeKind.FrontendRoute)
+                    .Any(element => element.Marks.Any(mark => mark.RecordId == claim));
+        }
+
+        if (claimed.Type == RecordTypes.Rule)
+        {
+            var governed = claimed.Ids(RecordFields.Governs);
+
+            return test.Proves.Any(other =>
+                other != claim
+                && model.ById.TryGetValue(other, out var scenario)
+                && scenario.Type == RecordTypes.Scenario
+                && Identifiers.TrySplit(other, out _, out var home, out _)
+                && home is not null
+                && index.UseCaseOf(home) is { } useCase
+                && governed.Contains(useCase.Id, StringComparer.Ordinal)
+                && VitestConfirm(model, index, test, other));
+        }
+
+        if (claimed.Type != RecordTypes.Scenario)
+        {
+            return false;
+        }
+
+        if (!Identifiers.TrySplit(claim, out _, out var scenarioHome, out _) || scenarioHome is null
+            || index.UseCaseOf(scenarioHome) is not { } scenarioUseCase)
+        {
+            return false;
+        }
+
+        return (index.ScreensByOfferedUseCaseId.TryGetValue(scenarioUseCase.Id, out var screens) && screens.Count > 0)
+            || (index.EndpointsByUseCaseId.TryGetValue(scenarioUseCase.Id, out var endpoints) && endpoints.Count > 0)
+            || (index.JobsByRunsUseCaseId.TryGetValue(scenarioUseCase.Id, out var jobs) && jobs.Count > 0);
+    }
+
+    /// <summary>
+    ///     Whether a lifecycle transition scenario proves through a transitions test of an
+    ///     aggregate that declares transitions: a TransitionsTests class, or a test file in a
+    ///     Transitions home, for a use case whose aggregate declares transitions.
+    /// </summary>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="useCase">The use case the scenario belongs to.</param>
+    /// <returns>True when the test proves a lifecycle transition scenario.</returns>
+    private static bool IsTransitionScenario(ProofIndex index, CodeScenarioTest test, Record useCase)
+    {
+        if (index.AggregateOf(useCase) is not { } aggregate || aggregate.Transitions().Count == 0)
+        {
+            return false;
+        }
+
+        return test.Class.EndsWith("TransitionsTests", StringComparison.Ordinal)
+            || test.File.Replace('\\', '/').Split('/').Any(segment =>
+                segment.Equals("Transitions", StringComparison.OrdinalIgnoreCase)
+                || segment.EndsWith("TransitionsTests.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Whether a backend test cites the record it claims beyond its proves mark: a word of
+    ///     the claimed record's leaf name appears in the test name, class, file, identifiers,
+    ///     created or dispatched types, resolved services, static calls, routes, codes, or steps.
+    /// </summary>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="claimed">The claimed record.</param>
+    /// <returns>True when the test cites the claimed record; otherwise false.</returns>
+    private static bool CitesTarget(CodeScenarioTest test, Record claimed) =>
+        CitedBy(
+            claimed,
+            [
+                test.Name,
+                test.Class,
+                Path.GetFileName(test.File),
+                string.Join(" ", test.Identifiers),
+                string.Join(" ", test.CreatedTypes),
+                string.Join(" ", test.ResolvedServices),
+                string.Join(" ", test.StaticCalls),
+                string.Join(" ", test.DispatchedTypes),
+                string.Join(" ", test.Routes),
+                string.Join(" ", test.Codes),
+                string.Join(" ", test.Steps.Select(step =>
+                    $"{step.Receiver} {step.ReceiverType} {step.Method} {string.Join(" ", step.Arguments)}")),
+            ]);
+
+    /// <summary>Whether a browser test cites the record it claims beyond its proves mark.</summary>
+    /// <param name="test">The browser test.</param>
+    /// <param name="claimed">The claimed record.</param>
+    /// <returns>True when the browser test cites the claimed record; otherwise false.</returns>
+    private static bool CitesTargetBrowser(CodeBrowserTest test, Record claimed) =>
+        CitedBy(
+            claimed,
+            [
+                test.Title,
+                Path.GetFileName(test.File),
+                string.Join(" ", test.Texts),
+                string.Join(" ", test.Codes),
+                string.Join(" ", test.Gotos),
+            ]);
+
+    /// <summary>Whether a Vitest test cites the record it claims beyond its proves mark.</summary>
+    /// <param name="test">The Vitest test fact.</param>
+    /// <param name="claimed">The claimed record.</param>
+    /// <returns>True when the Vitest test cites the claimed record; otherwise false.</returns>
+    private static bool CitesTargetVitest(VitestTestFact test, Record claimed) =>
+        CitedBy(claimed, [test.Title, Path.GetFileName(test.File)]);
+
+    /// <summary>
+    ///     Whether any word of the claimed record's leaf name, at least three letters long,
+    ///     appears in the citation corpus, ignoring case.
+    /// </summary>
+    /// <param name="claimed">The claimed record.</param>
+    /// <param name="corpus">The texts the claiming test carries.</param>
+    /// <returns>True when a leaf word of the claimed record appears in the corpus; otherwise false.</returns>
+    private static bool CitedBy(Record claimed, IReadOnlyList<string> corpus)
+    {
+        var leaf = Identifiers.TrySplit(claimed.Id, out _, out var home, out var name)
+            ? name ?? home ?? claimed.Id
+            : claimed.Id;
+        var haystack = string.Join(" ", corpus).ToLowerInvariant();
+
+        return leaf
+            .Split('-', '_', '.')
+            .Select(word => word.ToLowerInvariant())
+            .Where(word => word.Length >= 3)
+            .Distinct(StringComparer.Ordinal)
+            .Any(word => haystack.Contains(word, StringComparison.Ordinal));
     }
 
     /// <summary>Whether the claim is indirect: a scenario of a background-only use case.</summary>
@@ -754,7 +939,8 @@ static class ProofConfirmation
 
         if (claimed.Type is RecordTypes.Requirement or RecordTypes.Decision or RecordTypes.ExternalSystem or RecordTypes.IntegrationEvent)
         {
-            return test.HasNonTrivialAssertion || test.Steps.Any(step => step.Phase == "then");
+            return (test.HasNonTrivialAssertion || test.Steps.Any(step => step.Phase == "then"))
+                && CitesTarget(test, claimed);
         }
 
         if (claimed.Type != RecordTypes.Scenario)
@@ -979,10 +1165,10 @@ static class ProofConfirmation
             && scenario.Raw.TryGetProperty(RecordFields.Examples, out var examples)
             && examples.ValueKind == JsonValueKind.Array
             && examples.GetArrayLength() > 0;
-        var declaresSync = model.Config.Sync.Any(target =>
-            string.Equals(target.Kind, "calculation-examples", StringComparison.Ordinal));
 
-        if (carriesExamples && declaresSync)
+        // A calculation scenario confirms through the synced calculation-examples
+        // MemberData by default, whether or not the project declares the sync target.
+        if (carriesExamples)
         {
             return test.UsesSyncedExamples && (refusal is null || Asserts(model, index, test, refusal));
         }
@@ -997,6 +1183,13 @@ static class ProofConfirmation
         if (!invokesTarget)
         {
             return false;
+        }
+
+        // A lifecycle transition scenario confirms through the synced
+        // aggregate-transitions MemberData by default.
+        if (IsTransitionScenario(index, test, useCase))
+        {
+            return test.UsesSyncedTransitions && (refusal is null || Asserts(model, index, test, refusal));
         }
 
         return refusal is null || Asserts(model, index, test, refusal);

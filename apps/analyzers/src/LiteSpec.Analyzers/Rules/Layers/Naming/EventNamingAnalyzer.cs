@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Naming;
 
-/// <summary>LS2031: an event type ends in the suffix of its kind.</summary>
+/// <summary>LS2031: an event type ends in DomainEvent, ModuleEvent, or IntegrationEvent, the suffix of its kind. LS2031 owns every event suffix, and LS1007 owns immutability.</summary>
 /// <follows>litespec/packs/dotnet/naming#name-every-event-type-by-its-kind</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class EventNamingAnalyzer : LayerAnalyzer

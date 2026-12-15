@@ -26,5 +26,13 @@ freshness:
   mode: <immediate|snapshot|eventual>
   within: <how old a reading may be, such as PT5S, or remove this line>
   decidedBy: <use-case/<module>.<name> or aggregate/<module>.<name>, or remove this line>
+indexes:
+  - name: <index name>
+    fields:
+      - <field name>
+    unique: <true|false>
+    tenantScoped: <true|false>
+    order: <how rows order, or remove this line>
+    refusal: <refusal/<module>.<name> for a unique index, or remove this line>
 terms:
 - <term id, or remove this line>

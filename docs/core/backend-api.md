@@ -9,7 +9,7 @@ The WebApi layer is the thin HTTP boundary of a LiteSpec backend. It turns each 
 
 ### Endpoints Carry One Operation
 
-An endpoint converts HTTP input to an Application message, dispatches that message through its mediator, and maps the result to the HTTP response. One endpoint class serves one route operation and sits in the `WebApi/{Aggregates}/{UseCase}/` folder of its use case, with module-level reads dropping the aggregate segment. Endpoints with no use case live in the host project: protocol endpoints, static assets, and development-only tooling, each carrying the mark naming the record it serves.
+An endpoint converts HTTP input to an Application message, dispatches that message through its mediator, and maps the result to the HTTP response. One endpoint class serves one route operation and sits in the `WebApi/{Aggregates}/{UseCase}/` folder of its use case, with a module-level use case under the `Module` segment in `WebApi/Module/{UseCase}/`. Endpoints with no use case live in the host project: protocol endpoints, static assets, and development-only tooling, each carrying the mark naming the record it serves.
 
 The Claimwick submit-expense endpoint shows the shape: it reads the HTTP request, maps it to the submit command, dispatches the command through the command mediator, and maps the result to the response. It holds no business rule, reaches no store, calls no provider, and catches no failure. Behavior lives in the handler, target authorization lives in the application guard, and error responses come from the one global handler. An endpoint constructor takes mediators and HTTP-boundary services such as the actor accessor, while a handler takes no mediator and no HTTP-boundary service.
 
@@ -34,7 +34,15 @@ The Claimwick product shows the consistency: reimbursing an expense that is not 
 | Resource unavailable under the disclosure policy | 404 |
 | Absent details of a single-resource query | 404 |
 | Generic conflict or unstated rule | 409 |
-| Written refusal | The status its refusal record states |
+| Written refusal | Its stated status, else the status its category decides |
+| Written refusal, category `invalid-input` | 400 |
+| Written refusal, category `forbidden` | 403, or the declared 404 disclosure policy |
+| Written refusal, category `not-found` | 404 |
+| Written refusal, category `precondition` | 422 |
+| Written refusal, category `conflict` | 409 |
+| Written refusal, category `gone` | 410 |
+| Written refusal, category `rate-limited` | 429 |
+| Written refusal, category `unavailable` | 503 |
 | Upstream refusal | 503 |
 | Abuse limit exceeded | 429 with a `Retry-After` header |
 | Accepted background operation | 202 with status location |
@@ -101,7 +109,7 @@ Numbers, money, booleans, time, and vocabulary follow the transport conventions 
 
 `type` is a stable absolute URI owned by the consumer. `errors` appears with validity findings, carrying their member, code, and message. `code` carries the refusal result stable code, and `detail` carries the free-form prose explanation. WebApi maps Application member names to their public JSON field names. `traceId` carries the trace identifier from the current [W3C Trace Context](https://www.w3.org/TR/trace-context/) `traceparent`, with the request identifier as fallback. The same shape applies to authentication and authorization failures.
 
-The global handler maps validation failures to 400 and missing targets through the operation disclosure policy. It maps forbidden failures to 403 or the declared 404. The derived `invalid-input` refusal answers 400, the derived `forbidden` refusal answers 403 or the declared 404, and the derived `conflict` and `rule-not-stated` refusals answer 409. Each written refusal answers the status its refusal record states. Unexpected failures answer 500 with code `internal-error`. It maps each known domain failure individually. It reports no cancellation from a disconnected request as an application error.
+The global handler maps validation failures to 400 and missing targets through the operation disclosure policy. It maps forbidden failures to 403 or the declared 404. The derived `invalid-input` refusal answers 400, the derived `forbidden` refusal answers 403 or the declared 404, and the derived `conflict` and `rule-not-stated` refusals answer 409. Each written refusal answers the status its refusal record states, and a refusal that states no status answers the status its canonical category decides: `invalid-input` 400, `forbidden` 403 (or the declared 404 disclosure policy), `not-found` 404, `precondition` 422, `conflict` 409, `gone` 410, `rate-limited` 429, and `unavailable` 503. Unexpected failures answer 500 with code `internal-error`. It maps each known domain failure individually. It reports no cancellation from a disconnected request as an application error.
 
 In the Claimwick product, reimbursing an expense that is not approved ends with `result/reimburse-expense.not-approved`, which carries the code `spending.not-approved` and the status 422. The global handler answers:
 
@@ -121,7 +129,7 @@ The endpoint catches no failure.
 
 ![A domain failure or a validation failure reaches the global handler, which no endpoint preempts. The handler selects the HTTP status and returns a Problem Details body carrying the stable code, the trace identifier, and one entry per field failure.](../assets/diagrams/backend-error-flow.svg)
 
-**Reviewed for:** Does every error response carry the stable code, the traceId, and one errors entry per field failure? Look at the error responses at the API boundary.
+**Checked by:** `litespec model check` reports `refusal-status-drift` (level S) for a module refusal catalog that omits a declared refusal code or maps a status that disagrees with the refusal category. Whether every error response carries the stable code, the traceId, and one errors entry per field failure is reviewed: look at the error responses at the API boundary.
 
 ### Bound Every File Upload
 
@@ -332,7 +340,7 @@ The endpoint catches no failure.
 
 **Applies to:** artifact: port
 
-**Statement:** An agent or MCP tool adapter MUST live in `Mcp/{Aggregates}/{UseCase}/` beside `WebApi/` with shared plumbing in `Platform/Mcp/`.
+**Statement:** An agent or MCP tool adapter MUST live in `Mcp/{Aggregates}/{UseCase}/` or `Mcp/Module/{UseCase}/` beside `WebApi/` with shared plumbing in `Platform/Mcp/`.
 
 **Rationale:** An HTTP endpoint and a tool adapter answer through different models, so one folder holding both forces a reviewer to check two contracts together. A sibling folder keeps each transport beside the use case it serves, so the HTTP contract stays clean.
 

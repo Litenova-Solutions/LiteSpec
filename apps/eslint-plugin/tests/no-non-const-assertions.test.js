@@ -12,7 +12,7 @@ const svelte = {
 const ts = { parser: tseslint.parser };
 
 describe("no-non-const-assertions", () => {
-  it("allows `as const` and `satisfies` in route, module, and domain files", () => {
+  it("allows `as const` and `satisfies` in route, module, product, and screen files", () => {
     ruleTester.run("no-non-const-assertions", noNonConstAssertions, {
       valid: [
         {
@@ -22,13 +22,18 @@ describe("no-non-const-assertions", () => {
         },
         {
           code: `export const defaults = { pageSize: 25 } satisfies Record<string, number>;`,
-          filename: "src/lib/domain/pagination.ts",
+          filename: "src/lib/components/product/pagination.ts",
           languageOptions: ts,
         },
         {
           code: `<script lang="ts">const labels = { title: "Expenses" } as const;</script><p>{labels.title}</p>`,
           filename: "src/routes/expenses/+page.svelte",
           languageOptions: svelte,
+        },
+        {
+          code: `export const defaults = { pageSize: 25 } satisfies Record<string, number>;`,
+          filename: "src/lib/screens/expense-list/view.ts",
+          languageOptions: ts,
         },
       ],
       invalid: [
@@ -46,7 +51,7 @@ describe("no-non-const-assertions", () => {
         },
         {
           code: `export const code = value as unknown;`,
-          filename: "src/lib/domain/codes.ts",
+          filename: "src/lib/components/product/codes.ts",
           languageOptions: ts,
           errors: [{ messageId: "nonConstAssertion", data: { assertion: "unknown" } }],
         },
@@ -56,11 +61,17 @@ describe("no-non-const-assertions", () => {
           languageOptions: ts,
           errors: [{ messageId: "nonConstAssertion", data: { assertion: "string" } }],
         },
+        {
+          code: `export const total = amount as string;`,
+          filename: "src/lib/screens/expense-list/view.ts",
+          languageOptions: ts,
+          errors: [{ messageId: "nonConstAssertion", data: { assertion: "string" } }],
+        },
       ],
     });
   });
 
-  it("ignores assertions outside routes, modules, and domain, and in generated and api files", () => {
+  it("ignores assertions outside routes, modules, product, and screens, and in generated and api files", () => {
     ruleTester.run("no-non-const-assertions", noNonConstAssertions, {
       valid: [
         {

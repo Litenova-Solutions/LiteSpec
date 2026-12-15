@@ -362,6 +362,13 @@ internal static class StandardsValidator
             // neither, so the documentation root names each class before it links to one.
             // (litespec/core/authoring#route-the-reader-before-listing-pages)
             () => context.Repository.CheckRootIndexRouting(),
+
+            // The analyzer descriptors, the shipped list, and the READMEs are three
+            // writings of one metadata set, so each writing is checked against the source.
+            // (litespec/core/authoring#run-repeatable-authoring-checks)
+            () => context.AnalyzerMetadata.CheckAnalyzerMetadata(),
+            () => context.SkillSurface.CheckSkillSurface(),
+            () => context.BootstrapContract.CheckBootstrapContracts(),
         };
         var tailSlots = tailChecks.Select(_ => new List<StandardsDiagnostic>()).ToList();
         var tailTasks = tailChecks

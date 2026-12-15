@@ -9,8 +9,10 @@ namespace LiteSpec.Cli.Scaffold.Screens.Templates;
 /// <param name="Screen">The screen record the route implements.</param>
 /// <param name="Contract">The screen contract the sync writes for the screen's frontend.</param>
 /// <param name="Template">The page template the screen's archetype maps to, by component name.</param>
+/// <param name="HooksModule">The import specifier of the generated use-case hooks file the screen slice wires to.</param>
 internal sealed record RouteContext(
     ProjectModel Model,
     Record Screen,
     ScreenContractsRenderer.ScreenContract Contract,
-    string Template);
+    string Template,
+    string HooksModule);

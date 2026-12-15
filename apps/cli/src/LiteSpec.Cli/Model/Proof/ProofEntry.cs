@@ -4,4 +4,5 @@ namespace LiteSpec.Cli.Model.Proof;
 /// <param name="Commit">The source commit the passing run was read at, empty when the consumer is not a git checkout.</param>
 /// <param name="Outcome">The outcome at the last passing run, as the test run writes it.</param>
 /// <param name="Run">The run identity that recorded the commit.</param>
-sealed record ProofEntry(string Commit, string Outcome, string Run);
+/// <param name="TreeHash">The digest of the git tree and the touched code and test paths at the run, or empty when the ledger recorded none.</param>
+sealed record ProofEntry(string Commit, string Outcome, string Run, string TreeHash = "");

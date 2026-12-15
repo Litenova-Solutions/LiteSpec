@@ -331,38 +331,38 @@ describe("route-layout-vocabulary", () => {
     });
   });
 
-  it("does not apply in domain files, where a component may set its own layout and color", () => {
-    const domainFile = "src/lib/domain/money.svelte";
+  it("does not apply in product files, where a component may set its own layout and color", () => {
+    const productFile = "src/lib/components/product/money.svelte";
     ruleTester.run("route-layout-vocabulary", routeLayoutVocabulary, {
       valid: [
         {
           code: `<div class="flex items-center justify-between">A</div>`,
-          filename: domainFile,
+          filename: productFile,
           languageOptions: svelte,
         },
         {
           code: `<script>import { DataTable } from "#lib/components/blocks/data-table.svelte";</script><section class="flex"><DataTable /></section>`,
-          filename: domainFile,
+          filename: productFile,
           languageOptions: svelte,
         },
         {
           code: `<script>const cls = "flex";</script><div class={cls}>A</div>`,
-          filename: domainFile,
+          filename: productFile,
           languageOptions: svelte,
         },
         {
           code: `<div class="p-4 text-muted-foreground">A</div>`,
-          filename: domainFile,
+          filename: productFile,
           languageOptions: svelte,
         },
         {
           code: `<script>const cls = "p-4";</script><div class={cls}>A</div>`,
-          filename: domainFile,
+          filename: productFile,
           languageOptions: svelte,
         },
         {
           code: `<div style="color: red">A</div>`,
-          filename: domainFile,
+          filename: productFile,
           languageOptions: svelte,
         },
       ],

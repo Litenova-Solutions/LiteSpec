@@ -1,5 +1,8 @@
 using System.Text.Json.Nodes;
+using LiteSpec.Cli.Agent;
+using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Sync;
 using LiteSpec.CommandLine;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -11,33 +14,45 @@ namespace LiteSpec.Cli.Upgrade;
 ///     between the reviewed LiteSpec version of the consumer and the carried
 ///     release, read from the embedded <c>migrations/&lt;version&gt;.yaml</c>
 ///     manifests. With <c>--check</c> it exits 1 when the project has unapplied changes.
+///     With <c>--apply</c> it applies the deterministic mechanical changes, updates the
+///     reviewed version, then runs model format, sync and agent sync, and prints the
+///     non-mechanical changes that remain as a manual checklist.
 /// </summary>
 /// <follows>litespec/core/authoring#record-the-reviewed-litespec-release</follows>
+/// <follows>litespec/core/designing#automate-every-deterministic-step-from-init-to-release-gate</follows>
 static class UpgradeCommand
 {
     /// <summary>The usage text for the upgrade command, printed on help and on usage errors.</summary>
     public const string Usage = """
         Usage:
           litespec upgrade --check --root <consumer> [--format json]
+          litespec upgrade --apply --root <consumer> [--format json]
           litespec upgrade --help
 
         Reports the release changes between the reviewed LiteSpec version the consumer
         records in reviewedLiteSpecVersion and the carried release: the schema field
         renames, the renamed or removed finding codes and analyzer IDs, the retired
         commands, the removed extensions, and the pack changes that apply, in text
-        and with --format json.
+        and with --format json. With --apply the command applies the deterministic
+        mechanical changes instead: schema field renames and removals in the record
+        files, renamed finding codes in waivers, renamed analyzer IDs and removed
+        analyzer lines in .editorconfig files, and the updated reviewedLiteSpecVersion.
+        It then runs litespec model format, litespec sync and litespec agent sync, and
+        prints every remaining non-mechanical breaking change as a manual checklist.
 
           --check     List the release changes that apply; exit 1 when any apply.
+          --apply     Apply the mechanical changes, update reviewedLiteSpecVersion, run
+                      model format, sync and agent sync, and print the manual checklist.
           --root      The consumer repository to read. Defaults to the working directory.
           --format    json for a JSON object, or text. Defaults to text.
           --help      Print this text and exit.
 
-        Exit codes: 0 no changes apply, 1 changes apply with --check, 2 the options are invalid, the project file is missing, or a version cannot be read.
+        Exit codes: 0 no changes apply, or --apply finished, 1 changes apply with --check or a step of --apply failed, 2 the options are invalid, the project file is missing, or a version cannot be read.
         """;
 
     /// <summary>Runs the upgrade command.</summary>
     /// <param name="args">The command arguments.</param>
-    /// <returns>The exit code: 0 none apply, 1 changes apply, 2 usage error or unreadable input.</returns>
+    /// <returns>The exit code: 0 none apply or the apply finished, 1 changes apply with --check or a step of --apply failed, 2 usage error or unreadable input.</returns>
     public static int Run(string[] args)
     {
         if (args is ["--help"] or ["-h"] or ["help"])
@@ -48,7 +63,7 @@ static class UpgradeCommand
 
         var parsed = CliArgs.Parse(
             args,
-            ["--check"],
+            ["--check", "--apply"],
             ["--root", "--format"],
             maxPositionals: 0);
 
@@ -68,9 +83,17 @@ static class UpgradeCommand
             return CommandFailure.UsageError(formatError, Usage, json: false);
         }
 
-        if (!parsed.Has("--check"))
+        var check = parsed.Has("--check");
+        var apply = parsed.Has("--apply");
+
+        if (check && apply)
         {
-            return CommandFailure.UsageError("Upgrade needs --check.", Usage, json: false);
+            return CommandFailure.UsageError("Upgrade takes --check or --apply, not both.", Usage, json: false);
+        }
+
+        if (!check && !apply)
+        {
+            return CommandFailure.UsageError("Upgrade needs --check or --apply.", Usage, json: false);
         }
 
         var json = parsed.Json;
@@ -155,6 +178,11 @@ static class UpgradeCommand
             return 0;
         }
 
+        if (apply)
+        {
+            return ApplyUpgrade(config, reviewed, carried, applies, json);
+        }
+
         if (json)
         {
             CliHost.Out.WriteLine(CliJson.Serialize(JsonOf(reviewed, carried, applies)));
@@ -165,6 +193,133 @@ static class UpgradeCommand
         }
 
         return 1;
+    }
+
+    /// <summary>Applies the mechanical upgrades, runs the format, sync and agent sync pipeline, and prints what remains by hand.</summary>
+    /// <param name="config">The consumer configuration holding the root every step reads.</param>
+    /// <param name="reviewed">The reviewed version before the apply.</param>
+    /// <param name="carried">The carried release version the project is upgraded to.</param>
+    /// <param name="applies">The applying migrations in version order.</param>
+    /// <param name="json">True when the outcome goes to standard output as JSON.</param>
+    /// <returns>The exit code: 0 the apply and every pipeline step finished, 1 a step failed.</returns>
+    static int ApplyUpgrade(
+        ConsumerConfig config,
+        string reviewed,
+        string carried,
+        List<UpgradeManifest.Migration> applies,
+        bool json)
+    {
+        UpgradeApply.Result result;
+
+        try
+        {
+            result = UpgradeApply.Apply(config, applies, carried);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return CommandFailure.Fail($"Cannot apply the mechanical upgrade: {exception.Message}", json, code: 1);
+        }
+
+        var steps = new List<(string Name, int Exit)>();
+        var pipeline = new (string Name, Func<int> Run)[]
+        {
+            ("model format", () => ModelCommand.Run(["format", "--root", config.Root])),
+            ("sync", () => SyncCommand.Run(["--root", config.Root])),
+            ("agent sync", () => AgentSyncCommand.Run(["sync", "--root", config.Root])),
+        };
+
+        foreach (var (name, run) in pipeline)
+        {
+            var (exit, failure) = RunPipelineStep(config.Root, run, json);
+            steps.Add((name, exit));
+
+            if (exit != 0)
+            {
+                var detail = failure.Length > 0 ? $" {failure}" : "";
+                return CommandFailure.Fail(
+                    $"Upgrade step `{name}` exited with {exit}; the mechanical changes stand and reviewedLiteSpecVersion already names {carried}.{detail}",
+                    json,
+                    code: 1);
+            }
+        }
+
+        if (json)
+        {
+            var report = JsonOf(reviewed, carried, applies);
+            report["applied"] = new JsonObject
+            {
+                ["fieldRenames"] = result.FieldRenames,
+                ["filesChanged"] = result.FilesChanged,
+                ["findingRenames"] = result.FindingRenames,
+                ["analyzerRenames"] = result.AnalyzerRenames,
+                ["analyzerRemovedLines"] = result.AnalyzerRemovedLines,
+                ["changedFiles"] = CliJson.Strings(result.ChangedFiles),
+                ["reviewedLiteSpecVersion"] = carried,
+                ["reviewedLiteSpecVersionWas"] = result.ReviewedVersionUpdated,
+            };
+            report["manual"] = CliJson.Strings(result.Manual);
+            report["pipeline"] = new JsonArray(
+            [
+                .. steps.Select(step => (JsonNode?)new JsonObject
+                {
+                    ["step"] = step.Name,
+                    ["exitCode"] = step.Exit,
+                }),
+            ]);
+            CliHost.Out.WriteLine(CliJson.Serialize(report));
+            return 0;
+        }
+
+        CliHost.Out.WriteLine(
+            $"Upgraded from {reviewed} to {carried}: applied {result.FieldRenames} field renames or removals across {result.FilesChanged} files, {result.FindingRenames} waiver finding renames, {result.AnalyzerRenames} analyzer renames and {result.AnalyzerRemovedLines} removed analyzer lines. reviewedLiteSpecVersion now names {carried} ({result.ReviewedVersionUpdated}).");
+        CliHost.Out.WriteLine();
+
+        if (result.Manual.Count > 0)
+        {
+            CliHost.Out.WriteLine($"Manual checklist ({result.Manual.Count}):");
+
+            foreach (var item in result.Manual)
+            {
+                CliHost.Out.WriteLine($"- {item}");
+            }
+
+            CliHost.Out.WriteLine();
+        }
+
+        CliHost.Out.WriteLine($"Project now reviews {carried}.");
+        return 0;
+    }
+
+    /// <summary>Runs one pipeline step, capturing its output under JSON so standard output holds only the report.</summary>
+    /// <param name="root">The consumer root, the working directory of the captured run.</param>
+    /// <param name="run">The step body.</param>
+    /// <param name="json">Whether to capture the step output.</param>
+    /// <returns>The step exit code and, under JSON, the first failure line it wrote; in text mode the step output stands and the line is empty.</returns>
+    static (int Exit, string Failure) RunPipelineStep(string root, Func<int> run, bool json)
+    {
+        try
+        {
+            if (!json)
+            {
+                return (run(), "");
+            }
+
+            var stdout = new StringWriter();
+            var stderr = new StringWriter();
+            var captured = new CliRun(
+                TextWriter.Synchronized(stdout),
+                TextWriter.Synchronized(stderr),
+                root,
+                new Dictionary<string, string>(StringComparer.Ordinal));
+            var exit = CliHost.Run(captured, run);
+            var firstFailure = stderr.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault()?.Trim() ?? "";
+            return (exit, firstFailure);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or JsonTextException)
+        {
+            return (1, exception.Message);
+        }
     }
 
     /// <summary>Reads the reviewed LiteSpec version the consumer records.</summary>
@@ -252,9 +407,14 @@ static class UpgradeCommand
                 }
             }
 
-            if (migration.AnalyzerAdded.Count > 0 || migration.AnalyzerChanged.Count > 0 || migration.AnalyzerRemoved.Count > 0)
+            if (migration.AnalyzerAdded.Count > 0 || migration.AnalyzerChanged.Count > 0 || migration.AnalyzerRemoved.Count > 0 || migration.AnalyzerRenames.Count > 0)
             {
                 CliHost.Out.WriteLine("  Analyzer IDs:");
+
+                foreach (var rename in migration.AnalyzerRenames)
+                {
+                    CliHost.Out.WriteLine($"  - `{rename.From}` renamed to `{rename.To}`");
+                }
 
                 foreach (var removed in migration.AnalyzerRemoved)
                 {
@@ -335,6 +495,11 @@ static class UpgradeCommand
             ["analyzerAdded"] = CliJson.Strings(migration.AnalyzerAdded),
             ["analyzerChanged"] = CliJson.Strings(migration.AnalyzerChanged),
             ["analyzerRemoved"] = CliJson.Strings(migration.AnalyzerRemoved),
+            ["analyzerRenames"] = new JsonArray([.. migration.AnalyzerRenames.Select(rename => (JsonNode?)new JsonObject
+            {
+                ["from"] = rename.From,
+                ["to"] = rename.To,
+            })]),
             ["commandsRetired"] = new JsonArray([.. migration.CommandsRetired.Select(command => (JsonNode?)CommandJson(command))]),
             ["extensionsFolded"] = CliJson.Strings(migration.ExtensionsFolded),
             ["extensionsRetired"] = CliJson.Strings(migration.ExtensionsRetired),

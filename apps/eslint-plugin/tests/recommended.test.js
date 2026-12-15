@@ -52,22 +52,59 @@ describe("configs.recommended", () => {
     expect(result.messages.map((m) => m.ruleId)).toContain("@litespec/route-imports");
   });
 
-  it("exports all thirteen rules", () => {
+  it("exports all twenty-two rules", () => {
     expect(Object.keys(litespec.rules).sort()).toEqual([
       "block-chrome",
       "block-imports",
+      "exhaustive-refusal-handling",
       "logical-direction",
+      "module-entry-imports",
       "no-block-outer-margin",
       "no-iso-date-constructor",
+      "no-legacy-svelte-stores",
+      "no-manual-query-keys",
       "no-non-const-assertions",
       "no-raw-color",
+      "no-raw-fetch",
       "no-sm-container-in-blocks",
+      "no-state-sync-effect",
       "no-style-element",
       "no-unpaired-overflow-x",
       "route-imports",
       "route-layout-vocabulary",
+      "route-permission-gate",
       "route-template",
+      "thin-route-script",
+      "use-shared-form-creator",
     ]);
+  });
+
+  it("enables the nine coding-discipline rules as errors on their files", () => {
+    const enabled = Object.assign({}, ...litespec.configs.recommended.map((entry) => entry.rules ?? {}));
+    const scopes = {
+      "@litespec/no-raw-fetch": ["src/**/*.svelte", "src/**/*.ts"],
+      "@litespec/no-manual-query-keys": ["src/routes/**", "src/lib/screens/**", "src/lib/modules/**"],
+      "@litespec/no-legacy-svelte-stores": ["src/**/*.svelte", "src/**/*.ts"],
+      "@litespec/no-state-sync-effect": ["src/**/*.svelte", "src/**/*.svelte.ts"],
+      "@litespec/module-entry-imports": ["src/lib/modules/**", "src/lib/screens/**"],
+      "@litespec/use-shared-form-creator": [
+        "src/routes/**/*.svelte",
+        "src/lib/screens/**/*.svelte",
+        "src/lib/modules/**/*.svelte",
+      ],
+      "@litespec/exhaustive-refusal-handling": ["src/routes/**", "src/lib/screens/**", "src/lib/modules/**"],
+      "@litespec/route-permission-gate": [
+        "src/routes/**/*.svelte",
+        "src/lib/screens/**/*.svelte",
+        "src/lib/modules/**/screens/**",
+      ],
+      "@litespec/thin-route-script": ["src/routes/**/+page.svelte"],
+    };
+    for (const [ruleId, files] of Object.entries(scopes)) {
+      expect(enabled[ruleId], ruleId).toBe("error");
+      const entry = litespec.configs.recommended.find((config) => config.rules?.[ruleId]);
+      expect(entry.files, ruleId).toEqual(files);
+    }
   });
 
   it("enables the layout rules and the route template rule as errors", () => {
@@ -201,19 +238,19 @@ describe("configs.recommended", () => {
     expect(uiBlockResult.messages).toEqual([]);
   });
 
-  it("scopes the style, overflow, container and direction rules to domain components", () => {
-    const domainRules = [
+  it("scopes the style, overflow, container and direction rules to product components", () => {
+    const productRules = [
       "@litespec/no-style-element",
       "@litespec/logical-direction",
       "@litespec/no-unpaired-overflow-x",
       "@litespec/no-sm-container-in-blocks",
     ];
     const enabled = Object.assign({}, ...litespec.configs.recommended.map((entry) => entry.rules ?? {}));
-    for (const ruleId of domainRules) {
+    for (const ruleId of productRules) {
       const files = litespec.configs.recommended
         .filter((entry) => entry.rules?.[ruleId])
         .flatMap((entry) => entry.files ?? []);
-      expect(files, ruleId).toContain("src/lib/domain/**/*.svelte");
+      expect(files, ruleId).toContain("src/lib/components/product/**/*.svelte");
       expect(enabled[ruleId], ruleId).toBe("error");
     }
   });
@@ -225,19 +262,19 @@ describe("configs.recommended", () => {
     expect(entry.files).toEqual(["src/routes/**/*.svelte"]);
   });
 
-  it("reports style elements in domain components", async () => {
+  it("reports style elements in product components", async () => {
     const [result] = await lint(
       `<style>\n  .title { margin: 0; }\n</style>\n\n<p class="flex">Expenses</p>\n`,
-      "src/lib/domain/money.svelte",
+      "src/lib/components/product/money.svelte",
     );
     expect(result.messages.filter((m) => m.fatal)).toEqual([]);
     expect(result.messages.map((m) => m.ruleId)).toContain("@litespec/no-style-element");
   });
 
-  it("reports unpaired overflow-x and @sm: in domain components only", async () => {
+  it("reports unpaired overflow-x and @sm: in product components only", async () => {
     const [unpairedResult] = await lint(
       `<div class="overflow-x-auto"><slot /></div>\n`,
-      "src/lib/domain/money.svelte",
+      "src/lib/components/product/money.svelte",
     );
     expect(unpairedResult.messages.map((m) => m.ruleId)).toContain(
       "@litespec/no-unpaired-overflow-x",
@@ -245,13 +282,13 @@ describe("configs.recommended", () => {
 
     const [pairedResult] = await lint(
       `<div class="overflow-x-auto" role="region" tabindex="0"><slot /></div>\n`,
-      "src/lib/domain/money.svelte",
+      "src/lib/components/product/money.svelte",
     );
     expect(pairedResult.messages).toEqual([]);
 
     const [smResult] = await lint(
       `<div class="hidden @sm:table-cell">Amount</div>\n`,
-      "src/lib/domain/money.svelte",
+      "src/lib/components/product/money.svelte",
     );
     expect(smResult.messages.map((m) => m.ruleId)).toContain(
       "@litespec/no-sm-container-in-blocks",
@@ -259,18 +296,18 @@ describe("configs.recommended", () => {
 
     const [mdResult] = await lint(
       `<div class="hidden @md:table-cell">Amount</div>\n`,
-      "src/lib/domain/money.svelte",
+      "src/lib/components/product/money.svelte",
     );
     expect(mdResult.messages).toEqual([]);
   });
 
-  it("reports physical direction classes in domain components only", async () => {
-    const [domainResult] = await lint(
+  it("reports physical direction classes in product components only", async () => {
+    const [productResult] = await lint(
       `<div class="pl-4 text-right">Amount</div>\n`,
-      "src/lib/domain/money.svelte",
+      "src/lib/components/product/money.svelte",
     );
     expect(
-      domainResult.messages.filter((m) => m.ruleId === "@litespec/logical-direction"),
+      productResult.messages.filter((m) => m.ruleId === "@litespec/logical-direction"),
     ).toHaveLength(2);
 
     const [uiResult] = await lint(
@@ -280,20 +317,20 @@ describe("configs.recommended", () => {
     expect(uiResult.messages.map((m) => m.ruleId)).not.toContain("@litespec/logical-direction");
   });
 
-  it("reports layout classes in routes only, not in domain components", async () => {
-    const [domainResult] = await lint(
+  it("reports layout classes in routes only, not in product components", async () => {
+    const [productResult] = await lint(
       `<div class="p-4">Amount</div>\n`,
-      "src/lib/domain/money.svelte",
+      "src/lib/components/product/money.svelte",
     );
-    expect(domainResult.messages.map((m) => m.ruleId)).not.toContain(
+    expect(productResult.messages.map((m) => m.ruleId)).not.toContain(
       "@litespec/route-layout-vocabulary",
     );
 
-    const [domainConstResult] = await lint(
+    const [productConstResult] = await lint(
       `<script>\n  const cls = "p-4";\n</script>\n\n<div class={cls}>Amount</div>\n`,
-      "src/lib/domain/money.svelte",
+      "src/lib/components/product/money.svelte",
     );
-    expect(domainConstResult.messages.map((m) => m.ruleId)).not.toContain(
+    expect(productConstResult.messages.map((m) => m.ruleId)).not.toContain(
       "@litespec/route-layout-vocabulary",
     );
 
@@ -316,7 +353,7 @@ describe("configs.recommended", () => {
 
     const [composedResult] = await lint(
       `<script>\nimport { DataTable } from "#lib/components/blocks/data-table.svelte";\n</script>\n\n<section class="flex"><DataTable /></section>\n`,
-      "src/lib/domain/money.svelte",
+      "src/lib/components/product/money.svelte",
     );
     expect(composedResult.messages).toEqual([]);
 

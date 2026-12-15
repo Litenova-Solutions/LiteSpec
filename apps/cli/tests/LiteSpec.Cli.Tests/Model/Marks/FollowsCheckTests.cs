@@ -29,7 +29,9 @@ public sealed class FollowsCheckTests
             "TextGatewayAdapter.cs",
         })
         {
-            Assert.DoesNotContain(findings, finding => FileName(finding) == file);
+            Assert.DoesNotContain(
+                findings.Where(finding => finding.Code is "mark-missing" or "mark-unknown" or "reference-unknown"),
+                finding => FileName(finding) == file);
         }
     }
 

@@ -7,10 +7,10 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
-/// <summary>Proves the Infrastructure closed set: Persistence keeps its aggregates with Settings and ReadModels, no read model mapping sits outside ReadModels, no Parts folder sits under an adapter, and each Pipeline protocol keeps its Models.</summary>
+/// <summary>Proves the Infrastructure closed set: Persistence keeps its aggregates with Settings and ReadModelMappings, no read model mapping sits outside ReadModelMappings, no Parts folder sits under an adapter, and each Pipeline protocol keeps its Models.</summary>
 public sealed class InfrastructureLayerFolderCheckTests
 {
-    /// <summary>A Persistence folder with an aggregate, Settings and ReadModels, and a Pipeline protocol with Models, reports nothing.</summary>
+    /// <summary>A Persistence folder with an aggregate, Settings and ReadModelMappings, and a Pipeline protocol with Models, reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</proves>
     [Fact]
     public void PersistenceAndPipelineHomesReportNothing()
@@ -25,9 +25,9 @@ public sealed class InfrastructureLayerFolderCheckTests
         Directory.CreateDirectory(settings);
         File.WriteAllText(Path.Combine(settings, "ReceiptThresholdSettings.cs"), "namespace Library.Spending.Infrastructure.Persistence.Settings;\n\npublic sealed record ReceiptThresholdSettings(decimal Limit);\n");
         File.WriteAllText(Path.Combine(persistence, "SpendingModelConfiguration.cs"), "namespace Library.Spending.Infrastructure.Persistence;\n\npublic sealed class SpendingModelConfiguration\n{\n}\n");
-        var readModels = Path.Combine(persistence, "ReadModels", "ReimbursedExpenses");
+        var readModels = Path.Combine(persistence, "ReadModelMappings", "ReimbursedExpenses");
         Directory.CreateDirectory(readModels);
-        File.WriteAllText(Path.Combine(readModels, "ReimbursedExpenseReadModelConfiguration.cs"), "namespace Library.Spending.Infrastructure.Persistence.ReadModels.ReimbursedExpenses;\n\npublic sealed class ReimbursedExpenseReadModelConfiguration\n{\n}\n");
+        File.WriteAllText(Path.Combine(readModels, "ReimbursedExpenseReadModelConfiguration.cs"), "namespace Library.Spending.Infrastructure.Persistence.ReadModelMappings.ReimbursedExpenses;\n\npublic sealed class ReimbursedExpenseReadModelConfiguration\n{\n}\n");
         var pipeline = ModuleFolder(temp.Path, "Spending", "Infrastructure", "Pipeline", "Http");
         Directory.CreateDirectory(pipeline);
         File.WriteAllText(Path.Combine(pipeline, "ReceiptHttpPiece.cs"), "namespace Library.Spending.Infrastructure.Pipeline.Http;\n\npublic sealed class ReceiptHttpPiece\n{\n}\n");
@@ -36,10 +36,10 @@ public sealed class InfrastructureLayerFolderCheckTests
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A read model mapping outside Persistence ReadModels reports its ReadModels home.</summary>
+    /// <summary>A read model mapping outside Persistence ReadModelMappings reports its ReadModelMappings home.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</proves>
     [Fact]
-    public void ReadModelMappingOutsideReadModelsReportsDrift()
+    public void ReadModelMappingOutsideReadModelMappingsReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = SpendingModel(temp.Path);
@@ -47,12 +47,12 @@ public sealed class InfrastructureLayerFolderCheckTests
         Directory.CreateDirectory(persistence);
         File.WriteAllText(Path.Combine(persistence, "SpendingStoreConfiguration.cs"), "namespace Library.Spending.Infrastructure.Persistence;\n\npublic sealed class SpendingStoreConfiguration\n{\n}\n");
         Directory.CreateDirectory(Path.Combine(persistence, "Expenses"));
-        Directory.CreateDirectory(Path.Combine(persistence, "ReadModels", "ReimbursedExpenses"));
+        Directory.CreateDirectory(Path.Combine(persistence, "ReadModelMappings", "ReimbursedExpenses"));
         File.WriteAllText(Path.Combine(persistence, "Expenses", "ReimbursedExpenseConfiguration.cs"), "using Microsoft.EntityFrameworkCore;\nusing Microsoft.EntityFrameworkCore.Metadata.Builders;\n\nnamespace Library.Spending.Infrastructure.Persistence.Expenses;\n\npublic sealed class ReimbursedExpenseConfiguration : IEntityTypeConfiguration<ReimbursedExpense>\n{\n    public void Configure(EntityTypeBuilder<ReimbursedExpense> builder)\n    {\n    }\n}\n");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("configures the read model 'ReimbursedExpenses' outside 'Persistence/ReadModels/ReimbursedExpenses/'.", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("configures the read model 'ReimbursedExpenses' outside 'Persistence/ReadModelMappings/ReimbursedExpenses/'.", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 
@@ -65,7 +65,7 @@ public sealed class InfrastructureLayerFolderCheckTests
         var model = SpendingModel(temp.Path);
         var receiptPort = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdf");
         Directory.CreateDirectory(receiptPort);
-        File.WriteAllText(Path.Combine(receiptPort, "IReceiptPdfPort.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdfPort\n{\n}\n");
+        File.WriteAllText(Path.Combine(receiptPort, "IReceiptPdf.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdf\n{\n}\n");
         var receiptAdapter = ModuleFolder(temp.Path, "Spending", "Infrastructure", "ReceiptPdf");
         Directory.CreateDirectory(receiptAdapter);
         File.WriteAllText(Path.Combine(receiptAdapter, "ReceiptPdfAdapter.cs"), "namespace Library.Spending.Infrastructure.ReceiptPdf;\n\npublic sealed class ReceiptPdfAdapter\n{\n    private readonly Parts.ReceiptStore store;\n}\n");
@@ -100,10 +100,10 @@ public sealed class InfrastructureLayerFolderCheckTests
         Assert.Null(finding.Subject);
     }
 
-    /// <summary>An event handler under Persistence ReadModels reports the Projections home it belongs in.</summary>
+    /// <summary>An event handler under Persistence ReadModelMappings reports the Projections home it belongs in.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</proves>
     [Fact]
-    public void EventHandlerUnderPersistenceReadModelsReportsDrift()
+    public void EventHandlerUnderPersistenceReadModelMappingsReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = SpendingModel(temp.Path);
@@ -112,13 +112,13 @@ public sealed class InfrastructureLayerFolderCheckTests
         File.WriteAllText(Path.Combine(persistence, "SpendingStoreConfiguration.cs"), "namespace Library.Spending.Infrastructure.Persistence;\n\npublic sealed class SpendingStoreConfiguration\n{\n}\n");
         File.WriteAllText(Path.Combine(persistence, "SpendingModelConfiguration.cs"), "namespace Library.Spending.Infrastructure.Persistence;\n\npublic sealed class SpendingModelConfiguration\n{\n}\n");
         Directory.CreateDirectory(Path.Combine(persistence, "Expenses"));
-        var readModel = Path.Combine(persistence, "ReadModels", "ReimbursedExpenses");
+        var readModel = Path.Combine(persistence, "ReadModelMappings", "ReimbursedExpenses");
         Directory.CreateDirectory(readModel);
-        File.WriteAllText(Path.Combine(readModel, "UpdateBalancesOnEntryPostedHandler.cs"), "namespace Library.Spending.Infrastructure.Persistence.ReadModels.ReimbursedExpenses;\n\npublic sealed class UpdateBalancesOnEntryPostedHandler\n{\n}\n");
+        File.WriteAllText(Path.Combine(readModel, "UpdateBalancesOnEntryPostedHandler.cs"), "namespace Library.Spending.Infrastructure.Persistence.ReadModelMappings.ReimbursedExpenses;\n\npublic sealed class UpdateBalancesOnEntryPostedHandler\n{\n}\n");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("is an event handler under 'Persistence/ReadModels/'", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("is an event handler under 'Persistence/ReadModelMappings/'", finding.Message, StringComparison.Ordinal);
         Assert.Contains("Projections/", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }

@@ -6,7 +6,7 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the strongly typed identifier of every aggregate the records declare: one
-///     readonly record struct per aggregate, wrapping one GUID value, implementing
+///     internal readonly record struct per aggregate, wrapping one GUID value, implementing
 ///     <c>ITypedId</c> for the shared identifier contract and <c>IParsable</c> for route
 ///     and query binding. Every factory turns away the empty GUID value, and the default
 ///     struct value stays unusable because the constructor is private.
@@ -15,7 +15,7 @@ namespace LiteSpec.Cli.Sync;
 static class TypedIdsRenderer
 {
     /// <summary>
-    ///     Renders one aggregate identifier as C#: a public readonly record struct with a
+    ///     Renders one aggregate identifier as C#: an internal readonly record struct with a
     ///     private constructor over one GUID value, a <c>New</c> factory that mints a new
     ///     version 7 value, a <c>From</c> factory that turns away the empty value, the
     ///     <c>Parse</c> and <c>TryParse</c> pair the parsable contract requires, and a
@@ -40,7 +40,7 @@ static class TypedIdsRenderer
             $"namespace {@namespace};",
             "",
             $"/// <summary>The identifier of the {SyncNaming.EscapeXml(kebab)} aggregate.</summary>",
-            $"public readonly record struct {pascal}Id : ITypedId, IParsable<{pascal}Id>",
+            $"internal readonly record struct {pascal}Id : ITypedId, IParsable<{pascal}Id>",
             "{",
             $"    private {pascal}Id(Guid value)",
             "    {",

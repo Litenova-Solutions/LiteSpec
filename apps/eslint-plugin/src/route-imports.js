@@ -1,5 +1,5 @@
 // The route import refusal. A route composes upstream primitives, shared
-// blocks, domain components, and app glue with data it reads through a
+// blocks, product components, screen slices, and app glue with data it reads through a
 // module entry point, so a file under src/routes imports only those
 // sources, the query cache library, the SvelteKit app helpers including
 // `@sveltejs/kit` and generated route types, the generated contract files,
@@ -62,7 +62,7 @@ function isGeneratedSource(source) {
  * Whether a route file may import an import source.
  * @param {string} source the import source as written.
  * @param {string} fileName the normalized name of the route file.
- * @returns {boolean} true for a component, block, domain, or app module, a
+ * @returns {boolean} true for a component, block, product, screen, or app module, a
  * module entry point (#lib/modules/<module>/index, with .ts or .js or no extension), the query cache
  * library, a SvelteKit app helper including `@sveltejs/kit` or the route's
  * generated types, a generated contract file, the i18n dictionary, or a
@@ -75,7 +75,8 @@ function isAllowedRouteImport(source, fileName) {
   if (
     source.startsWith("#lib/components/ui/") ||
     source.startsWith("#lib/components/blocks/") ||
-    source.startsWith("#lib/domain/") ||
+    source.startsWith("#lib/components/product/") ||
+    source.startsWith("#lib/screens/") ||
     source.startsWith("#lib/app/")
   ) {
     return true;
@@ -159,11 +160,11 @@ const routeImports = {
     type: "problem",
     docs: {
       description:
-        "Refuse route imports and static dynamic imports outside components, blocks, domain, app glue, module entry points, the query cache, SvelteKit helpers including @sveltejs/kit and route types, generated contracts, i18n and stylesheets; #lib/app/api/ is refused in page files.",
+        "Refuse route imports and static dynamic imports outside components, blocks, product components, screen slices, app glue, module entry points, the query cache, SvelteKit helpers including @sveltejs/kit and route types, generated contracts, i18n and stylesheets; #lib/app/api/ is refused in page files.",
     },
     messages: {
       disallowedImport:
-        'Move "{{source}}" out of this route file. Routes import components from #lib/components/ui/ and #lib/components/blocks/, domain components from #lib/domain/, app glue from #lib/app/ (never #lib/app/api/ in a page file), data from a #lib/modules/<module>/index.ts entry point, the query cache from @tanstack/svelte-query, helpers from $app/* and @sveltejs/kit and types from ./$types, labels from the generated contract files and the i18n dictionary, and stylesheets.',
+        'Move "{{source}}" out of this route file. Routes import components from #lib/components/ui/ and #lib/components/blocks/, product components from #lib/components/product/, screen slices from #lib/screens/, app glue from #lib/app/ (never #lib/app/api/ in a page file), data from a #lib/modules/<module>/index.ts entry point, the query cache from @tanstack/svelte-query, helpers from $app/* and @sveltejs/kit and types from ./$types, labels from the generated contract files and the i18n dictionary, and stylesheets.',
     },
     schema: [
       {

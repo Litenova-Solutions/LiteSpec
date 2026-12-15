@@ -80,11 +80,11 @@ public sealed class DomainExceptionSuffixAnalyzerTests
             ],
             assemblyName: "Claimwick.Spending");
 
-    /// <summary>LS1024 ignores an exception outside the Exceptions folder.</summary>
+    /// <summary>LS1024 reports an exception that lacks the Domain exception suffix outside the Exceptions folder.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
-    [Fact(DisplayName = "LS1024 ignores an exception outside the Exceptions folder")]
-    public Task IgnoresAnExceptionOutsideTheExceptionsFolder() =>
+    [Fact(DisplayName = "LS1024 reports an exception that lacks the suffix outside the Exceptions folder")]
+    public Task ReportsAnExceptionOutsideTheExceptionsFolder() =>
         Verify.AnalyzerAsync<DomainExceptionSuffixAnalyzer>(
             [
                 ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
@@ -93,7 +93,7 @@ public sealed class DomainExceptionSuffixAnalyzerTests
 
                     namespace Claimwick.Spending.Domain.Expenses;
 
-                    public sealed class ExpenseUnknownException : DomainException
+                    public sealed class {|LS1024:ExpenseUnknownException|} : DomainException
                     {
                     }
                     """),
@@ -119,4 +119,22 @@ public sealed class DomainExceptionSuffixAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1024 reports a misnamed exception in a rulebook model.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact(DisplayName = "LS1024 reports a misnamed exception in a rulebook model")]
+    public Task ReportsAMisnamedExceptionInARulebookModel() =>
+        Verify.AnalyzerAsync<DomainExceptionSuffixAnalyzer>("""
+            using System;
+
+            namespace Claimwick.Travel;
+
+            public abstract class DomainException(string message) : Exception(message);
+
+            public sealed class {|LS1024:TravelRuleFailure|} : DomainException
+            {
+                public TravelRuleFailure() : base("Broken.") { }
+            }
+            """, assemblyName: "Claimwick.Travel", path: "src/Rulebooks/Claimwick.Travel/TravelRuleFailure.cs");
 }

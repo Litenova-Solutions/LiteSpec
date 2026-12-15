@@ -13,7 +13,8 @@ import { fileNameOf, isBlockFile } from "./markup.js";
 function isScopedFile(fileName) {
   return (
     fileName.includes("src/routes/") ||
-    fileName.includes("src/lib/domain/") ||
+    fileName.includes("src/lib/components/product/") ||
+    fileName.includes("src/lib/screens/") ||
     isBlockFile(fileName)
   );
 }

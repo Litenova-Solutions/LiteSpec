@@ -50,16 +50,26 @@ internal sealed class CodeMap
     /// <param name="modules">The module folders, as forward-slash directory paths.</param>
     /// <param name="root">The modules or module project root, or null when the compilation is neither.</param>
     /// <param name="folders">The folders holding source files directly, as forward-slash directory paths.</param>
-    private CodeMap(string assemblyName, HashSet<string> modules, string? root, HashSet<string> folders)
+    /// <param name="declaredLayer">The declared LiteSpecLayer build property, or null when the build sets none.</param>
+    /// <param name="claims">The record layers the project claims.</param>
+    private CodeMap(string assemblyName, HashSet<string> modules, string? root, HashSet<string> folders, string? declaredLayer, LayerClaims claims)
     {
         AssemblyName = assemblyName;
         Modules = modules;
         Root = root;
         FileFolders = folders;
+        DeclaredLayer = declaredLayer;
+        Claims = claims;
     }
 
     /// <summary>Gets the assembly name that names the module or modules project.</summary>
     public string AssemblyName { get; }
+
+    /// <summary>Gets the declared LiteSpecLayer build property, or null when the build sets none.</summary>
+    private string? DeclaredLayer { get; }
+
+    /// <summary>Gets the record layers the project claims.</summary>
+    private LayerClaims Claims { get; }
 
     /// <summary>Gets the module folders, as forward-slash directory paths.</summary>
     private HashSet<string> Modules { get; }
@@ -96,15 +106,37 @@ internal sealed class CodeMap
             assemblyName,
             FindModules(paths, assemblyName),
             root,
-            FileFoldersOf(paths));
+            FileFoldersOf(paths),
+            ClaimGate.DeclaredLayer(options.AnalyzerConfigOptionsProvider),
+            ClaimGate.Declared(options));
     }
 
-    /// <summary>Returns the layer of the file: Application for a Contracts file, Domain for a rulebook model file, None for a variant set file, WebApi for a transport Mcp file, otherwise the resolver's layer.</summary>
+    /// <summary>Returns the layer of the file, classified by the shared file classification.</summary>
     /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
     /// <returns>The layer.</returns>
-    public ArchitectureLayer LayerOf(string? filePath)
+    public ArchitectureLayer LayerOf(string? filePath) =>
+        Classify(filePath, AssemblyName, DeclaredLayer, Claims);
+
+    /// <summary>
+    ///     Returns the layer of a file: Application for a Contracts file, Domain for a rulebook
+    ///     model file, Infrastructure for Platform plumbing and for an Mcp folder below an
+    ///     Infrastructure folder, and otherwise the shared classification, which maps a transport
+    ///     Mcp folder to Mcp, a rulebook variant set to RulebookSet, and an unclassified file
+    ///     inside a claimed root to Unknown instead of silently dropping out.
+    /// </summary>
+    /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
+    /// <param name="assemblyName">The assembly name that names the application project.</param>
+    /// <param name="declaredLayer">The declared LiteSpecLayer build property, or null when the build sets none.</param>
+    /// <param name="claims">The record layers the project claims.</param>
+    /// <returns>The layer.</returns>
+    public static ArchitectureLayer Classify(string? filePath, string assemblyName, string? declaredLayer, LayerClaims claims)
     {
-        if (IsContracts(filePath) || IsContractsAssembly(AssemblyName))
+        if (!string.IsNullOrWhiteSpace(declaredLayer))
+        {
+            return FileClassification.Classify(filePath, assemblyName, declaredLayer, IsInClaimedRoot(filePath, assemblyName, claims));
+        }
+
+        if (IsContracts(filePath) || IsContractsAssembly(assemblyName))
         {
             return ArchitectureLayer.Application;
         }
@@ -114,17 +146,128 @@ internal sealed class CodeMap
             return ArchitectureLayer.Domain;
         }
 
-        if (Rulebooks.IsSetFile(filePath))
+        if (IsMcp(filePath) && IsPlatformFile(filePath, assemblyName))
         {
-            return ArchitectureLayer.None;
+            return ArchitectureLayer.Infrastructure;
         }
 
-        if (IsMcp(filePath) && !IsPlatformFile(filePath, AssemblyName))
+        if (HasInfrastructureBeforeMcp(filePath))
         {
-            return ArchitectureLayer.WebApi;
+            return ArchitectureLayer.Infrastructure;
         }
 
-        return ArchitectureLayerResolver.FileLayer(filePath, AssemblyName, declared: null);
+        return FileClassification.Classify(filePath, assemblyName, declaredLayer, IsInClaimedRoot(filePath, assemblyName, claims));
+    }
+
+    /// <summary>Returns true when the file sits in a test project: the assembly names one, or a folder segment names one; otherwise false.</summary>
+    /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
+    /// <param name="assemblyName">The assembly name that names the application project.</param>
+    /// <returns>True when the file sits in a test project; otherwise false.</returns>
+    internal static bool IsTestFile(string? filePath, string assemblyName)
+    {
+        if (ArchitectureLayerResolver.FromAssemblyName(assemblyName) == ArchitectureLayer.Test)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return false;
+        }
+
+        foreach (var segment in filePath!.Split('/', '\\'))
+        {
+            if (segment.Equals("Tests", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("Test", StringComparison.OrdinalIgnoreCase)
+                || segment.EndsWith(".Tests", StringComparison.Ordinal)
+                || segment.EndsWith(".Test", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Returns true when the file sits inside a source or test root the project claims with
+    ///     LiteSpec's practice; otherwise false. A rooted path sits inside its project root, and
+    ///     a relative path proves its root by the assembly folder, a test folder, or a layer
+    ///     folder spelled in any case, so a folder whose case drifted still fails loud.
+    /// </summary>
+    /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
+    /// <param name="assemblyName">The assembly name that names the application project.</param>
+    /// <param name="claims">The record layers the project claims.</param>
+    /// <returns>True when a claimed root holds the file; otherwise false.</returns>
+    internal static bool IsInClaimedRoot(string? filePath, string assemblyName, LayerClaims claims)
+    {
+        var layer = IsTestFile(filePath, assemblyName) ? RecordLayer.Proof : RecordLayer.Implementation;
+        if (!claims.Covers(layer, trace: false))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return false;
+        }
+
+        var path = filePath!;
+        if (path.StartsWith("/", StringComparison.Ordinal)
+            || path.StartsWith("\\", StringComparison.Ordinal)
+            || (path.Length > 1 && path[1] == ':'))
+        {
+            return true;
+        }
+
+        foreach (var segment in path.Split('/', '\\'))
+        {
+            if (segment.Equals(assemblyName, StringComparison.Ordinal)
+                || segment.EndsWith(".Tests", StringComparison.Ordinal)
+                || segment.EndsWith(".Test", StringComparison.Ordinal)
+                || segment.Equals("Tests", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("Test", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("Domain", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("Application", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("Ports", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("Infrastructure", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("WebApi", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("Mcp", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("Contracts", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("Rulebooks", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("ReadModels", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when an Infrastructure folder holds the file above an Mcp folder, so the Mcp folder is plumbing of that layer; otherwise false.</summary>
+    /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
+    /// <returns>True when an Infrastructure folder precedes an Mcp folder on the path; otherwise false.</returns>
+    private static bool HasInfrastructureBeforeMcp(string? filePath)
+    {
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return false;
+        }
+
+        var seenInfrastructure = false;
+        foreach (var segment in filePath!.Split('/', '\\'))
+        {
+            if (segment.Equals("Infrastructure", StringComparison.Ordinal))
+            {
+                seenInfrastructure = true;
+            }
+            else if (seenInfrastructure && segment.Equals("Mcp", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns the module folder holding the file, or null for shared and host files. A file in a sibling Contracts project maps to its owner module.</summary>

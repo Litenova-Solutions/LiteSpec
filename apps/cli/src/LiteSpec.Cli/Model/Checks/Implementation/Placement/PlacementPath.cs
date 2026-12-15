@@ -91,11 +91,7 @@ internal readonly record struct PlacementPath(string? Module, string? Aggregate,
     /// <follows>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</follows>
     internal static string ReadModelFolderOf(string name)
     {
-        var pascal = Naming.Pascal(name);
-
-        return pascal.Length > 1 && pascal[^1] == 'y' && !"aeiouAEIOU".Contains(pascal[^2], StringComparison.Ordinal)
-            ? pascal[..^1] + "ies"
-            : pascal + "s";
+        return Naming.PluralPascal(name);
     }
 
     /// <summary>The first identifier, with any '#' operation part dropped.</summary>
@@ -280,58 +276,18 @@ internal readonly record struct PlacementPath(string? Module, string? Aggregate,
     /// <returns>The name with a trailing plural lowered to the singular, or the name unchanged when it names none.</returns>
     internal static string SingularOf(string name)
     {
-        if (name.EndsWith("People", StringComparison.OrdinalIgnoreCase))
-        {
-            return name[..^6] + (char.IsUpper(name[^6]) ? "Person" : "person");
-        }
-
-        if (name.EndsWith("Settings", StringComparison.OrdinalIgnoreCase))
+        if (name.Length == 0)
         {
             return name;
         }
 
-        var ofIndex = name.IndexOf("Of", StringComparison.Ordinal);
-        if (ofIndex > 1 && ofIndex + 2 < name.Length && char.IsUpper(name[ofIndex + 2]))
-        {
-            var head = SingularOf(name[..ofIndex]);
-            if (!string.Equals(head, name[..ofIndex], StringComparison.Ordinal))
-            {
-                return head + name[ofIndex..];
-            }
-        }
-
-        if (name.EndsWith("ies", StringComparison.OrdinalIgnoreCase) && name.Length > 3)
-        {
-            return name[..^3] + "y";
-        }
-
-        if ((name.EndsWith("sses", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith("shes", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith("ches", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith("xes", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith("zes", StringComparison.OrdinalIgnoreCase))
-            && name.Length > 4)
-        {
-            return name[..^2];
-        }
-
-        if (name.EndsWith('s') && !name.EndsWith("ss", StringComparison.OrdinalIgnoreCase) && name.Length > 1)
-        {
-            return name[..^1];
-        }
-
-        return name;
+        return Naming.Pascal(Naming.Singular(name));
     }
 
-    /// <summary>Whether a folder name and a record name spell one name: case, hyphens and underscores ignored.</summary>
+    /// <summary>Whether a folder name and a record name spell one name: case, hyphens, underscores and other separators ignored, through the kebab-case conversion.</summary>
     /// <param name="folder">The folder name as written on disk.</param>
     /// <param name="name">The record name segment taken from the identifier.</param>
-    /// <returns>True when both names agree with case, hyphens and underscores ignored; otherwise false.</returns>
-    internal static bool SameName(string folder, string name)
-    {
-        var left = folder.Replace("-", "", StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
-        var right = name.Replace("-", "", StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
-
-        return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
-    }
+    /// <returns>True when both names agree in kebab case; otherwise false.</returns>
+    internal static bool SameName(string folder, string name) =>
+        string.Equals(Naming.Kebab(folder), Naming.Kebab(name), StringComparison.Ordinal);
 }

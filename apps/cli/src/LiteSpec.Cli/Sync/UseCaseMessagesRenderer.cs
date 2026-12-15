@@ -23,13 +23,13 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class UseCaseMessagesRenderer
 {
-    /// <summary>One typed field a use-case message or result declares: its name as written, its meaning, the C# type it renders as, the record it identifies when it identifies one, and the nested record it carries when it is an object or a list of rows.</summary>
+    /// <summary>One typed field a use-case message or result declares: its name as written, its meaning, the C# type it renders as, the record it identifies when it identifies one, and the part record it carries when it is an object or a list of rows.</summary>
     /// <param name="Name">The field name as the record writes it, such as copyId.</param>
     /// <param name="Meaning">The field meaning the record states.</param>
     /// <param name="CSharpType">The C# type the field renders as, such as CopyId or string.</param>
     /// <param name="Identifies">The identifies value behind a typed identifier field, or null when the field identifies nothing.</param>
-    /// <param name="NestedFields">The fields of the nested record an object field or a multi-field list row carries, or null when the field carries no nested record.</param>
-    /// <param name="NestedTypeName">The simple name of the nested record the field carries, such as Address or LoanRow, or null.</param>
+    /// <param name="NestedFields">The fields of the part record an object field or a multi-field list row carries, or null when the field carries no part record.</param>
+    /// <param name="NestedTypeName">The top-level name of the part record the field carries, such as BorrowCopyCommandAddress or ListLoansQueryResultLoanRow, or null.</param>
     public sealed record MessageField(
         string Name,
         string Meaning,
@@ -38,7 +38,7 @@ static class UseCaseMessagesRenderer
         IReadOnlyList<MessageField>? NestedFields = null,
         string? NestedTypeName = null);
 
-    /// <summary>Whether a field is a message input, a result output, or a row leaf of a nested record: the contexts type it with the scaffold required rules of each place.</summary>
+    /// <summary>Whether a field is a message input, a result output, or a row leaf of a part record: the contexts type it with the scaffold required rules of each place.</summary>
     private enum FieldContext
     {
         /// <summary>A message input: optional unless the record marks it required.</summary>
@@ -47,7 +47,7 @@ static class UseCaseMessagesRenderer
         /// <summary>A result output: always present unless the record marks the field optional.</summary>
         Output,
 
-        /// <summary>A leaf of a nested row record: always present unless the record marks it optional.</summary>
+        /// <summary>A leaf of a part row record: always present unless the record marks it optional.</summary>
         Leaf,
     }
 
@@ -69,7 +69,7 @@ static class UseCaseMessagesRenderer
     ///     Renders one command or query message as C#: a public sealed partial record
     ///     implementing <c>ICommand</c> or <c>IQuery</c> of its result, with one
     ///     positional parameter per declared input in record order. An object input or
-    ///     a list of rows renders as a typed nested record inside the message record.
+    ///     a list of rows renders as a top-level part record in its own Inputs file.
     /// </summary>
     /// <param name="useCaseId">The use case identifier, such as use-case/lending.borrow-copy.</param>
     /// <param name="title">The use case title the record states.</param>
@@ -127,7 +127,7 @@ static class UseCaseMessagesRenderer
         }
         else
         {
-            AddRecordDeclaration(lines, messageName, fields, "", $" : {contract}", messageName);
+            AddRecordDeclaration(lines, messageName, fields, "", $" : {contract}");
         }
 
         return string.Join('\n', lines) + "\n";
@@ -136,8 +136,8 @@ static class UseCaseMessagesRenderer
     /// <summary>
     ///     Renders one command or query result as C#: a public sealed partial record
     ///     with one positional parameter per declared output in record order. An
-    ///     object output or a list of rows renders as a typed nested record inside the
-    ///     result record.
+    ///     object output or a list of rows renders as a top-level part record in its
+    ///     own Outputs file.
     /// </summary>
     /// <param name="useCaseId">The use case identifier, such as use-case/lending.borrow-copy.</param>
     /// <param name="summary">The result summary text.</param>
@@ -184,10 +184,170 @@ static class UseCaseMessagesRenderer
         }
         else
         {
-            AddRecordDeclaration(lines, resultName, fields, "", "", resultName);
+            AddRecordDeclaration(lines, resultName, fields, "", "");
         }
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>One top-level part record a message or result carries: its type name, its meaning, and its fields.</summary>
+    /// <param name="TypeName">The part type name, such as ListLoansQueryResultLoanRow.</param>
+    /// <param name="Meaning">The meaning the record states for the carrying field.</param>
+    /// <param name="Fields">The fields of the part record.</param>
+    private sealed record MessagePart(
+        string TypeName,
+        string Meaning,
+        IReadOnlyList<MessageField> Fields);
+
+    /// <summary>
+    ///     Renders one top-level part record of a message as C#: its own file in the
+    ///     Inputs folder, named for its type, with one positional parameter per
+    ///     declared field of the part.
+    /// </summary>
+    /// <param name="useCaseId">The use case identifier, such as use-case/lending.borrow-copy.</param>
+    /// <param name="partTypeName">The part type name, such as BorrowCopyCommandAddress.</param>
+    /// <param name="meaning">The meaning the record states for the carrying field.</param>
+    /// <param name="fields">The typed fields of the part record, in record order.</param>
+    /// <param name="namespace">The C# namespace of the synced part record.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderMessagePartDotnet(
+        string useCaseId,
+        string partTypeName,
+        string meaning,
+        IReadOnlyList<MessageField> fields,
+        string @namespace,
+        string targetNamespace) =>
+        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace);
+
+    /// <summary>
+    ///     Renders one top-level part record of a result as C#: its own file in the
+    ///     Outputs folder, named for its type, with one positional parameter per
+    ///     declared field of the part.
+    /// </summary>
+    /// <param name="useCaseId">The use case identifier, such as use-case/lending.borrow-copy.</param>
+    /// <param name="partTypeName">The part type name, such as BorrowCopyCommandResultLoanRow.</param>
+    /// <param name="meaning">The meaning the record states for the carrying field.</param>
+    /// <param name="fields">The typed fields of the part record, in record order.</param>
+    /// <param name="namespace">The C# namespace of the synced part record.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderResultPartDotnet(
+        string useCaseId,
+        string partTypeName,
+        string meaning,
+        IReadOnlyList<MessageField> fields,
+        string @namespace,
+        string targetNamespace) =>
+        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace);
+
+    /// <summary>Renders one top-level part record as C#: the header, the usings its direct fields need, and one public sealed partial record with one positional parameter per field.</summary>
+    /// <param name="useCaseId">The use case identifier the part implements.</param>
+    /// <param name="partTypeName">The part type name.</param>
+    /// <param name="meaning">The meaning the record states for the carrying field.</param>
+    /// <param name="fields">The typed fields of the part record, in record order.</param>
+    /// <param name="namespace">The C# namespace of the synced part record.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderPartDotnet(
+        string useCaseId,
+        string partTypeName,
+        string meaning,
+        IReadOnlyList<MessageField> fields,
+        string @namespace,
+        string targetNamespace)
+    {
+        var usings = UsingsOf(fields, @namespace, targetNamespace);
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        var summary = meaning.Length > 0 ? meaning : partTypeName + ".";
+        AddDocs(lines, summary, fields, ParameterNamesOf(fields), "");
+        lines.Add($"/// <implements>{SyncNaming.EscapeXml(useCaseId)}</implements>");
+
+        if (fields.Count == 0)
+        {
+            lines.Add($"public sealed partial record {partTypeName};");
+        }
+        else
+        {
+            AddRecordDeclaration(lines, partTypeName, fields, "", "");
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Adds one generated file per top-level part record the fields carry, in traversal order, skipping a part a hand-written file already defines.</summary>
+    /// <param name="useCaseId">The use case identifier the parts implement.</param>
+    /// <param name="fields">The typed fields of the owner record.</param>
+    /// <param name="ownerTypeName">The owner record name, for the summary fallback.</param>
+    /// <param name="folder">The Inputs or Outputs folder holding the part files.</param>
+    /// <param name="namespace">The C# namespace of the folder.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="isResult">Whether the parts belong to the result record, or to the message record.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    private static void AddPartFiles(
+        string useCaseId,
+        IReadOnlyList<MessageField> fields,
+        string ownerTypeName,
+        string folder,
+        string @namespace,
+        string targetNamespace,
+        bool isResult,
+        List<SyncPlan.SyncedFile> files)
+    {
+        foreach (var part in PartsOf(fields, ownerTypeName))
+        {
+            if (File.Exists(Path.Combine(folder, part.TypeName + ".cs")))
+            {
+                continue;
+            }
+
+            var content = isResult
+                ? RenderResultPartDotnet(useCaseId, part.TypeName, part.Meaning, part.Fields, @namespace, targetNamespace)
+                : RenderMessagePartDotnet(useCaseId, part.TypeName, part.Meaning, part.Fields, @namespace, targetNamespace);
+            files.Add(new SyncPlan.SyncedFile(Path.Combine(folder, part.TypeName + ".generated.cs"), content));
+        }
+    }
+
+    /// <summary>Every top-level part record the fields carry, in traversal order: one part per object or list row field, then the parts those parts carry.</summary>
+    /// <param name="fields">The typed fields to read.</param>
+    /// <param name="ownerName">The simple name of the record holding the fields, for the summary fallback.</param>
+    /// <returns>The part records in traversal order.</returns>
+    private static List<MessagePart> PartsOf(IReadOnlyList<MessageField> fields, string ownerName)
+    {
+        var parts = new List<MessagePart>();
+
+        foreach (var field in fields)
+        {
+            if (field.NestedFields is null || field.NestedTypeName is null)
+            {
+                continue;
+            }
+
+            var meaning = field.Meaning.Length > 0 ? field.Meaning : $"{field.NestedTypeName} of {ownerName}.";
+            parts.Add(new MessagePart(field.NestedTypeName, meaning, field.NestedFields));
+            parts.AddRange(PartsOf(field.NestedFields, field.NestedTypeName));
+        }
+
+        return parts;
     }
 
     /// <summary>
@@ -243,6 +403,8 @@ static class UseCaseMessagesRenderer
             var inputsFolder = Path.Combine(appFolder, "Inputs");
             var outputsFolder = Path.Combine(appFolder, "Outputs");
 
+            var inputFields = InputFieldsOf(record, messageName);
+
             if (!File.Exists(Path.Combine(inputsFolder, messageName + ".cs")))
             {
                 files.Add(new SyncPlan.SyncedFile(
@@ -253,18 +415,20 @@ static class UseCaseMessagesRenderer
                         kind,
                         messageName,
                         resultName,
-                        InputFieldsOf(record, messageName),
+                        inputFields,
                         inputsNamespace,
                         outputsNamespace,
                         target.Namespace)));
             }
 
+            AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, files);
+            var declaredFields = DeclaredResultFieldsOf(record, kind, resultName);
+            var resultFields = declaredFields.Count > 0 || kind != "command" || aggregateName is null
+                ? declaredFields
+                : ResultFieldsOf(record, kind, resultName, aggregateName);
+
             if (!File.Exists(Path.Combine(outputsFolder, resultName + ".cs")))
             {
-                var declaredFields = DeclaredResultFieldsOf(record, kind, resultName);
-                var resultFields = declaredFields.Count > 0 || kind != "command" || aggregateName is null
-                    ? declaredFields
-                    : ResultFieldsOf(record, kind, resultName, aggregateName);
                 files.Add(new SyncPlan.SyncedFile(
                     Path.Combine(outputsFolder, resultName + ".generated.cs"),
                     RenderResultDotnet(
@@ -275,6 +439,8 @@ static class UseCaseMessagesRenderer
                         outputsNamespace,
                         target.Namespace)));
             }
+
+            AddPartFiles(record.Id, resultFields, resultName, outputsFolder, outputsNamespace, target.Namespace, isResult: true, files);
         }
     }
 
@@ -295,25 +461,22 @@ static class UseCaseMessagesRenderer
 
     /// <summary>
     ///     Adds one record declaration: the parameter list in field order, with the
-    ///     base contract text on the closing parameter when the record declares one,
-    ///     and the nested records inside the body when a field carries one.
+    ///     base contract text on the closing parameter when the record declares one.
+    ///     Part records a field carries render as top-level types in their own files.
     /// </summary>
     /// <param name="lines">The output lines to append the declaration to.</param>
     /// <param name="typeName">The record type name.</param>
     /// <param name="fields">The fields of the record.</param>
     /// <param name="indent">The indentation of the declaration.</param>
     /// <param name="contract">The base contract text after the closing parameter, such as the command contract, or empty.</param>
-    /// <param name="ownerName">The simple name of the record holding the nested records, for the summary fallback.</param>
     private static void AddRecordDeclaration(
         List<string> lines,
         string typeName,
         IReadOnlyList<MessageField> fields,
         string indent,
-        string contract,
-        string ownerName)
+        string contract)
     {
         var parameterNames = ParameterNamesOf(fields);
-        var hasNested = fields.Any(field => field.NestedFields is not null);
 
         lines.Add($"{indent}public sealed partial record {typeName}(");
 
@@ -321,65 +484,10 @@ static class UseCaseMessagesRenderer
         {
             var comma = index + 1 < fields.Count
                 ? ","
-                : hasNested ? $"){contract}" : $"){contract};";
+                : $"){contract};";
 
             lines.Add($"{indent}    {fields[index].CSharpType} {parameterNames[index]}{comma}");
         }
-
-        if (hasNested)
-        {
-            lines.Add($"{indent}{{");
-            AddNestedRecords(lines, fields, indent + "    ", ownerName);
-            lines.Add($"{indent}}}");
-        }
-    }
-
-    /// <summary>Adds the nested record definition of every field that carries one, in field order, separated by one blank line.</summary>
-    /// <param name="lines">The output lines to append the nested records to.</param>
-    /// <param name="fields">The fields of the record holding the nested records.</param>
-    /// <param name="indent">The indentation of the nested record declarations.</param>
-    /// <param name="ownerName">The simple name of the record holding the nested records, for the summary fallback.</param>
-    private static void AddNestedRecords(List<string> lines, IReadOnlyList<MessageField> fields, string indent, string ownerName)
-    {
-        var emitted = 0;
-
-        foreach (var field in fields)
-        {
-            if (field.NestedFields is null || field.NestedTypeName is null)
-            {
-                continue;
-            }
-
-            if (emitted++ > 0)
-            {
-                lines.Add("");
-            }
-
-            AddNestedRecord(lines, field, indent, ownerName);
-        }
-    }
-
-    /// <summary>Adds one nested record definition: its summary, one parameter document per nested field, and one positional parameter per nested field, with its own nested records inside it when a field carries one.</summary>
-    /// <param name="lines">The output lines to append the nested record to.</param>
-    /// <param name="field">The field carrying the nested record.</param>
-    /// <param name="indent">The indentation of the nested record declaration.</param>
-    /// <param name="ownerName">The simple name of the record holding the nested record, for the summary fallback.</param>
-    private static void AddNestedRecord(List<string> lines, MessageField field, string indent, string ownerName)
-    {
-        var summary = field.Meaning.Length > 0
-            ? field.Meaning
-            : $"{field.NestedTypeName} of {ownerName}.";
-        var children = field.NestedFields ?? [];
-
-        AddDocs(lines, summary, children, ParameterNamesOf(children), indent);
-
-        if (children.Count == 0)
-        {
-            lines.Add($"{indent}public sealed partial record {field.NestedTypeName};");
-            return;
-        }
-
-        AddRecordDeclaration(lines, field.NestedTypeName!, children, indent, "", field.NestedTypeName ?? ownerName);
     }
 
     /// <summary>Adds the summary and the parameter documents of one record: one summary line per meaning line, and one parameter line per field that states a meaning.</summary>
@@ -424,7 +532,7 @@ static class UseCaseMessagesRenderer
 
     /// <summary>The typed inputs of one use case record, in record order: every declared input except a derived server-only input, which the server mints instead of the caller.</summary>
     /// <param name="record">The use case record.</param>
-    /// <param name="messageName">The message type name holding the nested records of its inputs.</param>
+    /// <param name="messageName">The message type name prefixing the part records of its inputs.</param>
     /// <returns>The typed inputs, with fields that state no name left out.</returns>
     internal static List<MessageField> InputFieldsOf(Record record, string messageName)
     {
@@ -437,7 +545,7 @@ static class UseCaseMessagesRenderer
     /// <summary>The typed outputs of one use case record, in record order: the fields of its outputs declaration, or for a command that declares none under an aggregate the identity of that aggregate, as the scaffold result states it.</summary>
     /// <param name="record">The use case record.</param>
     /// <param name="kind">The use case kind: command or query.</param>
-    /// <param name="resultName">The result type name holding the nested records of its outputs.</param>
+    /// <param name="resultName">The result type name prefixing the part records of its outputs.</param>
     /// <param name="aggregateName">The aggregate name in kebab-case holding the use case, or null for a module-level use case.</param>
     /// <returns>The typed outputs, with fields that state no name left out.</returns>
     internal static List<MessageField> ResultFieldsOf(Record record, string kind, string resultName, string? aggregateName)
@@ -464,7 +572,7 @@ static class UseCaseMessagesRenderer
     /// <summary>The declared typed outputs of one use case record, before the aggregate identity fallback of an empty command result applies.</summary>
     /// <param name="record">The use case record.</param>
     /// <param name="kind">The use case kind: command or query.</param>
-    /// <param name="resultName">The result type name holding the nested records of its outputs.</param>
+    /// <param name="resultName">The result type name prefixing the part records of its outputs.</param>
     /// <returns>The typed declared outputs, in record order.</returns>
     private static List<MessageField> DeclaredResultFieldsOf(Record record, string kind, string resultName) =>
         FieldsOf(
@@ -562,9 +670,9 @@ static class UseCaseMessagesRenderer
         return null;
     }
 
-    /// <summary>The typed fields of the field nodes, qualified by the record holding them: a scalar field as the scaffold types it, an object field as its nested record under the holding record, and a list of rows as a list of its row record under the holding record.</summary>
+    /// <summary>The typed fields of the field nodes, qualified by the record holding them: a scalar field as the scaffold types it, an object field as its top-level part record under the holding record name, and a list of rows as a list of its top-level part row record.</summary>
     /// <param name="nodes">The field nodes as written, in record order.</param>
-    /// <param name="ownerTypeName">The type name the nested records of these fields are referenced through, such as the message type name.</param>
+    /// <param name="ownerTypeName">The type name the part records of these fields are named under, such as the message type name.</param>
     /// <param name="context">Whether the fields are inputs, outputs, or row leaves.</param>
     /// <returns>The typed fields, in record order, with fields that state no name left out.</returns>
     private static List<MessageField> FieldsOf(IEnumerable<JsonElement> nodes, string ownerTypeName, FieldContext context)
@@ -585,10 +693,10 @@ static class UseCaseMessagesRenderer
         return fields;
     }
 
-    /// <summary>One typed field of an input, output or row leaf node: the nested record named from the field when the node carries rows or a group, else the scalar type of the node in its context.</summary>
+    /// <summary>One typed field of an input, output or row leaf node: the part record named from the field when the node carries rows or a group, else the scalar type of the node in its context.</summary>
     /// <param name="node">The field node as written.</param>
-    /// <param name="ownerTypeName">The type name the nested record of this field is referenced through.</param>
-    /// <param name="taken">The nested record names already taken among the sibling fields.</param>
+    /// <param name="ownerTypeName">The type name the part record of this field is named under.</param>
+    /// <param name="taken">The part record names already taken among the sibling fields.</param>
     /// <param name="context">Whether the field is an input, an output, or a row leaf.</param>
     /// <returns>The typed field.</returns>
     private static MessageField FieldOf(JsonElement node, string ownerTypeName, HashSet<string> taken, FieldContext context)
@@ -600,9 +708,9 @@ static class UseCaseMessagesRenderer
 
         if (type == "object")
         {
-            var nestedName = SyncNaming.UniqueName(ScaffoldNaming.PropertyName(name), taken);
+            var nestedName = SyncNaming.UniqueName(ownerTypeName + ScaffoldNaming.PropertyName(name), taken);
             var children = FieldsOf(RowFieldsOf(node) ?? [], nestedName, FieldContext.Leaf);
-            var body = $"{ownerTypeName}.{nestedName}";
+            var body = nestedName;
 
             return new MessageField(
                 name,
@@ -617,13 +725,13 @@ static class UseCaseMessagesRenderer
             && ItemNodeOf(node) is { } item
             && RowFieldsOf(item) is { } rows)
         {
-            var nestedName = SyncNaming.UniqueName(RowNameOf(name), taken);
+            var nestedName = SyncNaming.UniqueName(ownerTypeName + RowNameOf(name), taken);
             var children = FieldsOf(rows, nestedName, FieldContext.Leaf);
 
             return new MessageField(
                 name,
                 meaning,
-                ScaffoldNaming.FieldType("list", required, $"{ownerTypeName}.{nestedName}"),
+                ScaffoldNaming.FieldType("list", required, nestedName),
                 null,
                 children,
                 nestedName);
@@ -674,7 +782,7 @@ static class UseCaseMessagesRenderer
         return ScaffoldNaming.FieldType(type, context == FieldContext.Output || required);
     }
 
-    /// <summary>The row record name of a list field, such as LoanRow for loans, named as the scaffold row records are named.</summary>
+    /// <summary>The row part name of a list field, such as LoanRow for loans, under its owner record name.</summary>
     /// <param name="fieldName">The list field name as written.</param>
     /// <returns>The row record name.</returns>
     private static string RowNameOf(string fieldName) =>
@@ -763,7 +871,7 @@ static class UseCaseMessagesRenderer
         var root = moduleNamespace.Split('.')[0];
         var usings = new SortedSet<string>(StringComparer.Ordinal);
 
-        foreach (var field in AllFieldsOf(fields))
+        foreach (var field in fields)
         {
             if (HoldsType(field.CSharpType, "Guid")
                 || HoldsType(field.CSharpType, "DateTimeOffset")
@@ -801,25 +909,6 @@ static class UseCaseMessagesRenderer
         }
 
         return usings;
-    }
-
-    /// <summary>Every field of a message or result, with the nested fields of each object or list row field following the field that carries them.</summary>
-    /// <param name="fields">The typed fields the message or result declares.</param>
-    /// <returns>The fields and their nested fields, in record order.</returns>
-    private static IEnumerable<MessageField> AllFieldsOf(IReadOnlyList<MessageField> fields)
-    {
-        foreach (var field in fields)
-        {
-            yield return field;
-
-            if (field.NestedFields is not null)
-            {
-                foreach (var nested in AllFieldsOf(field.NestedFields))
-                {
-                    yield return nested;
-                }
-            }
-        }
     }
 
     /// <summary>The module namespace above one message namespace: the namespace without its Application segments.</summary>

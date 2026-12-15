@@ -1,0 +1,27 @@
+type: screen
+id: screen/__SCOPE__-app.check-in-record
+title: Check-in Record
+summary: Ava reads the recorded state of the check-in she opened from the list.
+route: /check-ins/{checkInId}
+offers:
+- use-case/health.list-check-ins
+- use-case/health.read-check-in
+- use-case/health.record-check-in
+serves:
+- step/look-over-check-ins.read-check-in
+fulfills:
+- requirement/ui-control-boundary
+- requirement/ui-focus-indicator
+leadsTo:
+- screen/__SCOPE__-app.check-in-list
+job: Ava reads the recorded state of the check-in she opened from the list.
+archetype: detail
+states:
+- name: loading
+  shows: The record shows as placeholders while the check-in loads.
+- name: not-found
+  shows: The record says the check-in does not exist and links back to the list.
+- name: error
+  shows: The record says the check-in is unavailable and offers to try again.
+- name: forbidden
+  shows: The record says the visitor must sign in to read the check-in and links to the sign-in.

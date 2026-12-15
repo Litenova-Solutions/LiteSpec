@@ -213,17 +213,17 @@ internal static class Descriptors
         "Domain throws '{0}'; reject a business violation with a DomainException subclass",
         "A rejected business rule throws a DomainException subclass named {DomainType}{Reason}Exception with a stable code. Argument guards may throw ArgumentException and its subclasses.");
 
-    /// <summary>The LS1006 descriptor: Domain exception is open or omits DomainException base.</summary>
+    /// <summary>The LS1006 descriptor: Domain exception is open or carries no Code.</summary>
     public static readonly DiagnosticDescriptor LS1006 = Create("LS1006", DomainCategory, DomainExceptions,
-        "Domain exception is misnamed or open",
-        "Domain exception '{0}' must be sealed, inherit DomainException, and end in 'DomainException'",
-        "A DomainException subclass is sealed and named {AggregateRoot}{Refusal}DomainException.");
+        "Domain exception is open or carries no Code",
+        "Domain exception '{0}' must be sealed, inherit DomainException, and carry a stable Code property",
+        "A DomainException subclass is sealed, inherits DomainException, and exposes its stable refusal Code property. LS1024 owns the DomainException suffix.");
 
     /// <summary>The LS1007 descriptor: Domain event is not an immutable record.</summary>
     public static readonly DiagnosticDescriptor LS1007 = Create("LS1007", DomainCategory, DomainEvents,
         "Domain event is not an immutable record",
-        "Domain event '{0}' must be a record named '{{Aggregate}}{{PastFact}}DomainEvent' with no settable members",
-        "A domain event is a public immutable record named {Aggregate}{PastFact}DomainEvent implementing IDomainEvent and carrying business data only.");
+        "Domain event '{0}' must be a sealed immutable record implementing IDomainEvent with no settable members",
+        "A domain event is a sealed immutable record with positional or init-only properties, no settable members, implementing IDomainEvent and carrying business data only. LS2031 owns the event name suffix.");
 
     /// <summary>The LS1008 descriptor: Domain uses binary floating point.</summary>
     public static readonly DiagnosticDescriptor LS1008 = Create("LS1008", DomainCategory, ExactQuantities,
@@ -253,8 +253,8 @@ internal static class Descriptors
     /// <summary>The LS1012 descriptor: Identifier is not a strongly typed value.</summary>
     public static readonly DiagnosticDescriptor LS1012 = Create("LS1012", DomainCategory, TypedIdentifiers,
         "Identifier is not a strongly typed value",
-        "Identifier '{0}' must be a readonly record struct wrapping one Guid with no implicit conversion",
-        "An aggregate identity is a readonly record struct wrapping one version 7 Guid, with no implicit conversion, primitive alias, or public parameterless creation path.");
+        "Identifier '{0}' must be a readonly record struct wrapping one Guid, implementing ITypedId and IParsable, with only a private constructor, a Guid.Empty guard, and no implicit conversion",
+        "An aggregate identity is a readonly record struct wrapping one version 7 Guid, implementing ITypedId and IParsable<TId>, with only a private constructor, a Guid.Empty guard, and no implicit conversion, primitive alias, or public parameterless creation path.");
 
     /// <summary>The LS1013 descriptor: Switch leaves a sealed case to its discard arm.</summary>
     public static readonly DiagnosticDescriptor LS1013 = Create("LS1013", DomainCategory, StateRecords,
@@ -320,7 +320,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS1023 = Create("LS1023", DomainCategory, RoleSuffixes,
         "Domain service name or placement is wrong",
         "'{0}' {1}",
-        "Every domain service class in Domain/Services/ ends in DomainService, and no type outside Domain/Services/ ends in DomainService.");
+        "Every domain service class in Domain/Services/ ends in DomainService, is sealed, holds no mutable instance state, and injects no outer-layer dependency; no type outside Domain/Services/ ends in DomainService.");
 
     /// <summary>The LS1024 descriptor: Domain exception lacks DomainException suffix.</summary>
     public static readonly DiagnosticDescriptor LS1024 = Create("LS1024", DomainCategory, DomainExceptions,
@@ -687,7 +687,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS2061 = Create("LS2061", LayersCategory, RoleSuffixes,
         "Architectural suffix placed in the wrong folder",
         "'{0}' uses architectural suffix '{1}' and must live under '{2}'",
-        "Every architectural suffix belongs to one fixed folder: I*Port in Ports/{Port}/, *Adapter in Infrastructure/{Port}/, *ReadModel in ReadModels/{Plural}/, *EventHandler in Application/Reactions/On{Event}/, *ProcessOrchestrator and *ProcessState in Application/Processes/{Process}/, and *ModelConfiguration or *StoreConfiguration in Infrastructure/Persistence/.");
+        "Every architectural suffix belongs to one fixed folder: I*Port in Ports/{Port}/, *Adapter in Infrastructure/{Port}/, *ReadModel in ReadModels/{Plural}/, *EventHandler in Application/Reactions/On{Event}/, *ProcessOrchestrator and *ProcessState in Application/Processes/{Process}/, and *Configuration, *ModelConfiguration or *StoreConfiguration in Infrastructure/Persistence/.");
 
     /// <summary>The LS2062 descriptor: Handler or repository calls SaveChanges directly.</summary>
     public static readonly DiagnosticDescriptor LS2062 = Create("LS2062", LayersCategory, SingleCommit,
@@ -812,7 +812,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS4004 = Create("LS4004", TestsCategory, ScenarioProof,
         "Test constructs or resolves a handler or repository directly",
         "Test '{0}' directly accesses '{1}' outside the test harness",
-        "Drive behavior through the mediator, endpoint, or Domain entry point and observe state through public queries or the test harness; do not construct or resolve handlers or repositories directly, access persistence contexts such as DbContext or DocumentSession directly, or use Substitute.For mocks of handlers, repositories, or persistence contexts.");
+        "Drive behavior through the mediator, endpoint, or Domain entry point and observe state through public queries or the test harness; do not construct or resolve handlers, mediators, or repositories directly, access persistence contexts such as DbContext or DocumentSession directly, use outbox contracts directly, resolve own-module ports directly, or use Substitute.For mocks of handlers, mediators, repositories, outbox contracts, own-module ports, or persistence contexts.");
 
     /// <summary>The LS4005 descriptor: Scenario test accesses persistence context directly.</summary>
     public static readonly DiagnosticDescriptor LS4005 = Create("LS4005", TestsCategory, ScenarioProof,

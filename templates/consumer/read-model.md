@@ -10,6 +10,10 @@ Name the event each field takes its value from, and the event that erases each p
 
 Say how stale a reader may see a row, and why that age is acceptable.
 
+## Indexes
+
+Explains `indexes`. Optional. Say which indexes the store keeps and which refusal a unique index answers.
+
 ## Example
 
 Write one row with the real values filled in, for the cast.

@@ -150,7 +150,11 @@ public sealed partial class StandardsValidatorTests
     /// <proves>litespec/core/authoring#use-the-declared-page-contract</proves>
     [Fact(DisplayName = "starter README is not a LiteSpec page")]
     public void StarterReadmeIsNotALiteSpecPage() => Check(
-        root => StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/README.md", string.Join("\n", ["# __PROJECT__", "", "The starter of __PROJECT__.", "", "## Run locally", "", "1. Start the stack.", ""])),
+        root =>
+        {
+            StandardsFixture.WriteBootstrapProject(root);
+            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/README.md", string.Join("\n", ["# __PROJECT__", "", "The starter of __PROJECT__.", "", "## Run locally", "", "1. Start the stack.", ""]));
+        },
         [],
         [MaintainerDiagnostics.Codes.IndexContainsProcedure, MaintainerDiagnostics.Codes.PageHeadingCase]);
 

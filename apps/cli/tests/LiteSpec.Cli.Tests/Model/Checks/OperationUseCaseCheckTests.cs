@@ -53,7 +53,8 @@ public sealed class OperationUseCaseCheckTests
         var check = TestCli.Run("model", "check", "--root", temp.Path);
         var mismatch = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[operation-use-case-drift]", StringComparison.Ordinal)
-            && candidate.Contains("BorrowCopy", StringComparison.Ordinal));
+            && candidate.Contains("BorrowCopy", StringComparison.Ordinal)
+            && candidate.Contains("names 'use-case/lending.list-loans'", StringComparison.Ordinal));
 
         Assert.Equal(1, check.Status);
         Assert.Contains("[S]", mismatch, StringComparison.Ordinal);
@@ -119,6 +120,48 @@ public sealed class OperationUseCaseCheckTests
                 "operationId": "BorrowCopy",
                 "x-litespec-use-case": "use-case/lending.borrow-copy"
               }
+            },
+            "/api/lending/copies": {
+              "post": {
+                "operationId": "RegisterCopy",
+                "x-litespec-use-case": "use-case/lending.register-copy"
+              }
+            },
+            "/api/lending/copies/{copyId}/retire": {
+              "post": {
+                "operationId": "RetireCopy",
+                "x-litespec-use-case": "use-case/lending.retire-copy"
+              }
+            },
+            "/api/lending/holds": {
+              "post": {
+                "operationId": "PlaceHold",
+                "x-litespec-use-case": "use-case/lending.place-hold"
+              }
+            },
+            "/api/lending/holds/{holdId}/cancel": {
+              "post": {
+                "operationId": "CancelHold",
+                "x-litespec-use-case": "use-case/lending.cancel-hold"
+              }
+            },
+            "/api/lending/loans": {
+              "get": {
+                "operationId": "ListLoans",
+                "x-litespec-use-case": "use-case/lending.list-loans"
+              }
+            },
+            "/api/lending/loans/{loanId}/extend": {
+              "post": {
+                "operationId": "ExtendLoan",
+                "x-litespec-use-case": "use-case/lending.extend-loan"
+              }
+            },
+            "/api/lending/loans/{loanId}/return": {
+              "post": {
+                "operationId": "ReturnCopy",
+                "x-litespec-use-case": "use-case/lending.return-copy"
+              }
             }
           }
         }
@@ -131,6 +174,48 @@ public sealed class OperationUseCaseCheckTests
             "/api/lending/borrow-copy": {
               "post": {
                 "operationId": "BorrowCopy"
+              }
+            },
+            "/api/lending/copies": {
+              "post": {
+                "operationId": "RegisterCopy",
+                "x-litespec-use-case": "use-case/lending.register-copy"
+              }
+            },
+            "/api/lending/copies/{copyId}/retire": {
+              "post": {
+                "operationId": "RetireCopy",
+                "x-litespec-use-case": "use-case/lending.retire-copy"
+              }
+            },
+            "/api/lending/holds": {
+              "post": {
+                "operationId": "PlaceHold",
+                "x-litespec-use-case": "use-case/lending.place-hold"
+              }
+            },
+            "/api/lending/holds/{holdId}/cancel": {
+              "post": {
+                "operationId": "CancelHold",
+                "x-litespec-use-case": "use-case/lending.cancel-hold"
+              }
+            },
+            "/api/lending/loans": {
+              "get": {
+                "operationId": "ListLoans",
+                "x-litespec-use-case": "use-case/lending.list-loans"
+              }
+            },
+            "/api/lending/loans/{loanId}/extend": {
+              "post": {
+                "operationId": "ExtendLoan",
+                "x-litespec-use-case": "use-case/lending.extend-loan"
+              }
+            },
+            "/api/lending/loans/{loanId}/return": {
+              "post": {
+                "operationId": "ReturnCopy",
+                "x-litespec-use-case": "use-case/lending.return-copy"
               }
             }
           }
@@ -145,6 +230,48 @@ public sealed class OperationUseCaseCheckTests
               "post": {
                 "operationId": "BorrowCopy",
                 "x-litespec-use-case": "use-case/lending.list-loans"
+              }
+            },
+            "/api/lending/copies": {
+              "post": {
+                "operationId": "RegisterCopy",
+                "x-litespec-use-case": "use-case/lending.register-copy"
+              }
+            },
+            "/api/lending/copies/{copyId}/retire": {
+              "post": {
+                "operationId": "RetireCopy",
+                "x-litespec-use-case": "use-case/lending.retire-copy"
+              }
+            },
+            "/api/lending/holds": {
+              "post": {
+                "operationId": "PlaceHold",
+                "x-litespec-use-case": "use-case/lending.place-hold"
+              }
+            },
+            "/api/lending/holds/{holdId}/cancel": {
+              "post": {
+                "operationId": "CancelHold",
+                "x-litespec-use-case": "use-case/lending.cancel-hold"
+              }
+            },
+            "/api/lending/loans": {
+              "get": {
+                "operationId": "ListLoans",
+                "x-litespec-use-case": "use-case/lending.list-loans"
+              }
+            },
+            "/api/lending/loans/{loanId}/extend": {
+              "post": {
+                "operationId": "ExtendLoan",
+                "x-litespec-use-case": "use-case/lending.extend-loan"
+              }
+            },
+            "/api/lending/loans/{loanId}/return": {
+              "post": {
+                "operationId": "ReturnCopy",
+                "x-litespec-use-case": "use-case/lending.return-copy"
               }
             }
           }

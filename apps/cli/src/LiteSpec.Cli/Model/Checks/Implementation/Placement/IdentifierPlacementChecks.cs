@@ -303,10 +303,9 @@ internal static class IdentifierPlacementChecks
         var actual = ActualPlace(model.Config, identifier.File, context);
         var expected = ExpectedPlace(model.Config, match, context, identifier, namings);
 
-        // A typed identifier is a value of its aggregate: inside a Domain aggregate folder it sits in Values/.
+        // A typed identifier sits strictly in the Identifiers folder of its aggregate: Domain/{Aggregates}/Identifiers/, or the matching Contracts folder when another module carries it.
         if (expected is null
-            || string.Equals(actual, expected, StringComparison.Ordinal)
-            || string.Equals(actual, expected + "/Values", StringComparison.Ordinal))
+            || string.Equals(actual, expected, StringComparison.Ordinal))
         {
             return;
         }
@@ -452,7 +451,7 @@ internal static class IdentifierPlacementChecks
         return null;
     }
 
-    /// <summary>The expected tree path of the identifier: its Contracts or Domain aggregate folder.</summary>
+    /// <summary>The expected tree path of the identifier: the Identifiers folder of its Contracts or Domain aggregate folder.</summary>
     /// <param name="config">The project configuration that holds the module projects.</param>
     /// <param name="match">The matching aggregate, or null when no record spells the stem.</param>
     /// <param name="context">The module context of the identifier file, or null outside the module layout.</param>
@@ -478,12 +477,12 @@ internal static class IdentifierPlacementChecks
         {
             var contracts = home?.ContractsDisplay ?? ContractsDisplayOf(config, match.Value.Module);
 
-            return $"{contracts}/{match.Value.Expected}";
+            return $"{contracts}/{match.Value.Expected}/Identifiers";
         }
 
         var module = home?.ModuleDisplay ?? ModuleDisplayOf(config, match.Value.Module);
 
-        return $"{module}/Domain/{match.Value.Expected}";
+        return $"{module}/Domain/{match.Value.Expected}/Identifiers";
     }
 
     /// <summary>The Contracts tree name of one module as printed in an expected path.</summary>

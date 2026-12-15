@@ -3,5 +3,5 @@
   <Project Path="src/__NAMESPACE__.Platform/__NAMESPACE__.Platform.csproj" />
   <Project Path="src/Modules/__NAMESPACE__.Health/__NAMESPACE__.Health.csproj" />
   <Project Path="src/Hosts/__NAMESPACE__.WebApi/__NAMESPACE__.WebApi.csproj" />
-  <Project Path="tests/__NAMESPACE__.Tests/__NAMESPACE__.Tests.csproj" />
+  <Project Path="tests/__NAMESPACE__.Domain.Tests/__NAMESPACE__.Domain.Tests.csproj" />
 </Solution>

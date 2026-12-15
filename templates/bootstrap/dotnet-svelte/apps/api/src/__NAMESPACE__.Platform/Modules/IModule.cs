@@ -3,7 +3,6 @@ using LiteBus.Extensions.AspNetCore;
 using LiteBus.Messaging.Abstractions;
 using LiteBus.Outbox.Abstractions;
 using Marten;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace __NAMESPACE__.Platform.Modules;
@@ -38,8 +37,4 @@ public interface IModule
     /// <summary>Registers the module domain events on the outbox: harvest, translation and ignore decisions.</summary>
     /// <param name="outbox">The outbox builder.</param>
     void ContributeOutbox(OutboxModuleBuilder outbox);
-
-    /// <summary>Maps the module endpoints.</summary>
-    /// <param name="endpoints">The endpoint route builder.</param>
-    void MapEndpoints(IEndpointRouteBuilder endpoints);
 }

@@ -38,6 +38,7 @@ static class UpgradeManifest
     /// <param name="AnalyzerAdded">The new analyzer IDs.</param>
     /// <param name="AnalyzerChanged">The analyzer IDs with changed behavior.</param>
     /// <param name="AnalyzerRemoved">The removed analyzer IDs.</param>
+    /// <param name="AnalyzerRenames">The renamed analyzer IDs, when the manifest states them.</param>
     /// <param name="CommandsRetired">The retired commands.</param>
     /// <param name="ExtensionsFolded">The extensions folded into Core.</param>
     /// <param name="ExtensionsRetired">The removed extensions.</param>
@@ -57,7 +58,8 @@ static class UpgradeManifest
         IReadOnlyList<string> ExtensionsFolded,
         IReadOnlyList<string> ExtensionsRetired,
         IReadOnlyList<string> StacksRemoved,
-        IReadOnlyList<string> PackChanges);
+        IReadOnlyList<string> PackChanges,
+        IReadOnlyList<CodeRename> AnalyzerRenames);
 
     /// <summary>The resource prefix of the embedded migration manifests.</summary>
     const string Prefix = "LiteSpec.Migrations.";
@@ -169,7 +171,8 @@ static class UpgradeManifest
             StringsOf(manifest, "extensionsFolded"),
             StringsOf(manifest, "extensionsRetired"),
             StringsOf(manifest, "stacksRemoved"),
-            StringsOf(manifest, "packChanges"));
+            StringsOf(manifest, "packChanges"),
+            RenamesOf(manifest, "analyzers", "renamed"));
 
     /// <summary>The schema field renames of a manifest.</summary>
     /// <param name="manifest">The parsed manifest object.</param>

@@ -200,4 +200,130 @@ public sealed class ValueTypeParseAnalyzerTests
                 public string Value { get; }
             }
             """, path: "Claimwick.Spending/Application/Source.cs");
+
+    /// <summary>LS1017 reports a value type whose From factory throws and which offers no TryFrom.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#offer-a-non-throwing-parse-on-validated-value-types</proves>
+    [Fact(DisplayName = "LS1017 reports a throwing From factory without a non-throwing parse")]
+    public Task ReportsAThrowingFromFactoryWithoutParse() =>
+        Verify.AnalyzerAsync<ValueTypeParseAnalyzer>("""
+            using System;
+
+            namespace Claimwick.Spending;
+
+            public readonly record struct {|LS1017:ExpenseTitle|}
+            {
+                private ExpenseTitle(string value)
+                {
+                    Value = value;
+                }
+
+                public string Value { get; }
+
+                public static ExpenseTitle From(string? value)
+                {
+                    if (string.IsNullOrWhiteSpace(value))
+                    {
+                        throw new ArgumentException("A title is required.", nameof(value));
+                    }
+
+                    return new ExpenseTitle(value);
+                }
+            }
+            """, path: "Claimwick.Spending/Domain/Source.cs");
+
+    /// <summary>LS1017 accepts a value type whose From factory throws and which offers TryFrom.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#offer-a-non-throwing-parse-on-validated-value-types</proves>
+    [Fact(DisplayName = "LS1017 accepts a throwing From factory that offers TryFrom")]
+    public Task AcceptsAThrowingFromFactoryWithTryFrom() =>
+        Verify.AnalyzerAsync<ValueTypeParseAnalyzer>("""
+            using System;
+
+            namespace Claimwick.Spending;
+
+            public readonly record struct ExpenseTitle
+            {
+                private ExpenseTitle(string value)
+                {
+                    Value = value;
+                }
+
+                public string Value { get; }
+
+                public static ExpenseTitle From(string? value)
+                {
+                    if (string.IsNullOrWhiteSpace(value))
+                    {
+                        throw new ArgumentException("A title is required.", nameof(value));
+                    }
+
+                    return new ExpenseTitle(value);
+                }
+
+                public static bool TryFrom(string? value, out ExpenseTitle result)
+                {
+                    if (string.IsNullOrWhiteSpace(value))
+                    {
+                        result = default;
+                        return false;
+                    }
+
+                    result = new ExpenseTitle(value);
+                    return true;
+                }
+            }
+            """, path: "Claimwick.Spending/Domain/Source.cs");
+
+    /// <summary>LS1017 reports a value type whose Parse factory throws and which offers no TryParse.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#offer-a-non-throwing-parse-on-validated-value-types</proves>
+    [Fact(DisplayName = "LS1017 reports a throwing Parse factory without TryParse")]
+    public Task ReportsAThrowingParseFactoryWithoutParse() =>
+        Verify.AnalyzerAsync<ValueTypeParseAnalyzer>("""
+            using System;
+
+            namespace Claimwick.Spending;
+
+            public readonly record struct {|LS1017:ExpenseTitle|}
+            {
+                private ExpenseTitle(string value)
+                {
+                    Value = value;
+                }
+
+                public string Value { get; }
+
+                public static ExpenseTitle Parse(string? value)
+                {
+                    if (string.IsNullOrWhiteSpace(value))
+                    {
+                        throw new ArgumentException("A title is required.", nameof(value));
+                    }
+
+                    return new ExpenseTitle(value);
+                }
+            }
+            """, path: "Claimwick.Spending/Domain/Source.cs");
+
+    /// <summary>LS1017 accepts a value type whose Create factory never throws.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#offer-a-non-throwing-parse-on-validated-value-types</proves>
+    [Fact(DisplayName = "LS1017 accepts a Create factory that never throws")]
+    public Task AcceptsANonThrowingCreateFactory() =>
+        Verify.AnalyzerAsync<ValueTypeParseAnalyzer>("""
+            namespace Claimwick.Spending;
+
+            public readonly record struct ExpenseTitle
+            {
+                private ExpenseTitle(string value)
+                {
+                    Value = value;
+                }
+
+                public string Value { get; }
+
+                public static ExpenseTitle Create(string value) => new ExpenseTitle(value);
+            }
+            """, path: "Claimwick.Spending/Domain/Source.cs");
 }

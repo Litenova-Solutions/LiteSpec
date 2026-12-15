@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Text.RegularExpressions;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
@@ -86,6 +87,9 @@ public sealed class TestArrangeActAssertCommentAnalyzer : LayerAnalyzer
         var hasAssert = false;
         var highestPhase = -1;
         var outOfOrder = false;
+        int? actCommentEnd = null;
+        int? assertCommentStart = null;
+        int? assertCommentEnd = null;
         foreach (var trivia in body.DescendantTrivia())
         {
             if (!trivia.IsKind(SyntaxKind.SingleLineCommentTrivia))
@@ -124,11 +128,14 @@ public sealed class TestArrangeActAssertCommentAnalyzer : LayerAnalyzer
             {
                 hasAct = true;
                 phase = 1;
+                actCommentEnd ??= trivia.Span.End;
             }
             else
             {
                 hasAssert = true;
                 phase = 2;
+                assertCommentStart ??= trivia.SpanStart;
+                assertCommentEnd ??= trivia.Span.End;
             }
 
             if (phase < highestPhase)
@@ -175,7 +182,114 @@ public sealed class TestArrangeActAssertCommentAnalyzer : LayerAnalyzer
                 method.Identifier.GetLocation(),
                 method.Identifier.ValueText,
                 "places // Arrange, // Act, and // Assert comments out of order"));
+            return;
         }
+
+        if (actCommentEnd is { } actEnd
+            && assertCommentStart is { } assertStart
+            && !HasActBetween(body, localFunctionSpans, actEnd, assertStart))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                Descriptors.LS4010,
+                method.Identifier.GetLocation(),
+                method.Identifier.ValueText,
+                "places no act between the // Act and // Assert comments"));
+        }
+
+        if (assertCommentEnd is { } assertEnd
+            && !HasAssertionAfter(body, localFunctionSpans, assertEnd))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                Descriptors.LS4010,
+                method.Identifier.GetLocation(),
+                method.Identifier.ValueText,
+                "places no assertion after the // Assert comment"));
+        }
+    }
+
+    /// <summary>Returns true when a statement opens the local function span; otherwise false.</summary>
+    /// <param name="spans">The local function spans of the method body.</param>
+    /// <param name="start">The start offset under test.</param>
+    /// <param name="end">The end offset under test.</param>
+    /// <returns>True when the offsets sit inside a local function; otherwise false.</returns>
+    private static bool InsideLocalFunction(List<(int Start, int End)> spans, int start, int end)
+    {
+        foreach (var (spanStart, spanEnd) in spans)
+        {
+            if (start >= spanStart && end <= spanEnd)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when an expression statement acts between the Act and Assert comments; otherwise false.</summary>
+    /// <param name="body">The method body under inspection.</param>
+    /// <param name="localFunctionSpans">The local function spans of the method body.</param>
+    /// <param name="actEnd">The offset where the Act comment ends.</param>
+    /// <param name="assertStart">The offset where the Assert comment starts.</param>
+    /// <returns>True when at least one act statement sits between the comments; otherwise false.</returns>
+    private static bool HasActBetween(
+        SyntaxNode body,
+        List<(int Start, int End)> localFunctionSpans,
+        int actEnd,
+        int assertStart)
+    {
+        foreach (var statement in body.DescendantNodes().OfType<ExpressionStatementSyntax>())
+        {
+            if (statement.SpanStart >= actEnd
+                && statement.Span.End <= assertStart
+                && !InsideLocalFunction(localFunctionSpans, statement.SpanStart, statement.Span.End))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Returns true when an assertion stands after the Assert comment: an expression
+    ///     statement calling an assertion, a throw, or a guard whose body throws; otherwise false.
+    /// </summary>
+    /// <param name="body">The method body under inspection.</param>
+    /// <param name="localFunctionSpans">The local function spans of the method body.</param>
+    /// <param name="assertEnd">The offset where the Assert comment ends.</param>
+    /// <returns>True when at least one assertion stands after the comment; otherwise false.</returns>
+    private static bool HasAssertionAfter(
+        SyntaxNode body,
+        List<(int Start, int End)> localFunctionSpans,
+        int assertEnd)
+    {
+        foreach (var statement in body.DescendantNodes().OfType<StatementSyntax>())
+        {
+            if (statement.SpanStart < assertEnd
+                || InsideLocalFunction(localFunctionSpans, statement.SpanStart, statement.Span.End))
+            {
+                continue;
+            }
+
+            if (statement is ThrowStatementSyntax)
+            {
+                return true;
+            }
+
+            if (statement is ExpressionStatementSyntax expression
+                && expression.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any())
+            {
+                return true;
+            }
+
+            if (statement is IfStatementSyntax guard
+                && guard.DescendantNodes().OfType<ThrowStatementSyntax>().Any())
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when the method carries a Fact or Theory attribute; otherwise false.</summary>

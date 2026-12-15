@@ -49,6 +49,15 @@ public sealed class SingleAggregateRepositoryAnalyzerTests
                 public abstract Table<T> Query<T>()
                     where T : class;
             }
+
+            public abstract class SpendingSession
+            {
+                public abstract System.Threading.Tasks.Task<T> LoadAsync<T>(Guid id)
+                    where T : class;
+
+                public abstract System.Threading.Tasks.Task<System.Collections.Generic.List<T>> LoadManyAsync<T>(params Guid[] ids)
+                    where T : class;
+            }
         }
         """;
 
@@ -180,6 +189,88 @@ public sealed class SingleAggregateRepositoryAnalyzerTests
                         internal void Stage(SpendingDbContext context)
                         {
                             context.Set<Order>();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2052 reports a Marten prefixed repository loading another aggregate through LoadAsync.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/persistence#stage-aggregate-writes-through-repositories</proves>
+    [Fact(DisplayName = "LS2052 reports a Marten prefixed repository loading another aggregate through LoadAsync")]
+    public Task ReportsAMartenRepositoryLoadingAnotherAggregateThroughLoadAsync() =>
+        Verify.AnalyzerAsync<SingleAggregateRepositoryAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/MartenExpenseRepository.cs", """
+                    using System;
+                    using System.Threading.Tasks;
+                    using Claimwick.Spending.Domain.Orders;
+                    using Claimwick.Spending.Infrastructure.Persistence;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence.Expenses;
+
+                    internal sealed class MartenExpenseRepository
+                    {
+                        internal Task<Order> Load(SpendingSession session)
+                        {
+                            return session.LoadAsync<{|LS2052:Order|}>(Guid.Empty);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2052 reports an EfCore prefixed repository loading another aggregate through LoadManyAsync.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/persistence#stage-aggregate-writes-through-repositories</proves>
+    [Fact(DisplayName = "LS2052 reports an EfCore prefixed repository loading another aggregate through LoadManyAsync")]
+    public Task ReportsAnEfCoreRepositoryLoadingAnotherAggregateThroughLoadManyAsync() =>
+        Verify.AnalyzerAsync<SingleAggregateRepositoryAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/EfCoreExpenseRepository.cs", """
+                    using System;
+                    using System.Threading.Tasks;
+                    using Claimwick.Spending.Domain.Orders;
+                    using Claimwick.Spending.Infrastructure.Persistence;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence.Expenses;
+
+                    internal sealed class EfCoreExpenseRepository
+                    {
+                        internal Task<System.Collections.Generic.List<Order>> Load(SpendingSession session)
+                        {
+                            return session.LoadManyAsync<{|LS2052:Order|}>(Guid.Empty);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2052 accepts a Marten prefixed repository loading its own root through LoadAsync and LoadManyAsync.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/persistence#stage-aggregate-writes-through-repositories</proves>
+    [Fact(DisplayName = "LS2052 accepts a Marten prefixed repository loading its own root through LoadAsync and LoadManyAsync")]
+    public Task AcceptsAMartenRepositoryLoadingItsOwnRoot() =>
+        Verify.AnalyzerAsync<SingleAggregateRepositoryAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/MartenExpenseRepository.cs", """
+                    using System;
+                    using System.Threading.Tasks;
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Claimwick.Spending.Infrastructure.Persistence;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence.Expenses;
+
+                    internal sealed class MartenExpenseRepository
+                    {
+                        internal async Task Load(SpendingSession session)
+                        {
+                            await session.LoadAsync<Expense>(Guid.Empty);
+                            await session.LoadManyAsync<Expense>(Guid.Empty);
                         }
                     }
                     """),

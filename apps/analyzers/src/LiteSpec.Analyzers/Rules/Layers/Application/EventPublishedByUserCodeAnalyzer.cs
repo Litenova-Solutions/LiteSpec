@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
@@ -42,6 +44,7 @@ public sealed class EventPublishedByUserCodeAnalyzer : LayerAnalyzer
 
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
         context.RegisterSyntaxNodeAction(c => AnalyzeName(c, scope), SyntaxKind.IdentifierName, SyntaxKind.GenericName);
+        context.RegisterSyntaxNodeAction(c => AnalyzeFromMethod(c, scope), SyntaxKind.MethodDeclaration);
     }
 
     /// <summary>Analyzes a written name that resolves to an event mediator or event publisher type.</summary>
@@ -62,6 +65,106 @@ public sealed class EventPublishedByUserCodeAnalyzer : LayerAnalyzer
         }
 
         context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS2022, node.Identifier.GetLocation(), name));
+    }
+
+    /// <summary>Analyzes a translator From method for copies from outside its domain event and for unpublished fields.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="scope">Whether the rule applies to each file.</param>
+    private static void AnalyzeFromMethod(SyntaxNodeAnalysisContext context, FileScope scope)
+    {
+        var declared = (MethodDeclarationSyntax)context.Node;
+        if (!scope.AppliesTo(declared.SyntaxTree)
+            || declared.Body is null && declared.ExpressionBody is null
+            || context.SemanticModel.GetDeclaredSymbol(declared) is not IMethodSymbol method
+            || method.MethodKind != MethodKind.Ordinary || !method.IsStatic
+            || !method.Name.Equals("From", StringComparison.Ordinal)
+            || method.ContainingType is not { } translated
+            || !(translated.Name.EndsWith("ModuleEvent", StringComparison.Ordinal)
+                || translated.Name.EndsWith("IntegrationEvent", StringComparison.Ordinal))
+            || method.Parameters.Length == 0
+            || !method.Parameters[0].Type.Name.EndsWith("DomainEvent", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        ReportForeignSources(context, declared, method.Parameters[0]);
+        ReportUnpublishedFields(context, declared, translated);
+    }
+
+    /// <summary>Reports each outermost member access on a parameter other than the domain event.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="declared">The translator declaration under inspection.</param>
+    /// <param name="domainEvent">The domain event parameter the translator may copy from.</param>
+    private static void ReportForeignSources(
+        SyntaxNodeAnalysisContext context, MethodDeclarationSyntax declared, IParameterSymbol domainEvent)
+    {
+        foreach (var access in declared.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
+        {
+            if (access.Parent is MemberAccessExpressionSyntax { Expression: MemberAccessExpressionSyntax } parent
+                && parent.Expression == access)
+            {
+                continue;
+            }
+
+            ExpressionSyntax current = access.Expression;
+            while (current is MemberAccessExpressionSyntax inner)
+            {
+                current = inner.Expression;
+            }
+
+            if (current is IdentifierNameSyntax identifier
+                && context.SemanticModel.GetSymbolInfo(identifier).Symbol is IParameterSymbol source
+                && !SymbolEqualityComparer.Default.Equals(source, domainEvent))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Descriptors.LS2022, access.Name.GetLocation(), source.ContainingSymbol.ContainingType?.Name ?? string.Empty));
+            }
+        }
+    }
+
+    /// <summary>Reports each published field the translator creation leaves unassigned.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="declared">The translator declaration under inspection.</param>
+    /// <param name="translated">The module or integration event type the translator builds.</param>
+    private static void ReportUnpublishedFields(
+        SyntaxNodeAnalysisContext context, MethodDeclarationSyntax declared, INamedTypeSymbol translated)
+    {
+        var creation = declared.DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
+            .FirstOrDefault(candidate => context.SemanticModel.GetSymbolInfo(candidate.Type).Symbol is INamedTypeSymbol built
+                && SymbolEqualityComparer.Default.Equals(built, translated));
+        if (creation is null)
+        {
+            return;
+        }
+
+        var published = translated.GetMembers().OfType<IPropertySymbol>()
+            .Where(property => !property.IsStatic && !property.IsIndexer)
+            .Select(property => property.Name)
+            .ToList();
+
+        if (creation.Initializer is { } initializer)
+        {
+            var assigned = new HashSet<string>(
+                initializer.Expressions.OfType<AssignmentExpressionSyntax>()
+                    .Select(assignment => assignment.Left is IdentifierNameSyntax name ? name.Identifier.ValueText : string.Empty),
+                StringComparer.Ordinal);
+            foreach (var field in published)
+            {
+                if (!assigned.Contains(field))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        Descriptors.LS2022, creation.Type.GetLocation(), translated.Name));
+                }
+            }
+
+            return;
+        }
+
+        if ((creation.ArgumentList?.Arguments.Count ?? 0) < published.Count)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                Descriptors.LS2022, creation.Type.GetLocation(), translated.Name));
+        }
     }
 
     /// <summary>Returns true when the type is the event mediator or an event publisher, by its simple name; otherwise false.</summary>

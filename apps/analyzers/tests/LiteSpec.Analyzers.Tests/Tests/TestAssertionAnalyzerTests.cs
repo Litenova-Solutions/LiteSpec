@@ -935,7 +935,7 @@ public sealed class TestAssertionAnalyzerTests
                 public sealed class ExceptionAssertions<TException>
                     where TException : Exception
                 {
-                    public TException Which => throw new NotImplementedException();
+                    public TException Which => default!;
                 }
 
                 public sealed class StringAssertions

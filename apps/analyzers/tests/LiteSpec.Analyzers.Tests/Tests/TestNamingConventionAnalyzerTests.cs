@@ -563,4 +563,57 @@ public sealed class TestNamingConventionAnalyzerTests
             {
             }
             """, assemblyName: "Shop.Acceptance.Tests", path: "Support/OrderHelpers.cs");
+
+    /// <summary>LS4009 accepts a dotted support file whose stem names its primary type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/testing#use-test-and-support-role-suffixes</proves>
+    [Fact(DisplayName = "LS4009 accepts a dotted support file whose stem names its primary type")]
+    public Task AcceptsADottedSupportFileWhoseStemNamesItsPrimaryType() =>
+        Verify.AnalyzerAsync<TestNamingConventionAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class SubmitExpenseScenarioTests
+            {
+                [Fact]
+                public void Submitting_a_draft_succeeds()
+                {
+                }
+            }
+            """, assemblyName: "Shop.Acceptance.Tests", path: "SubmitExpenseScenarioTests.Support.cs");
+
+    /// <summary>LS4009 accepts a FlowSteps type in its Flows home.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/testing#use-test-and-support-role-suffixes</proves>
+    [Fact(DisplayName = "LS4009 accepts a FlowSteps type in its Flows home")]
+    public Task AcceptsAFlowStepsTypeInItsFlowsHome() =>
+        Verify.AnalyzerAsync<TestNamingConventionAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests.Flows.ApproveExpense;
+
+            public sealed class ApproveExpenseFlowSteps
+            {
+                public void Given_an_extant_expense() { }
+            }
+            """, assemblyName: "Shop.Acceptance.Tests", path: "Shop.Acceptance.Tests/Flows/ApproveExpense/ApproveExpenseFlowSteps.cs");
+
+    /// <summary>LS4009 reports a FlowSteps type outside its Flows home.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/testing#use-test-and-support-role-suffixes</proves>
+    [Fact(DisplayName = "LS4009 reports a FlowSteps type outside its Flows home")]
+    public Task ReportsAFlowStepsTypeOutsideItsFlowsHome() =>
+        Verify.AnalyzerAsync<TestNamingConventionAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class {|LS4009:ApproveExpenseFlowSteps|}
+            {
+                public void Given_an_extant_expense() { }
+            }
+            """, assemblyName: "Shop.Acceptance.Tests", path: "Shop.Acceptance.Tests/ApproveExpenseFlowSteps.cs");
 }

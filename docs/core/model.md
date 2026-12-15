@@ -453,6 +453,7 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `dataClasses.basedOn` | aggregate | constraint, requirement, decision | rests on | is the basis for |
 | `dataClasses.periodStartsAt` | aggregate | domain event, module event, integration event, aggregate field | starts at | starts the period of |
 | `dataClasses.enforcedBy` | aggregate | job, use case | is enforced by | enforces |
+| `indexes.refusal` | aggregate, read model | refusal | is refused as | is the refusal for |
 | `concurrency.refusal` | aggregate | refusal | is refused as | is the refusal for |
 | `refusal` | result, rule | refusal | is refused as | is the refusal for |
 | `access.recentSignInWindow` | use case | setting | is limited by | limits |

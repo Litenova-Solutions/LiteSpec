@@ -20,7 +20,7 @@ The OpenAPI generator builds the published contract from metadata declared on ea
 
 ### Statuses from Refusal Codes
 
-The specification records each refusal with its stable `code` and no transport status, and each stack derives the status its transport needs. The global handler is the one place holding the map: validation failures answer 400, missing targets answer through the 404 policy, forbidden failures answer 403 or the declared 404 disclosure policy, conflicts and state rejections answer 409, and unexpected failures answer 500 with code `internal_error`. A cancellation from a disconnected request is not reported as an application error.
+The specification records each refusal with its stable `code`, its canonical category, and no transport status unless the record states one, and each stack derives the status its transport needs. The global handler is the one place holding the map: a refusal answers its stated status when it states one, and otherwise the status its category decides: `invalid-input` 400, `forbidden` 403 (or the declared 404 disclosure policy), `not-found` 404, `precondition` 422, `conflict` 409, `gone` 410, `rate-limited` 429, and `unavailable` 503. Validation failures answer 400, missing targets answer through the 404 policy, forbidden failures answer 403 or the declared 404 disclosure policy, conflicts and state rejections answer 409, and unexpected failures answer 500 with code `internal_error`. A cancellation from a disconnected request is not reported as an application error.
 
 A project running on LiteBus registers `AddLiteBusExceptionHandler()` instead of writing that mapping itself. The handler answers each refusal from an `IRefusalProblemCatalog` filled with `Map` for each refusal code, `Replace` for a deliberate override, and `MapInvalid` for the status of an invalid result with no code mapping:
 
@@ -126,7 +126,7 @@ internal sealed class MoneyJsonConverter : JsonConverter<Money>
 
 **Example:** The global handler answers an unknown expense with 404 and its problem detail, a malformed expense identifier with 400, and a fault no refusal covers with 500. That 500 carries the exception type and message when the host runs in Development, and the stable `internal_error` code with no exception detail in any other environment.
 
-**Checked by:** `dotnet build` reports `LS2035` for a generic exception thrown after a `Load*`, `Find*`, or `*Lookup*` call returns an absent record, instead of the domain refusal exception for that record. Whether the global handler status map covers every exception type is reviewed: look at the handler map beside the declared refusals and their codes.
+**Checked by:** `dotnet build` reports `LS2035` for a generic exception thrown after a `Load*`, `Find*`, or `*Lookup*` call returns an absent record, instead of the domain refusal exception for that record, and `litespec model check` reports `refusal-status-drift` (level S) for a refusal catalog that omits a declared refusal code or maps a status that disagrees with the refusal category.
 
 ### Bind Typed Identifiers with Parsable Routes
 

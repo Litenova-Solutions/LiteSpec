@@ -13,5 +13,5 @@ internal sealed class RecordCheckInCommandIdempotencyDefinition : IIdempotencyDe
 {
     /// <inheritdoc />
     public IdempotencyDeclaration Idempotency =>
-        IdempotencyDeclaration.KeyedBy<RecordCheckInCommand>(command => command.CheckInId.Value.ToString());
+        IdempotencyDeclaration.KeyedBy<RecordCheckInCommand>(static command => $"{command.CheckInId.Value}");
 }

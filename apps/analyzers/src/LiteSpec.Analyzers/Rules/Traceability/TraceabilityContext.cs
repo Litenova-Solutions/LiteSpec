@@ -35,14 +35,16 @@ internal sealed class TraceabilityContext
     /// <param name="kinds">The cross-file kind names.</param>
     /// <param name="eventIds">The event id by simple event type name.</param>
     /// <param name="project">The assembly name, for project checks.</param>
+    /// <param name="declaredLayer">The declared LiteSpecLayer build property, or null when the build sets none.</param>
     public TraceabilityContext(
-        LayerClaims claims, CompilationRecords records, KindContext kinds, IReadOnlyDictionary<string, string> eventIds, string project)
+        LayerClaims claims, CompilationRecords records, KindContext kinds, IReadOnlyDictionary<string, string> eventIds, string project, string? declaredLayer = null)
     {
         Claims = claims;
         Records = records;
         Kinds = kinds;
         EventIds = eventIds;
         Project = project;
+        DeclaredLayer = declaredLayer;
 
         var today = DateTime.UtcNow.Date;
         live = new List<LiveException>();
@@ -80,21 +82,17 @@ internal sealed class TraceabilityContext
     /// <summary>Gets the assembly name, for project checks.</summary>
     public string Project { get; }
 
-    /// <summary>Returns the layer of the file declaring the symbol: Application for a Contracts file, otherwise the resolver's layer, or None when it has none.</summary>
+    /// <summary>Gets the declared LiteSpecLayer build property, or null when the build sets none.</summary>
+    public string? DeclaredLayer { get; }
+
+    /// <summary>Returns the layer of the file declaring the symbol, classified exactly as the layer rules classify it.</summary>
     /// <param name="symbol">The symbol declared by the element under inspection.</param>
     /// <returns>The layer.</returns>
     public ArchitectureLayer LayerOf(ISymbol symbol)
     {
         foreach (var reference in symbol.DeclaringSyntaxReferences)
         {
-            var path = reference.SyntaxTree?.FilePath;
-
-            if (CodeMap.IsContracts(path) || CodeMap.IsContractsAssembly(Project))
-            {
-                return ArchitectureLayer.Application;
-            }
-
-            return ArchitectureLayerResolver.FileLayer(path, Project, declared: null);
+            return CodeMap.Classify(reference.SyntaxTree?.FilePath, Project, DeclaredLayer, Claims);
         }
 
         return ArchitectureLayer.None;
@@ -113,6 +111,8 @@ internal sealed class TraceabilityContext
             case ArchitectureLayer.Infrastructure: return "Infrastructure";
             case ArchitectureLayer.WebApi: return "WebApi";
             case ArchitectureLayer.Worker: return "Worker";
+            case ArchitectureLayer.Mcp: return "Mcp";
+            case ArchitectureLayer.ReadModels: return "ReadModels";
             case ArchitectureLayer.Test: return "Test";
             default: return Project;
         }
@@ -181,8 +181,9 @@ internal sealed class TraceabilityContext
     /// <param name="compilation">The compilation.</param>
     /// <param name="claims">The record layers the project claims.</param>
     /// <param name="records">The consumer's records.</param>
+    /// <param name="declaredLayer">The declared LiteSpecLayer build property, or null when the build sets none.</param>
     /// <returns>The context.</returns>
-    public static TraceabilityContext Create(Compilation compilation, LayerClaims claims, CompilationRecords records)
+    public static TraceabilityContext Create(Compilation compilation, LayerClaims claims, CompilationRecords records, string? declaredLayer = null)
     {
         var roots = new HashSet<string>(StringComparer.Ordinal);
         var exceptions = new HashSet<string>(StringComparer.Ordinal);
@@ -216,7 +217,7 @@ internal sealed class TraceabilityContext
         }
 
         return new TraceabilityContext(
-            claims, records, new KindContext(roots, exceptions, ports), events, compilation.AssemblyName ?? string.Empty);
+            claims, records, new KindContext(roots, exceptions, ports), events, compilation.AssemblyName ?? string.Empty, declaredLayer);
     }
 
     /// <summary>Reads the cached context for the compilation, when one was built.</summary>
@@ -240,20 +241,22 @@ internal sealed class TraceabilityContext
     /// <param name="compilation">The compilation.</param>
     /// <param name="claims">The record layers the project claims.</param>
     /// <param name="records">The consumer's records.</param>
+    /// <param name="declaredLayer">The declared LiteSpecLayer build property, or null when the build sets none.</param>
     /// <returns>The compilation's context.</returns>
-    public static TraceabilityContext GetOrCreate(Compilation compilation, LayerClaims claims, CompilationRecords records)
+    public static TraceabilityContext GetOrCreate(Compilation compilation, LayerClaims claims, CompilationRecords records, string? declaredLayer = null)
     {
         if (Cache.TryGetValue(compilation, out var cached)
             && cached.Claims == claims
+            && cached.DeclaredLayer == declaredLayer
             && ReferenceEquals(cached.Records, records))
         {
             return cached;
         }
 
-        var created = Create(compilation, claims, records);
+        var created = Create(compilation, claims, records, declaredLayer);
         var result = Cache.GetValue(compilation, _ => created);
 
-        if (result.Claims == claims && ReferenceEquals(result.Records, records))
+        if (result.Claims == claims && result.DeclaredLayer == declaredLayer && ReferenceEquals(result.Records, records))
         {
             return result;
         }

@@ -5,6 +5,8 @@ summary: Ava opens the sample to reach the check-ins list.
 route: /
 offers:
 - use-case/health.list-check-ins
+- use-case/health.read-check-in
+- use-case/health.record-check-in
 fulfills:
 - requirement/ui-reflow
 - requirement/ui-text-contrast

@@ -6,10 +6,11 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
-///     Renders the aggregate state base the records declare: one abstract partial record
-///     per aggregate, holding the stable code of every state and the switch that reads a
-///     state back from its code. The sealed state records beside it stay hand-written;
-///     each one overrides <c>Code</c> with the constant of its state.
+///     Renders the aggregate states the records declare: one internal abstract partial
+///     record per aggregate, holding the stable code of every state and the switch that
+///     reads a state back from its code, with one internal sealed partial record per
+///     declared state beside it, each one overriding <c>Code</c> with the constant of
+///     its state.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class AggregateStatesRenderer
@@ -20,11 +21,12 @@ static class AggregateStatesRenderer
     public sealed record State(string Name, string Meaning);
 
     /// <summary>
-    ///     Renders one aggregate's state base as C#: a public abstract partial record with
+    ///     Renders one aggregate's states as C#: an internal abstract partial record with
     ///     one public const string per state holding the state's code in kebab-case, the
     ///     abstract <c>Code</c> property every sealed state record overrides, and a
     ///     <c>FromCode</c> switch that builds the sealed record of the state a code names
-    ///     and turns away every other code.
+    ///     and turns away every other code, followed by one internal sealed partial
+    ///     record per declared state.
     /// </summary>
     /// <param name="aggregate">The aggregate name in kebab-case, the name segment of its record identifier, such as expense.</param>
     /// <param name="states">The aggregate's declared states.</param>
@@ -45,14 +47,14 @@ static class AggregateStatesRenderer
             $"namespace {@namespace};",
             "",
             $"/// <summary>The lifecycle states of one {SyncNaming.EscapeXml(kebab)}.</summary>",
-            $"public abstract partial record {pascal}State",
+            $"internal abstract partial record {pascal}State",
             "{",
             "    /// <summary>The stable code the store carries for the state.</summary>",
             "    public abstract string Code { get; }",
         };
 
         var taken = new HashSet<string>(StringComparer.Ordinal);
-        var arms = new List<(string Constant, string Sealed)>();
+        var arms = new List<(string Constant, string Sealed, string Meaning, string Code)>();
 
         foreach (var state in OrderedStates(states))
         {
@@ -72,7 +74,7 @@ static class AggregateStatesRenderer
             }
 
             lines.Add($"    public const string {constant} = \"{SyncNaming.EscapeLiteral(code)}\";");
-            arms.Add((constant, pascal + stem + "State"));
+            arms.Add((constant, pascal + stem + "State", state.Meaning, code));
         }
 
         lines.Add("");
@@ -92,6 +94,26 @@ static class AggregateStatesRenderer
         lines.Add($"            _ => throw new ArgumentException($\"The {SyncNaming.EscapeLiteral(kebab)} state '{{code}}' is unknown.\", nameof(code)),");
         lines.Add("        };");
         lines.Add("}");
+
+        foreach (var arm in arms)
+        {
+            lines.Add("");
+
+            if (arm.Meaning.Length > 0)
+            {
+                lines.AddRange(SyncNaming.XmlDocLines(arm.Meaning, ""));
+            }
+            else
+            {
+                lines.Add($"/// <summary>The \"{SyncNaming.EscapeXml(arm.Code)}\" state of one {SyncNaming.EscapeXml(kebab)}.</summary>");
+            }
+
+            lines.Add($"internal sealed partial record {arm.Sealed} : {pascal}State");
+            lines.Add("{");
+            lines.Add("    /// <inheritdoc />");
+            lines.Add($"    public override string Code => {arm.Constant};");
+            lines.Add("}");
+        }
 
         return string.Join('\n', lines) + "\n";
     }
@@ -124,7 +146,7 @@ static class AggregateStatesRenderer
     }
 }
 
-/// <summary>The aggregate state part of the sync plan: collects one generated state base file per aggregate record.</summary>
+/// <summary>The aggregate state part of the sync plan: collects one generated states file per aggregate record.</summary>
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {

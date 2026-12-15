@@ -1,5 +1,6 @@
+using __NAMESPACE__.Health.Domain.HealthChecks.Events;
+using __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
 using __NAMESPACE__.Health.Domain.HealthChecks.States;
-using __NAMESPACE__.Health.Domain.HealthChecks.Values;
 using __NAMESPACE__.Kernel.Domain;
 
 namespace __NAMESPACE__.Health.Domain.HealthChecks;
@@ -41,7 +42,8 @@ internal sealed class HealthCheck : AggregateRoot<HealthCheckId>
         }
 
         var checkIn = new HealthCheck(id, recordedAt, note);
-        checkIn.RaiseDomainEvent(new Events.HealthCheckRecordedDomainEvent(id, recordedAt));
+        checkIn.State = new HealthCheckRecordedState();
+        checkIn.RaiseDomainEvent(new HealthCheckCheckInRecordedDomainEvent(id, recordedAt));
         return checkIn;
     }
 }

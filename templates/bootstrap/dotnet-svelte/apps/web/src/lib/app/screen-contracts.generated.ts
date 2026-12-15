@@ -10,7 +10,7 @@ export const screens = {
     archetype: "home",
     template: "HomePage",
     href: (): string => "/",
-    offers: ["use-case/health.list-check-ins"] as const,
+    offers: ["use-case/health.list-check-ins", "use-case/health.read-check-in", "use-case/health.record-check-in"] as const,
     permissions: [] as const,
     states: [] as const,
     leadsTo: {
@@ -23,7 +23,7 @@ export const screens = {
     archetype: "list",
     template: "ListPage",
     href: (): string => "/check-ins",
-    offers: ["use-case/health.list-check-ins"] as const,
+    offers: ["use-case/health.list-check-ins", "use-case/health.read-check-in", "use-case/health.record-check-in"] as const,
     permissions: [] as const,
     states: ["loading", "first-use", "error", "forbidden"] as const,
     columns: [
@@ -50,7 +50,7 @@ export const screens = {
     archetype: "detail",
     template: "DetailPage",
     href: (params: { checkInId: string | number }): string => `/check-ins/${params.checkInId}`,
-    offers: ["use-case/health.read-check-in"] as const,
+    offers: ["use-case/health.list-check-ins", "use-case/health.read-check-in", "use-case/health.record-check-in"] as const,
     permissions: [] as const,
     states: ["loading", "not-found", "error", "forbidden"] as const,
     detail: {

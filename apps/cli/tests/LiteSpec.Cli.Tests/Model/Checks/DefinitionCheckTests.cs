@@ -289,7 +289,7 @@ public sealed class DefinitionCheckTests
         var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "permission/approve-expense", "tenant": "own"}, "audit": {"level": "required", "targetKind": "expense"}}""");
         WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "TenancyDeclaration.Required() : ITenancyDefinition<BorrowCopyCommand>");
         WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"approve-expense\"))");
-        WriteDefinition(folder, "BorrowCopyCommandAuditDefinition.cs", "AuditDeclaration.Audited(\"use-case/lending.borrow-copy\") with { Category = \"lending\", TargetKind = \"copy\" }");
+        WriteDefinition(folder, "BorrowCopyCommandAuditDefinition.cs", "AuditDeclaration.Audited(\"use-case/lending.borrow-copy\") with { Category = \"lending\", TargetKind = \"expense\" }");
         File.WriteAllText(Path.Combine(folder, "BorrowCopyCommandHandler.cs"), "internal sealed class BorrowCopyCommandHandler\n{\n    private void Handle() => _audit.WithTarget(copy.Id);\n}\n");
 
         Assert.Empty(Run(model));
@@ -512,12 +512,59 @@ public sealed class DefinitionCheckTests
         return folder;
     }
 
-    /// <summary>Writes one definition file declaring the text.</summary>
+    /// <summary>Writes one definition file declaring the text: a typed definition class whose declaration property returns the declaration expression.</summary>
     /// <param name="folder">The Application folder holding the definition.</param>
     /// <param name="file">The definition file name.</param>
-    /// <param name="declaration">The declaration text the file holds.</param>
+    /// <param name="declaration">The declaration expression the property returns, optionally followed by its base list after " : ".</param>
     static void WriteDefinition(string folder, string file, string declaration)
     {
-        File.WriteAllText(Path.Combine(folder, file), "internal sealed class " + Path.GetFileNameWithoutExtension(file) + "\n{\n    // " + declaration + "\n}\n");
+        var className = Path.GetFileNameWithoutExtension(file);
+        string suffix;
+        string property;
+        string declarationType;
+        string interfaceName;
+
+        if (className.EndsWith("AuthorizationDefinition", StringComparison.Ordinal))
+        {
+            suffix = "AuthorizationDefinition";
+            property = "Authorization";
+            declarationType = "AuthorizationDeclaration";
+            interfaceName = "IAuthorizationDefinition";
+        }
+        else if (className.EndsWith("AuditDefinition", StringComparison.Ordinal))
+        {
+            suffix = "AuditDefinition";
+            property = "Audit";
+            declarationType = "AuditDeclaration";
+            interfaceName = "IAuditDefinition";
+        }
+        else if (className.EndsWith("TenancyDefinition", StringComparison.Ordinal))
+        {
+            suffix = "TenancyDefinition";
+            property = "Tenancy";
+            declarationType = "TenancyDeclaration";
+            interfaceName = "ITenancyDefinition";
+        }
+        else
+        {
+            suffix = "IdempotencyDefinition";
+            property = "Idempotency";
+            declarationType = "IdempotencyDeclaration";
+            interfaceName = "IIdempotencyDefinition";
+        }
+
+        var expression = declaration;
+        var baseType = interfaceName + "<" + className[..^suffix.Length] + ">";
+        var split = declaration.IndexOf(" : ", StringComparison.Ordinal);
+
+        if (split >= 0)
+        {
+            expression = declaration[..split];
+            baseType = declaration[(split + 3)..];
+        }
+
+        File.WriteAllText(
+            Path.Combine(folder, file),
+            $"internal sealed class {className} : {baseType}\n{{\n    public {declarationType} {property} => ({expression});\n}}\n");
     }
 }

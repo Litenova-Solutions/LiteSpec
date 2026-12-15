@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
@@ -9,7 +10,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 
-/// <summary>LS2018: an Application, Ports, ReadModels, WebApi or Mcp file names no type outside its layer, and a Domain file names no ReadModels type. A WebApi file names no Rulebooks type, and a Ports file names no read database context, database context or Entity Framework Core type. A transport Mcp file reads as WebApi.</summary>
+/// <summary>LS2018: an Application, Ports, ReadModels, WebApi or Mcp file names no type outside its layer, and a Domain file names no ReadModels type. A WebApi file names no Rulebooks type and no Application result type, and a Ports file names no ReadModels type, read database context, database context or Entity Framework Core type. A use-case endpoint calls no TypedResults.Problem. A transport Mcp file reads as WebApi.</summary>
 /// <follows>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class LayerDirectionAnalyzer : LayerAnalyzer
@@ -29,7 +30,7 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
     /// <param name="layer">The architecture layer the file belongs to.</param>
     /// <returns>True when this analyzer applies to the layer; otherwise false.</returns>
     private protected override bool AppliesTo(ArchitectureLayer layer) =>
-        layer == ArchitectureLayer.Domain || layer == ArchitectureLayer.Application || layer == ArchitectureLayer.Ports || layer == ArchitectureLayer.ReadModels || layer == ArchitectureLayer.WebApi;
+        layer == ArchitectureLayer.Domain || layer == ArchitectureLayer.Application || layer == ArchitectureLayer.Ports || layer == ArchitectureLayer.ReadModels || layer == ArchitectureLayer.WebApi || layer == ArchitectureLayer.Mcp;
 
     /// <summary>
     ///     Registers the analysis actions for the layer direction analyzer rule with the compilation
@@ -41,6 +42,7 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
         var map = CodeMap.For(context.Compilation, context.Options);
         context.RegisterSyntaxNodeAction(c => AnalyzeName(c, scope, map), SyntaxKind.IdentifierName, SyntaxKind.GenericName);
+        context.RegisterSyntaxNodeAction(c => AnalyzeProblemCall(c, scope), SyntaxKind.InvocationExpression);
     }
 
     /// <summary>Analyzes the name.</summary>
@@ -64,7 +66,7 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
             return;
         }
 
-        if ((source == ArchitectureLayer.Application || source == ArchitectureLayer.WebApi)
+        if ((source == ArchitectureLayer.Application || source == ArchitectureLayer.WebApi || source == ArchitectureLayer.Mcp)
             && map.ReferencedLayer(type, context.Compilation) == ArchitectureLayer.Infrastructure
             && IsAggregateDocument(type, context.Compilation))
         {
@@ -72,6 +74,77 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
         }
 
         context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS2018, node.Identifier.GetLocation(), source, name, reason));
+    }
+
+    /// <summary>Reports a TypedResults.Problem call inside a use-case endpoint.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="scope">Whether the rule applies to each file.</param>
+    private static void AnalyzeProblemCall(SyntaxNodeAnalysisContext context, FileScope scope)
+    {
+        var invocation = (InvocationExpressionSyntax)context.Node;
+
+        if (!scope.AppliesTo(invocation.SyntaxTree))
+        {
+            return;
+        }
+
+        var source = scope.LayerOf(invocation.SyntaxTree);
+
+        if (source != ArchitectureLayer.WebApi && source != ArchitectureLayer.Mcp)
+        {
+            return;
+        }
+
+        // A static using of TypedResults imports Problem itself, so the call may be a plain
+        // Problem(...) with no receiver; the resolved method still names its containing type.
+        string? writtenReceiver = null;
+        string callName;
+        Location nameLocation;
+        if (invocation.Expression is MemberAccessExpressionSyntax member)
+        {
+            callName = member.Name.Identifier.ValueText;
+            nameLocation = member.Name.GetLocation();
+            var written = member.Expression.ToString().Trim();
+            var dot = written.LastIndexOf('.');
+            writtenReceiver = dot >= 0 ? written.Substring(dot + 1) : written;
+        }
+        else if (invocation.Expression is IdentifierNameSyntax plain)
+        {
+            callName = plain.Identifier.ValueText;
+            nameLocation = plain.Identifier.GetLocation();
+        }
+        else
+        {
+            return;
+        }
+
+        if (callName != "Problem")
+        {
+            return;
+        }
+
+        var resolved = context.SemanticModel.GetSymbolInfo(invocation.Expression, context.CancellationToken).Symbol is IMethodSymbol method
+            && method.Name == "Problem"
+            && method.ContainingType?.Name == "TypedResults";
+
+        if (!string.Equals(writtenReceiver, "TypedResults", StringComparison.Ordinal) && !resolved)
+        {
+            return;
+        }
+
+        var enclosing = invocation.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();
+
+        if (enclosing is null || !enclosing.Identifier.ValueText.EndsWith("Endpoint", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        context.ReportDiagnostic(Diagnostic.Create(
+            Descriptors.LS2018,
+            nameLocation,
+            source,
+            "TypedResults.Problem",
+            "which builds a problem result inside a use-case endpoint"));
     }
 
     /// <summary>Returns why the layer may not name the type, or null when it may.</summary>
@@ -107,7 +180,7 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
 
             // Application calls the module ports, so a Ports type stays allowed beside Domain and Application types.
             var layer = map.ReferencedLayer(type, compilation);
-            if (layer == ArchitectureLayer.Infrastructure || layer == ArchitectureLayer.WebApi)
+            if (layer == ArchitectureLayer.Infrastructure || layer == ArchitectureLayer.WebApi || layer == ArchitectureLayer.Mcp)
             {
                 return "which lives in the " + layer + " layer";
             }
@@ -148,7 +221,7 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
             }
 
             var portLayer = map.ReferencedLayer(type, compilation);
-            if (portLayer == ArchitectureLayer.Application || portLayer == ArchitectureLayer.Infrastructure || portLayer == ArchitectureLayer.WebApi)
+            if (portLayer == ArchitectureLayer.Application || portLayer == ArchitectureLayer.Infrastructure || portLayer == ArchitectureLayer.ReadModels || portLayer == ArchitectureLayer.WebApi || portLayer == ArchitectureLayer.Mcp)
             {
                 return "which lives in the " + portLayer + " layer";
             }
@@ -166,9 +239,10 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
             return null;
         }
 
+        // The remaining sources are the transport layers, WebApi and Mcp, which follow the same direction rules.
         if (IsPlatform(type))
         {
-            // WebApi compiles against the platform: the endpoint contract, the session principal and the mediation settings.
+            // WebApi and Mcp compile against the platform: the endpoint contract, the session principal and the mediation settings.
             return null;
         }
 
@@ -180,6 +254,13 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
         if (CodeMap.SourceFileOf(type, compilation) is string file && IsRulebooksFile(file))
         {
             return "which lives in the Rulebooks layer";
+        }
+
+        if ((type.Name.EndsWith("CommandResult", StringComparison.Ordinal)
+                || type.Name.EndsWith("QueryResult", StringComparison.Ordinal))
+            && map.ReferencedLayer(type, compilation) == ArchitectureLayer.Application)
+        {
+            return "which is an Application result type; return the transport response type on the wire instead";
         }
 
         var target = map.ReferencedLayer(type, compilation);

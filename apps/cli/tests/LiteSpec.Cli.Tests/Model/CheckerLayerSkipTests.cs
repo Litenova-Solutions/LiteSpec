@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Tests.Support;
@@ -43,7 +44,7 @@ public sealed class CheckerLayerSkipTests
         Assert.Contains("SchemaChecks.Run", ran);
     }
 
-    /// <summary>An intent-and-behavior project reports exactly the findings the all-layers model reports for the codes its claim covers, on the clean fixture and on overlays that break an Any check and a skipped Implementation check.</summary>
+    /// <summary>An intent-and-behavior project reports exactly the findings the all-layers model reports for the codes its claim covers, except a missing HTTP contract, which the behavior check reports only when the Implementation layer is claimed or an http block stands. Holds on the clean fixture and on overlays that break an Any check and a skipped Implementation check.</summary>
     /// <param name="overlay">The broken overlay to apply, or null for the clean fixture.</param>
     /// <proves>litespec/core/scope#claim-the-record-layers-the-project-uses</proves>
     [Theory]
@@ -62,10 +63,10 @@ public sealed class CheckerLayerSkipTests
         var extensions = claimedModel.Config.Extensions;
 
         Assert.Equal(
-            Describe(allResult.Findings.Where(finding => claims.Covers(finding.Code, extensions)), allLayers.Path),
+            Describe(allResult.Findings.Where(finding => ExpectedInClaimed(finding, claimedModel, claims, extensions)), allLayers.Path),
             Describe(claimedResult.Findings, claimed.Path));
         Assert.Equal(
-            Describe(allResult.Covered.Where(finding => claims.Covers(finding.Code, extensions)), allLayers.Path),
+            Describe(allResult.Covered.Where(finding => ExpectedInClaimed(finding, claimedModel, claims, extensions)), allLayers.Path),
             Describe(claimedResult.Covered, claimed.Path));
 
         if (overlay == "folder-ungrouped")
@@ -77,6 +78,12 @@ public sealed class CheckerLayerSkipTests
         if (overlay == "record-invalid")
         {
             Assert.Contains(claimedResult.Findings, finding => finding.Code == "record-invalid");
+            Assert.Contains(
+                allResult.Findings,
+                finding => finding.Code == "http-contract-missing" && finding.Subject == "use-case/lending.borrow-copy");
+            Assert.DoesNotContain(
+                claimedResult.Findings,
+                finding => finding.Code == "http-contract-missing" && finding.Subject == "use-case/lending.borrow-copy");
         }
     }
 
@@ -157,6 +164,34 @@ public sealed class CheckerLayerSkipTests
     {
         var model = ModelBuilder.Build(ConsumerConfig.Load(fixture.Path));
         return (model, Checker.Check(model, collectTimings: true));
+    }
+
+    /// <summary>Whether an all-layers finding stands in the claimed run: covered by the claims, except a missing HTTP contract finding for a use case with no http block, which the behavior check raises only when the Implementation layer is claimed, so a project claiming no Implementation layer never reports it.</summary>
+    /// <param name="finding">The all-layers finding to judge.</param>
+    /// <param name="claimedModel">The claimed project model, whose records say whether the finding subject declares an http block.</param>
+    /// <param name="claims">The layers the claimed project claims.</param>
+    /// <param name="extensions">The extensions the claimed project selects.</param>
+    /// <returns>True when the finding stands in the claimed run.</returns>
+    private static bool ExpectedInClaimed(Finding finding, ProjectModel claimedModel, LayerClaims claims, IReadOnlyCollection<string> extensions)
+    {
+        if (!claims.Covers(finding.Code, extensions))
+        {
+            return false;
+        }
+
+        if (claims.Implementation is not null
+            || finding.Code != "http-contract-missing"
+            || !finding.Message.Contains("declares no http method and route", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var useCase = claimedModel.Records.FirstOrDefault(record =>
+            record.Type == RecordTypes.UseCase && record.Id == finding.Subject);
+
+        return useCase is not null
+            && useCase.Raw.ValueKind == JsonValueKind.Object
+            && useCase.Raw.TryGetProperty(RecordFields.Http, out _);
     }
 
     /// <summary>Findings as comparable lines: code, root-relative path, line, subject and message.</summary>

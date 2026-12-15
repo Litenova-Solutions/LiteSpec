@@ -119,7 +119,7 @@ static class ProductionSmokeRunner
         }
     }
 
-    /// <summary>Probes the host at the base address: the health wait, the smoke paths, and the readiness body.</summary>
+    /// <summary>Probes the host at the base address: the health wait, the liveness path, the smoke paths, and the readiness body.</summary>
     /// <param name="production">The production settings from the verify block.</param>
     /// <param name="baseUrl">The production address the smoke probes.</param>
     /// <param name="healthTimeout">How long the health wait polls before reporting production-readiness-failed.</param>
@@ -146,8 +146,9 @@ static class ProductionSmokeRunner
             return findings;
         }
 
+        findings.AddRange(CheckLive(baseUrl, requestTimeout));
         findings.AddRange(CheckPaths(baseUrl, production.Paths, requestTimeout));
-        findings.AddRange(ReadReadiness(body, optionalExternalSystems));
+        findings.AddRange(ReadReadiness(body, production.Health, optionalExternalSystems));
         return findings;
     }
 
@@ -244,6 +245,36 @@ static class ProductionSmokeRunner
         return findings;
     }
 
+    /// <summary>Requests the liveness path and reports when it does not answer 200, independently of the readiness path.</summary>
+    /// <param name="baseUrl">The production address the smoke probes.</param>
+    /// <param name="requestTimeout">How long the liveness request may take before it counts as no answer.</param>
+    /// <returns>One production-readiness-failed finding when the liveness path answers a status other than 200 or gives no answer; otherwise none.</returns>
+    static List<ProductionSmokeFinding> CheckLive(string baseUrl, TimeSpan requestTimeout)
+    {
+        const string live = "/health/live";
+
+        using var http = CreateClient(requestTimeout);
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, Join(baseUrl, live));
+            request.Headers.Add("X-Forwarded-Proto", "https");
+            using var response = http.SendAsync(request).GetAwaiter().GetResult();
+
+            return (int)response.StatusCode == 200
+                ? []
+                : [new ProductionSmokeFinding("production-readiness-failed", live, $"The production host answered {live} with {(int)response.StatusCode}, not 200.")];
+        }
+        catch (HttpRequestException)
+        {
+            return [new ProductionSmokeFinding("production-readiness-failed", live, $"The production host gave no answer on {live}.")];
+        }
+        catch (TaskCanceledException)
+        {
+            return [new ProductionSmokeFinding("production-readiness-failed", live, $"The production host gave no answer on {live}.")];
+        }
+    }
+
     /// <summary>Normalizes a capability name or external-system identifier for case-insensitive matching across kebab, snake and Pascal case.</summary>
     /// <param name="value">The raw capability name or record identifier.</param>
     /// <returns>The normalized value without hyphens or underscores.</returns>
@@ -252,29 +283,25 @@ static class ProductionSmokeRunner
 
     /// <summary>Reads the readiness body and reports stub adapters and any disabled capabilities not backed by an optional external system.</summary>
     /// <param name="body">The readiness answer body.</param>
+    /// <param name="health">The readiness path the body came from, named by an unparseable-body finding.</param>
     /// <param name="optionalExternalSystems">Normalized names and record identifiers of external-system records marked optional.</param>
-    /// <returns>One stub-adapter-shown finding per stubAdapters entry, plus one production-readiness-failed finding per non-optional disabled capability.</returns>
-    static List<ProductionSmokeFinding> ReadReadiness(string? body, IReadOnlySet<string> optionalExternalSystems)
+    /// <returns>One production-readiness-failed finding when the body is not a JSON object, one stub-adapter-shown finding per stubAdapters entry, plus one production-readiness-failed finding per non-optional disabled capability.</returns>
+    static List<ProductionSmokeFinding> ReadReadiness(string? body, string health, IReadOnlySet<string> optionalExternalSystems)
     {
-        if (string.IsNullOrEmpty(body))
-        {
-            return [];
-        }
-
         JsonNode? node;
 
         try
         {
-            node = JsonNode.Parse(body);
+            node = JsonNode.Parse(body ?? string.Empty);
         }
         catch (JsonException)
         {
-            return [];
+            return [UnparseableFinding(health)];
         }
 
         if (node is not JsonObject report)
         {
-            return [];
+            return [UnparseableFinding(health)];
         }
 
         var findings = new List<ProductionSmokeFinding>();
@@ -309,6 +336,12 @@ static class ProductionSmokeRunner
 
         return findings;
     }
+
+    /// <summary>The finding an unparseable readiness body raises instead of skipping the stub and capability inspection.</summary>
+    /// <param name="health">The readiness path the body came from.</param>
+    /// <returns>The production-readiness-failed finding for the unparseable body.</returns>
+    static ProductionSmokeFinding UnparseableFinding(string health) =>
+        new("production-readiness-failed", health, $"The readiness body from {health} is not parseable JSON, so stub adapters and disabled capabilities cannot be inspected.");
 
     /// <summary>Splits a migrate command on ASCII spaces, keeping double-quoted parts together.</summary>
     /// <param name="command">The migrate command from the verify block.</param>

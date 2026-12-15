@@ -43,6 +43,12 @@ public sealed class FileTypeNameAnalyzer : LayerAnalyzer
             return;
         }
 
+        // Generated dotted endings stay out of the file name check, as in LS4009.
+        if (IsGeneratedFileName(Path.GetFileName(context.Tree.FilePath)))
+        {
+            return;
+        }
+
         var fileName = Path.GetFileNameWithoutExtension(context.Tree.FilePath);
         if (fileName.Length == 0)
         {
@@ -116,6 +122,15 @@ public sealed class FileTypeNameAnalyzer : LayerAnalyzer
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS3003, found[i].Location, found[i].Name, display));
         }
     }
+
+    /// <summary>Returns true when the file name marks generated code; otherwise false.</summary>
+    /// <param name="fileName">The file name of the tree under inspection.</param>
+    /// <returns>True when the file name ends in a generated ending; otherwise false.</returns>
+    private static bool IsGeneratedFileName(string fileName) =>
+        fileName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+        || fileName.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
+        || fileName.EndsWith(".g.i.cs", StringComparison.OrdinalIgnoreCase)
+        || fileName.EndsWith(".designer.cs", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Returns true when the node is top level; otherwise false.</summary>
     /// <remarks>A nested sealed record payload inside a DomainEvent, like a nested state subtype inside a State record, stays with its owner and never counts as a top-level type.</remarks>
