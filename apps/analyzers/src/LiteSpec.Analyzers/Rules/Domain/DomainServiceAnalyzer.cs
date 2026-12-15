@@ -70,7 +70,7 @@ public sealed class DomainServiceAnalyzer : LayerAnalyzer
         var unified = file.Replace('\\', '/');
         if (unified.IndexOf(ServicesFolder, StringComparison.Ordinal) >= 0)
         {
-            AnalyzeServiceFile(context, type, unified, scope);
+            AnalyzeServiceFile(context, type, unified, scope, compilation);
         }
         else if (type.Name.EndsWith(ServiceSuffix, StringComparison.Ordinal))
         {
@@ -84,7 +84,8 @@ public sealed class DomainServiceAnalyzer : LayerAnalyzer
     /// <param name="type">The type under inspection.</param>
     /// <param name="file">The declaring file path with forward slashes.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
-    private static void AnalyzeServiceFile(SymbolAnalysisContext context, INamedTypeSymbol type, string file, FileScope scope)
+    /// <param name="compilation">The compilation whose product prefix identifies referenced rulebook assemblies.</param>
+    private static void AnalyzeServiceFile(SymbolAnalysisContext context, INamedTypeSymbol type, string file, FileScope scope, Compilation compilation)
     {
         if (type.TypeKind != TypeKind.Class)
         {
@@ -145,7 +146,7 @@ public sealed class DomainServiceAnalyzer : LayerAnalyzer
 
             foreach (var parameter in constructor.Parameters)
             {
-                if (OuterLayerDependencyName(parameter.Type, scope) is { } dependency
+                if (OuterLayerDependencyName(parameter.Type, scope, compilation) is { } dependency
                     && injected.Add(dependency))
                 {
                     fragments.Add($"injects outer-layer dependency '{dependency}'");
@@ -163,23 +164,24 @@ public sealed class DomainServiceAnalyzer : LayerAnalyzer
     /// <summary>Returns the name of the outer-layer dependency a constructor parameter type carries, or null when the type is allowed.</summary>
     /// <param name="type">The parameter type under inspection.</param>
     /// <param name="scope">Whether the rule applies to each file, and the layer reader for each declared type.</param>
+    /// <param name="compilation">The compilation whose product prefix identifies referenced rulebook assemblies.</param>
     /// <returns>The simple name of the type that no Domain service may inject, or null when every part of the type is allowed.</returns>
-    private static string? OuterLayerDependencyName(ITypeSymbol type, FileScope scope)
+    private static string? OuterLayerDependencyName(ITypeSymbol type, FileScope scope, Compilation compilation)
     {
         switch (type)
         {
             case IArrayTypeSymbol array:
-                return OuterLayerDependencyName(array.ElementType, scope);
+                return OuterLayerDependencyName(array.ElementType, scope, compilation);
             case INamedTypeSymbol named:
                 foreach (var argument in named.TypeArguments)
                 {
-                    if (OuterLayerDependencyName(argument, scope) is { } dependency)
+                    if (OuterLayerDependencyName(argument, scope, compilation) is { } dependency)
                     {
                         return dependency;
                     }
                 }
 
-                return IsAllowedDependency(named, scope) ? null : named.Name;
+                return IsAllowedDependency(named, scope, compilation) ? null : named.Name;
             default:
                 return null;
         }
@@ -188,13 +190,15 @@ public sealed class DomainServiceAnalyzer : LayerAnalyzer
     /// <summary>Returns true when a Domain service may depend on the type; otherwise false.</summary>
     /// <param name="type">The dependency type under inspection.</param>
     /// <param name="scope">The layer reader for each type declared in source.</param>
-    /// <returns>True when the type is declared in Domain, in the Kernel, or in the base class library; otherwise false.</returns>
-    private static bool IsAllowedDependency(INamedTypeSymbol type, FileScope scope)
+    /// <param name="compilation">The compilation whose product prefix identifies referenced rulebook assemblies.</param>
+    /// <returns>True when the type is declared in Domain, in the Kernel, in a Rulebook model, or in the base class library; otherwise false.</returns>
+    private static bool IsAllowedDependency(INamedTypeSymbol type, FileScope scope, Compilation compilation)
     {
         if (type.DeclaringSyntaxReferences.Length > 0)
         {
             var layer = scope.LayerOf(type);
             return layer == ArchitectureLayer.Domain
+                || layer == ArchitectureLayer.RulebookSet
                 || layer == ArchitectureLayer.None
                 || layer == ArchitectureLayer.Unknown;
         }
@@ -209,12 +213,66 @@ public sealed class DomainServiceAnalyzer : LayerAnalyzer
         foreach (var segment in space.Split('.'))
         {
             if (segment.Equals("Domain", StringComparison.Ordinal)
-                || segment.Equals("Kernel", StringComparison.Ordinal))
+                || segment.Equals("Kernel", StringComparison.Ordinal)
+                || segment.Equals("Rulebooks", StringComparison.Ordinal))
             {
                 return true;
             }
         }
 
-        return false;
+        return IsPureRulebookAssembly(type.ContainingAssembly, compilation);
+    }
+
+    /// <summary>Returns true when a referenced product assembly is a pure Domain rulebook model with no outer-layer framework references; otherwise false.</summary>
+    /// <param name="assembly">The assembly declaring the dependency type.</param>
+    /// <param name="compilation">The compilation whose product prefix must match.</param>
+    /// <returns>True for a pure same-product rulebook model assembly.</returns>
+    private static bool IsPureRulebookAssembly(IAssemblySymbol? assembly, Compilation compilation)
+    {
+        if (assembly is null)
+        {
+            return false;
+        }
+
+        var name = assembly.Name;
+        var current = compilation.AssemblyName ?? string.Empty;
+        var dot = current.IndexOf('.');
+        if (dot <= 0)
+        {
+            return false;
+        }
+
+        var product = current.Substring(0, dot + 1);
+        if (!name.StartsWith(product, StringComparison.Ordinal) || !Rulebooks.IsModelProject(name))
+        {
+            return false;
+        }
+
+        if (name.EndsWith(".Platform", StringComparison.Ordinal)
+            || name.EndsWith(".WebApi", StringComparison.Ordinal)
+            || name.EndsWith(".Worker", StringComparison.Ordinal)
+            || name.EndsWith(".Mcp", StringComparison.Ordinal)
+            || name.EndsWith(".Api", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        foreach (var module in assembly.Modules)
+        {
+            foreach (var referenced in module.ReferencedAssemblySymbols)
+            {
+                var refName = referenced.Name;
+                if (refName.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal)
+                    || refName.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
+                    || refName.StartsWith("Marten", StringComparison.Ordinal)
+                    || refName.StartsWith("LiteBus", StringComparison.Ordinal)
+                    || refName.EndsWith(".Platform", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 }

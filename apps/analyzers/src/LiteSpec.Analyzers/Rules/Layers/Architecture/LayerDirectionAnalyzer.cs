@@ -59,9 +59,11 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
 
         var source = scope.LayerOf(node.SyntaxTree);
         var sourceModule = map.ModuleOf(node.SyntaxTree.FilePath);
-        if (!References.TryResolve(context, node, type => ViolationOf(type, source, sourceModule, map, context.Compilation) is not null, out var name, out var type)
+        var directSymbol = context.SemanticModel.GetSymbolInfo(node, context.CancellationToken).Symbol;
+        var isTypeReference = directSymbol is ITypeSymbol;
+        if (!References.TryResolve(context, node, type => ViolationOf(type, source, sourceModule, map, context.Compilation, isTypeReference) is not null, out var name, out var type)
             || type is null
-            || ViolationOf(type, source, sourceModule, map, context.Compilation) is not string reason)
+            || ViolationOf(type, source, sourceModule, map, context.Compilation, isTypeReference) is not string reason)
         {
             return;
         }
@@ -153,8 +155,9 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
     /// <param name="sourceModule">The module folder holding the file, or null when no module does.</param>
     /// <param name="map">The architectural home of every source file.</param>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>
+    /// <param name="isTypeReference">True when the syntax node names a type directly rather than a member accessed on an inferred result value.</param>
     /// <returns>The reason clause, or null when the layer may name the type.</returns>
-    private static string? ViolationOf(INamedTypeSymbol type, ArchitectureLayer source, string? sourceModule, CodeMap map, Compilation compilation)
+    private static string? ViolationOf(INamedTypeSymbol type, ArchitectureLayer source, string? sourceModule, CodeMap map, Compilation compilation, bool isTypeReference)
     {
         if (source == ArchitectureLayer.Domain)
         {
@@ -256,7 +259,8 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
             return "which lives in the Rulebooks layer";
         }
 
-        if ((type.Name.EndsWith("CommandResult", StringComparison.Ordinal)
+        if (isTypeReference
+            && (type.Name.EndsWith("CommandResult", StringComparison.Ordinal)
                 || type.Name.EndsWith("QueryResult", StringComparison.Ordinal))
             && map.ReferencedLayer(type, compilation) == ArchitectureLayer.Application)
         {

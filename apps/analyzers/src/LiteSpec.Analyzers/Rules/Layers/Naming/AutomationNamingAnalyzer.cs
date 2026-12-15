@@ -158,7 +158,7 @@ public sealed class AutomationNamingAnalyzer : LayerAnalyzer
         return stems.Count == 0;
     }
 
-    /// <summary>Returns the stems of the events the type handles, with every event suffix removed.</summary>
+    /// <summary>Returns the stems of the events the type handles, with every event suffix removed, plus publishing-module-prefixed stems for cross-module events.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <returns>The handled event stems, in interface order.</returns>
     private static List<string> HandledEventStems(INamedTypeSymbol type)
@@ -171,14 +171,48 @@ public sealed class AutomationNamingAnalyzer : LayerAnalyzer
                 continue;
             }
 
-            var stem = EventStemOf(contract.TypeArguments[0].Name);
+            var eventType = contract.TypeArguments[0];
+            var stem = EventStemOf(eventType.Name);
             if (!stems.Contains(stem))
             {
                 stems.Add(stem);
             }
+
+            var publishingModule = PublishingModuleOf(eventType);
+            if (publishingModule.Length > 0)
+            {
+                var prefixed = publishingModule + stem;
+                if (!stems.Contains(prefixed))
+                {
+                    stems.Add(prefixed);
+                }
+            }
         }
 
         return stems;
+    }
+
+    /// <summary>Returns the publishing module name for a cross-module event type from its assembly or namespace, or empty when none can be inferred.</summary>
+    /// <param name="eventType">The handled event type.</param>
+    /// <returns>The module segment, such as Identity for Product.Identity.Contracts.</returns>
+    private static string PublishingModuleOf(ITypeSymbol eventType)
+    {
+        var assembly = eventType.ContainingAssembly?.Name ?? string.Empty;
+        if (assembly.Length > 0)
+        {
+            var parts = assembly.Split('.');
+            if (parts.Length >= 3 && parts[parts.Length - 1].Equals("Contracts", StringComparison.Ordinal))
+            {
+                return parts[parts.Length - 2];
+            }
+
+            if (parts.Length >= 2)
+            {
+                return parts[parts.Length - 1];
+            }
+        }
+
+        return string.Empty;
     }
 
     /// <summary>Returns the stem of an event type name, with its kind suffix removed.</summary>

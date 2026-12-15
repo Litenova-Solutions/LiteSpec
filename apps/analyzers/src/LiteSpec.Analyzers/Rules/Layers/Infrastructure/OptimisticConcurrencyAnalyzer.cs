@@ -69,19 +69,101 @@ public sealed class OptimisticConcurrencyAnalyzer : LayerAnalyzer
         }
     }
 
-    /// <summary>Returns true when the type is a stored aggregate configuration: its name ends in Configuration, or it implements IEntityTypeConfiguration; otherwise false.</summary>
+    /// <summary>Returns true when the type is a stored aggregate configuration: its name ends in Configuration, or it implements IEntityTypeConfiguration for a non-read-model Domain entity, excluding module-level store/model registrars and read model mappings; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <returns>True when the type configures stored aggregate persistence.</returns>
     private static bool IsStoredAggregateConfiguration(INamedTypeSymbol type)
     {
-        if (type.Name.EndsWith("Configuration", StringComparison.Ordinal) && type.Name.Length > "Configuration".Length)
+        if (type.Name.EndsWith("ReadModelConfiguration", StringComparison.Ordinal)
+            || IsReadModelMappingFile(type))
         {
-            return true;
+            return false;
         }
 
         foreach (var contract in type.AllInterfaces)
         {
             if (contract.Name.Equals("IEntityTypeConfiguration", StringComparison.Ordinal))
+            {
+                if (contract.TypeArguments.Length == 1 && IsNonAggregateEntity(contract.TypeArguments[0]))
+                {
+                    return false;
+                }
+
+                return true;
+            }
+        }
+
+        if (type.Name.EndsWith("Configuration", StringComparison.Ordinal) && type.Name.Length > "Configuration".Length)
+        {
+            // Module-level store/model registrars directly under Infrastructure/Persistence/ delegate
+            // to per-aggregate configurations rather than configuring a single stored aggregate.
+            if ((type.Name.EndsWith("StoreConfiguration", StringComparison.Ordinal)
+                    || type.Name.EndsWith("ModelConfiguration", StringComparison.Ordinal))
+                && IsDirectlyUnderPersistenceRoot(type))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when any declaring file of the type sits inside ReadModelMappings or ReadModels; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the file configures read models rather than stored aggregates.</returns>
+    private static bool IsReadModelMappingFile(INamedTypeSymbol type)
+    {
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            var path = reference.SyntaxTree.FilePath?.Replace('\\', '/') ?? string.Empty;
+            if (path.Contains("/ReadModelMappings/", StringComparison.Ordinal)
+                || path.Contains("/ReadModels/", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when any declaring file of the type sits directly inside Infrastructure/Persistence/ rather than an aggregate subfolder; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the file sits directly in the module persistence root.</returns>
+    private static bool IsDirectlyUnderPersistenceRoot(INamedTypeSymbol type)
+    {
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            var path = reference.SyntaxTree.FilePath?.Replace('\\', '/') ?? string.Empty;
+            var segments = path.Split('/');
+            if (segments.Length >= 2 && segments[segments.Length - 2].Equals("Persistence", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when an EF Core entity type is a read model or technical infrastructure row rather than a Domain aggregate; otherwise false.</summary>
+    /// <param name="entityType">The configured entity type argument.</param>
+    /// <returns>True when the entity is not a stored aggregate.</returns>
+    private static bool IsNonAggregateEntity(ITypeSymbol entityType)
+    {
+        if (entityType.Name.EndsWith("ReadModel", StringComparison.Ordinal)
+            || entityType.Name.EndsWith("Record", StringComparison.Ordinal)
+            || entityType.Name.EndsWith("Row", StringComparison.Ordinal)
+            || entityType.Name.EndsWith("Projection", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var ns = entityType.ContainingNamespace?.ToDisplayString() ?? string.Empty;
+        foreach (var segment in ns.Split('.'))
+        {
+            if (segment.Equals("ReadModels", StringComparison.Ordinal)
+                || segment.Equals("Infrastructure", StringComparison.Ordinal))
             {
                 return true;
             }

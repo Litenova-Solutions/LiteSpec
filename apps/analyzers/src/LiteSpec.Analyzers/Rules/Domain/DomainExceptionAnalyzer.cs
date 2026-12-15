@@ -193,9 +193,9 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
             }
         }
 
-        // A compilation whose DomainException base declares no Code carries no kernel
-        // contract to judge against, so LS1006 then judges sealed inheritance only.
-        if (domainExceptionBase is null || !DeclaresCode(domainExceptionBase))
+        // A compilation whose DomainException base declares no Code, or declares a concrete
+        // non-virtual Code initialized through the base constructor, needs no subclass redeclaration.
+        if (domainExceptionBase is null || !DeclaresOverridableCode(domainExceptionBase))
         {
             return true;
         }
@@ -203,6 +203,24 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
         for (var current = type; current is not null && !SymbolEqualityComparer.Default.Equals(current, domainExceptionBase); current = current.BaseType)
         {
             if (DeclaresCode(current))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the base type declares an abstract or virtual string Code property that subclasses must override; otherwise false.</summary>
+    /// <param name="type">The DomainException base type under inspection.</param>
+    /// <returns>True when Code is abstract or virtual; otherwise false.</returns>
+    private static bool DeclaresOverridableCode(INamedTypeSymbol type)
+    {
+        foreach (var member in type.GetMembers("Code"))
+        {
+            if (member is IPropertySymbol property
+                && property.Type.SpecialType == SpecialType.System_String
+                && (property.IsAbstract || property.IsVirtual))
             {
                 return true;
             }

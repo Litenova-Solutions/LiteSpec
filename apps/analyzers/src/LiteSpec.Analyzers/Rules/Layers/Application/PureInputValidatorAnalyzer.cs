@@ -151,7 +151,7 @@ public sealed class PureInputValidatorAnalyzer : LayerAnalyzer
                 Descriptors.LS2064, validatorLocation, type.Name, "declares no validation rules"));
         }
 
-        if (IsQuery(type) && HasPagingOrFilterInput(type))
+        if (IsQuery(type) && HasPagingOrFilterInput(type) && !IsContractsAssembly(scope.AssemblyName, type))
         {
             var expected = $"{type.Name}Validator";
             if (!type.ContainingNamespace.GetMembers(expected).Any()
@@ -162,6 +162,28 @@ public sealed class PureInputValidatorAnalyzer : LayerAnalyzer
                     $"is missing for query '{type.Name}', which declares paging or filter inputs"));
             }
         }
+    }
+
+    /// <summary>Returns true when the type lives in a Contracts assembly or Contracts folder, which publishes data only and holds no validators; otherwise false.</summary>
+    /// <param name="assemblyName">The assembly name holding the compilation.</param>
+    /// <param name="type">The query type under inspection.</param>
+    /// <returns>True when the query is published from Contracts.</returns>
+    private static bool IsContractsAssembly(string assemblyName, INamedTypeSymbol type)
+    {
+        if (assemblyName.EndsWith(".Contracts", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            if (CodeMap.IsContracts(reference.SyntaxTree.FilePath))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when the type is an input validator; otherwise false.</summary>

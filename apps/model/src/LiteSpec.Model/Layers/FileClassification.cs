@@ -55,6 +55,10 @@ public static class FileClassification
 
         return fileName.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
             || fileName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("RefusalCodes.cs", StringComparison.Ordinal)
+            || fileName.EndsWith("Permissions.cs", StringComparison.Ordinal)
+            || fileName.EndsWith("EventDecisions.cs", StringComparison.Ordinal)
+            || fileName.EndsWith("ClosedSets.cs", StringComparison.Ordinal)
             || fileName.Equals("AssemblyInfo.cs", StringComparison.OrdinalIgnoreCase)
             || fileName.Equals("GlobalUsings.cs", StringComparison.OrdinalIgnoreCase)
             || fileName.Equals("ModuleInitializer.cs", StringComparison.OrdinalIgnoreCase)

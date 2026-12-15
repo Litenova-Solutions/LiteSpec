@@ -196,6 +196,12 @@ public static class ArchitectureLayerResolver
             name = name.Substring(0, dot);
         }
 
+        if (name.EndsWith("Module", StringComparison.Ordinal)
+            || name.EndsWith("ModuleWiring", StringComparison.Ordinal))
+        {
+            return ArchitectureLayer.Infrastructure;
+        }
+
         if (name.EndsWith("Endpoint", StringComparison.Ordinal)
             || name.EndsWith("RequestModel", StringComparison.Ordinal)
             || name.EndsWith("ResponseModel", StringComparison.Ordinal))

@@ -38,15 +38,17 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
         var options = context.Options;
         var cancellationToken = context.CancellationToken;
+        var hasAggregateBase = HasAggregateRootBase(context.Compilation);
         var records = new Lazy<CompilationRecords?>(() => CompilationRecords.Load(options, cancellationToken));
-        context.RegisterOperationAction(c => AnalyzeBody(c, scope, records), OperationKind.MethodBody);
+        context.RegisterOperationAction(c => AnalyzeBody(c, scope, hasAggregateBase, records), OperationKind.MethodBody);
     }
 
     /// <summary>Analyzes the method body for multiple acts on one root and for duplicated state guards.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
+    /// <param name="hasAggregateBase">True when the compilation or its references declare an AggregateRoot base type.</param>
     /// <param name="records">The consumer's records, loaded once per compilation on the first violation the rule reports.</param>
-    private static void AnalyzeBody(OperationAnalysisContext context, FileScope scope, Lazy<CompilationRecords?> records)
+    private static void AnalyzeBody(OperationAnalysisContext context, FileScope scope, bool hasAggregateBase, Lazy<CompilationRecords?> records)
     {
         if (context.ContainingSymbol is not IMethodSymbol method
             || method.MethodKind != MethodKind.Ordinary
@@ -68,7 +70,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
         {
             return;
         }
-        var roots = RootSymbols(method, declaration, model);
+        var roots = RootSymbols(method, declaration, model, hasAggregateBase);
         if (roots.Count == 0)
         {
             return;
@@ -374,14 +376,15 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
     /// <param name="method">The handler method under inspection.</param>
     /// <param name="declaration">The method declaration under inspection.</param>
     /// <param name="model">The semantic model of the declaration tree.</param>
+    /// <param name="hasAggregateBase">True when the compilation or its references declare an AggregateRoot base type.</param>
     /// <returns>The parameter and local symbols typed as an aggregate root.</returns>
-    private static HashSet<ISymbol> RootSymbols(IMethodSymbol method, MethodDeclarationSyntax declaration, SemanticModel model)
+    private static HashSet<ISymbol> RootSymbols(IMethodSymbol method, MethodDeclarationSyntax declaration, SemanticModel model, bool hasAggregateBase)
     {
         var roots = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
 
         foreach (var parameter in method.Parameters)
         {
-            if (!parameter.IsImplicitlyDeclared && IsRootType(parameter.Type))
+            if (!parameter.IsImplicitlyDeclared && IsRootType(parameter.Type, hasAggregateBase))
             {
                 roots.Add(parameter);
             }
@@ -389,7 +392,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
 
         foreach (var declarator in declaration.DescendantNodes().OfType<VariableDeclaratorSyntax>())
         {
-            if (model.GetDeclaredSymbol(declarator) is ILocalSymbol local && IsRootType(local.Type))
+            if (model.GetDeclaredSymbol(declarator) is ILocalSymbol local && IsRootType(local.Type, hasAggregateBase))
             {
                 roots.Add(local);
             }
@@ -397,7 +400,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
 
         foreach (var designation in declaration.DescendantNodes().OfType<SingleVariableDesignationSyntax>())
         {
-            if (model.GetDeclaredSymbol(designation) is ILocalSymbol local && IsRootType(local.Type))
+            if (model.GetDeclaredSymbol(designation) is ILocalSymbol local && IsRootType(local.Type, hasAggregateBase))
             {
                 roots.Add(local);
             }
@@ -409,7 +412,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
             {
                 foreach (var field in current.GetMembers().OfType<IFieldSymbol>())
                 {
-                    if (!field.IsStatic && !field.IsImplicitlyDeclared && IsRootType(field.Type))
+                    if (!field.IsStatic && !field.IsImplicitlyDeclared && IsRootType(field.Type, hasAggregateBase))
                     {
                         roots.Add(field);
                     }
@@ -417,7 +420,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
 
                 foreach (var property in current.GetMembers().OfType<IPropertySymbol>())
                 {
-                    if (!property.IsStatic && !property.IsIndexer && IsRootType(property.Type))
+                    if (!property.IsStatic && !property.IsIndexer && IsRootType(property.Type, hasAggregateBase))
                     {
                         roots.Add(property);
                     }
@@ -428,10 +431,19 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
         return roots;
     }
 
+    /// <summary>Returns true when the compilation or any referenced assembly declares an AggregateRoot generic base type; otherwise false.</summary>
+    /// <param name="compilation">The compilation under analysis.</param>
+    /// <returns>True when a real AggregateRoot base exists in the compilation graph.</returns>
+    private static bool HasAggregateRootBase(Compilation compilation) =>
+        compilation.GetSymbolsWithName("AggregateRoot", SymbolFilter.Type)
+            .OfType<INamedTypeSymbol>()
+            .Any(symbol => symbol.Arity == 1);
+
     /// <summary>Returns true when the type can serve as a loaded aggregate root; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True for a non-system class that is not a message, handler, store, or pipeline shape.</returns>
-    private static bool IsRootType(ITypeSymbol type)
+    /// <param name="hasAggregateBase">True when the compilation graph declares an AggregateRoot base type.</param>
+    /// <returns>True for a declared aggregate root (or, in standalone compilations without AggregateRoot, a non-system domain class).</returns>
+    private static bool IsRootType(ITypeSymbol type, bool hasAggregateBase)
     {
         if (type is not INamedTypeSymbol named
             || named.TypeKind != TypeKind.Class
@@ -439,6 +451,11 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
             || type.ContainingNamespace.ToDisplayString().StartsWith("System", StringComparison.Ordinal))
         {
             return false;
+        }
+
+        if (hasAggregateBase)
+        {
+            return Aggregates.IsRoot(named);
         }
 
         return !named.Name.EndsWith("Command", StringComparison.Ordinal)
@@ -451,7 +468,10 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
             && !named.Name.EndsWith("Session", StringComparison.Ordinal)
             && !named.Name.EndsWith("DbContext", StringComparison.Ordinal)
             && !named.Name.EndsWith("Validator", StringComparison.Ordinal)
-            && !named.Name.EndsWith("Parser", StringComparison.Ordinal);
+            && !named.Name.EndsWith("Parser", StringComparison.Ordinal)
+            && !named.Name.EndsWith("DomainService", StringComparison.Ordinal)
+            && !named.Name.EndsWith("Options", StringComparison.Ordinal)
+            && !named.Name.EndsWith("ReadModel", StringComparison.Ordinal);
     }
 
     /// <summary>Returns true when the method is a state-mutating domain act; otherwise false.</summary>
@@ -466,7 +486,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
         }
 
         var name = method.Name;
-        return name is not ("Equals" or "GetHashCode" or "ToString" or "Deconstruct")
+        return name is not ("Equals" or "GetHashCode" or "ToString" or "Deconstruct" or "DrainDomainEvents" or "ClearDomainEvents" or "PullDomainEvents")
             && !name.StartsWith("Get", StringComparison.Ordinal)
             && !name.StartsWith("Find", StringComparison.Ordinal)
             && !name.StartsWith("Load", StringComparison.Ordinal)
