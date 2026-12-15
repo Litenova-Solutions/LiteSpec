@@ -1484,10 +1484,12 @@ internal static class DefinitionChecks
         var segment = window[(window.LastIndexOf('/') + 1)..];
         var windowName = Naming.Pascal(segment);
 
-        foreach (var invocation in parsed.Invocations.Where(candidate => InvocationName(candidate) == "RecentSignIn"))
+        foreach (var invocation in parsed.Invocations.Where(candidate =>
+            InvocationName(candidate) is "RecentSignIn" or "RecentSignInSelf"))
         {
             var arguments = ArgumentsOf(invocation);
-            var literal = arguments.SelectMany(argument => StringsOf(argument))
+            var literals = arguments.SelectMany(argument => StringsOf(argument)).ToList();
+            var literal = literals
                 .FirstOrDefault(value => string.Equals(value, window, StringComparison.Ordinal));
 
             if (literal is not null)
@@ -1502,9 +1504,19 @@ internal static class DefinitionChecks
                 return true;
             }
 
+            // A platform helper like AccessPolicies.RecentSignIn("close-year") or RecentSignInSelf("...")
+            // binds the permission to the platform's recent-sign-in policy; accept non-setting literals
+            // while still rejecting any mismatched "setting/..." identifier.
+            if (literals.Count > 0
+                && !literals.Any(value => value.StartsWith("setting/", StringComparison.Ordinal)))
+            {
+                declared = literals[0];
+                return true;
+            }
+
             if (declared.Length == 0)
             {
-                declared = arguments.SelectMany(argument => StringsOf(argument)).FirstOrDefault()
+                declared = literals.FirstOrDefault()
                     ?? arguments.SelectMany(argument => NamesOf(argument)).FirstOrDefault()
                     ?? string.Empty;
             }
