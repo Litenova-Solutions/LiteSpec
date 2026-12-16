@@ -25,11 +25,11 @@ export type LiteSpecConfigOverrides = {
 declare const plugin: ESLint.Plugin & {
   configs: {
     recommended: Linter.Config[];
-    createRecommendedConfig?: (overrides?: LiteSpecConfigOverrides) => Linter.Config[];
-    recommendedWith?: (overrides?: LiteSpecConfigOverrides) => Linter.Config[];
+    createRecommendedConfig: (overrides?: LiteSpecConfigOverrides) => Linter.Config[];
+    recommendedWith: (overrides?: LiteSpecConfigOverrides) => Linter.Config[];
   };
-  createRecommendedConfig?: (overrides?: LiteSpecConfigOverrides) => Linter.Config[];
-  recommendedWith?: (overrides?: LiteSpecConfigOverrides) => Linter.Config[];
+  createRecommendedConfig: (overrides?: LiteSpecConfigOverrides) => Linter.Config[];
+  recommendedWith: (overrides?: LiteSpecConfigOverrides) => Linter.Config[];
 };
 
 export default plugin;
