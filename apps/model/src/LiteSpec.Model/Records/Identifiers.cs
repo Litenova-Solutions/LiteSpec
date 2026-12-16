@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -29,10 +30,22 @@ public static class Identifiers
         @"<implements>\s*(?<id>use-case/[A-Za-z0-9][A-Za-z0-9._-]*)\s*</implements>",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    /// <summary>The pattern of a test's proves claim.</summary>
+    /// <summary>The pattern of a test's proves claim, with its optional proof-plane facet.</summary>
     public static readonly Regex ProvesTag = new Regex(
-        @"<proves>\s*(?<id>(?:scenario|rule)/[A-Za-z0-9][A-Za-z0-9._-]*)\s*</proves>",
+        @"<proves>\s*(?<id>(?:scenario|rule)/[A-Za-z0-9][A-Za-z0-9._-]*(?:#[a-z][a-z0-9-]*)?)\s*</proves>",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    ///     The closed proof-plane vocabulary of a <c>proves</c> mark on a scenario or rule,
+    ///     from the narrowest plane to the widest: the Domain plane proves a rule from
+    ///     explicit inputs alone, the Integration plane proves through the real mediator
+    ///     and database, the HTTP Contract plane proves through the real host, and the
+    ///     Live plane proves against the running product.
+    /// </summary>
+    private static readonly string[] ProofPlaneVocabulary = ["domain", "integration", "http", "live"];
+
+    /// <summary>Gets the closed proof-plane vocabulary of a <c>proves</c> mark, narrowest plane first.</summary>
+    public static IReadOnlyList<string> ProofPlanes => ProofPlaneVocabulary;
 
     /// <summary>The pattern of a provision heading line, which holds no ID text.</summary>
     public static readonly Regex ProvisionHeading = new Regex(
@@ -228,12 +241,73 @@ public static class Identifiers
         return hash < 0 ? id : id.Substring(0, hash);
     }
 
+    /// <summary>Whether the text is one of the closed proof planes: <c>domain</c>, <c>integration</c>, <c>http</c>, or <c>live</c>.</summary>
+    /// <param name="plane">The text to test, or null.</param>
+    /// <returns>True when the text is a proof plane.</returns>
+    public static bool IsProofPlane(string? plane) => ProofPlaneRank(plane) >= 0;
+
     /// <summary>
-    ///     Splits the facet of an <c>implements</c> mark identifier: the bare record
-    ///     identifier and the facet after the number sign, when the facet follows
-    ///     the kebab-case grammar. Only <see cref="MarkVerb.Implements" /> marks
-    ///     carry a facet, so a <c>follows</c>, <c>proves</c>, or <c>seeds</c>
-    ///     identifier keeps its whole text, number sign included, as the base.
+    ///     Whether the identifier names a scenario or rule record, the two record
+    ///     types whose <c>proves</c> marks carry a proof plane after the number sign.
+    /// </summary>
+    /// <param name="id">The identifier to test.</param>
+    /// <returns>True when the identifier names a scenario or a rule.</returns>
+    public static bool IsProofPlaneTarget(string id) =>
+        (id.StartsWith("scenario/", StringComparison.Ordinal) && id.Length > "scenario/".Length)
+        || (id.StartsWith("rule/", StringComparison.Ordinal) && id.Length > "rule/".Length);
+
+    /// <summary>
+    ///     Whether a proof at the given plane meets a scenario's declared
+    ///     <c>minPlane</c>: a scenario with no declared minimum reads met by any
+    ///     proof, and a declared minimum reads met only by a proof at that plane
+    ///     or a wider one. A minimum outside the closed vocabulary reads unmet,
+    ///     since no plane can show it was reached.
+    /// </summary>
+    /// <param name="plane">The plane the confirming proof ran at, or null for a bare proves mark.</param>
+    /// <param name="minPlane">The lowest plane the scenario declares, or null when it declares none.</param>
+    /// <returns>True when the proof plane reaches the declared minimum.</returns>
+    public static bool MeetsMinimumPlane(string? plane, string? minPlane)
+    {
+        if (string.IsNullOrEmpty(minPlane))
+        {
+            return true;
+        }
+
+        var minimum = ProofPlaneRank(minPlane);
+        var reached = ProofPlaneRank(plane);
+
+        return minimum >= 0 && reached >= minimum;
+    }
+
+    /// <summary>The rank of a proof plane in the closed vocabulary, narrowest first; -1 when the text is no plane.</summary>
+    /// <param name="plane">The text to rank, or null.</param>
+    /// <returns>The plane rank, or -1.</returns>
+    private static int ProofPlaneRank(string? plane)
+    {
+        for (var index = 0; index < ProofPlaneVocabulary.Length; index++)
+        {
+            if (string.Equals(ProofPlaneVocabulary[index], plane, StringComparison.Ordinal))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    ///     Splits the facet of an <c>implements</c> or <c>proves</c> mark identifier:
+    ///     the bare record identifier and the facet after the number sign, when the
+    ///     facet follows the kebab-case grammar. An <c>implements</c> facet names the
+    ///     record part the code implements. A <c>proves</c> facet names the proof
+    ///     plane the test proves at, and only a scenario or rule claim carries one;
+    ///     every other <c>proves</c> target keeps its whole text, number sign
+    ///     included, as the base. A <c>follows</c> or <c>seeds</c> identifier likewise
+    ///     keeps its whole text. A shared provision citation
+    ///     (<c>litespec/&lt;page&gt;#&lt;slug&gt;</c>) and a project convention
+    ///     (<c>&lt;project&gt;/conventions#&lt;slug&gt;</c>) always keep their number
+    ///     sign whole, whatever the verb. Whether a split facet belongs to the
+    ///     closed vocabulary of its kind is the mark rules' verdict, not this split's.
     /// </summary>
     /// <param name="raw">The identifier as written in the mark.</param>
     /// <param name="verb">The verb of the mark.</param>
@@ -241,7 +315,7 @@ public static class Identifiers
     /// <param name="facet">The facet after the number sign, or null when the mark carries none.</param>
     /// <returns>
     ///     True when the identifier splits cleanly; false when an
-    ///     <c>implements</c> facet is malformed.
+    ///     <c>implements</c> or <c>proves</c> facet is malformed.
     /// </returns>
     /// <exception cref="ArgumentNullException">The raw identifier is null.</exception>
     public static bool TrySplitFacet(string raw, MarkVerb verb, out string baseId, out string? facet)
@@ -254,12 +328,17 @@ public static class Identifiers
         baseId = raw;
         facet = null;
 
-        if (verb != MarkVerb.Implements)
+        if (verb != MarkVerb.Implements && verb != MarkVerb.Proves)
         {
             return true;
         }
 
         if (raw.StartsWith("litespec/", StringComparison.Ordinal) || ConventionIds.IsConventionId(raw))
+        {
+            return true;
+        }
+
+        if (verb == MarkVerb.Proves && !IsProofPlaneTarget(raw))
         {
             return true;
         }

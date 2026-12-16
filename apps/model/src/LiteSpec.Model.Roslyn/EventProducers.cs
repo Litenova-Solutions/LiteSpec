@@ -9,13 +9,18 @@ namespace LiteSpec.Model.Roslyn;
 
 /// <summary>
 ///     Every event type one file produces in code: each <c>RaiseDomainEvent(new X(...))</c> and each static
-///     factory returning a new event, each event a <c>IDomainEventTranslator&lt;T&gt;</c> returns or yields and
+///     factory construction a producing call carries (<c>X.From(...)</c> or <c>X.For(...)</c> inside a
+///     collect, publish or stage call; an uncalled factory definition produces nothing), each event a
+///     <c>IDomainEventTranslator&lt;T&gt;</c> returns or yields and
 ///     each <c>To&lt;T&gt;()</c> a <c>TranslateDomainEvent&lt;T&gt;(...)</c> stages, each <c>StageDomainEvent&lt;T&gt;()</c>,
 ///     <c>HarvestDomainEvents(...)</c> and <c>StageCollectedEvents(...)</c> event, each event an
 ///     <c>IDomainEventCollector.Collect(...)</c> takes, each event an outbox call (<c>PublishAsync</c>,
 ///     <c>EnqueueAsync</c>, <c>StageAsync</c>, <c>AddAsync</c> and kin) carries, and each event a host
-///     <c>Bridge*Handler</c> constructs. Qualified names resolve through the file's using directives and
-///     <c>using Alias = ...</c> aliases. An <c>IgnoreDomainEvent&lt;T&gt;()</c> call produces nothing.
+///     <c>Bridge*Handler</c> constructs. With a semantic model a produced type resolves to the symbol
+///     it binds, or stays a simple name when the model binds no non-error symbol; without one it
+///     resolves through the file's using directives and <c>using Alias = ...</c> aliases, takes the
+///     enclosing namespace only when the file imports nothing, and otherwise stays a simple name. An
+///     <c>IgnoreDomainEvent&lt;T&gt;()</c> call produces nothing.
 /// </summary>
 /// <follows>litespec/core/outbox#decide-every-domain-event-outcome</follows>
 public static class EventProducers
@@ -53,23 +58,25 @@ public static class EventProducers
     ///     qualified type, kind and line.
     /// </summary>
     /// <param name="tree">The parsed file to read.</param>
+    /// <param name="semanticModel">The semantic model of the tree, or null to resolve types as written.</param>
     /// <returns>The produced event types, in source order.</returns>
     /// <exception cref="ArgumentNullException">The tree is null.</exception>
-    public static IReadOnlyList<EventProducer> Of(SyntaxTree tree)
+    public static IReadOnlyList<EventProducer> Of(SyntaxTree tree, SemanticModel? semanticModel = null)
     {
         if (tree is null)
         {
             throw new ArgumentNullException(nameof(tree));
         }
 
-        var aliases = AliasMapOf(tree.GetRoot());
+        var root = tree.GetRoot();
+        var aliases = AliasMapOf(root);
+        var usings = UsingNamespacesOf(root);
+        var declaredTypes = DeclaredTypesOf(root);
         var found = new List<EventProducer>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        void Add(TypeSyntax type, SyntaxNode scope, int line, string kind)
+        void AddQualified(string qualified, int line, string kind)
         {
-            var qualified = QualifiedNameOf(type, scope, aliases);
-
             if (qualified.Length == 0 || !seen.Add(qualified + "|" + kind + "|" + line))
             {
                 return;
@@ -78,17 +85,20 @@ public static class EventProducers
             found.Add(new EventProducer(SimpleOf(qualified), qualified, line, kind));
         }
 
+        void Add(TypeSyntax type, SyntaxNode scope, int line, string kind) =>
+            AddQualified(QualifiedNameOf(type, scope, aliases, usings, declaredTypes, semanticModel), line, kind);
+
         void AddCreation(ObjectCreationExpressionSyntax creation, string kind)
         {
             Add(creation.Type, creation, LineOf(tree, creation.Span), kind);
         }
 
-        foreach (var node in tree.GetRoot().DescendantNodes())
+        foreach (var node in root.DescendantNodes())
         {
             switch (node)
             {
                 case InvocationExpressionSyntax invocation:
-                    HandleInvocation(tree, invocation, Add, AddCreation);
+                    HandleInvocation(tree, invocation, Add, AddQualified, AddCreation, semanticModel);
                     break;
                 case TypeDeclarationSyntax declaration when IsTranslator(declaration):
                     foreach (var creation in TranslatorCreations(declaration))
@@ -104,9 +114,6 @@ public static class EventProducers
                     }
 
                     break;
-                case MethodDeclarationSyntax method:
-                    AddFactoryReturn(method, AddCreation);
-                    break;
             }
         }
 
@@ -114,15 +121,17 @@ public static class EventProducers
     }
 
     /// <summary>
-    ///     Resolves a type as written to its namespace-qualified name: a qualified name as written without
-    ///     <c>global::</c>, an alias through the file's <c>using</c> alias map, and a simple name in the
-    ///     enclosing namespace of the scope.
+    ///     Resolves a type as written to its namespace-qualified name: through the semantic model to the
+    ///     symbol it binds when one reads, else a qualified name as written without <c>global::</c>, an
+    ///     alias through the file's <c>using</c> alias map, a same-file declaration's namespace, and a
+    ///     simple name in the enclosing namespace only on the syntax-only path when the file imports no namespace.
     /// </summary>
     /// <param name="type">The type as written.</param>
     /// <param name="scope">The node the type is written in.</param>
+    /// <param name="semanticModel">The semantic model of the type's tree, or null to resolve as written.</param>
     /// <returns>The qualified name, or the simple name when no namespace holds it.</returns>
     /// <exception cref="ArgumentNullException">The type or scope is null.</exception>
-    public static string QualifiedNameOf(TypeSyntax type, SyntaxNode scope)
+    public static string QualifiedNameOf(TypeSyntax type, SyntaxNode scope, SemanticModel? semanticModel = null)
     {
         if (type is null)
         {
@@ -134,19 +143,25 @@ public static class EventProducers
             throw new ArgumentNullException(nameof(scope));
         }
 
-        return QualifiedNameOf(type, scope, AliasMapOf(scope.SyntaxTree.GetRoot()));
+        var root = scope.SyntaxTree.GetRoot();
+
+        return QualifiedNameOf(type, scope, AliasMapOf(root), UsingNamespacesOf(root), DeclaredTypesOf(root), semanticModel);
     }
 
     /// <summary>Reads the produced types one invocation carries, by the name it calls.</summary>
     /// <param name="tree">The parsed file.</param>
     /// <param name="invocation">The invocation to read.</param>
     /// <param name="add">Adds one produced type as written.</param>
+    /// <param name="addQualified">Adds one produced type by its qualified name.</param>
     /// <param name="addCreation">Adds one produced type from its construction.</param>
+    /// <param name="semanticModel">The semantic model of the tree, or null to resolve as written.</param>
     private static void HandleInvocation(
         SyntaxTree tree,
         InvocationExpressionSyntax invocation,
         Action<TypeSyntax, SyntaxNode, int, string> add,
-        Action<ObjectCreationExpressionSyntax, string> addCreation)
+        Action<string, int, string> addQualified,
+        Action<ObjectCreationExpressionSyntax, string> addCreation,
+        SemanticModel? semanticModel)
     {
         var name = InvocationName(invocation);
         var line = LineOf(tree, invocation.Span);
@@ -157,6 +172,8 @@ public static class EventProducers
             {
                 addCreation(creation, "raise");
             }
+
+            AddFactoryArguments(invocation, "raise", add, addQualified, semanticModel);
 
             return;
         }
@@ -199,6 +216,8 @@ public static class EventProducers
                 addCreation(creation, "stage");
             }
 
+            AddFactoryArguments(invocation, "stage", add, addQualified, semanticModel);
+
             return;
         }
 
@@ -217,6 +236,8 @@ public static class EventProducers
                 addCreation(creation, kind);
             }
 
+            AddFactoryArguments(invocation, kind, add, addQualified, semanticModel);
+
             return;
         }
 
@@ -231,35 +252,96 @@ public static class EventProducers
             {
                 addCreation(creation, "outbox");
             }
+
+            AddFactoryArguments(invocation, "outbox", add, addQualified, semanticModel);
         }
     }
 
-    /// <summary>Adds the event a static factory method returns as a new construction of its return type.</summary>
-    /// <param name="method">The method to read.</param>
-    /// <param name="addCreation">Adds one produced type from its construction.</param>
-    private static void AddFactoryReturn(
-        MethodDeclarationSyntax method,
-        Action<ObjectCreationExpressionSyntax, string> addCreation)
+    /// <summary>
+    ///     Adds the event type of each static factory argument the invocation carries: an
+    ///     <c>EventType.From(...)</c> or <c>EventType.For(...)</c> written directly, or held by a
+    ///     local the invocation names. The caller that passes the factory result to the producing
+    ///     call is the producer; the factory definition alone produces nothing.
+    /// </summary>
+    /// <param name="invocation">The producing invocation to read.</param>
+    /// <param name="kind">The producing shape of the invocation.</param>
+    /// <param name="add">Adds one produced type as written.</param>
+    /// <param name="addQualified">Adds one produced type by its qualified name.</param>
+    /// <param name="semanticModel">The semantic model of the tree, or null to resolve as written.</param>
+    private static void AddFactoryArguments(
+        InvocationExpressionSyntax invocation,
+        string kind,
+        Action<TypeSyntax, SyntaxNode, int, string> add,
+        Action<string, int, string> addQualified,
+        SemanticModel? semanticModel)
     {
-        if (!method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword))
-            || !SimpleName(method.ReturnType).EndsWith("Event", StringComparison.Ordinal))
+        foreach (var argument in invocation.ArgumentList.Arguments)
         {
-            return;
-        }
+            var receiver = FactoryReceiverOf(argument.Expression)
+                ?? LocalFactoryReceiver(invocation, argument.Expression);
 
-        var returned = SimpleName(method.ReturnType);
-        IEnumerable<ExpressionSyntax?> results = method.ExpressionBody is { } arrow
-            ? [arrow.Expression]
-            : method.DescendantNodes().OfType<ReturnStatementSyntax>().Select(statement => statement.Expression);
-
-        foreach (var result in results)
-        {
-            if (result is ObjectCreationExpressionSyntax created
-                && SimpleName(created.Type) == returned)
+            if (receiver is null)
             {
-                addCreation(created, "raise");
+                continue;
+            }
+
+            var line = LineOf(invocation.SyntaxTree, argument.Span);
+
+            if (SemanticQualifiedOf(receiver, semanticModel) is { } qualified)
+            {
+                if (SimpleOf(qualified).EndsWith("Event", StringComparison.Ordinal))
+                {
+                    addQualified(qualified, line, kind);
+                }
+
+                continue;
+            }
+
+            if (receiver is TypeSyntax type && SimpleName(type).EndsWith("Event", StringComparison.Ordinal))
+            {
+                add(type, type, line, kind);
             }
         }
+    }
+
+    /// <summary>The receiver type expression of a static factory call, or null when the expression calls no <c>From</c> or <c>For</c> factory.</summary>
+    /// <param name="expression">The expression to read.</param>
+    /// <returns>The factory receiver as written, or null.</returns>
+    private static ExpressionSyntax? FactoryReceiverOf(ExpressionSyntax expression) =>
+        expression is InvocationExpressionSyntax factory
+        && InvocationName(factory) is "From" or "For"
+        && factory.Expression is MemberAccessExpressionSyntax member
+            ? member.Expression
+            : null;
+
+    /// <summary>The factory receiver a local naming expression holds, or null when it holds none.</summary>
+    /// <param name="invocation">The invocation naming the local.</param>
+    /// <param name="expression">The argument expression naming the local.</param>
+    /// <returns>The factory receiver the local holds, or null.</returns>
+    private static ExpressionSyntax? LocalFactoryReceiver(InvocationExpressionSyntax invocation, ExpressionSyntax expression)
+    {
+        if (expression is not IdentifierNameSyntax variable)
+        {
+            return null;
+        }
+
+        var scope = invocation.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault();
+
+        if (scope is null)
+        {
+            return null;
+        }
+
+        foreach (var declarator in scope.DescendantNodes().OfType<VariableDeclaratorSyntax>())
+        {
+            if (declarator.Identifier.ValueText == variable.Identifier.ValueText
+                && declarator.Initializer?.Value is { } initial)
+            {
+                return FactoryReceiverOf(initial);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The constructions an invocation carries directly, or through a local it names.</summary>
@@ -439,50 +521,169 @@ public static class EventProducers
         return aliases;
     }
 
-    /// <summary>Resolves a type as written through the alias map and the scope's namespace.</summary>
+    /// <summary>Resolves a type as written through the semantic model, else through aliases, same-file declarations and usings.</summary>
     /// <param name="type">The type as written.</param>
     /// <param name="scope">The node the type is written in.</param>
     /// <param name="aliases">The file's alias map.</param>
+    /// <param name="usings">The file's plain using namespaces.</param>
+    /// <param name="declaredTypes">The namespace of each type the file declares, by simple name.</param>
+    /// <param name="semanticModel">The semantic model of the tree, or null to resolve as written.</param>
     /// <returns>The qualified name of the type.</returns>
-    private static string QualifiedNameOf(TypeSyntax type, SyntaxNode scope, Dictionary<string, string> aliases)
+    private static string QualifiedNameOf(
+        TypeSyntax type,
+        SyntaxNode scope,
+        Dictionary<string, string> aliases,
+        IReadOnlyList<string> usings,
+        IReadOnlyDictionary<string, string> declaredTypes,
+        SemanticModel? semanticModel)
     {
         switch (type)
         {
             case IdentifierNameSyntax plain:
-                return ResolveSimple(plain.Identifier.ValueText, scope, aliases);
+                return ResolveSimple(plain.Identifier.ValueText, scope, aliases, usings, declaredTypes, semanticModel, type);
             case GenericNameSyntax generic:
-                return ResolveSimple(generic.Identifier.ValueText, scope, aliases);
-            case QualifiedNameSyntax:
-                return ResolveQualifiedText(StripGlobal(type.ToString()), aliases);
+                return ResolveSimple(generic.Identifier.ValueText, scope, aliases, usings, declaredTypes, semanticModel, type);
+            case QualifiedNameSyntax qualified:
+                return SemanticQualifiedOf(qualified, semanticModel)
+                    ?? ResolveQualifiedText(StripGlobal(qualified.ToString()), aliases);
             case AliasQualifiedNameSyntax alias:
+                if (SemanticQualifiedOf(alias, semanticModel) is { } semanticAlias)
+                {
+                    return semanticAlias;
+                }
+
                 var name = alias.Name.ToString();
                 return aliases.TryGetValue(alias.Alias.Identifier.ValueText, out var target)
                     ? target + "." + name
                     : name;
             case ArrayTypeSyntax array:
-                return QualifiedNameOf(array.ElementType, scope, aliases);
+                return QualifiedNameOf(array.ElementType, scope, aliases, usings, declaredTypes, semanticModel);
             case NullableTypeSyntax nullable:
-                return QualifiedNameOf(nullable.ElementType, scope, aliases);
+                return QualifiedNameOf(nullable.ElementType, scope, aliases, usings, declaredTypes, semanticModel);
             default:
-                return SimpleName(type);
+                return SemanticQualifiedOf(type, semanticModel) ?? SimpleName(type);
         }
     }
 
-    /// <summary>Resolves one simple name: through the alias map, else in the scope's namespace.</summary>
+    /// <summary>Resolves one simple name: through the semantic model, the alias map, or a same-file declaration; in the scope's namespace only on the syntax-only path when the file imports nothing. A semantic model that binds no non-error symbol never takes the caller's namespace.</summary>
     /// <param name="name">The simple name as written.</param>
     /// <param name="scope">The node the name is written in.</param>
     /// <param name="aliases">The file's alias map.</param>
+    /// <param name="usings">The file's plain using namespaces.</param>
+    /// <param name="declaredTypes">The namespace of each type the file declares, by simple name.</param>
+    /// <param name="semanticModel">The semantic model of the tree, or null to resolve as written.</param>
+    /// <param name="written">The type as written, for semantic binding.</param>
     /// <returns>The qualified name of the simple name.</returns>
-    private static string ResolveSimple(string name, SyntaxNode scope, Dictionary<string, string> aliases)
+    private static string ResolveSimple(
+        string name,
+        SyntaxNode scope,
+        Dictionary<string, string> aliases,
+        IReadOnlyList<string> usings,
+        IReadOnlyDictionary<string, string> declaredTypes,
+        SemanticModel? semanticModel,
+        TypeSyntax written)
     {
+        if (SemanticQualifiedOf(written, semanticModel) is { } semantic)
+        {
+            return semantic;
+        }
+
         if (aliases.TryGetValue(name, out var target))
         {
             return target;
         }
 
+        if (declaredTypes.TryGetValue(name, out var declaredNamespace))
+        {
+            return declaredNamespace.Length == 0 ? name : declaredNamespace + "." + name;
+        }
+
+        if (semanticModel is not null || usings.Count > 0)
+        {
+            return name;
+        }
+
         var space = NamespaceOf(scope);
 
         return space.Length == 0 ? name : space + "." + name;
+    }
+
+    /// <summary>
+    ///     The namespace-qualified name a semantic model binds one written type or receiver expression
+    ///     to, built from the symbol's namespace and containing types. Null when no model reads, or the
+    ///     binding is an error type that names nothing yet.
+    /// </summary>
+    /// <param name="node">The type or receiver expression as written.</param>
+    /// <param name="semanticModel">The semantic model of the node's tree, or null.</param>
+    /// <returns>The qualified name of the bound symbol, or null.</returns>
+    private static string? SemanticQualifiedOf(SyntaxNode node, SemanticModel? semanticModel)
+    {
+        if (semanticModel is null)
+        {
+            return null;
+        }
+
+        ISymbol? symbol = node switch
+        {
+            TypeSyntax type => semanticModel.GetSymbolInfo(type).Symbol,
+            ExpressionSyntax expression => semanticModel.GetTypeInfo(expression).Type,
+            _ => null,
+        };
+
+        if (symbol is not INamedTypeSymbol { Name.Length: > 0, TypeKind: not TypeKind.Error } named)
+        {
+            return null;
+        }
+
+        var parts = new List<string>();
+
+        for (var current = named; current is not null; current = current.ContainingType)
+        {
+            parts.Add(current.Name);
+        }
+
+        parts.Reverse();
+        var space = named.ContainingNamespace.IsGlobalNamespace
+            ? ""
+            : named.ContainingNamespace.ToDisplayString();
+
+        return space.Length == 0 ? string.Join(".", parts) : space + "." + string.Join(".", parts);
+    }
+
+    /// <summary>The file's plain <c>using</c> namespaces, without aliases.</summary>
+    /// <param name="root">The file root.</param>
+    /// <returns>The imported namespace names as written.</returns>
+    private static List<string> UsingNamespacesOf(SyntaxNode root)
+    {
+        var usings = new List<string>();
+
+        foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
+        {
+            if (directive.Alias is null && directive.Name is not null)
+            {
+                usings.Add(StripGlobal(directive.Name.ToString()));
+            }
+        }
+
+        return usings;
+    }
+
+    /// <summary>The namespace of each type the file declares, by simple type name; a name two namespaces declare keeps the first.</summary>
+    /// <param name="root">The file root.</param>
+    /// <returns>The declaring namespace of each declared type, by simple name.</returns>
+    private static Dictionary<string, string> DeclaredTypesOf(SyntaxNode root)
+    {
+        var declared = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (!declared.ContainsKey(declaration.Identifier.ValueText))
+            {
+                declared[declaration.Identifier.ValueText] = NamespaceOf(declaration);
+            }
+        }
+
+        return declared;
     }
 
     /// <summary>Resolves a dotted name as written through the alias map's first segment.</summary>

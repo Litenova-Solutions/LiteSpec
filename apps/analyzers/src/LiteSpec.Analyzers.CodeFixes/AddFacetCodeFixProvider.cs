@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Composition;
 using System.Threading.Tasks;
 using LiteSpec.Analyzers.Rules.Traceability;
+using LiteSpec.Model;
 using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
@@ -13,9 +14,10 @@ namespace LiteSpec.Analyzers.CodeFixes;
 /// <summary>
 ///     Corrects the mark facet LS5016 reports: appends the facet the diagnostic names to a
 ///     bare supporting mark, replaces a wrong or malformed facet with it, or strips the facet
-///     from a primary mark that must carry none. The edit replaces only the identifier text,
-///     so it serves a documentation tag and an attribute alike. Fix All corrects every
-///     reported mark in scope.
+///     from a primary mark that must carry none. On a <c>proves</c> mark it strips a proof
+///     plane outside the closed plane vocabulary, since a bare proves mark carries no plane.
+///     The edit replaces only the identifier text, so it serves a documentation tag and an
+///     attribute alike. Fix All corrects every reported mark in scope.
 /// </summary>
 /// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(AddFacetCodeFixProvider))]
@@ -118,6 +120,13 @@ public sealed class AddFacetCodeFixProvider : CodeFixProvider
     /// <returns>The fix title.</returns>
     private static string TitleOf(Mark mark, string expected)
     {
+        if (mark.Verb == MarkVerb.Proves)
+        {
+            return expected.Length == 0
+                ? "Remove plane from mark"
+                : "Correct mark plane to '#" + expected + "'";
+        }
+
         if (expected.Length == 0)
         {
             return "Remove facet from mark";

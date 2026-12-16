@@ -377,13 +377,16 @@ internal static class MarkChecks
         {
             CheckConventionMark(element, mark, "marks", conventions, findings);
         }
-        else if (IsExternalOperationAnchor(element, mark))
+        else if (AnchoredFacetOf(element, mark) is { } anchored)
         {
-            // A method of a port or adapter anchors one operation of its system:
-            // the facet names the operation, not a type-level facet.
-            if (!ExternalOperationValid(model, mark))
+            // An anchored member facet names one declared member of the record the
+            // bare identifier names: a port operation, or a process step. The facet
+            // is not a type-level facet, so no closed facet vocabulary judges it.
+            if (!AnchoredFacetValid(model, anchored, mark))
             {
-                findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which names no operation its external system declares.", mark.File, mark.Line, subject));
+                findings.Add(new Finding("mark-unknown", anchored == AnchoredMemberFacet.ProcessStep
+                    ? $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which names no step its process declares."
+                    : $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which names no operation its external system declares.", mark.File, mark.Line, subject));
             }
         }
         else if (!model.ById.TryGetValue(mark.RecordId, out var record))
@@ -452,6 +455,18 @@ internal static class MarkChecks
             if (!model.ById.TryGetValue(id, out var record) || (record.Type != RecordTypes.Decision && record.Type != RecordTypes.Waiver))
             {
                 findings.Add(new Finding("mark-unknown", $"{name} follows '{id}', which matches no decision or waiver.", mark.File, mark.Line, id));
+            }
+
+            return;
+        }
+
+        if (id.StartsWith("migration/", StringComparison.Ordinal))
+        {
+            // A migration follows mark links a schema migration to its record; the
+            // SQL migration check reads the same marks from SQL comments.
+            if (!MarkRules.AcceptsFollows(id))
+            {
+                findings.Add(new Finding("mark-unknown", $"{name} follows '{id}', which matches no migration.", mark.File, mark.Line, id));
             }
 
             return;
@@ -560,9 +575,11 @@ internal static class MarkChecks
                     continue;
                 }
 
-                // A method of a port or adapter anchors one operation of its
-                // external system: the facet names the operation it declares.
-                if (IsStrayExternalOperationAnchor(model, stray, mark) && ExternalOperationValid(model, mark))
+                // A method of a port, adapter, or process orchestrator anchors one
+                // declared member of its record: the facet names the operation or
+                // the process step it declares.
+                if (AnchoredFacetOf(model, stray, mark) is { } anchored
+                    && AnchoredFacetValid(model, anchored, mark))
                 {
                     continue;
                 }
@@ -1291,7 +1308,8 @@ internal static class MarkChecks
         kind is CodeKind.Parser or CodeKind.Mappings or CodeKind.InputPart or CodeKind.OutputPart
             or CodeKind.TransportPart or CodeKind.AggregateState or CodeKind.AggregatePart
             or CodeKind.TypedIdentifier or CodeKind.Repository or CodeKind.PersistencePart
-            or CodeKind.ReadModelPart or CodeKind.RuleTableRow or CodeKind.PortPart;
+            or CodeKind.ReadModelPart or CodeKind.RuleTableRow or CodeKind.PortPart
+            or CodeKind.FrontendPart;
 
     /// <summary>
     ///     Whether a mark on the kind must carry a facet: every facet-bearing kind
@@ -1303,36 +1321,121 @@ internal static class MarkChecks
         kind != CodeKind.Technical && MarkRules.FacetsOf(kind).Count > 0;
 
     /// <summary>
-    ///     Whether the mark is a method-level external-operation anchor: an
-    ///     <c>implements external-system/&lt;id&gt;#&lt;operation&gt;</c> mark on a
-    ///     method of a port or adapter. The facet names the operation the method
-    ///     serves, judged against the system's declared operations rather than
-    ///     any type-level facet vocabulary.
+    ///     The anchored member facet a mark carries, or null when the mark is
+    ///     no anchor. An anchor is an <c>implements</c> mark whose facet
+    ///     names one declared member of the record its bare identifier names: an
+    ///     <c>external-system/&lt;id&gt;#&lt;operation&gt;</c> mark on a method of a port or
+    ///     adapter, or a <c>process/&lt;id&gt;#step-&lt;act&gt;</c> mark on a process
+    ///     orchestrator, process part or technical class, at method level or on
+    ///     the type itself. The facet names the operation or
+    ///     step the element serves, judged against the record's declared members
+    ///     rather than any type-level facet vocabulary.
     /// </summary>
     /// <param name="element">The marked code element carrying the mark.</param>
     /// <param name="mark">The mark under test.</param>
-    /// <returns>True when the mark anchors an external operation.</returns>
-    private static bool IsExternalOperationAnchor(MarkedElement element, CodeMark mark) =>
-        mark.Verb == MarkVerb.Implements
-        && mark.Facet is not null
-        && element.Member is { Length: > 0 }
-        && element.Kind is CodeKind.Port or CodeKind.Adapter;
+    /// <returns>The anchored facet kind, or null when the mark anchors nothing.</returns>
+    private static AnchoredMemberFacet? AnchoredFacetOf(MarkedElement element, CodeMark mark)
+    {
+        if (mark.Verb != MarkVerb.Implements
+            || mark.Facet is not { Length: > 0 } facet)
+        {
+            return null;
+        }
+
+        if (element.Member is { Length: > 0 }
+            && element.Kind is CodeKind.Port or CodeKind.Adapter
+            && mark.RecordId.StartsWith("external-system/", StringComparison.Ordinal))
+        {
+            return AnchoredMemberFacet.ExternalOperation;
+        }
+
+        if (element.Kind is CodeKind.ProcessOrchestrator or CodeKind.ProcessPart or CodeKind.Technical
+            && mark.RecordId.StartsWith("process/", StringComparison.Ordinal)
+            && IsStepFacetText(facet))
+        {
+            return AnchoredMemberFacet.ProcessStep;
+        }
+
+        return null;
+    }
 
     /// <summary>
-    ///     Whether a stray method mark anchors an external operation: its facet is
-    ///     present and the type holding the method is a port or adapter element.
+    ///     The anchored member facet a stray method mark carries, or null when the
+    ///     mark is no anchor: its facet is present and the type holding the method
+    ///     is an element of the kind the anchor belongs to.
     /// </summary>
-    /// <param name="model">The loaded project model holding every record and port element.</param>
+    /// <param name="model">The loaded project model holding every record and code element.</param>
     /// <param name="stray">The stray mark holder read from a method or a type.</param>
     /// <param name="mark">The mark under test.</param>
-    /// <returns>True when the stray mark anchors an external operation.</returns>
-    private static bool IsStrayExternalOperationAnchor(ProjectModel model, StrayMark stray, CodeMark mark) =>
-        mark.Verb == MarkVerb.Implements
-        && mark.Facet is not null
-        && stray.Member is { Length: > 0 }
-        && model.Code.Elements.Any(element =>
-            element.Kind is CodeKind.Port or CodeKind.Adapter
-            && string.Equals(element.Class, stray.Class, StringComparison.Ordinal));
+    /// <returns>The anchored facet kind, or null when the stray mark anchors nothing.</returns>
+    private static AnchoredMemberFacet? AnchoredFacetOf(ProjectModel model, StrayMark stray, CodeMark mark)
+    {
+        if (mark.Verb != MarkVerb.Implements
+            || mark.Facet is not { Length: > 0 } facet
+            || stray.Member is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        foreach (var element in model.Code.Elements)
+        {
+            if (!string.Equals(element.Class, stray.Class, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (element.Kind is CodeKind.Port or CodeKind.Adapter
+                && mark.RecordId.StartsWith("external-system/", StringComparison.Ordinal))
+            {
+                return AnchoredMemberFacet.ExternalOperation;
+            }
+
+            if (element.Kind is CodeKind.ProcessOrchestrator or CodeKind.ProcessPart or CodeKind.Technical
+                && mark.RecordId.StartsWith("process/", StringComparison.Ordinal)
+                && IsStepFacetText(facet))
+            {
+                return AnchoredMemberFacet.ProcessStep;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether the facet text is a parameterized process step facet: <c>step-&lt;act&gt;</c> with a non-empty act.</summary>
+    /// <param name="facet">The facet under test.</param>
+    /// <returns>True when the facet names a process step act.</returns>
+    private static bool IsStepFacetText(string facet) =>
+        facet.StartsWith("step-", StringComparison.Ordinal) && facet.Length > "step-".Length;
+
+    /// <summary>
+    ///     Whether the anchored facet names a member the record its bare identifier
+    ///     names declares: an operation of the external system, or a step identifier
+    ///     of the process.
+    /// </summary>
+    /// <param name="model">The loaded project model that resolves the marked record.</param>
+    /// <param name="anchored">The anchored facet kind.</param>
+    /// <param name="mark">The anchor mark under test.</param>
+    /// <returns>True when the facet is one of the record's declared members.</returns>
+    private static bool AnchoredFacetValid(ProjectModel model, AnchoredMemberFacet anchored, CodeMark mark) =>
+        anchored == AnchoredMemberFacet.ProcessStep
+            ? ProcessStepValid(model, mark)
+            : ExternalOperationValid(model, mark);
+
+    /// <summary>
+    ///     Whether the mark's facet names a step the process record the bare
+    ///     identifier names declares in its steps: the act after <c>step-</c> is one
+    ///     of the declared step identifiers.
+    /// </summary>
+    /// <param name="model">The loaded project model that resolves the marked record.</param>
+    /// <param name="mark">The anchor mark under test.</param>
+    /// <returns>True when the facet is one of the process's declared steps.</returns>
+    private static bool ProcessStepValid(ProjectModel model, CodeMark mark) =>
+        mark.Facet is { } facet
+        && IsStepFacetText(facet)
+        && model.ById.TryGetValue(mark.RecordId, out var process)
+        && process.Type == RecordTypes.Process
+        && Behavior.ProcessStepChecks.StepsOf(process)
+            .Any(step => string.Equals(step.Id, facet.Substring("step-".Length), StringComparison.Ordinal));
 
     /// <summary>
     ///     Whether the mark's facet names an operation the external system record
@@ -1346,6 +1449,16 @@ internal static class MarkChecks
         && model.ById.TryGetValue(mark.RecordId, out var system)
         && system.Type == RecordTypes.ExternalSystem
         && SchemaLinkResolution.OperationNames(system).Contains(operation, StringComparer.Ordinal);
+
+    /// <summary>One anchored member facet: the declared member a method mark names.</summary>
+    private enum AnchoredMemberFacet
+    {
+        /// <summary>An external system operation anchor on a port or adapter method.</summary>
+        ExternalOperation,
+
+        /// <summary>A process step anchor on a process orchestrator or part method.</summary>
+        ProcessStep,
+    }
 
     /// <summary>
     ///     The facet folder the file sits in when that folder is the wrong sibling

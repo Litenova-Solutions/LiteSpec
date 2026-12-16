@@ -29,6 +29,7 @@ onFailure:
   deadLetter:
     after: P1D
     action: The loans stay on the list, and the next nightly run selects them again.
+  surfacesIn: entry-point/library-app
 idempotency:
   mode: state
   recognizedBy: the notice already sent for the loan, so a rerun sends each notice once

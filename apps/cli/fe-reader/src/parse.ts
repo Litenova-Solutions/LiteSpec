@@ -67,6 +67,9 @@ export interface LinkSite {
 
 export interface FileFacts {
   marks: MarkSite[];
+  // The frontend facet marks of the file: a use-case or screen identifier
+  // with its facet, such as use-case/<id>#query or screen/<id>#cell.
+  facetMarks: FacetMark[];
   calls: CallSite[];
   imports: string[];
   // The names each import specifier brings in, or ["*"] for a namespace or side-effect import.
@@ -199,6 +202,57 @@ export function collectMarks(sourceFile: ts.SourceFile): MarkSite[] {
     }
   }
   return marks;
+}
+
+// The facets a frontend slice file carries on a use-case mark: the query,
+// mutation, form and refusal-handler parts of the slice.
+export const USE_CASE_FACETS = ["query", "mutation", "form", "refusal-handler"] as const;
+
+// The facets a frontend component carries on a screen mark: the route, cell,
+// permission-gate and prefetch parts of the screen.
+export const SCREEN_FACETS = ["route", "cell", "permission-gate", "prefetch"] as const;
+
+export interface FacetMark {
+  id: string;
+  facet: string;
+  line: number;
+}
+
+const FACET_WORD = /^[a-z][a-z0-9-]*$/;
+
+// The bare identifier and facet of one mark value: the text after the last
+// number sign when it follows the facet grammar, else the whole value with
+// no facet.
+export function splitFacetMark(value: string): { id: string; facet: string | null } {
+  const at = value.lastIndexOf("#");
+  if (at <= 0) return { id: value, facet: null };
+  const facet = value.slice(at + 1);
+  if (!FACET_WORD.test(facet)) return { id: value, facet: null };
+  return { id: value.slice(0, at), facet };
+}
+
+// Whether one mark value is a frontend facet mark: a use-case identifier
+// under a use-case facet, or a screen identifier under a screen facet.
+export function isFrontendFacetMark(value: string): boolean {
+  const { id, facet } = splitFacetMark(value);
+  if (facet === null) return false;
+  if (id.startsWith("use-case/")) return (USE_CASE_FACETS as readonly string[]).includes(facet);
+  if (id.startsWith("screen/")) return (SCREEN_FACETS as readonly string[]).includes(facet);
+  return false;
+}
+
+// Every frontend facet mark of a file in source order, each with its bare
+// record identifier, its facet and the line its mark site stands on.
+export function collectFrontendFacetMarks(marks: MarkSite[]): FacetMark[] {
+  const facets: FacetMark[] = [];
+  for (const site of marks) {
+    for (const value of site.values) {
+      if (!isFrontendFacetMark(value)) continue;
+      const { id, facet } = splitFacetMark(value);
+      if (facet !== null) facets.push({ id, facet, line: site.line });
+    }
+  }
+  return facets;
 }
 
 // The root identifier and property chain below it of an expression such as
@@ -1173,8 +1227,10 @@ function extractTypeScript(text: string, fileName: string): FileFacts | null {
   const gotoNames = collectGotoNames(sourceFile);
   const resolveNames = collectResolveNames(sourceFile);
   const reexportBindings = collectReexportBindings(sourceFile);
+  const marks = collectMarks(sourceFile);
   return {
-    marks: collectMarks(sourceFile),
+    marks,
+    facetMarks: collectFrontendFacetMarks(marks),
     calls: collectCalls(sourceFile, 0),
     imports: collectImports(sourceFile),
     namedImports: collectNamedImports(sourceFile),
@@ -1236,7 +1292,7 @@ function extractSvelte(text: string): FileFacts | null {
   calls.sort((a, b) => a.line - b.line);
   navigations.sort((a, b) => a.line - b.line);
   links.sort((a, b) => a.line - b.line);
-  return { marks, calls, imports: [...imports].sort(), namedImports, reexports: {}, bindings, localAliases, reexportBindings: {}, reexportStars: [], localExports: {}, functions: [], callFreeConstants: [], route: null, navigations, links };
+  return { marks, facetMarks: collectFrontendFacetMarks(marks), calls, imports: [...imports].sort(), namedImports, reexports: {}, bindings, localAliases, reexportBindings: {}, reexportStars: [], localExports: {}, functions: [], callFreeConstants: [], route: null, navigations, links };
 }
 
 // The line of the first mark site of a file, or 1 when the file carries none.
@@ -1267,7 +1323,7 @@ export function readFacts(absPath: string, kind: FileKind, context: ReaderContex
   }
   // The namespace versions the fact shape, so entries written by a reader
   // whose facts lack the binding fields are never served to this one.
-  const facts = withCache<FileFacts | null>(context.cacheDir, `${kind}-facts-v3`, text, () =>
+  const facts = withCache<FileFacts | null>(context.cacheDir, `${kind}-facts-v4`, text, () =>
     kind === "svelte" ? extractSvelte(text) : extractTypeScript(text, absPath),
   );
   context.factsCache?.set(memoKey, facts);

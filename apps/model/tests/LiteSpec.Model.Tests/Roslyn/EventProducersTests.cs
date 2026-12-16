@@ -245,9 +245,9 @@ public sealed class EventProducersTests
             EventProducers.Of(tree));
     }
 
-    /// <summary>A static factory returning a new event produces that event.</summary>
+    /// <summary>An uncalled static factory returning a new event is not credited as a producer.</summary>
     /// <proves>litespec/core/outbox#decide-every-domain-event-outcome</proves>
-    [Fact(DisplayName = "A static factory returning a new event produces that event")]
+    [Fact(DisplayName = "An uncalled static factory returning a new event is not credited as a producer")]
     public void StaticFactoryProducesEvent()
     {
         var tree = TestTrees.Parse("""
@@ -258,9 +258,7 @@ public sealed class EventProducersTests
             }
             """);
 
-        Assert.Equal(
-            [new EventProducer("ExpenseErasedDomainEvent", "Spending.Domain.ExpenseErasedDomainEvent", 4, "raise")],
-            EventProducers.Of(tree));
+        Assert.Empty(EventProducers.Of(tree));
     }
 
     /// <summary>An IgnoreDomainEvent call produces nothing.</summary>

@@ -6,13 +6,20 @@ namespace LiteSpec.Cli.Model;
 
 /// <summary>
 ///     The scoping options of <c>litespec model check</c>: the <c>--only-paths</c> paths a
-///     parallel worker owns and the <c>--module</c> name the backend read is limited to.
+///     parallel worker owns, the <c>--changed</c> base the changed files are read against,
+///     and the <c>--module</c> name the backend read is limited to.
 /// </summary>
 /// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 static class ModelOptions
 {
     /// <summary>The <c>--only-paths</c> flag: every following path belongs to it until the next option.</summary>
     const string OnlyPathsFlag = "--only-paths";
+
+    /// <summary>The <c>--changed</c> flag: the check scopes to the files changed against its base.</summary>
+    const string ChangedFlag = "--changed";
+
+    /// <summary>The base <c>--changed</c> reads against when it names none.</summary>
+    const string DefaultChangedBase = "HEAD";
 
     /// <summary>
     ///     Splits the <c>--only-paths</c> paths out of the check arguments, leaving the rest
@@ -69,6 +76,77 @@ static class ModelOptions
         }
 
         return (paths, [.. rest], error);
+    }
+
+    /// <summary>
+    ///     Splits the <c>--changed</c> option out of the check arguments, leaving the rest
+    ///     for the option parser. The base is optional: <c>--changed</c> alone reads against
+    ///     <c>HEAD</c>, <c>--changed &lt;ref&gt;</c> and <c>--changed=&lt;ref&gt;</c> read against the
+    ///     named ref, and a repeated flag is a usage error.
+    /// </summary>
+    /// <param name="args">The command arguments after the subcommand.</param>
+    /// <returns>Whether the flag was passed, its base, the remaining arguments and the usage error, or null when the flag was well formed.</returns>
+    public static (bool Present, string Base, string[] Remaining, string? Error) SplitChanged(string[] args)
+    {
+        var present = false;
+        var baseRef = DefaultChangedBase;
+        var rest = new List<string>(args.Length);
+        string? error = null;
+
+        for (var index = 0; index < args.Length; index++)
+        {
+            var arg = args[index];
+
+            if (arg == ChangedFlag)
+            {
+                if (present)
+                {
+                    error ??= "Option --changed is repeated.";
+                }
+
+                present = true;
+
+                // The base is optional, so only a following non-option word is taken as
+                // the ref; a following option or the end of the arguments leaves HEAD.
+                if (index + 1 < args.Length && !args[index + 1].StartsWith("--", StringComparison.Ordinal))
+                {
+                    baseRef = args[++index];
+
+                    if (baseRef.Length == 0)
+                    {
+                        error ??= "Option --changed needs a value.";
+                    }
+                }
+
+                continue;
+            }
+
+            if (arg.StartsWith(ChangedFlag + "=", StringComparison.Ordinal))
+            {
+                if (present)
+                {
+                    error ??= "Option --changed is repeated.";
+                }
+
+                present = true;
+                var value = arg[(ChangedFlag.Length + 1)..];
+
+                if (value.Length == 0)
+                {
+                    error ??= "Option --changed needs a value.";
+                }
+                else
+                {
+                    baseRef = value;
+                }
+
+                continue;
+            }
+
+            rest.Add(arg);
+        }
+
+        return (present, baseRef, [.. rest], error);
     }
 
     /// <summary>

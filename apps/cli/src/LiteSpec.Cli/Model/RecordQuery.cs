@@ -261,6 +261,7 @@ static class RecordQuery
             ["claim"] = link.Claim,
             ["confirmed"] = link.Confirmed,
             ["passing"] = link.Passing,
+            ["plane"] = link.Plane,
         })]);
 
     /// <summary>One step's trace: the records serving it, the requirements it carries with the records fulfilling them, and the code and tests behind each.</summary>

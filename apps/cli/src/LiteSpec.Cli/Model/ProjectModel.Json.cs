@@ -603,6 +603,11 @@ sealed partial class ProjectModel
                     writer.WriteBoolean("passing", link.Passing.Value);
                 }
 
+                if (link.Plane is not null)
+                {
+                    writer.WriteString("plane", link.Plane);
+                }
+
                 writer.WriteBoolean("indirect", link.Indirect);
                 writer.WriteEndObject();
             }

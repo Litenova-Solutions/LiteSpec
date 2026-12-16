@@ -56,6 +56,26 @@ public sealed class ReactionTriggerTests
         Assert.DoesNotContain(check.Output.Split('\n'), candidate => candidate.Contains("mark-missing") && candidate.Contains("ListLoansJob.cs"));
     }
 
+    /// <summary>A marked handler subscribed to a domain event does not answer a module-event trigger.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact]
+    public void ModuleEventTriggerWithoutSubscriberReportsUnhandled()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/notify-overdue.yaml", UseCaseJson);
+        TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/reactions/send-notice-on-loan-borrowed.yaml", ModuleReactionJson);
+        TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/loan-borrowed/loan-borrowed.yaml", ModuleEventJson);
+        Write(temp.Path, "apps/api/src/Modules/Library.Lending/Domain/Loans/Events/LoanBorrowedEvent.cs", DomainEventFile);
+        Write(temp.Path, "apps/api/src/Modules/Library.Lending/Application/OnLoanBorrowed/NotifyReaderOnLoanBorrowedHandler.cs", MarkedReactionFile);
+
+        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var unhandled = check.Output.Split('\n').Single(candidate =>
+            candidate.Contains("reaction-trigger-unhandled") && candidate.Contains("reaction/lending.send-notice-on-loan-borrowed"));
+
+        Assert.Equal(1, check.Status);
+        Assert.Contains("module-event/lending.loan-borrowed", unhandled);
+    }
+
     static JsonDocument Build(string root)
     {
         var config = ConsumerConfig.Load(root);
@@ -120,6 +140,58 @@ public sealed class ReactionTriggerTests
           "fulfills": [
             "requirement/borrowing.loan-period-days"
           ]
+        }
+        """;
+
+    const string ModuleReactionJson = """
+        {
+          "type": "reaction",
+          "id": "reaction/lending.send-notice-on-loan-borrowed",
+          "title": "Send notice on loan borrowed",
+          "triggeredBy": [
+            "module-event/lending.loan-borrowed"
+          ],
+          "effects": [
+            {
+              "runs": "use-case/lending.notify-overdue",
+              "timing": "async"
+            }
+          ],
+          "fulfills": [
+            "requirement/borrowing.loan-period-days"
+          ]
+        }
+        """;
+
+    const string ModuleEventJson = """
+        {
+          "type": "module-event",
+          "id": "module-event/lending.loan-borrowed",
+          "title": "Loan borrowed",
+          "translates": "domain-event/loan.loan-borrowed",
+          "fields": [
+            "loanId"
+          ],
+          "compatibility": "Adding a field with a default is compatible."
+        }
+        """;
+
+    const string DomainEventFile = """
+        namespace Library.Lending.Domain.Loans.Events;
+
+        /// <implements>domain-event/loan.loan-borrowed</implements>
+        public sealed record LoanBorrowedEvent : IDomainEvent
+        {
+        }
+        """;
+
+    const string MarkedReactionFile = """
+        namespace Library.Application.Lending.Loans.OnLoanBorrowed;
+
+        /// <implements>reaction/lending.send-notice-on-loan-borrowed</implements>
+        public sealed class NotifyReaderOnLoanBorrowedHandler : IEventHandler<LoanBorrowedEvent>
+        {
+            public Task HandleAsync(LoanBorrowedEvent raised) => Task.CompletedTask;
         }
         """;
 

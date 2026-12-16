@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Code;
+using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Ui;
 using LiteSpec.Model;
@@ -66,15 +67,7 @@ internal static class ApiOperationChecks
         {
             if (!trees.TryGetValue(endpoint.File, out var tree))
             {
-                try
-                {
-                    tree = CSharpSyntaxTree.ParseText(File.ReadAllText(endpoint.File), path: endpoint.File);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    tree = null;
-                }
-
+                tree = SyntaxTreeCache.GetOrParse(model, endpoint.File);
                 trees.Add(endpoint.File, tree);
             }
 

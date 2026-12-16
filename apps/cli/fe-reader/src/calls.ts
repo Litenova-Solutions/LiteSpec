@@ -29,7 +29,7 @@ const { readdirSync, realpathSync } = fs as unknown as {
 };
 import * as ts from "typescript";
 import { absolute, baseName, canonical, isDirectory, isFile, isWithin, joinPath, listFilesRecursive, parentDir, readText, relativeTo, toPosix } from "./files";
-import { CallSite, FileFacts, FileKind, lineOf, parseSvelteScripts, parseTypeScript, plainText, readFacts, walk } from "./parse";
+import { CallSite, collectFrontendFacetMarks, collectMarks, FileFacts, FileKind, lineOf, parseSvelteScripts, parseTypeScript, plainText, readFacts, walk } from "./parse";
 import { semanticCallBinding, semanticCallSitesOf } from "./program";
 import { CallFacts, InvalidationFacts, LinkFacts, NavigationFacts, ReaderContext, RefusalSwitchFacts } from "./protocol";
 
@@ -939,11 +939,19 @@ interface FileRefusalSwitch {
   useCase: string;
   handledCodes: string[];
   usesSharedPresenter: boolean;
+  marks: string[];
+  facet: string | null;
 }
 
 function extractRefusalSwitches(absPath: string, context: ReaderContext): FileRefusalSwitch[] {
   const units = sourceUnits(absPath, context);
   const usesSharedPresenter = usesRefusalPresenterOf(units);
+  const sites = units.flatMap(unit => collectMarks(unit.sourceFile).map(site => ({ values: site.values, line: site.line + unit.lineOffset })));
+  const marks = sites.flatMap(site => site.values);
+  const facetMarks = collectFrontendFacetMarks(sites);
+  const handler = facetMarks.find(mark => mark.facet === "refusal-handler")
+    ?? facetMarks.find(mark => mark.id.startsWith("screen/")
+      && (mark.facet === "route" || mark.facet === "cell" || mark.facet === "permission-gate" || mark.facet === "prefetch"));
   const found: FileRefusalSwitch[] = [];
   for (const unit of units) {
     walk(unit.sourceFile, node => {
@@ -952,9 +960,11 @@ function extractRefusalSwitches(absPath: string, context: ReaderContext): FileRe
       if (handledCodes === null) return;
       found.push({
         line: lineOf(unit.sourceFile, node) + unit.lineOffset,
-        useCase: switchUseCase(absPath, node),
+        useCase: handler !== undefined ? handler.id : switchUseCase(absPath, node),
         handledCodes,
         usesSharedPresenter,
+        marks,
+        facet: handler?.facet ?? null,
       });
     });
   }
@@ -965,7 +975,9 @@ function extractRefusalSwitches(absPath: string, context: ReaderContext): FileRe
 // A switch counts when a string-literal case matches the refusal code
 // pattern, or when its scrutinee names a refusal or a code and every case
 // is a string literal. The shared-presenter flag holds when the file names
-// a refusal presenter through an identifier.
+// a refusal presenter through an identifier. A file whose mark names a
+// use-case refusal-handler facet attributes its switches to that use case
+// directly, and every switch carries the file's mark values with it.
 export function readRefusalSwitches(rootsAbs: string[], context: ReaderContext): RefusalSwitchFacts[] {
   const facts: RefusalSwitchFacts[] = [];
   for (const absPath of listSliceFiles(rootsAbs)) {
@@ -977,6 +989,8 @@ export function readRefusalSwitches(rootsAbs: string[], context: ReaderContext):
         useCase: item.useCase,
         handledCodes: item.handledCodes,
         usesSharedPresenter: item.usesSharedPresenter,
+        marks: item.marks,
+        facet: item.facet,
       });
     }
   }

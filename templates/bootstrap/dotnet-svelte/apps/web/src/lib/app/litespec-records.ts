@@ -8,7 +8,6 @@ export type ScreenId =
   | "screen/__SCOPE__-app.check-in-record"
   | "screen/__SCOPE__-app.home";
 export type ProofTargetId =
-  | "decision/0001-audit-trail"
   | "litespec/core/ui-content#draw-each-series-in-its-own-color"
   | "litespec/core/ui-content#format-values-through-one-provided-locale"
   | "litespec/core/ui-content#place-help-beside-the-subject-it-explains"
@@ -107,8 +106,19 @@ export type ProofTargetId =
   | "scenario/read-check-in.reading-unknown-check-in-refused"
   | "scenario/record-check-in.recording-a-check-in-succeeds";
 export interface LiteSpecMark { readonly implements: UseCaseId | ScreenId }
-export type LiteSpecFacet = "inputs" | "outputs" | "request" | "response" | "route" | "query-string" | "validation" | "authorization" | "audit" | "tenancy" | "idempotency" | "hold" | "parser" | "mappings" | "state" | "entity" | "value" | "closed-set" | "identifier" | "repository" | "snapshot" | "persistence" | "model" | "key" | "reader" | "projection" | "schedule" | "selection" | "options" | "exception" | "row";
-export interface LiteSpecFacetedMark extends LiteSpecMark { readonly facet: LiteSpecFacet }
-export function proves(id: ProofTargetId): { annotation: [{ type: "proves"; description: ProofTargetId }] } {
-  return { annotation: [{ type: "proves", description: id }] };
+export interface LiteSpecFacets {
+  "use-case/health.list-check-ins": "query" | "form" | "refusal-handler";
+  "use-case/health.read-check-in": "query" | "form" | "refusal-handler";
+  "use-case/health.record-check-in": "mutation" | "form" | "refusal-handler";
+  "screen/__SCOPE__-app.check-in-list": "route" | "cell" | "permission-gate" | "prefetch";
+  "screen/__SCOPE__-app.check-in-record": "route" | "cell" | "permission-gate" | "prefetch";
+  "screen/__SCOPE__-app.home": "route" | "cell" | "permission-gate" | "prefetch";
+}
+export interface LiteSpecFacetedMark<Id extends keyof LiteSpecFacets> { readonly implements: Id; readonly facet: LiteSpecFacets[Id]; }
+export type ProofPlane = "domain" | "integration" | "http" | "live";
+export function proves(id: ProofTargetId, plane?: ProofPlane): { annotation: [{ type: "proves"; description: ProofTargetId | `${ProofTargetId}#${ProofPlane}` }] } {
+  return { annotation: [{ type: "proves", description: plane ? `${id}#${plane}` : id }] };
+}
+export function screen(id: ScreenId): { type: "screen"; description: ScreenId } {
+  return { type: "screen", description: id };
 }

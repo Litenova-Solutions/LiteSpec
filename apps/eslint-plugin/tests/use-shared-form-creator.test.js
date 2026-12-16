@@ -1,27 +1,36 @@
 import { describe, it } from "vitest";
 import { RuleTester } from "eslint";
 import * as svelteParser from "svelte-eslint-parser";
+import tseslint from "typescript-eslint";
 import useSharedFormCreator from "../src/use-shared-form-creator.js";
 
 const ruleTester = new RuleTester();
-const svelte = { parser: svelteParser };
+const svelte = {
+  parser: svelteParser,
+  parserOptions: { parser: tseslint.parser, extraFileExtensions: [".svelte"] },
+};
 
 describe("use-shared-form-creator", () => {
-  it("refuses a form with no shared form creator import in routes, screens, and modules", () => {
+  it("requires a shared form creator with @*/api/zod or @*/api/schemas and refuses mutations from outside dialogs or buttons", () => {
     ruleTester.run("use-shared-form-creator", useSharedFormCreator, {
       valid: [
         {
-          code: `<script>import { createExpenseForm } from "#lib/app/form.ts";\nconst form = createExpenseForm();</script><form method="post"><input name="note" /></form>`,
+          code: `<script lang="ts">import { createExpenseForm } from "#lib/app/form.ts";\nimport { zCreateExpenseRequest } from "@claimwick/api/zod";\nconst form = createExpenseForm(zCreateExpenseRequest);</script><form method="post"><input name="note" /></form>`,
           filename: "src/routes/expenses/+page.svelte",
           languageOptions: svelte,
         },
         {
-          code: `<script>import { superForm } from "#lib/app/form.ts";\nconst form = superForm();</script><form method="post"><input name="note" /></form>`,
+          code: `<script lang="ts">import { superForm } from "#lib/app/form.ts";\nimport { CreateExpenseSchema } from "@claimwick/api/schemas";\nconst form = superForm(data.form, { validators: zod4(CreateExpenseSchema) });</script><form method="post"><input name="note" /></form>`,
           filename: "src/lib/screens/expense-record/view.svelte",
           languageOptions: svelte,
         },
         {
-          code: `<p>Expenses</p>`,
+          code: `<script lang="ts">import { createExpenseForm } from "#lib/app/form.ts";\nimport { zCreateExpenseRequest } from "@claimwick/api/zod";\nconst schema = zCreateExpenseRequest.extend({ note: zCreateExpenseRequest.shape.note.min(1) });\nconst form = createExpenseForm(schema);</script><form method="post"><Button onclick={() => submitMutation.mutate(form.values)}>Save</Button></form>`,
+          filename: "src/routes/expenses/+page.svelte",
+          languageOptions: svelte,
+        },
+        {
+          code: `<script lang="ts">let open = $state(false);\nconst actions = { cancel: () => { open = false; } };\nconst onclick = () => { open = true; };</script><p>Expenses</p><button {onclick}>New</button><ConfirmDialog {open} onConfirm={actions.cancel} />`,
           filename: "src/routes/expenses/+page.svelte",
           languageOptions: svelte,
         },
@@ -49,6 +58,78 @@ describe("use-shared-form-creator", () => {
           filename: "src/lib/modules/spending/expenses/expense-form.svelte",
           languageOptions: svelte,
           errors: [{ messageId: "missingFormCreator" }],
+        },
+        {
+          code: `<script lang="ts">import { createExpenseForm } from "#lib/app/form.ts";\nconst form = createExpenseForm();</script><form method="post"><input name="note" /></form>`,
+          filename: "src/routes/expenses/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "missingFormSchema" }],
+        },
+        {
+          code: `<script lang="ts">import { createExpenseForm } from "#lib/app/form.ts";\nimport { zCreateExpenseRequest } from "@claimwick/api/zod";</script><form method="post"><input name="note" /></form>`,
+          filename: "src/routes/expenses/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "missingFormSchema" }],
+        },
+        {
+          code: `<script lang="ts">import { z } from "zod";\nimport { zCreateExpenseRequest } from "@claimwick/api/zod";\nimport { createExpenseForm } from "#lib/app/form.ts";\nconst localSchema = z.object({ note: z.string() });\nconst form = createExpenseForm(localSchema);</script><form method="post"><input name="note" /></form>`,
+          filename: "src/routes/expenses/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "missingFormSchema" }],
+        },
+        {
+          code: `<script lang="ts">import { z } from "zod";\nimport { superForm } from "#lib/app/form.ts";\nconst localSchema = z.object({ note: z.string() });\nconst form = superForm(data.form, { validators: zod4(localSchema) });</script><form method="post"><input name="note" /></form>`,
+          filename: "src/lib/screens/expense-record/view.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "missingFormSchema" }],
+        },
+        {
+          code: `<script lang="ts">import type { CreateExpense } from "@claimwick/api/zod";\nimport { createExpenseForm } from "#lib/app/form.ts";\nconst form = createExpenseForm();</script><form method="post"><input name="note" /></form>`,
+          filename: "src/routes/expenses/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "missingFormSchema" }],
+        },
+        {
+          code: `<script lang="ts">const deleteMutation = createMutation(() => ({}));</script><button onclick={() => deleteMutation.mutate({ id: "1" })}>Delete</button>`,
+          filename: "src/routes/expenses/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "mutationOutsideForm" }],
+        },
+        {
+          code: `<script lang="ts">const { mutate } = createMutation(() => ({}));</script><button onclick={() => mutate({ id: "1" })}>Delete</button>`,
+          filename: "src/routes/expenses/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "mutationOutsideForm" }],
+        },
+        {
+          code: `<script lang="ts">const deleteMutation = createMutation(() => ({}));</script><button on:click={() => deleteMutation.mutate({ id: "1" })}>Delete</button>`,
+          filename: "src/routes/expenses/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "mutationOutsideForm" }],
+        },
+        {
+          code: `<script lang="ts">const deleteMutation = createMutation(() => ({}));\nconst onclick = () => deleteMutation.mutate({ id: "1" });</script><button {onclick}>Delete</button>`,
+          filename: "src/routes/expenses/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "mutationOutsideForm" }],
+        },
+        {
+          code: `<script lang="ts">import { approveExpenseCommand } from "#lib/modules/spending/index.ts";</script><ConfirmDialog onConfirm={() => approveExpenseCommand({ id: "1" })} />`,
+          filename: "src/lib/screens/expense-record/view.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "mutationOutsideForm" }],
+        },
+        {
+          code: `<script lang="ts">const approveMutation = createMutation(() => ({}));\nconst actions = { approve: () => approveMutation.mutateAsync({ id: "1" }) };</script><ConfirmSheet onConfirm={actions.approve} />`,
+          filename: "src/lib/screens/expense-record/view.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "mutationOutsideForm" }],
+        },
+        {
+          code: `<script lang="ts">const approveMutation = createMutation(() => ({}));\nfunction handleApprove() { return approveMutation.mutateAsync({ id: "1" }); }</script><Dialog.Root><Dialog.Content><Button onclick={handleApprove}>Approve</Button></Dialog.Content></Dialog.Root>`,
+          filename: "src/lib/modules/spending/expenses/expense-actions.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "mutationOutsideForm" }],
         },
       ],
     });

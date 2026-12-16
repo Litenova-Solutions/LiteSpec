@@ -52,6 +52,9 @@ public static class KindReader
     /// <summary>The record id prefix a view mark names.</summary>
     private const string ReadModelPrefix = "read-model/";
 
+    /// <summary>The record id prefix a rulebook mark names.</summary>
+    private const string RulebookPrefix = "rulebook/";
+
     /// <summary>The attribute names that mark a test method.</summary>
     private static readonly HashSet<string> TestAttributeNames = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -105,6 +108,11 @@ public static class KindReader
         if (IsDomainEvent(type))
         {
             return CodeKind.DomainEvent;
+        }
+
+        if (IsEventTranslator(type))
+        {
+            return CodeKind.EventTranslator;
         }
 
         if (IsRuleException(type, context))
@@ -232,6 +240,11 @@ public static class KindReader
             return CodeKind.AggregatePart;
         }
 
+        if (IsModulePart(type, containingProject, containingLayer))
+        {
+            return CodeKind.ModulePart;
+        }
+
         if (IsPersistencePart(type, containingProject, containingLayer))
         {
             return CodeKind.PersistencePart;
@@ -352,6 +365,11 @@ public static class KindReader
             return CodeKind.DomainEvent;
         }
 
+        if (IsEventTranslator(type))
+        {
+            return CodeKind.EventTranslator;
+        }
+
         if (IsRuleException(type, context))
         {
             return CodeKind.RuleException;
@@ -470,6 +488,11 @@ public static class KindReader
         if (IsAggregatePart(type))
         {
             return CodeKind.AggregatePart;
+        }
+
+        if (IsModulePart(type, containingProject, containingLayer))
+        {
+            return CodeKind.ModulePart;
         }
 
         if (IsPersistencePart(type, containingProject, containingLayer))
@@ -641,6 +664,79 @@ public static class KindReader
     private static bool IsDomainEvent(INamedTypeSymbol type) =>
         type.TypeKind != TypeKind.Interface && Implements(type, "IDomainEvent");
 
+    /// <summary>Whether the declaration is an event translator: a class implementing <c>IDomainEventTranslator&lt;T&gt;</c>.</summary>
+    /// <param name="type">The type declaration.</param>
+    /// <returns>True when the type is an event translator.</returns>
+    private static bool IsEventTranslator(TypeDeclarationSyntax type) =>
+        IsClassLike(type) && !IsNested(type) && HasBaseName(type, "IDomainEventTranslator");
+
+    /// <summary>Whether the symbol is an event translator, from its implemented contract.</summary>
+    /// <param name="type">The type symbol.</param>
+    /// <returns>True when the type is an event translator.</returns>
+    private static bool IsEventTranslator(INamedTypeSymbol type) =>
+        type.TypeKind == TypeKind.Class && Implements(type, "IDomainEventTranslator");
+
+    /// <summary>
+    ///     Whether the declaration is a module part: a hand-written module store class deriving
+    ///     <c>DbContext</c> or a derived context base, or named for the context it holds,
+    ///     outside Platform and host projects.
+    /// </summary>
+    /// <param name="type">The type declaration.</param>
+    /// <param name="containingProject">The project name holding the type, or null.</param>
+    /// <param name="containingLayer">The architecture layer holding the type, or null.</param>
+    /// <returns>True when the type is a module part.</returns>
+    private static bool IsModulePart(TypeDeclarationSyntax type, string? containingProject, string? containingLayer)
+    {
+        if (!IsClassLike(type) || IsNested(type) || IsPlatformOrHost(SegmentsOf(type), containingProject, containingLayer))
+        {
+            return false;
+        }
+
+        if (type.Identifier.ValueText.EndsWith("DbContext", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var baseType in BaseTypes(type))
+        {
+            var simple = SyntaxNames.SimpleName(baseType);
+            if (simple == "DbContext" || (simple?.EndsWith("DbContext", StringComparison.Ordinal) ?? false))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether the symbol is a module part, from its base chain or its context name, outside Platform and host projects.</summary>
+    /// <param name="type">The type symbol.</param>
+    /// <param name="containingProject">The project name holding the type, or null.</param>
+    /// <param name="containingLayer">The architecture layer holding the type, or null.</param>
+    /// <returns>True when the type is a module part.</returns>
+    private static bool IsModulePart(INamedTypeSymbol type, string? containingProject, string? containingLayer)
+    {
+        if (type.TypeKind != TypeKind.Class || type.ContainingType is not null || IsPlatformOrHost(SegmentsOf(type), containingProject, containingLayer))
+        {
+            return false;
+        }
+
+        if (type.Name.EndsWith("DbContext", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            if (current.Name == "DbContext" || current.Name.EndsWith("DbContext", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Whether the declaration is a rule exception.</summary>
     /// <param name="type">The type declaration.</param>
     /// <param name="context">The cross-file names the host collected.</param>
@@ -787,25 +883,34 @@ public static class KindReader
         && ProjectMatches(containingProject, containingLayer, "Application", "Ports", "Infrastructure")
         && HasExternalSystemMark(type);
 
-    /// <summary>Whether the declaration is a domain service: a marked class in the domain project.</summary>
+    /// <summary>
+    ///     Whether the declaration is a domain service: a rule-marked class in the domain
+    ///     project, or a rule-marked catalog class under <c>Domain/Rulebooks/</c> whose
+    ///     layer the folder stack reads as a rulebook set rather than Domain.
+    /// </summary>
     /// <param name="type">The type declaration.</param>
     /// <param name="containingProject">The short project name holding the type, or null when unknown.</param>
     /// <param name="containingLayer">The layer holding the type, or null when unknown.</param>
     /// <returns>True when the type is a domain service.</returns>
     private static bool IsDomainService(TypeDeclarationSyntax type, string? containingProject, string? containingLayer) =>
         type is ClassDeclarationSyntax
-        && ProjectMatches(containingProject, containingLayer, "Domain")
-        && HasBareMark(type, RulePrefix);
+        && HasBareMark(type, RulePrefix)
+        && (ProjectMatches(containingProject, containingLayer, "Domain")
+            || HasSegmentPair(SegmentsOf(type), "Domain", "Rulebooks"));
 
-    /// <summary>Whether the symbol is a domain service: a marked class in the domain project.</summary>
+    /// <summary>
+    ///     Whether the symbol is a domain service: a rule-marked class in the domain
+    ///     project, or a rule-marked catalog class under <c>Domain/Rulebooks/</c>.
+    /// </summary>
     /// <param name="type">The type symbol.</param>
     /// <param name="containingProject">The short project name holding the type, or null when unknown.</param>
     /// <param name="containingLayer">The layer holding the type, or null when unknown.</param>
     /// <returns>True when the type is a domain service.</returns>
     private static bool IsDomainService(INamedTypeSymbol type, string? containingProject, string? containingLayer) =>
         type.TypeKind == TypeKind.Class
-        && ProjectMatches(containingProject, containingLayer, "Domain")
-        && HasBareMark(type, RulePrefix);
+        && HasBareMark(type, RulePrefix)
+        && (ProjectMatches(containingProject, containingLayer, "Domain")
+            || HasSegmentPair(SegmentsOf(type), "Domain", "Rulebooks"));
 
     /// <summary>Whether the declaration carries an external-system mark.</summary>
     /// <param name="type">The type declaration.</param>
@@ -1015,7 +1120,13 @@ public static class KindReader
         return false;
     }
 
-    /// <summary>Whether the declaration is a rule table: a top-level class named <c>*RuleTable</c> or under <c>Rulebooks/</c>, outside platform and hosts.</summary>
+    /// <summary>
+    ///     Whether the declaration is a rule table: a top-level class named <c>*RuleTable</c>
+    ///     or under <c>Rulebooks/</c>, outside platform and hosts. A catalog class under
+    ///     <c>Domain/Rulebooks/</c> that neither carries the name nor derives a rule table
+    ///     base is a domain service, not a rule table, so folder placement alone never
+    ///     claims it here.
+    /// </summary>
     /// <param name="type">The type declaration.</param>
     /// <param name="containingProject">The short project name holding the type, or null when unknown.</param>
     /// <param name="containingLayer">The layer holding the type, or null when unknown.</param>
@@ -1030,10 +1141,11 @@ public static class KindReader
         var segments = SegmentsOf(type);
         return !IsPlatformOrHost(segments, containingProject, containingLayer)
             && (type.Identifier.ValueText.EndsWith("RuleTable", StringComparison.Ordinal)
-                || HasSegment(segments, "Rulebooks"));
+                || HasRuleTableBase(type)
+                || (HasSegment(segments, "Rulebooks") && !HasSegmentPair(segments, "Domain", "Rulebooks")));
     }
 
-    /// <summary>Whether the symbol is a rule table, from its name or its rulebook placement, outside platform and hosts.</summary>
+    /// <summary>Whether the symbol is a rule table, from its name, its base chain, or its rulebook placement outside <c>Domain/Rulebooks/</c> catalogs, outside platform and hosts.</summary>
     /// <param name="type">The type symbol.</param>
     /// <param name="containingProject">The short project name holding the type, or null when unknown.</param>
     /// <param name="containingLayer">The layer holding the type, or null when unknown.</param>
@@ -1048,7 +1160,40 @@ public static class KindReader
         var segments = SegmentsOf(type);
         return !IsPlatformOrHost(segments, containingProject, containingLayer)
             && (type.Name.EndsWith("RuleTable", StringComparison.Ordinal)
-                || HasSegment(segments, "Rulebooks"));
+                || HasRuleTableBase(type)
+                || (HasSegment(segments, "Rulebooks") && !HasSegmentPair(segments, "Domain", "Rulebooks")));
+    }
+
+    /// <summary>Whether a base of the declaration is a rule table base: its simple name ends in <c>RuleTable</c>.</summary>
+    /// <param name="type">The type declaration.</param>
+    /// <returns>True when a base is a rule table.</returns>
+    private static bool HasRuleTableBase(TypeDeclarationSyntax type)
+    {
+        foreach (var baseType in BaseTypes(type))
+        {
+            if (SyntaxNames.SimpleName(baseType)?.EndsWith("RuleTable", StringComparison.Ordinal) == true)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether a base in the symbol base chain is a rule table base.</summary>
+    /// <param name="type">The type symbol.</param>
+    /// <returns>True when a base is a rule table.</returns>
+    private static bool HasRuleTableBase(INamedTypeSymbol type)
+    {
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            if (current.Name.EndsWith("RuleTable", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether the declaration is a pipeline handler: a top-level class under <c>Infrastructure/Pipeline/</c> serving one use case.</summary>
@@ -2370,9 +2515,15 @@ public static class KindReader
     /// <returns>True when the type is a technical class.</returns>
     private static bool IsTechnical(TypeDeclarationSyntax type, KindContext context, string? containingProject, string? containingLayer)
     {
+        // A composition type under Platform/Rulebooks is technical by its placement
+        // even when the host states no project: the platform folder names the layer.
+        var segments = SegmentsOf(type);
+        var platformRulebook = HasSegment(segments, "Platform") && HasSegment(segments, "Rulebooks");
+
         if (type.Parent is TypeDeclarationSyntax
-            || containingProject is null
-            || !ProjectMatches(containingProject, containingLayer, "Application", "ReadModels", "Infrastructure", "WebApi", "Mcp", "Worker", "Platform"))
+            || (!platformRulebook
+                && (containingProject is null
+                    || !ProjectMatches(containingProject, containingLayer, "Application", "ReadModels", "Infrastructure", "WebApi", "Mcp", "Worker", "Platform"))))
         {
             return false;
         }
@@ -2397,6 +2548,7 @@ public static class KindReader
         // An options class binds a keyed setting with properties alone, so its setting mark makes it technical.
         return DeclaresOrdinaryMethod(type)
             || HasBareMark(type, SettingPrefix)
+            || (platformRulebook && HasBareMark(type, RulebookPrefix))
             || (IsOtherPart(type) && context.TechnicalClasses.Contains(type.Identifier.ValueText));
     }
 
@@ -2413,11 +2565,15 @@ public static class KindReader
     /// <returns>True when the type is a technical class.</returns>
     private static bool IsTechnical(INamedTypeSymbol type, string? containingProject, string? containingLayer)
     {
+        var segments = SegmentsOf(type);
+        var platformRulebook = HasSegment(segments, "Platform") && HasSegment(segments, "Rulebooks");
+
         if (type.TypeKind != TypeKind.Class
             || type.IsRecord
             || type.ContainingType is not null
-            || containingProject is null
-            || !ProjectMatches(containingProject, containingLayer, "Application", "ReadModels", "Infrastructure", "WebApi", "Mcp", "Worker", "Platform")
+            || (!platformRulebook
+                && (containingProject is null
+                    || !ProjectMatches(containingProject, containingLayer, "Application", "ReadModels", "Infrastructure", "WebApi", "Mcp", "Worker", "Platform")))
             || IsDefinition(type))
         {
             return false;
@@ -2449,7 +2605,7 @@ public static class KindReader
             }
         }
 
-        if (HasBareMark(type, SettingPrefix))
+        if (HasBareMark(type, SettingPrefix) || (platformRulebook && HasBareMark(type, RulebookPrefix)))
         {
             return true;
         }

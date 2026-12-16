@@ -13,7 +13,9 @@ namespace LiteSpec.Cli.Model.Ui;
 
 /// <summary>
 ///     The route coverage checks of the UI validator: every route a frontend
-///     discovers is visited by its route suite, and <c>route-suite.json</c> covers
+///     discovers is visited by its route suite, and the suite itself, as
+///     <c>route-suite.json</c> or as Playwright <c>.spec.ts</c> specifications
+///     stating their <c>page.goto</c> targets and screen annotations, covers
 ///     every non-waived screen record for the frontend.
 /// </summary>
 /// <follows>litespec/core/ui-verification#run-route-health-on-every-route</follows>
@@ -27,6 +29,27 @@ sealed class RouteCoverageChecks
 
     /// <summary>An ISO calendar date.</summary>
     static readonly Regex ExpiryDate = new("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", RegexOptions.Compiled);
+
+    /// <summary>A Playwright <c>page.goto</c> call with a literal first argument: a quoted string or a template literal.</summary>
+    static readonly Regex GotoCall = new(@"\.goto\(\s*([\x22'`])((?:\\.|(?!\1)[^\\])*)\1", RegexOptions.Compiled);
+
+    /// <summary>A <c>screen(...)</c> or <c>proves(...)</c> annotation call naming a screen record.</summary>
+    static readonly Regex ScreenCall = new(@"\b(?:screen|proves)\(\s*([\x22'])(screen/[^\x22']+)\1\s*\)", RegexOptions.Compiled);
+
+    /// <summary>One <c>route:</c> or <c>path:</c> property with a literal value.</summary>
+    static readonly Regex RouteProperty = new(@"\b(?:route|path)\s*:\s*([\x22'])([^\x22']+)\1", RegexOptions.Compiled);
+
+    /// <summary>One route table: an array literal assigned to a name that carries <c>route</c>.</summary>
+    static readonly Regex RouteTable = new(@"\b\w*[Rr]oute\w*\s*(?::[^=\n]+)?=\s*\[([^\]]*)\]", RegexOptions.Compiled);
+
+    /// <summary>One quoted string literal.</summary>
+    static readonly Regex StringLiteral = new(@"([\x22'])([^\x22']+)\1", RegexOptions.Compiled);
+
+    /// <summary>One template substitution hole, such as <c>${loanId}</c>.</summary>
+    static readonly Regex TemplateHole = new(@"\$\{[^}]*\}", RegexOptions.Compiled);
+
+    /// <summary>One escaped character in a quoted literal.</summary>
+    static readonly Regex EscapeSequence = new(@"\\(.)", RegexOptions.Compiled);
 
     /// <summary>Waiver targets that waive route-suite coverage for a screen.</summary>
     static readonly HashSet<string> RouteSuiteWaiverCovers = new(StringComparer.Ordinal)
@@ -146,6 +169,7 @@ sealed class RouteCoverageChecks
                 : Path.Combine(frontendRoot, "tests", "routes", "every-route.spec.ts");
 
             if (!File.Exists(suite) && !Directory.Exists(suite)
+                && RouteSpecFiles(frontendRoot, routeSuitePath).Count == 0
                 && !HasExistingRouteSuiteJson(frontendRoot, routeSuitePath))
             {
                 var expected = PathText.Relative(session.Root, suite);
@@ -178,7 +202,126 @@ sealed class RouteCoverageChecks
         return config is not null && ResolveRouteSuiteJson(config, frontendRoot, routeSuitePath) is not null;
     }
 
-    /// <summary>Parses <c>route-suite.json</c> and verifies every non-waived <c>screen/*</c> record for the frontend is covered.</summary>
+    /// <summary>The Playwright route specification files at the declared suite location, else below the frontend tests routes folder.</summary>
+    /// <param name="frontendRoot">The frontend root.</param>
+    /// <param name="routeSuitePath">The declared routeSuite path on the frontend, or null.</param>
+    /// <returns>The <c>.spec.ts</c> files that make up the route suite, in path order.</returns>
+    List<string> RouteSpecFiles(string frontendRoot, string? routeSuitePath)
+    {
+        var location = routeSuitePath is { Length: > 0 }
+            ? session.FilePath(routeSuitePath)
+            : Path.Combine(frontendRoot, "tests", "routes");
+
+        if (File.Exists(location))
+        {
+            return location.EndsWith(".spec.ts", StringComparison.OrdinalIgnoreCase) ? [location] : [];
+        }
+
+        if (!Directory.Exists(location))
+        {
+            return [];
+        }
+
+        return FileWalk.Walk(location, file => file.EndsWith(".spec.ts", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(file => file, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>Reads the route and screen coverage the Playwright route specifications state directly.</summary>
+    /// <param name="frontendRoot">The frontend root.</param>
+    /// <param name="routeSuitePath">The declared routeSuite path on the frontend, or null.</param>
+    /// <returns>The covered routes, the covered screens, and whether any specification file was found.</returns>
+    (HashSet<string> Routes, HashSet<string> Screens, bool HasSpec) ReadSpecCoverage(string frontendRoot, string? routeSuitePath)
+    {
+        var routes = new HashSet<string>(StringComparer.Ordinal);
+        var screens = new HashSet<string>(StringComparer.Ordinal);
+        var files = RouteSpecFiles(frontendRoot, routeSuitePath);
+
+        foreach (var file in files)
+        {
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            CollectSpecCoverage(text, routes, screens);
+        }
+
+        return (routes, screens, files.Count > 0);
+    }
+
+    /// <summary>Collects the coverage one Playwright specification states: its <c>page.goto</c> targets, its <c>screen(...)</c> annotations, and its route tables.</summary>
+    /// <param name="text">The specification source text.</param>
+    /// <param name="routes">The normalized covered routes collected so far.</param>
+    /// <param name="screens">The covered screen identifiers collected so far.</param>
+    static void CollectSpecCoverage(string text, HashSet<string> routes, HashSet<string> screens)
+    {
+        foreach (Match match in GotoCall.Matches(text))
+        {
+            AddSpecValue(EscapeSequence.Replace(match.Groups[2].Value, "$1"), routes, screens);
+        }
+
+        foreach (Match match in ScreenCall.Matches(text))
+        {
+            screens.Add(match.Groups[2].Value);
+        }
+
+        foreach (Match match in RouteProperty.Matches(text))
+        {
+            AddSpecValue(match.Groups[2].Value, routes, screens);
+        }
+
+        foreach (Match match in RouteTable.Matches(text))
+        {
+            foreach (Match literal in StringLiteral.Matches(match.Groups[1].Value))
+            {
+                AddSpecValue(literal.Groups[2].Value, routes, screens);
+            }
+        }
+    }
+
+    /// <summary>Adds one specification value to the coverage: a route path, with each template hole as a parameter, or a screen identifier.</summary>
+    /// <param name="value">The literal value the specification states.</param>
+    /// <param name="routes">The normalized covered routes collected so far.</param>
+    /// <param name="screens">The covered screen identifiers collected so far.</param>
+    static void AddSpecValue(string value, HashSet<string> routes, HashSet<string> screens)
+    {
+        var resolved = TemplateHole.Replace(value.Trim(), "[param]");
+        var cut = resolved.IndexOfAny(['?', '#']);
+
+        if (cut >= 0)
+        {
+            resolved = resolved[..cut];
+        }
+
+        if (resolved.StartsWith("screen/", StringComparison.Ordinal))
+        {
+            screens.Add(resolved);
+        }
+        else if (resolved.StartsWith('/'))
+        {
+            routes.Add(NormalizeRoute(resolved));
+        }
+    }
+
+    /// <summary>Whether a screen record names a dev-only gallery route, which no route suite must visit.</summary>
+    /// <param name="screen">The screen record.</param>
+    /// <returns>True when its route stands at or below <c>/dev/</c>; otherwise false.</returns>
+    static bool IsDevGalleryScreen(Record screen)
+    {
+        var route = screen.Field(RecordFields.Route);
+        return route is not null
+            && (string.Equals(route, "/dev", StringComparison.Ordinal)
+                || route.StartsWith("/dev/", StringComparison.Ordinal));
+    }
+
+    /// <summary>Parses <c>route-suite.json</c> and the Playwright route specifications and verifies every non-waived, non-dev <c>screen/*</c> record for the frontend is covered by either.</summary>
     /// <param name="label">The frontend label.</param>
     /// <param name="frontendRoot">The frontend root directory.</param>
     /// <param name="entryPointId">The entry-point id declared on the frontend, or null.</param>
@@ -197,8 +340,10 @@ sealed class RouteCoverageChecks
         }
 
         var screens = FrontendScreens(config, read.Records, entryPointId)
-            .Where(screen => !IsScreenWaived(screen))
+            .Where(screen => !IsScreenWaived(screen) && !IsDevGalleryScreen(screen))
             .ToList();
+
+        var (specRoutes, specScreens, hasSpec) = ReadSpecCoverage(frontendRoot, routeSuitePath);
 
         var suiteJson = ResolveRouteSuiteJson(config, frontendRoot, routeSuitePath);
 
@@ -211,10 +356,20 @@ sealed class RouteCoverageChecks
 
             foreach (var screen in screens)
             {
-                var route = screen.Field(RecordFields.Route) ?? "(missing route)";
+                var route = screen.Field(RecordFields.Route);
+
+                if (specScreens.Contains(screen.Id) || (route is { Length: > 0 } && RouteCovered(route, specRoutes)))
+                {
+                    continue;
+                }
+
+                var shownRoute = route is { Length: > 0 } ? route : "(missing route)";
+                var message = hasSpec
+                    ? $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: Playwright route suite does not cover screen '{screen.Id}' ({shownRoute})"
+                    : $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: screen '{screen.Id}' has no route-suite.json covering route '{shownRoute}'";
                 session.Add(
                     "ui-route-suite-missing",
-                    $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: screen '{screen.Id}' has no route-suite.json covering route '{route}'",
+                    message,
                     screen.File,
                     screen.Line,
                     screen.Id);
@@ -261,6 +416,8 @@ sealed class RouteCoverageChecks
         }
 
         var (coveredRoutes, coveredScreens) = ReadCoverage(obj);
+        coveredRoutes.UnionWith(specRoutes);
+        coveredScreens.UnionWith(specScreens);
 
         foreach (var screen in screens)
         {

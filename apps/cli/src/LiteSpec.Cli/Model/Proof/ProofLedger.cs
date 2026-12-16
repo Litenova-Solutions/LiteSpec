@@ -92,9 +92,16 @@ sealed class ProofLedger
                 var treeHash = property.Value.TryGetProperty("treeHash", out var hashId)
                     ? hashId.GetString() ?? ""
                     : "";
+                var plane = property.Value.TryGetProperty("plane", out var planeId)
+                    && planeId.ValueKind == JsonValueKind.String
+                    && planeId.GetString() is { Length: > 0 } planeName
+                    && Identifiers.IsProofPlane(planeName)
+                        ? planeName
+                        : null;
 
                 // A ledger written before outcomes carries the commit and the run without one; its proofs passed.
-                entries[property.Name] = new ProofEntry(commit, outcome.Length > 0 ? outcome : "Passed", run, treeHash);
+                // A ledger written before proof planes carries no plane; its proofs name none.
+                entries[property.Name] = new ProofEntry(commit, outcome.Length > 0 ? outcome : "Passed", run, treeHash, plane);
             }
         }
         catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -136,24 +143,37 @@ sealed class ProofLedger
     /// <summary>
     ///     Whether the scenario's passing proof in this run is stale: a run passing the proof for the first time
     ///     records its commit and reads fresh. On every later build against the same run, the proof is stale
-    ///     unless its run commit is HEAD or only record paths changed since it.
+    ///     unless its run commit is HEAD or only record paths changed since it. A proof counts only at or
+    ///     above the scenario's declared <c>minPlane</c> when one is declared: a passing proof below that
+    ///     plane, or a bare proves mark with no plane, reads stale until a proof at a sufficient plane passes.
     /// </summary>
     /// <param name="scenario">The scenario id to test.</param>
     /// <param name="run">The identity of the passing run in this build.</param>
     /// <param name="commit">The commit the passing run was read at.</param>
     /// <param name="freshness">The proof freshness against HEAD, cached per run commit.</param>
-    /// <returns>True when the recorded proof for the same run is stale.</returns>
-    public bool Stale(string scenario, string run, string commit, ProofFreshness freshness)
+    /// <param name="plane">The proof plane of the confirming proves mark in this run, or null for a bare mark.</param>
+    /// <param name="minPlane">The lowest proof plane the scenario declares, or null when it declares none.</param>
+    /// <returns>True when the recorded proof for the same run is stale or below the declared minimum plane.</returns>
+    public bool Stale(
+        string scenario, string run, string commit, ProofFreshness freshness, string? plane = null, string? minPlane = null)
     {
+        // Only a closed proof plane is recorded; any other text reads as no plane.
+        plane = Identifiers.IsProofPlane(plane) ? plane : null;
+
         if (entries.TryGetValue(scenario, out var entry) && entry.Run == run)
         {
+            if (!Identifiers.MeetsMinimumPlane(entry.Plane ?? plane, minPlane))
+            {
+                return true;
+            }
+
             return freshness.StatusOf(entry.Commit).Status == "stale";
         }
 
-        entries[scenario] = new ProofEntry(commit, "Passed", run);
+        entries[scenario] = new ProofEntry(commit, "Passed", run, "", plane);
         Changed = true;
 
-        return false;
+        return !Identifiers.MeetsMinimumPlane(plane, minPlane);
     }
 
     /// <summary>
@@ -454,6 +474,12 @@ sealed class ProofLedger
                 writer.WriteString("outcome", entry.Value.Outcome);
                 writer.WriteString("run", entry.Value.Run);
                 writer.WriteString("treeHash", entry.Value.TreeHash);
+
+                if (entry.Value.Plane is { Length: > 0 } plane && Identifiers.IsProofPlane(plane))
+                {
+                    writer.WriteString("plane", plane);
+                }
+
                 writer.WriteEndObject();
             }
 

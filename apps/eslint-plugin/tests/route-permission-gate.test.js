@@ -73,7 +73,7 @@ const expenseList = "screen/claimwick-app.expense-list";
 const home = "screen/claimwick-app.home";
 
 describe("route-permission-gate", () => {
-  it("refuses an ungated route whose screen names permissions", () => {
+  it("refuses an ungated or partially gated route whose screen names permissions", () => {
     ruleTester.run("route-permission-gate", routePermissionGate, {
       valid: [
         {
@@ -82,7 +82,22 @@ describe("route-permission-gate", () => {
           languageOptions: svelte,
         },
         {
-          code: `${markOf(expenseList)}<script>const allowed = hasPermission("permission/list-expenses");</script>{#if allowed}<ListPage />{/if}`,
+          code: `${markOf(expenseList)}<script>const canList = hasPermission("permission/list-expenses"); const canRequest = hasPermission("permission/request-expense");</script>{#if canList && canRequest}<ListPage />{/if}`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}<script>const required = ["permission/list-expenses", "permission/request-expense"] as const; const allowed = required.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}<script>const canList = hasPermission("permission/list-expenses"); const canRequest = hasPermission("permission/request-expense");</script>{#if canList && canRequest}<ListPage />{/if}`,
+          filename: path.join(withContract, "src", "lib", "modules", "spending", "screens", "expense-list.svelte"),
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}<script>for (const perm of ["permission/list-expenses", "permission/request-expense"]) { hasPermission(perm); }</script><ListPage />`,
           filename: pageOf(withContract, "expenses"),
           languageOptions: svelte,
         },
@@ -115,6 +130,118 @@ describe("route-permission-gate", () => {
         {
           code: `${markOf(expenseList)}<script>let { data } = $props();</script><ListPage rows={data.rows} />`,
           filename: path.join(withContract, "src", "lib", "screens", "expense-list", "view.svelte"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}<ListPage title="Expenses" />`,
+          filename: path.join(withContract, "src", "lib", "modules", "spending", "screens", "expense-list.svelte"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}<script>const can = true; const permission = "any";</script>{#if can && permission}<ListPage />{/if}`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}<script>const allowed = hasPermission("permission/list-expenses");</script>{#if allowed}<ListPage />{/if}`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/request-expense",
+              },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}<script>const unused = ["permission/list-expenses", "permission/request-expense"];</script><ListPage />`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}<script>["permission/list-expenses", "permission/request-expense"].forEach(() => {});</script><ListPage />`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}<script>["permission/list-expenses", "permission/request-expense"].map((p) => p);</script><ListPage />`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}<script>for (const perm of ["permission/list-expenses", "permission/request-expense"]) { const ok = true; }</script><ListPage />`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}<script>const a = "permission/list-expenses" === "permission/list-expenses"; const b = "permission/request-expense" === "permission/request-expense";</script>{#if a && b}<ListPage />{/if}`,
+          filename: pageOf(withContract, "expenses"),
           languageOptions: svelte,
           errors: [
             {

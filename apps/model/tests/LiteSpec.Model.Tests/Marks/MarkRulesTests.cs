@@ -23,7 +23,7 @@ public sealed class MarkRulesTests
     [InlineData(CodeKind.Endpoint, "use-case")]
     [InlineData(CodeKind.FrontendModule, "use-case")]
     [InlineData(CodeKind.Test, "scenario,rule,requirement,decision,external-system,module-event,integration-event,litespec")]
-    [InlineData(CodeKind.Technical, "aggregate,use-case,reaction,job,external-system,domain-event,rule,notification,setting,module-event,integration-event,read-model,process")]
+    [InlineData(CodeKind.Technical, "aggregate,use-case,reaction,job,external-system,domain-event,rule,notification,setting,module-event,integration-event,read-model,process,rulebook,rule-table")]
     public void RecordTypesNamesExpectedTypes(CodeKind kind, string expected)
     {
         var types = MarkRules.RecordTypes(kind);
@@ -116,9 +116,9 @@ public sealed class MarkRulesTests
 
     /// <summary>FollowsRecordTypes names the provision namespace, decision and waiver.</summary>
     /// <proves>litespec/core/system#point-every-technical-class-up-to-its-record-or-choice</proves>
-    [Fact(DisplayName = "FollowsRecordTypes names the provision namespace, decision and waiver")]
+    [Fact(DisplayName = "FollowsRecordTypes names the provision namespace, decision, waiver and migration")]
     public void FollowsRecordTypesNamesExpectedTypes() =>
-        Assert.Equal(["litespec", "decision", "waiver"], MarkRules.FollowsRecordTypes);
+        Assert.Equal(["litespec", "decision", "waiver", "migration"], MarkRules.FollowsRecordTypes);
 
     /// <summary>AcceptsFollows takes a provision, decision or waiver and rejects a Behavior record.</summary>
     /// <proves>litespec/core/system#point-every-technical-class-up-to-its-record-or-choice</proves>
@@ -241,7 +241,7 @@ public sealed class MarkRulesTests
             CodeKind.Handler, CodeKind.EventHandler, CodeKind.Job, CodeKind.Port, CodeKind.Adapter,
             CodeKind.Endpoint, CodeKind.DomainService, CodeKind.FrontendModule, CodeKind.FrontendRoute,
             CodeKind.McpTool, CodeKind.PipelineHandler, CodeKind.ProcessOrchestrator, CodeKind.ContractEvent,
-            CodeKind.ReadModelDocument, CodeKind.RuleTable, CodeKind.ModuleEntry,
+            CodeKind.ReadModelDocument, CodeKind.RuleTable, CodeKind.ModuleEntry, CodeKind.EventTranslator,
         ];
 
         foreach (var kind in Enum.GetValues<CodeKind>())
@@ -260,7 +260,7 @@ public sealed class MarkRulesTests
             CodeKind.InputPart, CodeKind.OutputPart, CodeKind.TransportPart, CodeKind.Parser,
             CodeKind.Mappings, CodeKind.AggregateState, CodeKind.AggregatePart, CodeKind.TypedIdentifier,
             CodeKind.Repository, CodeKind.PersistencePart, CodeKind.PortPart, CodeKind.RuleTableRow,
-            CodeKind.ReadModelPart,
+            CodeKind.ReadModelPart, CodeKind.FrontendPart,
         ];
 
         foreach (var kind in Enum.GetValues<CodeKind>())

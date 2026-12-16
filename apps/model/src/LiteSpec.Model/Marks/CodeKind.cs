@@ -168,4 +168,22 @@ public enum CodeKind
 
     /// <summary>A pipeline handler serving one use case, marked with one <c>use-case/</c> record.</summary>
     PipelineHandler = 39,
+
+    /// <summary>
+    ///     A domain event translator implementing <c>IDomainEventTranslator&lt;T&gt;</c>, marked with one
+    ///     <c>domain-event/</c> record under the <c>translation</c> facet.
+    /// </summary>
+    EventTranslator = 40,
+
+    /// <summary>
+    ///     A hand-written module store class such as a <c>DbContext</c>, marked with one
+    ///     <c>module/</c> record under the <c>context</c> facet.
+    /// </summary>
+    ModulePart = 41,
+
+    /// <summary>
+    ///     A hand-written frontend slice file marked with a <c>use-case/</c> or <c>screen/</c>
+    ///     record under a frontend facet.
+    /// </summary>
+    FrontendPart = 42,
 }

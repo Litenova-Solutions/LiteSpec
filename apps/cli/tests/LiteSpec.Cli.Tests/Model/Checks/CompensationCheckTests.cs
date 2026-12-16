@@ -2,7 +2,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
-/// <summary>Proves the compensation checks against hand-built models: a compensating reaction names a command it does not run, and answers an event the undone step does not raise.</summary>
+/// <summary>Proves the compensation checks against hand-built models: a compensating reaction names a command it does not run, answers an event the undone step does not raise, a committed inline or after-commit effect states its compensation, and each process step states the command that compensates it.</summary>
 public sealed class CompensationCheckTests
 {
     /// <summary>The finding codes the compensation checks report.</summary>
@@ -101,5 +101,164 @@ public sealed class CompensationCheckTests
             TestModel.Record("reaction", "reaction/lending.release-copy-on-charge-failed", Path.Combine(temp.Path, "compensate.yaml"), """{"triggeredBy": ["domain-event/charge.charge-failed"], "effects": [{"runs": "use-case/lending.release-copy", "timing": "async"}], "compensates": "use-case/lending.no-such-step"}"""));
 
         Assert.Contains("reference-unknown", TestModel.Codes(model));
+    }
+
+    /// <summary>An after-commit send with no compensation reports compensation-missing, because the send commits outside the transaction that could undo it.</summary>
+    /// <proves>litespec/core/automation#name-the-step-a-compensating-reaction-undoes</proves>
+    [Fact]
+    public void AfterCommitSendWithoutCompensationReportsCompensationMissing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/lending.send-due-notice", Path.Combine(temp.Path, "send.yaml"), """{"kind": "command", "effects": [{"sends": "notification/lending.due-notice", "timing": "after-commit"}]}"""),
+            TestModel.Record("notification", "notification/lending.due-notice", Path.Combine(temp.Path, "notice.yaml"), """{"via": "external-system/mail-relay"}"""));
+
+        Assert.Contains("compensation-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>An inline call with a stated compensation reports no compensation-missing.</summary>
+    /// <proves>litespec/core/automation#name-the-step-a-compensating-reaction-undoes</proves>
+    [Fact]
+    public void InlineCallWithCompensationPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/lending.charge-fee", Path.Combine(temp.Path, "charge.yaml"), """{"kind": "command", "effects": [{"calls": "external-system/payment-gateway#charge", "timing": "inline", "compensation": "Refund the charge through the gateway."}]}"""));
+
+        Assert.DoesNotContain("compensation-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>An async send with no compensation reports no compensation-missing, because an async effect commits in its own work either way.</summary>
+    /// <proves>litespec/core/automation#name-the-step-a-compensating-reaction-undoes</proves>
+    [Fact]
+    public void AsyncSendWithoutCompensationPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/lending.send-due-notice", Path.Combine(temp.Path, "send.yaml"), """{"kind": "command", "effects": [{"sends": "notification/lending.due-notice", "timing": "async"}]}"""),
+            TestModel.Record("notification", "notification/lending.due-notice", Path.Combine(temp.Path, "notice.yaml"), """{"via": "external-system/mail-relay"}"""));
+
+        Assert.DoesNotContain("compensation-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>A process step with no compensatedBy reports compensation-missing, because a failed later step cannot undo it.</summary>
+    /// <proves>litespec/core/automation#name-the-step-a-compensating-reaction-undoes</proves>
+    [Fact]
+    public void ProcessStepWithoutCompensatedByReportsCompensationMissing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/lending.reserve-copy", Path.Combine(temp.Path, "reserve.yaml"), """{"kind": "command"}"""),
+            TestModel.Record("use-case", "use-case/lending.release-copy", Path.Combine(temp.Path, "release.yaml"), """{"kind": "command"}"""),
+            TestModel.Record("use-case", "use-case/lending.charge-card", Path.Combine(temp.Path, "charge.yaml"), """{"kind": "command"}"""),
+            TestModel.Record("use-case", "use-case/lending.refund-card", Path.Combine(temp.Path, "refund.yaml"), """{"kind": "command"}"""),
+            TestModel.Record("process", "process/lending.checkout", Path.Combine(temp.Path, "checkout.yaml"), """{"participants": ["module/lending"], "steps": [{"id": "reserve", "runs": "use-case/lending.reserve-copy", "compensatedBy": "use-case/lending.release-copy"}, {"id": "charge", "runs": "use-case/lending.charge-card", "after": ["reserve"]}], "completesWith": {"runs": "use-case/lending.refund-card"}}"""));
+
+        Assert.Contains("compensation-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>Process steps that each state a compensating command report no compensation-missing.</summary>
+    /// <proves>litespec/core/automation#name-the-step-a-compensating-reaction-undoes</proves>
+    [Fact]
+    public void ProcessStepsWithCompensatedByPass()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/lending.reserve-copy", Path.Combine(temp.Path, "reserve.yaml"), """{"kind": "command"}"""),
+            TestModel.Record("use-case", "use-case/lending.release-copy", Path.Combine(temp.Path, "release.yaml"), """{"kind": "command"}"""),
+            TestModel.Record("use-case", "use-case/lending.charge-card", Path.Combine(temp.Path, "charge.yaml"), """{"kind": "command"}"""),
+            TestModel.Record("use-case", "use-case/lending.refund-card", Path.Combine(temp.Path, "refund.yaml"), """{"kind": "command"}"""),
+            TestModel.Record("process", "process/lending.checkout", Path.Combine(temp.Path, "checkout.yaml"), """{"participants": ["module/lending"], "steps": [{"id": "reserve", "runs": "use-case/lending.reserve-copy", "compensatedBy": "use-case/lending.release-copy"}, {"id": "charge", "runs": "use-case/lending.charge-card", "after": ["reserve"], "compensatedBy": "use-case/lending.refund-card"}], "completesWith": {"runs": "use-case/lending.charge-card"}}"""));
+
+        Assert.DoesNotContain("compensation-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>A process step compensated by its own run command reports compensation-missing, because compensation undoes the step in reverse order with another command.</summary>
+    /// <proves>litespec/core/automation#name-the-step-a-compensating-reaction-undoes</proves>
+    [Fact]
+    public void ProcessStepCompensatedByItselfReportsCompensationMissing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/lending.reserve-copy", Path.Combine(temp.Path, "reserve.yaml"), """{"kind": "command"}"""),
+            TestModel.Record("process", "process/lending.checkout", Path.Combine(temp.Path, "checkout.yaml"), """{"participants": ["module/lending"], "steps": [{"id": "reserve", "runs": "use-case/lending.reserve-copy", "compensatedBy": "use-case/lending.reserve-copy"}], "completesWith": {"runs": "use-case/lending.reserve-copy"}}"""));
+
+        Assert.Contains("compensation-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>A tenant-erasure process step with no compensatedBy reports no compensation-missing, because erasure undoes for good and states none.</summary>
+    /// <proves>litespec/core/automation#name-the-step-a-compensating-reaction-undoes</proves>
+    [Fact]
+    public void TenantErasureProcessStepWithoutCompensatedByPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/lending.erase-borrower", Path.Combine(temp.Path, "erase.yaml"), """{"kind": "command"}"""),
+            TestModel.Record("process", "process/lending.borrower-departure", Path.Combine(temp.Path, "departure.yaml"), """{"erases": "tenant", "participants": ["module/lending"], "steps": [{"id": "erase", "runs": "use-case/lending.erase-borrower"}], "completesWith": {"runs": "use-case/lending.erase-borrower"}}"""));
+
+        Assert.DoesNotContain("compensation-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>An after-commit call with no compensation reports compensation-missing, because the call commits outside the transaction that could undo it.</summary>
+    /// <proves>litespec/core/automation#name-the-step-a-compensating-reaction-undoes</proves>
+    [Fact]
+    public void AfterCommitCallWithoutCompensationReportsCompensationMissing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/lending.charge-fee", Path.Combine(temp.Path, "charge.yaml"), """{"kind": "command", "effects": [{"calls": "external-system/payment-gateway#charge", "timing": "after-commit"}]}"""));
+
+        Assert.Contains("compensation-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>An inline send with no compensation reports compensation-missing, because the send leaves inside the commit that could undo it.</summary>
+    /// <proves>litespec/core/automation#name-the-step-a-compensating-reaction-undoes</proves>
+    [Fact]
+    public void InlineSendWithoutCompensationReportsCompensationMissing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/lending.send-due-notice", Path.Combine(temp.Path, "send.yaml"), """{"kind": "command", "effects": [{"sends": "notification/lending.due-notice", "timing": "inline"}]}"""),
+            TestModel.Record("notification", "notification/lending.due-notice", Path.Combine(temp.Path, "notice.yaml"), """{"via": "external-system/mail-relay"}"""));
+
+        Assert.Contains("compensation-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>A query use case with inline and after-commit effects reports no compensation-missing, because a query commits nothing.</summary>
+    /// <proves>litespec/core/automation#name-the-step-a-compensating-reaction-undoes</proves>
+    [Fact]
+    public void QueryInlineAndAfterCommitEffectsPass()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/lending.read-loan-status", Path.Combine(temp.Path, "read.yaml"), """{"kind": "query", "effects": [{"sends": "notification/lending.due-notice", "timing": "inline"}, {"calls": "external-system/payment-gateway#charge", "timing": "after-commit"}]}"""),
+            TestModel.Record("notification", "notification/lending.due-notice", Path.Combine(temp.Path, "notice.yaml"), """{"via": "external-system/mail-relay"}"""));
+
+        Assert.DoesNotContain("compensation-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>A process step compensated by a query reports compensation-missing, because compensation runs a command use case.</summary>
+    /// <proves>litespec/core/automation#name-the-step-a-compensating-reaction-undoes</proves>
+    [Fact]
+    public void ProcessStepCompensatedByAQueryReportsCompensationMissing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/lending.reserve-copy", Path.Combine(temp.Path, "reserve.yaml"), """{"kind": "command"}"""),
+            TestModel.Record("use-case", "use-case/lending.read-loan", Path.Combine(temp.Path, "read.yaml"), """{"kind": "query"}"""),
+            TestModel.Record("process", "process/lending.checkout", Path.Combine(temp.Path, "checkout.yaml"), """{"participants": ["module/lending"], "steps": [{"id": "reserve", "runs": "use-case/lending.reserve-copy", "compensatedBy": "use-case/lending.read-loan"}], "completesWith": {"runs": "use-case/lending.reserve-copy"}}"""));
+
+        Assert.Contains("compensation-missing", TestModel.Codes(model));
     }
 }

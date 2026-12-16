@@ -101,6 +101,12 @@ export interface RefusalSwitchFacts {
   useCase: string;
   handledCodes: string[];
   usesSharedPresenter: boolean;
+  // The file's litespec mark values, frontend facet marks included, when the
+  // file carries a mark.
+  marks?: string[];
+  // The refusal-handler facet the file's mark names, or null when it names
+  // none. A switch in such a file handles the marked use case directly.
+  facet?: string | null;
 }
 
 export interface PrefetchFacts {

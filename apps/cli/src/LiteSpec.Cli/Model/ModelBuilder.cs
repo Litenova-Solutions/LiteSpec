@@ -37,6 +37,9 @@ static partial class ModelBuilder
     /// <summary>The version 2 frontend facts of each built model, keyed by the model itself so no model field carries them.</summary>
     private static readonly ConditionalWeakTable<ProjectModel, FrontendCodingFacts> FrontendFactsStore = new();
 
+    /// <summary>The changed-file scope of one built model, keyed by the model itself so no model field carries it.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, HashSet<string>> ChangedFilesStore = new();
+
     /// <summary>The wall-clock milliseconds each part of loading and checking a project took, recorded only when the caller asks for timings.</summary>
     internal sealed class ModelTimings
     {
@@ -101,6 +104,18 @@ static partial class ModelBuilder
     /// <returns>The model's recorded frontend facts.</returns>
     internal static FrontendCodingFacts FrontendCodingFactsOf(ProjectModel model) =>
         FrontendFactsStore.TryGetValue(model, out var facts) ? facts : FrontendCodingFacts.Empty;
+
+    /// <summary>The changed-file scope recorded for one model, or null when the check is not scoped to changed files.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The rooted changed file paths, or null.</returns>
+    internal static HashSet<string>? ChangedFilesOf(ProjectModel model) =>
+        ChangedFilesStore.TryGetValue(model, out var files) ? files : null;
+
+    /// <summary>Records the changed-file scope for one model so checks can report only findings that touch changed files without hiding cross-file evidence.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="files">The rooted changed file paths.</param>
+    internal static void SetChangedFiles(ProjectModel model, HashSet<string> files) =>
+        ChangedFilesStore.Add(model, files);
 
     /// <summary>The timings recorded for one model, created empty on first read. Callers call this only when collecting timings, so a model built without timings never allocates a timings entry.</summary>
     /// <param name="model">The built project model.</param>

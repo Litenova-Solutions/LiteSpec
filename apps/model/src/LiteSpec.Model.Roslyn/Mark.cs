@@ -53,12 +53,15 @@ public sealed class Mark : IEquatable<Mark>
     public string RawId { get; }
 
     /// <summary>
-    ///     Gets the facet of an <c>implements</c> mark, or null when the mark is
-    ///     bare or its verb carries no facet. On a method, an
-    ///     <c>external-system/&lt;id&gt;#&lt;op&gt;</c> facet names the operation the
-    ///     method serves, not a type-level facet of the system record.
+    ///     Gets the facet of an <c>implements</c> mark or the proof plane of a
+    ///     <c>proves</c> mark, or null when the mark is bare or its verb carries no facet.
+    ///     On a method, an <c>external-system/&lt;id&gt;#&lt;op&gt;</c> or
+    ///     <c>process/&lt;id&gt;#step-&lt;act&gt;</c> facet names the member anchor.
     /// </summary>
     public string? Facet { get; }
+
+    /// <summary>Gets the proof plane of a <c>proves</c> mark, or null when bare or for any other verb.</summary>
+    public string? Plane => Verb == MarkVerb.Proves ? Facet : null;
 
     /// <summary>Gets a value indicating whether an <c>implements</c> mark carried a number sign that failed the facet grammar.</summary>
     public bool HasMalformedFacet { get; }

@@ -65,4 +65,8 @@ sealed record CodeScenarioTest(
 
     /// <summary>Gets a value indicating whether the test uses the synced Given/When/Then scenario harness phases.</summary>
     public bool HasScenarioHarnessPhases { get; init; }
+
+    /// <summary>Gets the proof plane declared on each proves mark keyed by bare record identifier.</summary>
+    public IReadOnlyDictionary<string, string> ClaimPlanes { get; init; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
 }

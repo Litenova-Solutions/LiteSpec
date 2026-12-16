@@ -1083,6 +1083,9 @@ public static class FindingCodes
         new("integration-event-pii-undeclared", "G", RecordLayer.Behavior, trace: false,
             "An outbound integration event publishes a personal or sensitive field whose data class the target external system does not declare in processes.",
             "Declare the data class in the external system's processes list, or remove the personal or sensitive field from the integration event."),
+        new("integration-event-unused", "G", RecordLayer.Behavior, trace: false,
+            "An inbound integration event with direction receive is consumed by no reaction, process trigger, or read model.",
+            "Consume the inbound integration event from a reaction, process trigger, or read model, or remove it."),
     ];
 
 

@@ -212,4 +212,130 @@ public sealed class AddFacetCodeFixTests
                 """)],
             [ProjectFile(), UseCase()],
             "AddFacet");
+
+    /// <summary>Remove plane strips an invalid proof plane from a scenario proves mark.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "Remove plane strips an invalid proof plane from a scenario mark")]
+    public Task RemovePlaneStripsAnInvalidPlaneFromAScenarioMark() =>
+        Verify.CodeFixAsync<MarkFacetAnalyzer, AddFacetCodeFixProvider>(
+            """
+            using System;
+
+            namespace Claimwick.Spending.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class ExpenseTests
+            {
+                /// <proves>scenario/submit-expense.submitting-with-a-receipt-succeeds#bogus</proves>
+                [Fact]
+                public void SubmittingWithAReceiptSucceeds()
+                {
+                }
+            }
+            """,
+            """
+            using System;
+
+            namespace Claimwick.Spending.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class ExpenseTests
+            {
+                /// <proves>scenario/submit-expense.submitting-with-a-receipt-succeeds</proves>
+                [Fact]
+                public void SubmittingWithAReceiptSucceeds()
+                {
+                }
+            }
+            """,
+            "Remove plane from mark",
+            [ProjectFile(), Scenario()],
+            "Shop.Spending", path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>Remove plane strips a malformed proof plane from a scenario proves mark.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "Remove plane strips a malformed proof plane from a scenario mark")]
+    public Task RemovePlaneStripsAMalformedPlaneFromAScenarioMark() =>
+        Verify.CodeFixAsync<MarkFacetAnalyzer, AddFacetCodeFixProvider>(
+            """
+            using System;
+
+            namespace Claimwick.Spending.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class ExpenseTests
+            {
+                /// <proves>scenario/submit-expense.submitting-with-a-receipt-succeeds#1bad</proves>
+                [Fact]
+                public void SubmittingWithAReceiptSucceeds()
+                {
+                }
+            }
+            """,
+            """
+            using System;
+
+            namespace Claimwick.Spending.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class ExpenseTests
+            {
+                /// <proves>scenario/submit-expense.submitting-with-a-receipt-succeeds</proves>
+                [Fact]
+                public void SubmittingWithAReceiptSucceeds()
+                {
+                }
+            }
+            """,
+            "Remove plane from mark",
+            [ProjectFile(), Scenario()],
+            "Shop.Spending", path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>Remove plane strips an invalid proof plane from a rule proves mark.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "Remove plane strips an invalid proof plane from a rule mark")]
+    public Task RemovePlaneStripsAnInvalidPlaneFromARuleMark() =>
+        Verify.CodeFixAsync<MarkFacetAnalyzer, AddFacetCodeFixProvider>(
+            """
+            using System;
+
+            namespace Claimwick.Spending.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class ExpenseTests
+            {
+                /// <proves>rule/spending.receipt-required#bogus</proves>
+                [Fact]
+                public void ReceiptIsRequired()
+                {
+                }
+            }
+            """,
+            """
+            using System;
+
+            namespace Claimwick.Spending.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class ExpenseTests
+            {
+                /// <proves>rule/spending.receipt-required</proves>
+                [Fact]
+                public void ReceiptIsRequired()
+                {
+                }
+            }
+            """,
+            "Remove plane from mark",
+            [ProjectFile(), Rule()],
+            "Shop.Spending", path: "Shop.Spending/Application/Source.cs");
 }

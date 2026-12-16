@@ -102,7 +102,7 @@ sealed class DotnetBackendReader : IBackendReader
             portRoots = keptPortRoots;
         }
 
-        var (trees, summaries, problems) = SyntaxTreeCache.ParseWithSummaries(files, onParsed);
+        var (trees, summaries, problems) = SyntaxTreeCache.ParseWithSummaries(config, files, onParsed);
         var semanticsTask = System.Threading.Tasks.Task.Run(() => BackendSemantics.TryCreateWithReason(config, trees));
         var holdersTask = System.Threading.Tasks.Task.Run(() => RepositoryImplementationReader.RepositoryHoldersOf(summaries, files));
         var constantsTask = System.Threading.Tasks.Task.Run(() => ConstRefusalCodes.Collect(summaries));
@@ -290,7 +290,7 @@ sealed class DotnetBackendReader : IBackendReader
 
         ElementReader.ReadElements(file, tree, elements, types, methods, model, helpers, aggregateRoots, holders, qualified, constants, semantics);
         OutboxDecisionReader.ReadOutboxDecisions(file, tree, model);
-        EventProducerReader.ReadEventProducers(file, tree, model);
+        EventProducerReader.ReadEventProducers(file, tree, model, semantics);
         AggregateMethodReader.ReadAggregateMethods(file, tree, elements, types, model);
         AuditActionReader.ReadAuditActions(file, tree, classes, model);
         DomainTypeReader.ReadDomainTypes(config, file, tree, model);

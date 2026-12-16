@@ -14,8 +14,11 @@ namespace LiteSpec.Analyzers.Rules.Traceability;
 ///     LS5016: an <c>implements</c> mark carries a facet its kind does not declare, carries the
 ///     wrong facet for its contract, or omits the facet a supporting kind requires. Primary
 ///     kinds carry bare marks only; supporting kinds carry the facet that names the record part
-///     they implement or support. The diagnostic carries the facet the mark must carry, or an
-///     empty facet when it must carry none, so a code fix can correct the mark in place.
+///     they implement or support. A <c>proves</c> mark on a test method carries the proof plane
+///     its scenario or rule proof runs at, one of the closed planes domain, integration, http,
+///     or live; a bare proves mark and every other proves target carry no plane. The diagnostic
+///     carries the facet the mark must carry, or an empty facet when it must carry none, so a
+///     code fix can correct the mark in place.
 /// </summary>
 /// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -141,6 +144,12 @@ public sealed class MarkFacetAnalyzer : TraceabilityAnalyzer
         {
             foreach (var mark in MarkReader.Read(member))
             {
+                if (mark.Verb == MarkVerb.Proves && kind is CodeKind.Test or CodeKind.BrowserTest)
+                {
+                    AnalyzeProvesMark(context, state, symbol, member, mark);
+                    continue;
+                }
+
                 if (mark.Verb != MarkVerb.Implements || IsOperationAnchor(symbol, mark))
                 {
                     continue;
@@ -148,6 +157,37 @@ public sealed class MarkFacetAnalyzer : TraceabilityAnalyzer
 
                 AnalyzeMark(context, state, symbol, member, mark, kind, facets, specificFacet);
             }
+        }
+    }
+
+    /// <summary>
+    ///     Reports LS5016 when a <c>proves</c> mark on a test carries a plane its closed
+    ///     vocabulary does not declare, or a malformed plane, on a scenario or rule claim.
+    ///     A bare proves mark carries no plane and reads clean, and a proves mark naming
+    ///     any other record keeps its number sign whole and reads clean here.
+    /// </summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="state">The traceability context that carries the records and shared lookups for the compilation.</param>
+    /// <param name="symbol">The symbol declared by the element under inspection.</param>
+    /// <param name="member">The member declaration under inspection.</param>
+    /// <param name="mark">The proves mark read from the element.</param>
+    private static void AnalyzeProvesMark(
+        SymbolAnalysisContext context,
+        TraceabilityContext state,
+        ISymbol symbol,
+        MemberDeclarationSyntax member,
+        Mark mark)
+    {
+        var hash = mark.RawId.IndexOf('#');
+
+        if (hash < 0 || !Identifiers.IsProofPlaneTarget(mark.RawId.Substring(0, hash)))
+        {
+            return;
+        }
+
+        if (mark.HasMalformedFacet || !Identifiers.IsProofPlane(mark.Facet))
+        {
+            ReportMark(context, state, symbol, member, mark, string.Empty, true);
         }
     }
 

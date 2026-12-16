@@ -12,9 +12,10 @@ static class EventProducerReader
     /// <param name="file">The file.</param>
     /// <param name="tree">The parsed syntax tree.</param>
     /// <param name="model">The code model the producers add to.</param>
-    public static void ReadEventProducers(string file, SyntaxTree tree, CodeFacts model)
+    /// <param name="semantics">The optional backend semantics for symbol resolution.</param>
+    public static void ReadEventProducers(string file, SyntaxTree tree, CodeFacts model, BackendSemantics? semantics = null)
     {
-        foreach (var producer in EventProducers.Of(tree))
+        foreach (var producer in EventProducers.Of(tree, semantics?.ModelFor(tree)))
         {
             model.EventProducers.Add(new CodeEventProducer(
                 producer.EventType,

@@ -877,18 +877,30 @@ static class CompletionCalculator
         var run = ProofLedger.RunOf(model.Config, model.TestRun);
         var commit = ProofLedger.CommitOf(model.Config);
         var freshness = new ProofFreshness(model.Config);
-        var passing = model.Proves
-            .Where(link => link.Confirmed && link.Passing == true)
-            .Select(link => link.Claim)
-            .ToHashSet(StringComparer.Ordinal);
+        var passingPlanes = new Dictionary<string, string?>(StringComparer.Ordinal);
+
+        foreach (var link in model.Proves.Where(link => link.Confirmed && link.Passing == true))
+        {
+            if (!passingPlanes.TryGetValue(link.Claim, out var current))
+            {
+                passingPlanes[link.Claim] = link.Plane;
+            }
+            else if (link.Plane is not null && (current is null || Identifiers.MeetsMinimumPlane(link.Plane, current)))
+            {
+                passingPlanes[link.Claim] = link.Plane;
+            }
+        }
+
         var recorded = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var scenario in model.Records.Where(scenario =>
-            scenario.Type == RecordTypes.Scenario && passing.Contains(scenario.Id)))
+            scenario.Type == RecordTypes.Scenario && passingPlanes.ContainsKey(scenario.Id)))
         {
             var isNew = !model.Ledger.Entries.TryGetValue(scenario.Id, out var before) || before.Run != run;
+            var plane = passingPlanes[scenario.Id];
+            var minPlane = scenario.Field(RecordFields.MinPlane) is { Length: > 0 } declaredMin ? declaredMin : null;
 
-            if (model.Ledger.Stale(scenario.Id, run, commit, freshness))
+            if (model.Ledger.Stale(scenario.Id, run, commit, freshness, plane, minPlane))
             {
                 stale.Add(scenario.Id);
             }

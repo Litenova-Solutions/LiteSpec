@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Code;
@@ -25,7 +26,11 @@ static class ProofConfirmation
     /// <param name="model">The project model.</param>
     public static void Compute(ProjectModel model)
     {
+        IngestProbeReports(model);
         var index = ProofIndex.Build(model);
+        var faceted = model.Code.Elements
+            .Where(element => element.Marks.Any(mark => mark.Verb == MarkVerb.Proves && mark.Facet is { Length: > 0 }))
+            .ToList();
 
         var backend = new List<ProvesLink>[model.Tests.Count];
 
@@ -41,7 +46,8 @@ static class ProofConfirmation
             foreach (var claim in test.Claims)
             {
                 links.Add(new ProvesLink(
-                    test.Name, claim, Confirm(model, index, test, claim), passing, Indirect(index, claim)));
+                    test.Name, claim, Confirm(model, index, test, claim), passing, Indirect(index, claim),
+                    BackendPlane(faceted, test, claim)));
             }
 
             backend[slot] = links;
@@ -75,7 +81,8 @@ static class ProofConfirmation
             foreach (var claim in test.Proves)
             {
                 links.Add(new ProvesLink(
-                    test.Title, claim, BrowserConfirm(model, index, test, claim), passing, Indirect(index, claim)));
+                    test.Title, claim, BrowserConfirm(model, index, test, claim), passing, Indirect(index, claim),
+                    PlaneOfClaim(claim) ?? ElementPlane(faceted, BaseClaimOf(claim), null, null, test.File)));
             }
 
             browser[slot] = links;
@@ -109,18 +116,25 @@ static class ProofConfirmation
             foreach (var claim in fact.Proves)
             {
                 model.Proves.Add(new ProvesLink(
-                    fact.Title, claim, VitestConfirm(model, index, fact, claim), passing, Indirect(index, claim)));
+                    fact.Title, claim, VitestConfirm(model, index, fact, claim), passing, Indirect(index, claim),
+                    PlaneOfClaim(claim) ?? ElementPlane(faceted, BaseClaimOf(claim), null, null, fact.File)));
             }
         }
 
         // A result file proves a scenario directly only when the outcome is trusted:
-        // a probe outcome from .litespec/verify/report.json for a scenario holding a
-        // probe object, or an outcome with a matching scanned test. An unverified
-        // JUnit litespec.proves property with neither proves nothing.
+        // a probe outcome from .litespec/verify/report.json or
+        // .litespec/verify/full-report.json for a scenario holding a probe object, or
+        // an outcome with a matching scanned test. An unverified JUnit
+        // litespec.proves property with neither proves nothing.
         if (model.TestRun is not null)
         {
             var probeRun = model.TestRun.Files.Any(file =>
-                file.Replace('\\', '/').EndsWith(".litespec/verify/report.json", StringComparison.Ordinal));
+            {
+                var path = file.Replace('\\', '/');
+
+                return path.EndsWith(".litespec/verify/report.json", StringComparison.Ordinal)
+                    || path.EndsWith(".litespec/verify/full-report.json", StringComparison.Ordinal);
+            });
             var proved = model.TestRun.OutcomeByScenario
                 .OrderBy(entry => entry.Key, StringComparer.Ordinal);
 
@@ -154,7 +168,148 @@ static class ProofConfirmation
         }
 
         ComputeExercised(model, index);
+        CheckPlaceholderProbes(model);
     }
+
+    /// <summary>
+    ///     Ingests scenario-probe outcomes from the verify reports into the test run:
+    ///     every probe entry of <c>.litespec/verify/report.json</c> and of
+    ///     <c>.litespec/verify/full-report.json</c> merges into
+    ///     <c>OutcomeByScenario</c>, so a probe run proves its scenario whether verify
+    ///     ran alone or through the full verification. An unreachable probe records no
+    ///     outcome. A report that cannot be read records nothing.
+    /// </summary>
+    /// <param name="model">The project model whose test run receives the probe outcomes.</param>
+    private static void IngestProbeReports(ProjectModel model)
+    {
+        foreach (var relative in new[] { ".litespec/verify/report.json", ".litespec/verify/full-report.json" })
+        {
+            var absolute = Path.Combine(model.Config.Root, relative.Replace('/', Path.DirectorySeparatorChar));
+
+            if (!File.Exists(absolute))
+            {
+                continue;
+            }
+
+            JsonDocument document;
+
+            try
+            {
+                document = JsonDocument.Parse(File.ReadAllBytes(absolute));
+            }
+            catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            using (document)
+            {
+                var added = 0;
+                var passed = 0;
+
+                foreach (var (scenario, outcome) in ProbeOutcomesOf(document.RootElement))
+                {
+                    model.TestRun ??= new TestRun();
+                    var known = model.TestRun.OutcomeByScenario.ContainsKey(scenario);
+                    model.TestRun.MergeOutcome(model.TestRun.OutcomeByScenario, scenario, outcome);
+                    model.TestRun.MergeOutcome(model.TestRun.OutcomeByTest, scenario, outcome);
+
+                    if (!known && model.TestRun.OutcomeByScenario[scenario] == outcome)
+                    {
+                        added++;
+                        passed += outcome == "Passed" ? 1 : 0;
+                    }
+                }
+
+                if (added == 0)
+                {
+                    continue;
+                }
+
+                model.TestRun!.Total += added;
+                model.TestRun.Passed += passed;
+                model.TestRun.Failed += added - passed;
+
+                if (!model.TestRun.Files.Contains(relative, StringComparer.Ordinal))
+                {
+                    model.TestRun.Files.Add(relative);
+                }
+
+                model.TestRun.Date ??= File.GetLastWriteTimeUtc(absolute)
+                    .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     The scenario-probe outcomes a verify report states: every entry of every
+    ///     <c>probes</c> array in the document, wherever it sits, whose result reads
+    ///     passed or failed. An unreachable or missing result yields no outcome.
+    /// </summary>
+    /// <param name="root">The parsed verify report document.</param>
+    /// <returns>The scenario outcomes the report states, in document order.</returns>
+    private static List<(string Scenario, string Outcome)> ProbeOutcomesOf(JsonElement root)
+    {
+        var outcomes = new List<(string Scenario, string Outcome)>();
+
+        void Visit(JsonElement value)
+        {
+            if (value.ValueKind == JsonValueKind.Object)
+            {
+                if (value.TryGetProperty("probes", out var probes) && probes.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var probe in probes.EnumerateArray())
+                    {
+                        if (probe.ValueKind != JsonValueKind.Object)
+                        {
+                            continue;
+                        }
+
+                        var scenario = TextOf(probe, "scenario") ?? TextOf(probe, "scenarioId");
+                        var result = TextOf(probe, "result")?.Trim().ToLowerInvariant();
+                        var outcome = result switch
+                        {
+                            "passed" or "pass" => "Passed",
+                            "failed" or "fail" => "Failed",
+                            _ => null,
+                        };
+
+                        if (scenario is { Length: > 0 } && outcome is not null)
+                        {
+                            outcomes.Add((scenario, outcome));
+                        }
+                    }
+                }
+
+                foreach (var property in value.EnumerateObject())
+                {
+                    Visit(property.Value);
+                }
+            }
+            else if (value.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in value.EnumerateArray())
+                {
+                    Visit(item);
+                }
+            }
+        }
+
+        Visit(root);
+
+        return outcomes;
+    }
+
+    /// <summary>The string a JSON object property holds, or null when it holds none.</summary>
+    /// <param name="holder">The JSON object to read.</param>
+    /// <param name="name">The property name to read.</param>
+    /// <returns>The property text, or null.</returns>
+    private static string? TextOf(JsonElement holder, string name) =>
+        holder.ValueKind == JsonValueKind.Object
+        && holder.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     /// <summary>
     ///     A flow step is exercised when a passing test proved a scenario of a
@@ -190,6 +345,107 @@ static class ProofConfirmation
                 }
             }
         }
+    }
+
+    /// <summary>The proof plane a claim carries after its number sign, or null for a bare claim.</summary>
+    /// <param name="claim">The claimed record identifier as written.</param>
+    /// <returns>The proof plane facet, or null when the claim is bare.</returns>
+    private static string? PlaneOfClaim(string claim) =>
+        Identifiers.TrySplitFacet(claim, MarkVerb.Proves, out _, out var facet) && facet is { Length: > 0 } ? facet : null;
+
+    /// <summary>The bare record identifier a claim names, without any proof plane facet.</summary>
+    /// <param name="claim">The claimed record identifier as written.</param>
+    /// <returns>The bare record identifier.</returns>
+    private static string BaseClaimOf(string claim) =>
+        Identifiers.TrySplitFacet(claim, MarkVerb.Proves, out var baseId, out _) ? baseId : claim;
+
+    /// <summary>
+    ///     The proof plane of a backend test's claim: the plane the claim itself
+    ///     carries when it has one, else the facet of the proves mark on the
+    ///     test's marked element, matched by class and member, then by member
+    ///     and file.
+    /// </summary>
+    /// <param name="faceted">The marked elements carrying a faceted proves mark.</param>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="claim">The claimed record identifier.</param>
+    /// <returns>The proof plane facet, or null for a bare mark.</returns>
+    private static string? BackendPlane(IReadOnlyList<MarkedElement> faceted, CodeScenarioTest test, string claim)
+    {
+        if (PlaneOfClaim(claim) is { Length: > 0 } plane)
+        {
+            return plane;
+        }
+
+        var baseId = BaseClaimOf(claim);
+
+        if (test.ClaimPlanes.TryGetValue(baseId, out var recordedPlane) && recordedPlane.Length > 0)
+        {
+            return recordedPlane;
+        }
+
+        var dot = test.Name.LastIndexOf('.');
+        var member = dot >= 0 ? test.Name[(dot + 1)..] : test.Name;
+
+        return ElementPlane(faceted, baseId, test.Class, member, test.File)
+            ?? ElementPlane(faceted, baseId, null, member, test.File);
+    }
+
+    /// <summary>
+    ///     The facet of the first proves mark naming <paramref name="baseId" /> on an
+    ///     element matching every given selector: class, member, and, when no class
+    ///     is given, file. Null when no element matches.
+    /// </summary>
+    /// <param name="elements">The marked elements carrying a faceted proves mark.</param>
+    /// <param name="baseId">The bare claimed record identifier.</param>
+    /// <param name="cls">The class name to match, or null for any class.</param>
+    /// <param name="member">The member name to match, or null for any member.</param>
+    /// <param name="file">The file to match when no class is given, or null.</param>
+    /// <returns>The proof plane facet, or null.</returns>
+    private static string? ElementPlane(IReadOnlyList<MarkedElement> elements, string baseId, string? cls, string? member, string? file)
+    {
+        foreach (var element in elements)
+        {
+            if (cls is not null && !string.Equals(element.Class, cls, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (member is not null && !string.Equals(element.Member, member, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (cls is null && file is not null && !SameFile(element.File, file))
+            {
+                continue;
+            }
+
+            foreach (var mark in element.Marks)
+            {
+                if (mark.Verb == MarkVerb.Proves
+                    && string.Equals(mark.RecordId, baseId, StringComparison.Ordinal)
+                    && mark.Facet is { Length: > 0 } facet)
+                {
+                    return facet;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether two file paths name the same file, ignoring separator style and a leading directory on either side.</summary>
+    /// <param name="left">The first path.</param>
+    /// <param name="right">The second path.</param>
+    /// <returns>True when the paths match exactly or one ends with the other at a separator.</returns>
+    private static bool SameFile(string left, string right)
+    {
+        var a = left.Replace('\\', '/');
+        var b = right.Replace('\\', '/');
+
+        return string.Equals(a, b, StringComparison.Ordinal)
+            || a.EndsWith("/" + b, StringComparison.Ordinal)
+            || b.EndsWith("/" + a, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -639,6 +895,8 @@ static class ProofConfirmation
                 && (model.Provisions.Count == 0 || model.Provisions.Contains(claim));
         }
 
+        claim = BaseClaimOf(claim);
+
         if (!model.ById.TryGetValue(claim, out var claimed))
         {
             return false;
@@ -654,14 +912,18 @@ static class ProofConfirmation
             var governed = claimed.Ids(RecordFields.Governs);
 
             return test.Proves.Any(other =>
-                other != claim
-                && model.ById.TryGetValue(other, out var scenario)
-                && scenario.Type == RecordTypes.Scenario
-                && Identifiers.TrySplit(other, out _, out var home, out _)
-                && home is not null
-                && index.UseCaseOf(home) is { } useCase
-                && governed.Contains(useCase.Id, StringComparer.Ordinal)
-                && BrowserConfirm(model, index, test, other));
+            {
+                var otherBase = BaseClaimOf(other);
+
+                return otherBase != claim
+                    && model.ById.TryGetValue(otherBase, out var scenario)
+                    && scenario.Type == RecordTypes.Scenario
+                    && Identifiers.TrySplit(otherBase, out _, out var home, out _)
+                    && home is not null
+                    && index.UseCaseOf(home) is { } useCase
+                    && governed.Contains(useCase.Id, StringComparer.Ordinal)
+                    && BrowserConfirm(model, index, test, otherBase);
+            });
         }
 
         if (claimed.Type != RecordTypes.Scenario)
@@ -735,6 +997,8 @@ static class ProofConfirmation
                 && (model.Provisions.Count == 0 || model.Provisions.Contains(claim));
         }
 
+        claim = BaseClaimOf(claim);
+
         if (test.Expectations == 0 || !model.ById.TryGetValue(claim, out var claimed))
         {
             return false;
@@ -758,14 +1022,18 @@ static class ProofConfirmation
             var governed = claimed.Ids(RecordFields.Governs);
 
             return test.Proves.Any(other =>
-                other != claim
-                && model.ById.TryGetValue(other, out var scenario)
-                && scenario.Type == RecordTypes.Scenario
-                && Identifiers.TrySplit(other, out _, out var home, out _)
-                && home is not null
-                && index.UseCaseOf(home) is { } useCase
-                && governed.Contains(useCase.Id, StringComparer.Ordinal)
-                && VitestConfirm(model, index, test, other));
+            {
+                var otherBase = BaseClaimOf(other);
+
+                return otherBase != claim
+                    && model.ById.TryGetValue(otherBase, out var scenario)
+                    && scenario.Type == RecordTypes.Scenario
+                    && Identifiers.TrySplit(otherBase, out _, out var home, out _)
+                    && home is not null
+                    && index.UseCaseOf(home) is { } useCase
+                    && governed.Contains(useCase.Id, StringComparer.Ordinal)
+                    && VitestConfirm(model, index, test, otherBase);
+            });
         }
 
         if (claimed.Type != RecordTypes.Scenario)
@@ -881,7 +1149,7 @@ static class ProofConfirmation
     /// <param name="claim">The record the test claims to prove.</param>
     /// <returns>True when the claim is indirect.</returns>
     private static bool Indirect(ProofIndex index, string claim) =>
-        index.IndirectByScenarioId.TryGetValue(claim, out var indirect) && indirect;
+        index.IndirectByScenarioId.TryGetValue(BaseClaimOf(claim), out var indirect) && indirect;
 
     /// <summary>
     ///     Confirms a proves claim. A steps test proves through the public boundary: a
@@ -998,7 +1266,8 @@ static class ProofConfirmation
 
             // The use case runs in a when step; or it runs in a given step and a later when step observes what it
             // changed; or a when step drives a use case whose fact or effect runs it. Each needs a then step.
-            var driven = test.Steps.Any(step => step.Phase == "when" && Reaches(model, index, step, home, useCase));
+            var driven = test.Steps.Any(step => step.Phase == "when" && Reaches(model, index, step, home, useCase))
+                || InlineDrives(index, test, home, useCase);
             var observed = !driven && ObservedLater(model, index, test, home, useCase);
             var downstream = !driven && !observed && Triggers(model, index, test, useCase) && AssertsEffect(model, test);
 
@@ -1591,7 +1860,9 @@ static class ProofConfirmation
     /// <summary>
     ///     Confirms a rule claim from an integration fact: the test carries no steps,
     ///     resolves a service from the host, calls the message type of a governed use
-    ///     case or calls onto the governed aggregate, and asserts afterwards.
+    ///     case or calls onto the governed aggregate, and asserts afterwards. An inline
+    ///     Scenario.RunAsync test instead carries its dispatch or requested route in an
+    ///     inline when step, with no steps class receiver to reach through.
     /// </summary>
     /// <param name="model">The project model.</param>
     /// <param name="index">The pre-indexed lookups built once from the model.</param>
@@ -1600,21 +1871,34 @@ static class ProofConfirmation
     /// <returns>True when an integration fact confirms the rule claim.</returns>
     private static bool ConfirmRuleFact(ProjectModel model, ProofIndex index, CodeScenarioTest test, Record rule)
     {
-        if (test.Steps.Count > 0
-            || !test.HasNonTrivialAssertion
-            || ConstructsHandlerOrRepository(test))
+        if (!test.HasNonTrivialAssertion || ConstructsHandlerOrRepository(test))
+        {
+            return false;
+        }
+
+        // An inline Scenario.RunAsync test carries Given, When, and Then steps on the
+        // harness receiver instead of a steps class, so no step reaches through a
+        // steps class: the dispatch and route the inline when step performs are the
+        // evidence, judged below. A steps test otherwise confirms through its
+        // scenarios, never as a fact.
+        var inlineSteps = test.Steps.Count > 0 && test.Steps.All(step => IsInlineLikeStep(step));
+
+        if (test.Steps.Count > 0 && !inlineSteps)
         {
             return false;
         }
 
         // A Domain unit fact proves a pure domain rule through the governed aggregate's
         // act, with no host service resolved.
-        if (IsDomainBoundary(test) && ConfirmDomainRuleFact(model, index, test, rule))
+        if (test.Steps.Count == 0 && IsDomainBoundary(test) && ConfirmDomainRuleFact(model, index, test, rule))
         {
             return true;
         }
 
-        if ((test.ResolvedServices.Count == 0 && test.DispatchedTypes.Count == 0) || ConstructsInside(test, index))
+        if ((test.ResolvedServices.Count == 0
+                && test.DispatchedTypes.Count == 0
+                && !(inlineSteps && test.RequestedRoutes.Count > 0))
+            || ConstructsInside(test, index))
         {
             return false;
         }
@@ -1633,7 +1917,10 @@ static class ProofConfirmation
                     || Dispatched(test, Naming.Pascal(operation) + "Query")
                     || (test.ResolvedServices.Count > 0
                         && (Builds(test, Naming.Pascal(operation) + "Command")
-                            || Builds(test, Naming.Pascal(operation) + "Query")))))
+                            || Builds(test, Naming.Pascal(operation) + "Query")))
+                    || (inlineSteps
+                        && index.EndpointsByUseCaseId.TryGetValue(governed, out var governedEndpoints)
+                        && governedEndpoints.Any(endpoint => test.RequestedRoutes.Any(route => RouteMatches(endpoint.Route, route))))))
             {
                 return true;
             }
@@ -1775,6 +2062,65 @@ static class ProofConfirmation
     }
 
     /// <summary>
+    ///     Whether an inline harness step drives the use case without a steps class to
+    ///     reach through: the test carries an inline when step, and it dispatched the
+    ///     use case message or requested the use case endpoint route itself.
+    /// </summary>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="home">The use case home name.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>True when the inline when step drives the use case.</returns>
+    private static bool InlineDrives(ProofIndex index, CodeScenarioTest test, string home, Record useCase) =>
+        test.Steps.Any(step => step.Phase == "when" && IsInlineLikeStep(step))
+        && SentOrRequested(index, test, home, useCase);
+
+    /// <summary>
+    ///     Whether the test sends the use case message or requests its endpoint
+    ///     route itself, with no steps class to reach through.
+    /// </summary>
+    /// <param name="index">The pre-indexed lookups built once from the model.</param>
+    /// <param name="test">The scenario test.</param>
+    /// <param name="home">The use case home name.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>True when the test dispatched the message or requested the route.</returns>
+    private static bool SentOrRequested(ProofIndex index, CodeScenarioTest test, string home, Record useCase)
+    {
+        var pascal = Naming.Pascal(home);
+
+        return Dispatched(test, pascal + "Command") || Dispatched(test, pascal + "Query")
+            || (index.EndpointsByUseCaseId.TryGetValue(useCase.Id, out var endpoints)
+                && endpoints.Any(endpoint => test.RequestedRoutes.Any(route => RouteMatches(endpoint.Route, route))));
+    }
+
+    /// <summary>
+    ///     Whether a step runs on an inline harness receiver with no steps class: its
+    ///     receiver type resolved to none, or it calls a harness phase method such as
+    ///     <c>s.When(...)</c> in a <c>Scenario.RunAsync</c> lambda, whose receiver the
+    ///     reader resolves to the containing test type.
+    /// </summary>
+    /// <param name="step">The scenario step.</param>
+    /// <returns>True when the step carries no steps class receiver.</returns>
+    private static bool IsInlineStep(ScenarioStep step) =>
+        string.IsNullOrEmpty(step.ReceiverType)
+        || step.Method is "Given" or "When" or "Then";
+
+    /// <summary>
+    ///     Whether a step runs without a steps class to reach through: an inline
+    ///     harness step, or a step invoked on a typed field receiver such as a
+    ///     mediator or HTTP client field, whose receiver type is no steps class.
+    ///     A step is not refused for its typed field receiver alone when no steps
+    ///     class stands behind it; the dispatch and route the test performs are
+    ///     the evidence instead.
+    /// </summary>
+    /// <param name="step">The scenario step.</param>
+    /// <returns>True when the step carries no steps class receiver.</returns>
+    private static bool IsInlineLikeStep(ScenarioStep step) =>
+        IsInlineStep(step)
+        || (step.ReceiverType is { Length: > 0 } type
+            && !type.EndsWith("Steps", StringComparison.Ordinal));
+
+    /// <summary>
     ///     Whether one step reaches the use case: it belongs to the use case's steps class, it calls the use
     ///     case's generated-client operation, it requests the use case's endpoint route itself, or it looks its
     ///     argument up in its class's probe table and requests the route found there.
@@ -1846,7 +2192,9 @@ static class ProofConfirmation
 
             if (cause < 0)
             {
-                if (step.Phase == "given" && Reaches(model, index, step, home, useCase))
+                if (step.Phase == "given"
+                    && (Reaches(model, index, step, home, useCase)
+                        || (IsInlineLikeStep(step) && SentOrRequested(index, test, home, useCase))))
                 {
                     cause = position;
                 }
@@ -1886,7 +2234,9 @@ static class ProofConfirmation
         {
             if (Identifiers.TrySplit(producer.Id, out _, out _, out var name)
                 && name is not null
-                && test.Steps.Any(step => step.Phase == "when" && Reaches(model, index, step, name, producer)))
+                && test.Steps.Any(step => step.Phase == "when"
+                    && (Reaches(model, index, step, name, producer)
+                        || (IsInlineLikeStep(step) && SentOrRequested(index, test, name, producer)))))
             {
                 return true;
             }
@@ -2030,6 +2380,141 @@ static class ProofConfirmation
         return model.Config.RefusalStatuses.TryGetValue(code, out var status)
             && statuses.Contains(status);
     }
+
+    /// <summary>
+    ///     Reports a placeholder probe: a scenario probe whose final step expects a
+    ///     refusal or an error status that contradicts the refusal the scenario
+    ///     declares, such as a scaffold probe expecting status 404 and a placeholder
+    ///     refusal on a scenario whose declared refusal maps to 409. A probe expecting
+    ///     the declared refusal at its mapped status reports nothing, and a status is
+    ///     judged only when the refusal table maps the declared code.
+    /// </summary>
+    /// <param name="model">The project model holding every scenario and its declared results.</param>
+    private static void CheckPlaceholderProbes(ProjectModel model)
+    {
+        foreach (var scenario in model.RecordsOfType(RecordTypes.Scenario))
+        {
+            if (scenario.Raw.ValueKind != JsonValueKind.Object
+                || !scenario.Raw.TryGetProperty("probe", out var probe)
+                || probe.ValueKind != JsonValueKind.Object
+                || ExpectOf(probe) is not { } expect)
+            {
+                continue;
+            }
+
+            if (model.Problems.Any(finding =>
+                    finding.Code == "placeholder-probe-mismatch" && finding.Subject == scenario.Id))
+            {
+                continue;
+            }
+
+            var probeRefusal = TextOf(expect, "refusal");
+            var status = StatusOfExpect(expect);
+            var declared = RefusalOf(model, scenario) is { } refusal ? RefusalCode.Of(refusal) : null;
+
+            if (probeRefusal is { Length: > 0 })
+            {
+                if (declared is not { Length: > 0 })
+                {
+                    model.Problems.Add(new Finding(
+                        "placeholder-probe-mismatch",
+                        $"Probe '{scenario.Id}' expects refusal '{probeRefusal}' but the scenario declares no refusal result.",
+                        scenario.File,
+                        scenario.Line,
+                        scenario.Id));
+                    continue;
+                }
+
+                if (!RefusalMatches(model, probeRefusal, declared))
+                {
+                    model.Problems.Add(new Finding(
+                        "placeholder-probe-mismatch",
+                        $"Probe '{scenario.Id}' expects refusal '{probeRefusal}' but the scenario declares refusal '{declared}'.",
+                        scenario.File,
+                        scenario.Line,
+                        scenario.Id));
+                    continue;
+                }
+            }
+
+            if (status is >= 400
+                && declared is { Length: > 0 }
+                && model.Config.RefusalStatuses.TryGetValue(declared, out var mapped)
+                && status != mapped)
+            {
+                model.Problems.Add(new Finding(
+                    "placeholder-probe-mismatch",
+                    $"Probe '{scenario.Id}' expects HTTP status {status} but the declared refusal '{declared}' maps to {mapped}.",
+                    scenario.File,
+                    scenario.Line,
+                    scenario.Id));
+            }
+        }
+    }
+
+    /// <summary>
+    ///     The expected-response object a probe states: the final step expect of a
+    ///     steps probe, else the probe expect of a one-step probe, or null when the
+    ///     probe states none.
+    /// </summary>
+    /// <param name="probe">The scenario probe JSON object.</param>
+    /// <returns>The final expect object, or null.</returns>
+    private static JsonElement? ExpectOf(JsonElement probe)
+    {
+        if (probe.TryGetProperty("steps", out var steps)
+            && steps.ValueKind == JsonValueKind.Array
+            && steps.GetArrayLength() > 0)
+        {
+            var final = steps[steps.GetArrayLength() - 1];
+
+            return final.ValueKind == JsonValueKind.Object
+                && final.TryGetProperty("expect", out var finalExpect)
+                && finalExpect.ValueKind == JsonValueKind.Object
+                    ? finalExpect
+                    : null;
+        }
+
+        return probe.TryGetProperty("expect", out var expect) && expect.ValueKind == JsonValueKind.Object
+            ? expect
+            : null;
+    }
+
+    /// <summary>The HTTP status an expect object states, or null when it states none.</summary>
+    /// <param name="expect">The probe expect JSON object.</param>
+    /// <returns>The expected status, or null.</returns>
+    private static int? StatusOfExpect(JsonElement expect)
+    {
+        if (!expect.TryGetProperty("status", out var status))
+        {
+            return null;
+        }
+
+        if (status.ValueKind == JsonValueKind.Number && status.TryGetInt32(out var number))
+        {
+            return number;
+        }
+
+        return status.ValueKind == JsonValueKind.String
+            && int.TryParse(status.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+                ? parsed
+                : null;
+    }
+
+    /// <summary>
+    ///     Whether a probe refusal names the declared refusal code: exactly, by its
+    ///     short name, or through a client alias the project refusal map translates.
+    /// </summary>
+    /// <param name="model">The project model whose refusal aliases are read.</param>
+    /// <param name="probeRefusal">The refusal the probe expects.</param>
+    /// <param name="declared">The refusal code the scenario declares.</param>
+    /// <returns>True when the probe refusal names the declared code.</returns>
+    private static bool RefusalMatches(ProjectModel model, string probeRefusal, string declared) =>
+        string.Equals(probeRefusal, declared, StringComparison.Ordinal)
+        || declared.EndsWith("." + probeRefusal, StringComparison.Ordinal)
+        || probeRefusal.EndsWith("." + declared, StringComparison.Ordinal)
+        || (model.Config.RefusalAliases.TryGetValue(probeRefusal, out var alias)
+            && (string.Equals(alias, declared, StringComparison.Ordinal)
+                || declared.EndsWith("." + alias, StringComparison.Ordinal)));
 
     /// <summary>
     ///     Whether the scenario's result declares fields a test can assert past the

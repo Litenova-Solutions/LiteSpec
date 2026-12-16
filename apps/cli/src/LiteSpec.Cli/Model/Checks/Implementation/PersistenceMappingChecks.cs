@@ -91,7 +91,8 @@ internal static class PersistenceMappingChecks
             }
 
             var stem = StemOf(source.File);
-            var linked = IsMigrationLinked(model, stem);
+            var linked = IsMigrationLinked(model, stem)
+                || MigrationFollowsIds(source.Tree.GetText().ToString()).Count > 0;
 
             foreach (var invocation in source.Tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
@@ -115,6 +116,62 @@ internal static class PersistenceMappingChecks
                     $"Migration '{stem}' {destructive} without a linked migration record or an active waiver.",
                     source.File,
                     line,
+                    null));
+            }
+        }
+
+        RunSqlMigrationChecks(model, findings);
+    }
+
+    /// <summary>
+    ///     Reports each destructive SQL statement in a SQL migration file under a
+    ///     <c>Migrations</c> folder with no linked migration record or waiver. A SQL
+    ///     comment of the form <c>-- &lt;follows&gt;migration/&lt;id&gt;&lt;/follows&gt;</c> links the
+    ///     file, as a record naming its stem or a waiver does.
+    /// </summary>
+    /// <param name="model">The loaded project model that holds every migration record and the backend roots.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void RunSqlMigrationChecks(ProjectModel model, List<Finding> findings)
+    {
+        foreach (var file in SqlMigrationFilesOf(model))
+        {
+            string text;
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                findings.Add(new Finding(
+                    "reader-missing",
+                    $"SQL migration file '{file}' could not be read: {exception.Message}",
+                    file,
+                    1,
+                    null));
+                continue;
+            }
+
+            var stem = StemOf(file);
+            var linked = IsMigrationLinked(model, stem) || MigrationFollowsIds(text).Count > 0;
+
+            if (linked)
+            {
+                continue;
+            }
+
+            var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+            for (var index = 0; index < lines.Length; index++)
+            {
+                if (DestructiveSqlOf(lines[index]) is not { } destructive)
+                {
+                    continue;
+                }
+
+                findings.Add(new Finding(
+                    "migration-destructive-unwaived",
+                    $"Migration '{stem}' {destructive} without a linked migration record or an active waiver.",
+                    file,
+                    index + 1,
                     null));
             }
         }
@@ -657,6 +714,101 @@ internal static class PersistenceMappingChecks
         return false;
     }
 
+    /// <summary>
+    ///     Returns the migration identifiers a SQL comment reader finds in the text:
+    ///     each <c>-- &lt;follows&gt;migration/&lt;id&gt;&lt;/follows&gt;</c> comment, the opening tag
+    ///     preceded only by spaces after the comment dashes. A malformed or non-migration
+    ///     follows tag never counts.
+    /// </summary>
+    /// <param name="text">The migration file text or syntax tree text to scan.</param>
+    /// <returns>The migration follows identifiers, in text order.</returns>
+    private static List<string> MigrationFollowsIds(string text)
+    {
+        var ids = new List<string>();
+        var index = 0;
+
+        while (index < text.Length)
+        {
+            var open = text.IndexOf("<follows>", index, StringComparison.Ordinal);
+            if (open < 0)
+            {
+                break;
+            }
+
+            var before = open;
+            while (before > 0 && text[before - 1] == ' ')
+            {
+                before--;
+            }
+
+            var start = open + "<follows>".Length;
+            var close = text.IndexOf("</follows>", start, StringComparison.Ordinal);
+            if (close < 0)
+            {
+                break;
+            }
+
+            if (before >= 2 && text[before - 2] == '-' && text[before - 1] == '-')
+            {
+                var id = text.Substring(start, close - start).Trim();
+                if (id.StartsWith("migration/", StringComparison.Ordinal) && MarkRules.AcceptsFollows(id))
+                {
+                    ids.Add(id);
+                }
+            }
+
+            index = close + "</follows>".Length;
+        }
+
+        return ids;
+    }
+
+    /// <summary>Returns the SQL migration files under every backend root: each <c>.sql</c> file a Migrations segment holds, in path order.</summary>
+    /// <param name="model">The loaded project model that holds the backend roots.</param>
+    /// <returns>The SQL migration files, in ordinal path order.</returns>
+    private static List<string> SqlMigrationFilesOf(ProjectModel model)
+    {
+        var files = new List<string>();
+
+        foreach (var root in SourceRoots.BackendRoots(model.Config))
+        {
+            if (root.Length == 0 || !Directory.Exists(root))
+            {
+                continue;
+            }
+
+            foreach (var file in Directory.EnumerateFiles(root, "*.sql", SearchOption.AllDirectories))
+            {
+                if (HasSegment(file, "Migrations"))
+                {
+                    files.Add(file);
+                }
+            }
+        }
+
+        files.Sort(StringComparer.Ordinal);
+        return files;
+    }
+
+    /// <summary>Returns the destructive change one SQL line states: a dropped table or column, or null when the line states none. A comment line states no change.</summary>
+    /// <param name="line">The SQL line under inspection.</param>
+    /// <returns>The destructive change in plain words, or null.</returns>
+    private static string? DestructiveSqlOf(string line)
+    {
+        if (line.TrimStart().StartsWith("--", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var upper = line.ToUpperInvariant();
+        if (upper.Contains("DROP TABLE", StringComparison.Ordinal))
+        {
+            return "drops a table";
+        }
+
+        return upper.Contains("DROP COLUMN", StringComparison.Ordinal) ? "drops a column" : null;
+    }
+
     /// <summary>Returns the aggregate identifier a root class carries, or null when no record names it.</summary>
     /// <param name="roots">Each aggregate root class by aggregate identifier.</param>
     /// <param name="rootClass">The root class name.</param>
@@ -707,14 +859,15 @@ internal static class PersistenceMappingChecks
         return false;
     }
 
-    /// <summary>Returns the file stem without its .cs suffix.</summary>
+    /// <summary>Returns the file stem without its extension.</summary>
     /// <param name="file">The absolute file path.</param>
     /// <returns>The stem.</returns>
     private static string StemOf(string file)
     {
         var name = file.Replace('\\', '/');
         name = name.Substring(name.LastIndexOf('/') + 1);
-        return name.EndsWith(".cs", StringComparison.Ordinal) ? name.Substring(0, name.Length - 3) : name;
+        var dot = name.LastIndexOf('.');
+        return dot > 0 ? name.Substring(0, dot) : name;
     }
 
     /// <summary>One aggregate root element: its class, folder and aggregate identifier.</summary>

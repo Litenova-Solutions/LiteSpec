@@ -169,6 +169,7 @@ static partial class Checker
         Implementation(DiRegistrationChecks.Run),
         Implementation(TsConfigStrictnessChecks.Run),
         Implementation(FrontendDataChecks.Run),
+        Implementation(FrontendRefusalChecks.Run),
         Any(LifecycleChecks.Run),
         Any(PrivacyChecks.RunErasure),
         Any(PrivacyChecks.RunRetention),

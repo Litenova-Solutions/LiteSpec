@@ -1,8 +1,12 @@
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Checks.Implementation;
+using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
@@ -654,12 +658,257 @@ public sealed class DuplicateLogicCheckTests
             """);
     }
 
+    /// <summary>Changed scope reports a duplicate when one of the compared files changed.</summary>
+    /// <proves>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</proves>
+    [Fact]
+    public void ChangedScopeReportsDuplicateTouchingChangedFile()
+    {
+        using var temp = TestCli.Temp("duplicates");
+        WriteProject(temp.Path);
+        var model = ModelWithoutRecords(temp.Path);
+        var submit = WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseTotals.cs", TotalsClass("Library.Spending.Application.Expenses.SubmitExpense", "SubmitExpenseTotals"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseTotals.cs", TotalsClass("Library.Spending.Application.Expenses.ApproveExpense", "ApproveExpenseTotals"));
+        ModelBuilder.SetChangedFiles(model, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { submit });
+
+        var finding = Assert.Single(Run(model));
+        Assert.Contains("SubmitExpenseTotals.cs", finding.Message);
+    }
+
+    /// <summary>Changed scope skips a duplicate when none of the compared files changed.</summary>
+    /// <proves>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</proves>
+    [Fact]
+    public void ChangedScopeSkipsDuplicateOutsideChangedFiles()
+    {
+        using var temp = TestCli.Temp("duplicates");
+        WriteProject(temp.Path);
+        var model = ModelWithoutRecords(temp.Path);
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseTotals.cs", TotalsClass("Library.Spending.Application.Expenses.SubmitExpense", "SubmitExpenseTotals"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseTotals.cs", TotalsClass("Library.Spending.Application.Expenses.ApproveExpense", "ApproveExpenseTotals"));
+        var unrelated = Path.Combine(temp.Path, "src", "Library.Spending", "Application", "Expenses", "Other.cs");
+        ModelBuilder.SetChangedFiles(model, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { unrelated });
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>Changed scope reports a repeated helper only when a changed handler is part of the group.</summary>
+    /// <proves>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</proves>
+    [Fact]
+    public void ChangedScopeSkipsHelperDuplicateOutsideChangedFiles()
+    {
+        using var temp = TestCli.Temp("duplicates");
+        WriteProject(temp.Path);
+        var model = ModelWithoutRecords(temp.Path);
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", HandlerClass("SubmitExpense", "SubmitExpenseHandler", "CappedAverage"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseHandler.cs", HandlerClass("ApproveExpense", "ApproveExpenseHandler", "CappedAverage"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "RejectExpense"), "RejectExpenseHandler.cs", HandlerClass("RejectExpense", "RejectExpenseHandler", "CappedAverage"));
+        var unrelated = Path.Combine(temp.Path, "src", "Library.Spending", "Application", "Expenses", "Other.cs");
+        ModelBuilder.SetChangedFiles(model, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { unrelated });
+
+        Assert.Empty(RunHelpers(model));
+    }
+
+    /// <summary>Changed scope reports a repeated helper when a changed handler is part of the group.</summary>
+    /// <proves>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</proves>
+    [Fact]
+    public void ChangedScopeReportsHelperDuplicateTouchingChangedFile()
+    {
+        using var temp = TestCli.Temp("duplicates");
+        WriteProject(temp.Path);
+        var model = ModelWithoutRecords(temp.Path);
+        var submit = WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", HandlerClass("SubmitExpense", "SubmitExpenseHandler", "CappedAverage"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseHandler.cs", HandlerClass("ApproveExpense", "ApproveExpenseHandler", "CappedAverage"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "RejectExpense"), "RejectExpenseHandler.cs", HandlerClass("RejectExpense", "RejectExpenseHandler", "CappedAverage"));
+        ModelBuilder.SetChangedFiles(model, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { submit });
+
+        var finding = Assert.Single(RunHelpers(model));
+        Assert.Contains("CappedAverage", finding.Message);
+        Assert.Contains("SubmitExpenseHandler", finding.Message);
+    }
+
+    /// <summary>Changed flag without a base defaults to HEAD and leaves the other arguments.</summary>
+    [Fact]
+    public void ChangedWithoutBaseDefaultsToHead()
+    {
+        var split = ModelOptions.SplitChanged(["--root", "consumer", "--changed"]);
+
+        Assert.True(split.Present);
+        Assert.Equal("HEAD", split.Base);
+        Assert.Equal(["--root", "consumer"], split.Remaining);
+        Assert.Null(split.Error);
+    }
+
+    /// <summary>Changed flag accepts its base as a following word or an equals value, and stays absent without the flag.</summary>
+    [Fact]
+    public void ChangedWithExplicitBase()
+    {
+        var spaced = ModelOptions.SplitChanged(["--changed", "main", "--root", "consumer"]);
+        var assigned = ModelOptions.SplitChanged(["--root", "consumer", "--changed=HEAD~1"]);
+        var absent = ModelOptions.SplitChanged(["--root", "consumer"]);
+
+        Assert.True(spaced.Present);
+        Assert.Equal("main", spaced.Base);
+        Assert.Equal(["--root", "consumer"], spaced.Remaining);
+        Assert.True(assigned.Present);
+        Assert.Equal("HEAD~1", assigned.Base);
+        Assert.Equal(["--root", "consumer"], assigned.Remaining);
+        Assert.False(absent.Present);
+        Assert.Equal(["--root", "consumer"], absent.Remaining);
+    }
+
+    /// <summary>Changed flag with an empty equals value or repeated is a usage error.</summary>
+    [Fact]
+    public void ChangedMalformedValuesAreUsageErrors()
+    {
+        Assert.NotNull(ModelOptions.SplitChanged(["--changed="]).Error);
+        Assert.NotNull(ModelOptions.SplitChanged(["--changed", "--changed"]).Error);
+    }
+
+    /// <summary>Model check with the changed flag reports a duplicate touching a changed file and skips one outside the changed files.</summary>
+    /// <proves>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</proves>
+    [Fact]
+    public void ChangedFlagScopesModelCheckToChangedFiles()
+    {
+        using var temp = TestCli.Temp("duplicates");
+        WriteProject(temp.Path);
+        var submit = WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseTotals.cs", TotalsClass("Library.Spending.Application.Expenses.SubmitExpense", "SubmitExpenseTotals"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseTotals.cs", TotalsClass("Library.Spending.Application.Expenses.ApproveExpense", "ApproveExpenseTotals"));
+        ModelCheckSinceSupport.CommitAll(temp.Path);
+        File.AppendAllText(submit, "// touched after the base commit\n");
+
+        var touching = TestCli.Run("model", "check", "--root", temp.Path, "--changed", "--format", "json");
+        Assert.Contains("logic-duplicate", touching.Stdout);
+
+        ModelCheckSinceSupport.CommitWork(temp.Path, "touch submit totals");
+        File.WriteAllText(Path.Combine(temp.Path, "notes.txt"), "unrelated change\n");
+
+        var outside = TestCli.Run("model", "check", "--root", temp.Path, "--changed", "--format", "json");
+        Assert.DoesNotContain("logic-duplicate", outside.Stdout);
+    }
+
+    /// <summary>Syntax tree cache reuses the parsed tree when only the write time moves.</summary>
+    [Fact]
+    public void SyntaxTreeCacheReusesTreeWhenOnlyWriteTimeMoves()
+    {
+        using var temp = TestCli.Temp("cache");
+        WriteProject(temp.Path);
+        var config = ConsumerConfig.Load(temp.Path);
+        var path = Path.Combine(temp.Path, "CacheProbe.cs");
+        File.WriteAllText(path, "namespace Library.Spending;\n\npublic sealed class CacheProbe\n{\n    public const string Marker = \"Alpha\";\n}\n");
+        var first = SyntaxTreeCache.GetOrParse(config, path);
+
+        Assert.NotNull(first);
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddHours(3));
+
+        Assert.True(SyntaxTreeCache.TryGetCached(config, path, out var cached));
+        Assert.Same(first, cached);
+        Assert.Same(first, SyntaxTreeCache.GetOrParse(config, path));
+    }
+
+    /// <summary>Syntax tree cache re-parses when a same-length edit keeps the original write time.</summary>
+    [Fact]
+    public void SyntaxTreeCacheReparsesWhenSameLengthEditKeepsWriteTime()
+    {
+        using var temp = TestCli.Temp("cache");
+        WriteProject(temp.Path);
+        var config = ConsumerConfig.Load(temp.Path);
+        var path = Path.Combine(temp.Path, "CacheProbe.cs");
+        var before = "namespace Library.Spending;\n\npublic sealed class CacheProbe\n{\n    public const string Marker = \"Alpha\";\n}\n";
+        var after = before.Replace("Alpha", "Alphx", StringComparison.Ordinal);
+        File.WriteAllText(path, before);
+        var first = SyntaxTreeCache.GetOrParse(config, path);
+        var stamp = File.GetLastWriteTimeUtc(path);
+
+        Assert.NotNull(first);
+        Assert.Equal(SyntaxTreeCache.ContentHashOf(before), SyntaxTreeCache.ContentHashOf(before));
+        Assert.NotEqual(SyntaxTreeCache.ContentHashOf(before), SyntaxTreeCache.ContentHashOf(after));
+        Assert.Equal(before.Length, after.Length);
+        File.WriteAllText(path, after);
+        File.SetLastWriteTimeUtc(path, stamp);
+
+        Assert.False(SyntaxTreeCache.TryGetCached(config, path, out _));
+        var second = SyntaxTreeCache.GetOrParse(config, path);
+
+        Assert.NotSame(first, second);
+        Assert.Contains("Alphx", second!.GetText(TestContext.Current.CancellationToken).ToString());
+        Assert.DoesNotContain("Alpha", second.GetText(TestContext.Current.CancellationToken).ToString());
+        Assert.True(SyntaxTreeCache.TryGetCached(config, path, out var cached));
+        Assert.Same(second, cached);
+    }
+
+    /// <summary>Route duplicate check reads the cached tree, so a group prefix held only in the cache still joins the route.</summary>
+    [Fact]
+    public void ApiOperationChecksReadTheCachedTree()
+    {
+        using var temp = TestCli.Temp("cache");
+        WriteProject(temp.Path);
+        var model = new ProjectModel { Config = ConsumerConfig.Load(temp.Path) };
+        var groupedFile = Path.Combine(temp.Path, "src", "Library.Spending", "WebApi", "GroupedEndpoints.cs");
+        var plainFile = Path.Combine(temp.Path, "src", "Library.Spending", "WebApi", "PlainEndpoints.cs");
+        var groupedText = """
+            namespace Library.Spending.WebApi;
+
+            public static class GroupedEndpoints
+            {
+                public static void Map()
+                {
+                    var app = Bare();
+                    app.MapGroup("/api").MapGet("/items", Handle);
+                }
+
+                private static object? Bare() => null;
+
+                private static void Handle()
+                {
+                }
+            }
+            """;
+        var plainText = """
+            namespace Library.Spending.WebApi;
+
+            public static class PlainEndpoints
+            {
+                public static void Map()
+                {
+                    var app = Bare();
+                    app.MapGet("/api/items", Handle);
+                }
+
+                private static object? Bare() => null;
+
+                private static void Handle()
+                {
+                }
+            }
+            """;
+        model.SourceTrees = new Dictionary<string, SyntaxTree>(StringComparer.Ordinal)
+        {
+            [groupedFile] = CSharpSyntaxTree.ParseText(groupedText, path: groupedFile, cancellationToken: TestContext.Current.CancellationToken),
+            [plainFile] = CSharpSyntaxTree.ParseText(plainText, path: plainFile, cancellationToken: TestContext.Current.CancellationToken),
+        };
+        model.Code.Endpoints.Add(new EndpointOperation("", "", "Get", "/items", groupedFile, LineOf(groupedText, ".MapGet(")));
+        model.Code.Endpoints.Add(new EndpointOperation("", "", "Get", "/api/items", plainFile, LineOf(plainText, ".MapGet(")));
+
+        var findings = new List<Finding>();
+        ApiOperationChecks.Run(model, findings);
+
+        var duplicate = Assert.Single(findings, finding => finding.Code == "route-duplicate");
+        Assert.Contains("/api/items", duplicate.Message);
+    }
+
+    /// <summary>The one-based line holding the marker text.</summary>
+    /// <param name="text">The file text to search.</param>
+    /// <param name="marker">The text the line holds.</param>
+    /// <returns>The one-based line number.</returns>
+    static int LineOf(string text, string marker) =>
+        Array.FindIndex(text.Split('\n'), line => line.Contains(marker, StringComparison.Ordinal)) + 1;
+
     /// <summary>Writes one C# source file under a module project.</summary>
     /// <param name="root">The fixture root folder.</param>
     /// <param name="project">The project folder path under the source root.</param>
     /// <param name="file">The file name.</param>
     /// <param name="text">The file text.</param>
-    static void WriteSource(string root, string project, string file, string text) =>
+    /// <returns>The absolute path of the written file.</returns>
+    static string WriteSource(string root, string project, string file, string text) =>
         WriteFile(root, Path.Combine("src", project), file, text);
 
     /// <summary>Writes one C# source file under a folder relative to the fixture root.</summary>
@@ -667,10 +916,13 @@ public sealed class DuplicateLogicCheckTests
     /// <param name="folder">The folder path relative to the fixture root.</param>
     /// <param name="file">The file name.</param>
     /// <param name="text">The file text.</param>
-    static void WriteFile(string root, string folder, string file, string text)
+    /// <returns>The absolute path of the written file.</returns>
+    static string WriteFile(string root, string folder, string file, string text)
     {
         var absolute = Path.Combine(root, folder);
         Directory.CreateDirectory(absolute);
-        File.WriteAllText(Path.Combine(absolute, file), text);
+        var path = Path.Combine(absolute, file);
+        File.WriteAllText(path, text);
+        return path;
     }
 }

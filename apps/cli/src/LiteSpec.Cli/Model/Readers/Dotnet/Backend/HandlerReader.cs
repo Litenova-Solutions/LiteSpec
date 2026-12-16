@@ -167,7 +167,7 @@ static class HandlerReader
                     && generic.Identifier.ValueText is "IEventHandler" or "IDomainEventReaction"
                     && generic.TypeArgumentList.Arguments.FirstOrDefault() is { } argument)
                 {
-                    return EventProducers.QualifiedNameOf(argument, declared);
+                    return EventProducers.QualifiedNameOf(argument, declared, semantics?.ModelFor(tree));
                 }
             }
         }

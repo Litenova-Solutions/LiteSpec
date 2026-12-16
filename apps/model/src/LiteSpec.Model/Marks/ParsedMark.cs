@@ -50,12 +50,21 @@ public sealed class ParsedMark : IEquatable<ParsedMark>
     public string RawId { get; }
 
     /// <summary>
-    ///     Gets the facet of an <c>implements</c> mark, or null when the mark is
+    ///     Gets the facet of an <c>implements</c> mark, or the proof plane of a
+    ///     <c>proves</c> mark on a scenario or rule, or null when the mark is
     ///     bare or its verb carries no facet. On a method, an
     ///     <c>external-system/&lt;id&gt;#&lt;op&gt;</c> facet names the operation the
     ///     method serves, not a type-level facet of the system record.
     /// </summary>
     public string? Facet { get; }
+
+    /// <summary>
+    ///     Gets the proof plane of a <c>proves</c> mark on a scenario or rule:
+    ///     the facet after the number sign when it splits cleanly, or null for a
+    ///     bare mark and every other verb. The mark rules judge whether the
+    ///     plane belongs to the closed proof-plane vocabulary.
+    /// </summary>
+    public string? Plane => Verb == MarkVerb.Proves ? Facet : null;
 
     /// <summary>Gets a value indicating whether an <c>implements</c> mark carried a number sign that failed the facet grammar.</summary>
     public bool HasMalformedFacet { get; }

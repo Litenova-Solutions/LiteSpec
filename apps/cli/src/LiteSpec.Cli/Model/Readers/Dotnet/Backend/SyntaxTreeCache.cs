@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text;
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Model;
@@ -16,10 +17,10 @@ namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 static class SyntaxTreeCache
 {
     /// <summary>The trees parsed for one configuration, shared by every check of that configuration.</summary>
-    private static readonly ConditionalWeakTable<ConsumerConfig, ConcurrentDictionary<string, SyntaxTree>> ConfigTrees = new();
+    private static readonly ConditionalWeakTable<ConsumerConfig, ConcurrentDictionary<string, CachedEntry>> ConfigTrees = new();
 
-    /// <summary>Every tree parsed in this process by file path, with the stamp of the file text it was parsed from, so a check that holds only a path finds the backend parse.</summary>
-    private static readonly ConcurrentDictionary<string, RegisteredTree> RegisteredTrees = new(StringComparer.Ordinal);
+    /// <summary>Every tree parsed in this process by file path, with the content hash and stamp of the file text it was parsed from, so a check that holds only a path finds the backend parse.</summary>
+    private static readonly ConcurrentDictionary<string, CachedEntry> RegisteredTrees = new(StringComparer.Ordinal);
 
     /// <summary>
     ///     Parses every file once, in parallel, into a cache from file path to
@@ -32,7 +33,7 @@ static class SyntaxTreeCache
     public static (IReadOnlyDictionary<string, SyntaxTree> Trees, List<Finding> Problems) Parse(
         IReadOnlyList<string> files, Action<string>? onParsed)
     {
-        var (trees, _, problems) = ParseCore(files, onParsed, buildSummaries: false);
+        var (trees, _, problems) = ParseCore(files, onParsed, buildSummaries: false, config: null);
 
         return (trees, problems);
     }
@@ -49,15 +50,31 @@ static class SyntaxTreeCache
     /// <returns>The parsed syntax trees and summaries by file path and the reader problems.</returns>
     public static (IReadOnlyDictionary<string, SyntaxTree> Trees, IReadOnlyDictionary<string, FileSummary> Summaries, List<Finding> Problems) ParseWithSummaries(
         IReadOnlyList<string> files, Action<string>? onParsed) =>
-        ParseCore(files, onParsed, buildSummaries: true);
+        ParseCore(files, onParsed, buildSummaries: true, config: null);
+
+    /// <summary>
+    ///     Parses every file once, in parallel, into a cache from file path to
+    ///     syntax tree and to the file summary one walk of the tree collects,
+    ///     reusing the tree and summary already parsed for the configuration or
+    ///     in this process when the file text still hashes to the cached content
+    ///     hash, so an unchanged file is not re-parsed on a warm run.
+    /// </summary>
+    /// <param name="config">The consumer configuration the trees are shared with.</param>
+    /// <param name="files">The files to parse.</param>
+    /// <param name="onParsed">Invoked with each file after it parses, or null for no callback.</param>
+    /// <returns>The parsed syntax trees and summaries by file path and the reader problems.</returns>
+    public static (IReadOnlyDictionary<string, SyntaxTree> Trees, IReadOnlyDictionary<string, FileSummary> Summaries, List<Finding> Problems) ParseWithSummaries(
+        ConsumerConfig config, IReadOnlyList<string> files, Action<string>? onParsed) =>
+        ParseCore(files, onParsed, buildSummaries: true, config);
 
     /// <summary>Parses every file once, in parallel, collecting a summary per file when the caller shares it.</summary>
     /// <param name="files">The files to parse.</param>
     /// <param name="onParsed">Invoked with each file after it parses, or null for no callback.</param>
     /// <param name="buildSummaries">Whether each parsed file also builds its summary.</param>
+    /// <param name="config">The consumer configuration the trees are shared with, or null for the process-wide index only.</param>
     /// <returns>The parsed syntax trees and summaries by file path and the reader problems.</returns>
     private static (IReadOnlyDictionary<string, SyntaxTree> Trees, IReadOnlyDictionary<string, FileSummary> Summaries, List<Finding> Problems) ParseCore(
-        IReadOnlyList<string> files, Action<string>? onParsed, bool buildSummaries)
+        IReadOnlyList<string> files, Action<string>? onParsed, bool buildSummaries, ConsumerConfig? config)
     {
         var parsedTrees = new SyntaxTree?[files.Count];
         var parsedSummaries = buildSummaries ? new FileSummary?[files.Count] : null;
@@ -74,11 +91,20 @@ static class SyntaxTreeCache
                 var file = files[index];
                 SyntaxTree tree;
                 string text;
+                byte[] contentHash;
+                CachedEntry? cached;
 
                 try
                 {
                     text = SourceTree.Read(file);
-                    tree = CSharpSyntaxTree.ParseText(text, parseOptions, file);
+                    contentHash = ContentHashOf(text);
+
+                    // The content hash decides reuse, not the stamp alone: an unchanged
+                    // file is not re-parsed on a warm run even when only its write time
+                    // moved, and a same-length edit that kept its write time still
+                    // hashes differently and is re-parsed below.
+                    cached = FindEntry(config, file, contentHash);
+                    tree = cached?.Tree ?? CSharpSyntaxTree.ParseText(text, parseOptions, file);
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
@@ -121,12 +147,25 @@ static class SyntaxTreeCache
 
                 parsedTrees[index] = tree;
 
+                FileSummary? summary = null;
+
                 if (parsedSummaries is not null)
                 {
-                    parsedSummaries[index] = BuildSummary(tree, text, root);
+                    summary = cached?.Summary is { } heldSummary && ReferenceEquals(heldSummary.Tree, tree)
+                        ? heldSummary
+                        : BuildSummary(tree, text, root);
+                    parsedSummaries[index] = summary;
                 }
 
-                Register(file, tree);
+                var entry = cached ?? new CachedEntry(tree, contentHash, summary, StampOf(file));
+                entry.Summary ??= summary;
+                entry.Stamp = StampOf(file);
+                RegisteredTrees[file] = entry;
+
+                if (config is not null)
+                {
+                    HeldTrees(config)[file] = entry;
+                }
 
                 onParsed?.Invoke(file);
 
@@ -258,8 +297,7 @@ static class SyntaxTreeCache
 
         foreach (var (file, tree) in trees)
         {
-            held[file] = tree;
-            Register(file, tree);
+            held[file] = EntryFor(file, tree);
         }
     }
 
@@ -269,8 +307,7 @@ static class SyntaxTreeCache
     /// <param name="tree">The parsed syntax tree.</param>
     internal static void Record(ConsumerConfig config, string file, SyntaxTree tree)
     {
-        HeldTrees(config)[file] = tree;
-        Register(file, tree);
+        HeldTrees(config)[file] = EntryFor(file, tree);
     }
 
     /// <summary>The parsed tree of one file in one model: the backend parse in <see cref="ProjectModel.SourceTrees" /> when it holds the file, else the tree parsed for the model's configuration, else a fresh parse that is recorded for both.</summary>
@@ -279,84 +316,78 @@ static class SyntaxTreeCache
     /// <returns>The parsed tree, or null when the file cannot be read.</returns>
     public static SyntaxTree? GetOrParse(ProjectModel model, string path)
     {
-        if (model.SourceTrees.TryGetValue(path, out var tree))
-        {
-            HeldTrees(model.Config)[path] = tree;
+        model.SourceTrees.TryGetValue(path, out var modelTree);
 
-            return tree;
-        }
-
-        return GetOrParse(model.Config, path);
+        return GetOrParseFresh(model.Config, path, modelTree);
     }
 
     /// <summary>The parsed tree of one file for one configuration: the tree already parsed for the configuration or in this process when the file still holds that text, else a fresh parse that is recorded for both.</summary>
     /// <param name="config">The consumer configuration the tree is shared with.</param>
     /// <param name="path">The absolute path of the file.</param>
     /// <returns>The parsed tree, or null when the file cannot be read.</returns>
-    public static SyntaxTree? GetOrParse(ConsumerConfig config, string path)
-    {
-        if (HeldTrees(config).TryGetValue(path, out var held))
-        {
-            return held;
-        }
-
-        if (TryGetRegistered(path, out var registered))
-        {
-            HeldTrees(config)[path] = registered!;
-
-            return registered;
-        }
-
-        var tree = ParseFile(path);
-
-        if (tree is not null)
-        {
-            Record(config, path, tree);
-        }
-
-        return tree;
-    }
+    public static SyntaxTree? GetOrParse(ConsumerConfig config, string path) =>
+        GetOrParseFresh(config, path, modelTree: null);
 
     /// <summary>The parsed tree of one file: the tree already parsed in this process when the file still holds that text, else a fresh parse that is recorded.</summary>
     /// <param name="path">The absolute path of the file.</param>
     /// <returns>The parsed tree, or null when the file cannot be read.</returns>
-    public static SyntaxTree? GetOrParse(string path)
-    {
-        if (TryGetRegistered(path, out var registered))
-        {
-            return registered;
-        }
+    public static SyntaxTree? GetOrParse(string path) =>
+        GetOrParseFresh(config: null, path, modelTree: null);
 
-        var tree = ParseFile(path);
-
-        if (tree is not null)
-        {
-            Register(path, tree);
-        }
-
-        return tree;
-    }
-
-    /// <summary>Whether a tree of the file was already parsed for one configuration or in this process, without reading or parsing the file.</summary>
+    /// <summary>Whether a tree of the file was already parsed for one configuration or in this process and the file still holds that text, checked by content hash, without parsing the file.</summary>
     /// <param name="config">The consumer configuration the tree may have been parsed for.</param>
     /// <param name="path">The absolute path of the file.</param>
     /// <param name="tree">The parsed tree when one is held.</param>
-    /// <returns>True when a parsed tree is held.</returns>
+    /// <returns>True when a parsed tree of the current file text is held.</returns>
     public static bool TryGetCached(ConsumerConfig config, string path, out SyntaxTree? tree)
     {
-        if (HeldTrees(config).TryGetValue(path, out tree))
+        tree = null;
+
+        if (!TryReadText(path, out var text))
         {
-            return true;
+            return false;
         }
 
-        return TryGetRegistered(path, out tree);
+        var entry = FindEntry(config, path, ContentHashOf(text));
+
+        if (entry is null)
+        {
+            return false;
+        }
+
+        entry.Stamp = StampOf(path);
+        RegisteredTrees[path] = entry;
+        HeldTrees(config)[path] = entry;
+        tree = entry.Tree;
+
+        return true;
     }
 
-    /// <summary>Whether a tree of the file was already parsed in this process and the file still holds that text, without reading or parsing the file.</summary>
+    /// <summary>Whether a tree of the file was already parsed in this process and the file still holds that text, checked by content hash, without parsing the file.</summary>
     /// <param name="path">The absolute path of the file.</param>
     /// <param name="tree">The parsed tree when one is held.</param>
-    /// <returns>True when a parsed tree is held.</returns>
-    public static bool TryGetCached(string path, out SyntaxTree? tree) => TryGetRegistered(path, out tree);
+    /// <returns>True when a parsed tree of the current file text is held.</returns>
+    public static bool TryGetCached(string path, out SyntaxTree? tree)
+    {
+        tree = null;
+
+        if (!TryReadText(path, out var text))
+        {
+            return false;
+        }
+
+        var entry = FindEntry(config: null, path, ContentHashOf(text));
+
+        if (entry is null)
+        {
+            return false;
+        }
+
+        entry.Stamp = StampOf(path);
+        tree = entry.Tree;
+
+        return true;
+    }
 
     /// <summary>Whether trees were already parsed for one configuration, with every held tree by file path.</summary>
     /// <param name="config">The consumer configuration.</param>
@@ -373,7 +404,7 @@ static class SyntaxTreeCache
             return false;
         }
 
-        trees = new Dictionary<string, SyntaxTree>(held, StringComparer.Ordinal);
+        trees = held.ToDictionary(entry => entry.Key, entry => entry.Value.Tree, StringComparer.Ordinal);
 
         return true;
     }
@@ -389,51 +420,130 @@ static class SyntaxTreeCache
     /// <summary>The trees held for one configuration, created on first use.</summary>
     /// <param name="config">The consumer configuration.</param>
     /// <returns>The parsed trees of the configuration by file path.</returns>
-    private static ConcurrentDictionary<string, SyntaxTree> HeldTrees(ConsumerConfig config) =>
-        ConfigTrees.GetValue(config, static _ => new ConcurrentDictionary<string, SyntaxTree>(StringComparer.Ordinal));
+    private static ConcurrentDictionary<string, CachedEntry> HeldTrees(ConsumerConfig config) =>
+        ConfigTrees.GetValue(config, static _ => new ConcurrentDictionary<string, CachedEntry>(StringComparer.Ordinal));
 
-    /// <summary>Parses one file as the backend parse reads it, or null when the file cannot be read.</summary>
+    /// <summary>
+    ///     The parsed tree of one file, validated against the current file text by
+    ///     content hash: the cached tree when its hash still matches, a fresh parse
+    ///     when it does not, and the model tree only when the file cannot be read.
+    /// </summary>
+    /// <param name="config">The consumer configuration the tree is shared with, or null for the process-wide index only.</param>
     /// <param name="path">The absolute path of the file.</param>
-    /// <returns>The parsed tree, or null when the file cannot be read.</returns>
-    private static SyntaxTree? ParseFile(string path)
+    /// <param name="modelTree">The tree the caller's model already holds for the file, or null.</param>
+    /// <returns>The parsed tree of the current file text, or null when the file cannot be read and no model tree is held.</returns>
+    private static SyntaxTree? GetOrParseFresh(ConsumerConfig? config, string path, SyntaxTree? modelTree)
+    {
+        if (!TryReadText(path, out var text))
+        {
+            return modelTree;
+        }
+
+        var contentHash = ContentHashOf(text);
+        var entry = FindEntry(config, path, contentHash);
+
+        if (entry is not null)
+        {
+            entry.Stamp = StampOf(path);
+            RegisteredTrees[path] = entry;
+
+            if (config is not null)
+            {
+                HeldTrees(config)[path] = entry;
+            }
+
+            return entry.Tree;
+        }
+
+        if (modelTree is not null && ContentHashOf(modelTree).SequenceEqual(contentHash))
+        {
+            var held = EntryFor(path, modelTree, contentHash);
+
+            if (config is not null)
+            {
+                HeldTrees(config)[path] = held;
+            }
+
+            return modelTree;
+        }
+
+        var tree = CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Preview), path);
+        var fresh = new CachedEntry(tree, contentHash, summary: null, StampOf(path));
+        RegisteredTrees[path] = fresh;
+
+        if (config is not null)
+        {
+            HeldTrees(config)[path] = fresh;
+        }
+
+        return tree;
+    }
+
+    /// <summary>The cache entry of one file whose content hash still matches the given hash, from the configuration or the process-wide index.</summary>
+    /// <param name="config">The consumer configuration the tree may have been parsed for, or null for the process-wide index only.</param>
+    /// <param name="path">The absolute path of the file.</param>
+    /// <param name="contentHash">The SHA-256 hash of the current file text as UTF-8 bytes.</param>
+    /// <returns>The matching cache entry, or null when no held entry holds this text.</returns>
+    private static CachedEntry? FindEntry(ConsumerConfig? config, string path, byte[] contentHash)
+    {
+        if (config is not null
+            && HeldTrees(config).TryGetValue(path, out var held)
+            && held.ContentHash.SequenceEqual(contentHash))
+        {
+            return held;
+        }
+
+        return RegisteredTrees.TryGetValue(path, out var registered) && registered.ContentHash.SequenceEqual(contentHash)
+            ? registered
+            : null;
+    }
+
+    /// <summary>The cache entry of one parsed tree, reusing the entry already held for that tree in the process-wide index.</summary>
+    /// <param name="file">The absolute path of the file.</param>
+    /// <param name="tree">The parsed syntax tree.</param>
+    /// <param name="contentHash">The SHA-256 hash of the file text, or null to hash the tree text.</param>
+    /// <returns>The cache entry held for the tree.</returns>
+    private static CachedEntry EntryFor(string file, SyntaxTree tree, byte[]? contentHash = null)
+    {
+        if (RegisteredTrees.TryGetValue(file, out var existing) && ReferenceEquals(existing.Tree, tree))
+        {
+            return existing;
+        }
+
+        var entry = new CachedEntry(tree, contentHash ?? ContentHashOf(tree), summary: null, StampOf(file));
+        RegisteredTrees[file] = entry;
+
+        return entry;
+    }
+
+    /// <summary>The SHA-256 content hash of one file text as UTF-8 bytes.</summary>
+    /// <param name="text">The file text.</param>
+    /// <returns>The 32-byte hash.</returns>
+    internal static byte[] ContentHashOf(string text) => Sha256.Hash(Encoding.UTF8.GetBytes(text));
+
+    /// <summary>The SHA-256 content hash of the text one syntax tree was parsed from.</summary>
+    /// <param name="tree">The parsed syntax tree.</param>
+    /// <returns>The 32-byte hash.</returns>
+    private static byte[] ContentHashOf(SyntaxTree tree) => ContentHashOf(tree.GetText().ToString());
+
+    /// <summary>Reads one file text as the backend parse reads it.</summary>
+    /// <param name="path">The absolute path of the file.</param>
+    /// <param name="text">The file text when it could be read.</param>
+    /// <returns>True when the file could be read.</returns>
+    private static bool TryReadText(string path, out string text)
     {
         try
         {
-            return CSharpSyntaxTree.ParseText(SourceTree.Read(path), new CSharpParseOptions(LanguageVersion.Preview), path);
+            text = SourceTree.Read(path);
+
+            return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return null;
-        }
-    }
+            text = "";
 
-    /// <summary>Records one parsed tree in the process-wide index with the stamp of the file it was parsed from.</summary>
-    /// <param name="file">The absolute path of the file.</param>
-    /// <param name="tree">The parsed syntax tree.</param>
-    private static void Register(string file, SyntaxTree tree)
-    {
-        if (StampOf(file) is { } stamp)
-        {
-            RegisteredTrees[file] = new RegisteredTree(tree, stamp);
-        }
-    }
-
-    /// <summary>Whether the process-wide index holds a tree parsed from the text the file still holds.</summary>
-    /// <param name="path">The absolute path of the file.</param>
-    /// <param name="tree">The parsed tree when one is held.</param>
-    /// <returns>True when a parsed tree of the current file text is held.</returns>
-    private static bool TryGetRegistered(string path, out SyntaxTree? tree)
-    {
-        tree = null;
-
-        if (!RegisteredTrees.TryGetValue(path, out var registered) || StampOf(path) != registered.Stamp)
-        {
             return false;
         }
-
-        tree = registered.Tree;
-
-        return true;
     }
 
     /// <summary>The stamp of a file: its write time and length, so a tree parsed from other text is never read as this file's tree.</summary>
@@ -453,10 +563,34 @@ static class SyntaxTreeCache
         }
     }
 
-    /// <summary>One parsed tree with the stamp of the file text it was parsed from.</summary>
-    /// <param name="Tree">The parsed syntax tree.</param>
-    /// <param name="Stamp">The write ticks and length of the file when it was parsed.</param>
-    private sealed record RegisteredTree(SyntaxTree Tree, (long WriteTicks, long Length) Stamp);
+    /// <summary>One parsed tree with the content hash, summary and stamp of the file text it was parsed from.</summary>
+    private sealed class CachedEntry
+    {
+        /// <summary>Initializes a new instance of the <see cref="CachedEntry"/> class.</summary>
+        /// <param name="tree">The parsed syntax tree.</param>
+        /// <param name="contentHash">The SHA-256 hash of the file text as UTF-8 bytes.</param>
+        /// <param name="summary">The summary collected from the tree, or null when none was built.</param>
+        /// <param name="stamp">The write ticks and length of the file when it was parsed, or null when the file cannot be stated.</param>
+        public CachedEntry(SyntaxTree tree, byte[] contentHash, FileSummary? summary, (long WriteTicks, long Length)? stamp)
+        {
+            Tree = tree;
+            ContentHash = contentHash;
+            Summary = summary;
+            Stamp = stamp;
+        }
+
+        /// <summary>Gets the parsed syntax tree.</summary>
+        public SyntaxTree Tree { get; }
+
+        /// <summary>Gets the SHA-256 content hash of the file text the tree was parsed from.</summary>
+        public byte[] ContentHash { get; }
+
+        /// <summary>Gets or sets the summary collected from the tree, or null when none was built yet.</summary>
+        public FileSummary? Summary { get; set; }
+
+        /// <summary>Gets or sets the stamp of the file when the tree was parsed, refreshed when a content hash match reuses the tree after only the stamp moved.</summary>
+        public (long WriteTicks, long Length)? Stamp { get; set; }
+    }
 
     /// <summary>
     ///     The summary of one parsed file, collected in one walk of its root and

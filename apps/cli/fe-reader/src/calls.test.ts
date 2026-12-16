@@ -9,9 +9,9 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import * as fs from "node:fs";
-import { collectOperations, collectRouteCalls } from "./calls";
+import { collectOperations, collectRouteCalls, readRefusalSwitches } from "./calls";
 import { joinPath, parentDir } from "./files";
-import { collectCalls, collectImportBindings, collectLocalExports, collectReexports, parseTypeScript } from "./parse";
+import { collectCalls, collectFrontendFacetMarks, collectImportBindings, collectLocalExports, collectMarks, collectReexports, isFrontendFacetMark, parseTypeScript, splitFacetMark } from "./parse";
 import { CallFacts, ReaderContext } from "./protocol";
 
 // mkdtempSync and rmSync are test-only helpers the reader's ambient Node
@@ -699,6 +699,98 @@ try {
   check("mixed barrel local name stays local", localShadow === null ? null : collectReexports(localShadow), {
     submitExpense: "../../api-client/sdk.gen",
   });
+
+  check("split facet mark", splitFacetMark("use-case/library.borrow-copy#refusal-handler"), {
+    id: "use-case/library.borrow-copy",
+    facet: "refusal-handler",
+  });
+  check("split bare mark", splitFacetMark("use-case/library.borrow-copy"), {
+    id: "use-case/library.borrow-copy",
+    facet: null,
+  });
+  check("split malformed facet", splitFacetMark("use-case/library.borrow-copy#Bad_Facet"), {
+    id: "use-case/library.borrow-copy#Bad_Facet",
+    facet: null,
+  });
+  check("frontend facet marks", [
+    isFrontendFacetMark("use-case/library.borrow-copy#query"),
+    isFrontendFacetMark("use-case/library.borrow-copy#mutation"),
+    isFrontendFacetMark("screen/library-app.loan-list#route"),
+    isFrontendFacetMark("screen/library-app.loan-list#permission-gate"),
+    isFrontendFacetMark("use-case/library.borrow-copy#route"),
+    isFrontendFacetMark("screen/library-app.loan-list#query"),
+    isFrontendFacetMark("aggregate/lending.loan#state"),
+    isFrontendFacetMark("use-case/library.borrow-copy"),
+  ], [true, true, true, true, false, false, false, false]);
+
+  const faceted = parseTypeScript("case.ts", source([
+    "export const litespec = {",
+    "  implements: [",
+    "    \"use-case/library.borrow-copy#query\",",
+    "    \"use-case/library.borrow-copy#refusal-handler\",",
+    "    \"screen/library-app.loan-list#cell\",",
+    "    \"screen/library-app.loan-list#bogus\",",
+    "    \"use-case/library.borrow-copy\",",
+    "  ],",
+    "} as const;",
+  ]));
+  check("collect frontend facet marks", faceted === null ? null : collectFrontendFacetMarks(collectMarks(faceted)), [
+    { id: "use-case/library.borrow-copy", facet: "query", line: 1 },
+    { id: "use-case/library.borrow-copy", facet: "refusal-handler", line: 1 },
+    { id: "screen/library-app.loan-list", facet: "cell", line: 1 },
+  ]);
+
+  const refusalApp = joinPath(tmpRoot, "refusal-facet");
+  const refusalFile = joinPath(refusalApp, "src/lib/screens/loan-detail/refusal.ts");
+  mkdirSync(parentDir(refusalFile), { recursive: true });
+  writeFileSync(refusalFile, source([
+    "export const litespec = { implements: \"use-case/library.borrow-copy#refusal-handler\" } as const;",
+    "",
+    "export function borrowRefusalText(code: string): string {",
+    "  switch (code) {",
+    "    case \"lending.copy-not-available\":",
+    "      return \"Unavailable.\";",
+    "    default:",
+    "      return \"Unknown.\";",
+    "  }",
+    "}",
+  ]), "utf8");
+  const refusalContext: ReaderContext = {
+    root: refusalApp,
+    cacheDir: null,
+    diagnose: (): void => {},
+  };
+  check("refusal switch facet attribution", readRefusalSwitches([joinPath(refusalApp, "src/lib")], refusalContext), [{
+    file: "src/lib/screens/loan-detail/refusal.ts",
+    line: 4,
+    useCase: "use-case/library.borrow-copy",
+    handledCodes: ["lending.copy-not-available"],
+    usesSharedPresenter: false,
+    marks: ["use-case/library.borrow-copy#refusal-handler"],
+    facet: "refusal-handler",
+  }]);
+
+  const plainFile = joinPath(refusalApp, "src/lib/screens/loan-list/plain.ts");
+  mkdirSync(parentDir(plainFile), { recursive: true });
+  writeFileSync(plainFile, source([
+    "export function listRefusalText(code: string): string {",
+    "  switch (code) {",
+    "    case \"lending.no-active-loans\":",
+    "      return \"None.\";",
+    "    default:",
+    "      return \"Unknown.\";",
+    "  }",
+    "}",
+  ]), "utf8");
+  check("refusal switch without mark keeps enclosing name", readRefusalSwitches([joinPath(refusalApp, "src/lib/screens/loan-list")], refusalContext), [{
+    file: "src/lib/screens/loan-list/plain.ts",
+    line: 2,
+    useCase: "listRefusalText",
+    handledCodes: ["lending.no-active-loans"],
+    usesSharedPresenter: false,
+    marks: [],
+    facet: null,
+  }]);
 } finally {
   rmSync(tmpRoot, { recursive: true, force: true });
 }

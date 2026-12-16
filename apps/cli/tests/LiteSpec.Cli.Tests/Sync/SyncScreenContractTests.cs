@@ -686,4 +686,116 @@ public sealed class SyncScreenContractTests
         Assert.Contains("identity: \"loanCode\"", contracts);
         Assert.Contains("{ name: \"balance\", kind: \"money\" }", contracts);
     }
+
+    /// <summary>Model render scopes the frontend records file to the entry point and reachable modules and emits per-record facets.</summary>
+    /// <proves>litespec/packs/svelte/structure#generate-the-records-file-into-the-frame</proves>
+    [Fact]
+    public void RecordsFileIsScopedToTheFrontendAndEmitsPerRecordFacets()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        SyncCommandTests.ReplaceFrontends(temp.Path);
+        var projectFile = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        File.WriteAllText(
+            projectFile,
+            File.ReadAllText(projectFile).Replace(
+                "  platform: svelte\n",
+                "  platform: svelte\n  entryPoint: entry-point/library-app\n",
+                StringComparison.Ordinal));
+        SyncCommandTests.MakeBrowserEntryPoint(temp.Path);
+        SyncCommandTests.WriteScreen(temp.Path);
+
+        var catalogUseCase = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "catalog", "aggregates", "titles", "use-cases", "list-titles");
+        Directory.CreateDirectory(catalogUseCase);
+        File.WriteAllText(
+            Path.Combine(catalogUseCase, "list-titles.yaml"),
+            "type: use-case\n"
+            + "id: use-case/catalog.list-titles\n"
+            + "title: List Titles\n"
+            + "kind: query\n"
+            + "access:\n"
+            + "  grant: permission/read-loans\n"
+            + "  tenant: own\n"
+            + "via:\n"
+            + "- entry-point/admin-app\n"
+            + "outputs:\n"
+            + "  include:\n"
+            + "    rows:\n"
+            + "      fields:\n"
+            + "      - name: rows\n"
+            + "        type: list\n"
+            + "        items:\n"
+            + "          fields:\n"
+            + "          - name: title\n"
+            + "            type: text\n"
+            + "            required: true\n"
+            + "            meaning: The title.\n"
+            + "        meaning: One row per title.\n"
+            + "      classification: internal\n"
+            + "      reads:\n"
+            + "      - aggregate/lending.loan\n"
+            + "      freshness:\n"
+            + "        mode: immediate\n"
+            + "audit:\n"
+            + "  exemptBecause: Read-only query whose output contains no sensitive personal data export.\n"
+            + "steps:\n"
+            + "- statement: The reader lists titles.\n"
+            + "results:\n"
+            + "- id: result/list-titles.listed\n"
+            + "  title: Listed\n"
+            + "  outcome: success\n"
+            + "  meaning: The titles are listed.\n"
+            + "scenarios:\n"
+            + "- id: scenario/list-titles.listing-titles-succeeds\n"
+            + "  title: Listing Titles Succeeds\n"
+            + "  given: An admin opens titles.\n"
+            + "  when: The admin lists titles.\n"
+            + "  then: The titles are listed.\n"
+            + "  result: result/list-titles.listed\n");
+
+        var adminEntry = Path.Combine(temp.Path, ".litespec", "behavior", "entry-points", "admin-app");
+        Directory.CreateDirectory(adminEntry);
+        File.WriteAllText(
+            Path.Combine(adminEntry, "entry-point.yaml"),
+            "type: entry-point\n"
+            + "id: entry-point/admin-app\n"
+            + "title: Admin App\n"
+            + "summary: The admin application.\n"
+            + "kind: browser\n");
+        var adminScreen = Path.Combine(adminEntry, "screens", "title-list");
+        Directory.CreateDirectory(adminScreen);
+        File.WriteAllText(
+            Path.Combine(adminScreen, "title-list.yaml"),
+            "type: screen\n"
+            + "id: screen/admin-app.title-list\n"
+            + "title: Title List\n"
+            + "summary: An admin sees titles.\n"
+            + "route: /titles\n"
+            + "archetype: list\n"
+            + "offers:\n"
+            + "- use-case/catalog.list-titles\n");
+
+        var result = TestCli.Run("model", "render", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+        var records = File.ReadAllText(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "litespec-records.ts"));
+
+        Assert.Contains("\"use-case/lending.list-loans\"", records);
+        Assert.Contains("\"use-case/lending.borrow-copy\"", records);
+        Assert.Contains("\"screen/library-app.loan-list\"", records);
+        Assert.DoesNotContain("use-case/catalog.list-titles", records);
+        Assert.DoesNotContain("screen/admin-app.title-list", records);
+
+        Assert.Contains("\"rule/loan.extended-before-due\"", records);
+        Assert.Contains("\"requirement/borrowing.max-active-loans\"", records);
+        Assert.DoesNotContain("scenario/list-titles.listing-titles-succeeds", records);
+
+        Assert.Contains("export interface LiteSpecFacets {", records);
+        Assert.Contains("\"use-case/lending.list-loans\": \"query\" | \"form\" | \"refusal-handler\";", records);
+        Assert.Contains("\"use-case/lending.borrow-copy\": \"mutation\" | \"form\" | \"refusal-handler\";", records);
+        Assert.Contains("\"screen/library-app.loan-list\": \"route\" | \"cell\" | \"permission-gate\" | \"prefetch\";", records);
+        Assert.Contains("export interface LiteSpecFacetedMark<Id extends keyof LiteSpecFacets> { readonly implements: Id; readonly facet: LiteSpecFacets[Id]; }", records);
+        Assert.Contains("export type ProofPlane = \"domain\" | \"integration\" | \"http\" | \"live\";", records);
+        Assert.Contains("export function proves(id: ProofTargetId, plane?: ProofPlane)", records);
+        Assert.Contains("export function screen(id: ScreenId)", records);
+    }
 }

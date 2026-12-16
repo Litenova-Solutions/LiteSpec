@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Model;
@@ -15,6 +16,16 @@ internal static partial class ClosedFolderChecks
         "shared", "common", "utils", "util", "helpers", "misc", "components", "hooks", "types", "services",
     };
 
+    /// <summary>An import of an <c>@scope/api</c> hook package: a specifier under an at-sign scope whose path carries an <c>api</c> segment.</summary>
+    private static readonly Regex ApiHookImport = new(@"(?:from|import)\s*\(?\s*[\x22']@[A-Za-z0-9_.\-/]*?/api(?:/[A-Za-z0-9_.\-/]*)?[\x22']", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    /// <summary>The slice file names that carry a use case verb or facet: each command, query, mutation, form and refusal-handler part, in plain and Svelte spellings.</summary>
+    private static readonly string[] SliceFileNames =
+    [
+        "command.ts", "query.ts", "mutation.ts", "form.ts", "refusal-handler.ts",
+        "command.svelte.ts", "query.svelte.ts", "mutation.svelte.ts", "form.svelte.ts", "refusal-handler.svelte.ts",
+    ];
+
     /// <summary>Reports every module folder under one frontend modules root that names no declared module, every folder under it carrying a refused name, every folder segment outside kebab case, every use case folder outside its command or query shape, every legacy screen folder, and every shared app folder outside its area groupings.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="frontend">The frontend whose modules root is checked.</param>
@@ -22,7 +33,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckFrontendRoot(ConsumerConfig config, FrontendConfig frontend, List<string> modules, List<Finding> findings)
     {
-        CheckLibFolders(config, frontend, findings);
+        var routesImportApiHooks = RoutesImportApiHooks(frontend);
+        var devGalleryScreens = DevGalleryScreens(frontend);
+        CheckLibFolders(config, frontend, devGalleryScreens, findings);
         CheckAppShared(config, frontend, findings);
 
         if (modules.Count == 0 || !Directory.Exists(frontend.ModulesRoot))
@@ -42,7 +55,7 @@ internal static partial class ClosedFolderChecks
 
         foreach (var module in ChildFolders(frontend.ModulesRoot))
         {
-            CheckFrontendModule(config, module, findings);
+            CheckFrontendModule(config, frontend, module, routesImportApiHooks, devGalleryScreens, findings);
         }
 
         foreach (var folder in WalkFolders(frontend.ModulesRoot))
@@ -63,8 +76,9 @@ internal static partial class ClosedFolderChecks
     /// <summary>Reports a retired lib/domain folder and checks the screen slices under lib/screens: product components sit in lib/components/product/, and screen slices sit in lib/screens/{screen}/ with unprefixed files.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="frontend">The frontend whose lib folders are checked.</param>
+    /// <param name="devGalleryScreens">The folder names that back a dev-only gallery route.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckLibFolders(ConsumerConfig config, FrontendConfig frontend, List<Finding> findings)
+    private static void CheckLibFolders(ConsumerConfig config, FrontendConfig frontend, HashSet<string> devGalleryScreens, List<Finding> findings)
     {
         var lib = Path.Combine(frontend.Path, "src", "lib");
         var domain = Path.Combine(lib, "domain");
@@ -78,7 +92,7 @@ internal static partial class ClosedFolderChecks
 
         if (Directory.Exists(screens))
         {
-            CheckScreensLevel(config, screens, findings);
+            CheckScreensLevel(config, screens, devGalleryScreens, findings);
         }
 
         // lib/components/product/ is the recognized home of product components, and lib/app/ is checked as the shared frame, so neither reports here.
@@ -86,9 +100,12 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>Reports every aggregate folder under one frontend module outside its use case shape and every screens folder outside its screen shape: aggregates hold one folder per use case, and screens holds one folder per screen.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="frontend">The frontend whose module is checked.</param>
     /// <param name="module">The absolute module folder under the frontend modules root.</param>
+    /// <param name="routesImportApiHooks">Whether the frontend routes import <c>@scope/api</c> hooks directly.</param>
+    /// <param name="devGalleryScreens">The folder names that back a dev-only gallery route.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckFrontendModule(ConsumerConfig config, string module, List<Finding> findings)
+    private static void CheckFrontendModule(ConsumerConfig config, FrontendConfig frontend, string module, bool routesImportApiHooks, HashSet<string> devGalleryScreens, List<Finding> findings)
     {
         foreach (var child in ChildFolders(module))
         {
@@ -96,19 +113,20 @@ internal static partial class ClosedFolderChecks
 
             if (string.Equals(name, "screens", StringComparison.OrdinalIgnoreCase))
             {
-                CheckScreensLevel(config, child, findings);
+                CheckScreensLevel(config, child, devGalleryScreens, findings);
                 continue;
             }
 
-            CheckFrontendAggregate(config, child, findings);
+            CheckFrontendAggregate(config, child, routesImportApiHooks, findings);
         }
     }
 
     /// <summary>Reports every legacy screen folder under one frontend aggregate folder and every use case folder outside its command or query shape: aggregates hold one folder per use case with no screen folders.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="aggregate">The absolute aggregate folder under a frontend module.</param>
+    /// <param name="routesImportApiHooks">Whether the frontend routes import <c>@scope/api</c> hooks directly.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckFrontendAggregate(ConsumerConfig config, string aggregate, List<Finding> findings)
+    private static void CheckFrontendAggregate(ConsumerConfig config, string aggregate, bool routesImportApiHooks, List<Finding> findings)
     {
         var aggregateName = Path.GetFileName(aggregate);
 
@@ -127,15 +145,16 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            CheckFrontendUseCase(config, child, findings);
+            CheckFrontendUseCase(config, child, routesImportApiHooks, findings);
         }
     }
 
-    /// <summary>Reports every file under one frontend use case folder outside its command or query shape and every subfolder under it, which holds files only: a use case holds command or query with types and the generated file.</summary>
+    /// <summary>Reports every file under one frontend use case folder outside its slice shape and every subfolder under it, which holds files only: a use case holds one slice file with types and the generated file, or no slice file when its routes import the api hooks directly.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="useCase">The absolute use case folder under a frontend aggregate.</param>
+    /// <param name="routesImportApiHooks">Whether the frontend routes import <c>@scope/api</c> hooks directly, so no dummy slice file is required.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckFrontendUseCase(ConsumerConfig config, string useCase, List<Finding> findings)
+    private static void CheckFrontendUseCase(ConsumerConfig config, string useCase, bool routesImportApiHooks, List<Finding> findings)
     {
         foreach (var child in ChildFolders(useCase))
         {
@@ -158,8 +177,9 @@ internal static partial class ClosedFolderChecks
 
         var hasCommand = names.Contains("command.ts");
         var hasQuery = names.Contains("query.ts");
+        var hasSlice = SliceFileNames.Any(names.Contains);
 
-        if (!hasCommand && !hasQuery && !names.Contains("action.ts") && !names.Contains("queries.ts"))
+        if (!hasSlice && !routesImportApiHooks && !names.Contains("action.ts") && !names.Contains("queries.ts"))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, useCase)}' holds neither 'command.ts' nor 'query.ts'; a use case holds 'command.ts' for a command or 'query.ts' for a query with 'types.ts' and 'litespec.ts'.", useCase, 1, null));
         }
@@ -172,8 +192,7 @@ internal static partial class ClosedFolderChecks
         {
             var fileName = Path.GetFileName(file);
 
-            if (string.Equals(fileName, "command.ts", StringComparison.Ordinal)
-                || string.Equals(fileName, "query.ts", StringComparison.Ordinal)
+            if (SliceFileNames.Contains(fileName, StringComparer.Ordinal)
                 || string.Equals(fileName, "types.ts", StringComparison.Ordinal)
                 || string.Equals(fileName, "litespec.ts", StringComparison.Ordinal)
                 || string.Equals(fileName, "action.ts", StringComparison.Ordinal)
@@ -190,12 +209,13 @@ internal static partial class ClosedFolderChecks
     /// <summary>Reports every file directly under one frontend screens folder and every screen folder outside its commands, queries and view shape: screens holds one folder per screen.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="screens">The absolute screens folder under a frontend module.</param>
+    /// <param name="devGalleryScreens">The folder names that back a dev-only gallery route.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckScreensLevel(ConsumerConfig config, string screens, List<Finding> findings)
+    private static void CheckScreensLevel(ConsumerConfig config, string screens, HashSet<string> devGalleryScreens, List<Finding> findings)
     {
         foreach (var child in ChildFolders(screens))
         {
-            CheckFrontendScreen(config, child, findings);
+            CheckFrontendScreen(config, child, devGalleryScreens, findings);
         }
 
         foreach (var file in ChildFiles(screens))
@@ -204,13 +224,15 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every file under one frontend screen folder outside its commands, queries, view and cell shape and every subfolder under it, which holds files only.</summary>
+    /// <summary>Reports every file under one frontend screen folder outside its commands, queries, view and cell shape and every subfolder under it, which holds files only: a dev-only gallery screen instead presents its components as plain Svelte files.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="screen">The absolute screen folder under screens.</param>
+    /// <param name="devGalleryScreens">The folder names that back a dev-only gallery route.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckFrontendScreen(ConsumerConfig config, string screen, List<Finding> findings)
+    private static void CheckFrontendScreen(ConsumerConfig config, string screen, HashSet<string> devGalleryScreens, List<Finding> findings)
     {
         var name = Path.GetFileName(screen);
+        var isDevGallery = devGalleryScreens.Contains(name);
 
         foreach (var child in ChildFolders(screen))
         {
@@ -255,6 +277,7 @@ internal static partial class ClosedFolderChecks
                 || string.Equals(fileName, "state.svelte.ts", StringComparison.Ordinal)
                 || string.Equals(fileName, "prefetch.ts", StringComparison.Ordinal)
                 || fileName.EndsWith("-cell.svelte", StringComparison.Ordinal)
+                || (isDevGallery && fileName.EndsWith(".svelte", StringComparison.Ordinal))
                 || fileName.EndsWith(".test.ts", StringComparison.Ordinal))
             {
                 continue;
@@ -262,6 +285,78 @@ internal static partial class ClosedFolderChecks
 
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in screen '{name}', which holds only 'commands.ts', 'commands.svelte.ts', 'queries.ts', 'queries.svelte.ts', 'view.ts', 'state.svelte.ts', 'prefetch.ts' and '<part>-cell.svelte'.", file, 1, null));
         }
+    }
+
+    /// <summary>Whether any route file of the frontend imports an <c>@scope/api</c> hook package directly, so its use case folders need no dummy slice file.</summary>
+    /// <param name="frontend">The frontend whose routes are scanned.</param>
+    /// <returns>True when a route imports an api hook package; otherwise false.</returns>
+    private static bool RoutesImportApiHooks(FrontendConfig frontend)
+    {
+        var routes = Path.Combine(frontend.Path, "src", "routes");
+
+        if (!Directory.Exists(routes))
+        {
+            return false;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(routes, "*.*", SearchOption.AllDirectories))
+        {
+            var extension = Path.GetExtension(file);
+
+            if (!string.Equals(extension, ".ts", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(extension, ".js", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(extension, ".svelte", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if (ApiHookImport.IsMatch(text))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The folder names that back a dev-only gallery route: every segment of every route folder below <c>routes/dev/</c> holding a page.</summary>
+    /// <param name="frontend">The frontend whose dev routes are scanned.</param>
+    /// <returns>The dev gallery folder names.</returns>
+    private static HashSet<string> DevGalleryScreens(FrontendConfig frontend)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var dev = Path.Combine(frontend.Path, "src", "routes", "dev");
+
+        if (!Directory.Exists(dev))
+        {
+            return names;
+        }
+
+        foreach (var page in Directory.EnumerateFiles(dev, "+page.svelte", SearchOption.AllDirectories))
+        {
+            var folder = Path.GetDirectoryName(page) ?? dev;
+            var relative = PathText.Relative(dev, folder);
+
+            foreach (var segment in relative.Split(
+                [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar, '/'],
+                StringSplitOptions.RemoveEmptyEntries))
+            {
+                names.Add(segment);
+            }
+        }
+
+        return names;
     }
 
     /// <summary>Reports every folder under a web frontend shared app folder outside its area groupings, and every file directly at its root outside the generated records file, at any count. The top keeps only the generated records file; shared session, messages, calls and layout sit in their areas.</summary>

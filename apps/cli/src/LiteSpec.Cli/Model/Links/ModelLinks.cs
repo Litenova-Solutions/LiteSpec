@@ -185,6 +185,9 @@ static class ModelLinks
         CodeKind.RuleTableRow => "rule-table-row",
         CodeKind.ModuleEntry => "module-entry",
         CodeKind.PipelineHandler => "pipeline-handler",
+        CodeKind.EventTranslator => "event-translator",
+        CodeKind.ModulePart => "module-part",
+        CodeKind.FrontendPart => "frontend-part",
         _ => null,
     };
 

@@ -42,6 +42,7 @@ sealed class DotnetScenarioReader : IScenarioReader
         var classMethods = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentBag<MethodDeclarationSyntax>>(StringComparer.Ordinal);
         var classBases = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentBag<string>>(StringComparer.Ordinal);
         var classMemberTypes = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentBag<(string Name, string Type)>>(StringComparer.Ordinal);
+        var classProperties = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentBag<MemberDeclarationSyntax>>(StringComparer.Ordinal);
         var problems = new List<Finding>();
         var gate = new object();
 
@@ -79,6 +80,21 @@ sealed class DotnetScenarioReader : IScenarioReader
                             foreach (var pair in memberTypes)
                             {
                                 memberBag.Add((pair.Key, pair.Value));
+                            }
+                        }
+
+                        var propertyMembers = type.Members.OfType<PropertyDeclarationSyntax>()
+                            .Cast<MemberDeclarationSyntax>()
+                            .Concat(type.Members.OfType<FieldDeclarationSyntax>())
+                            .ToList();
+
+                        if (propertyMembers.Count > 0)
+                        {
+                            var propertyBag = classProperties.GetOrAdd(typeName, static _ => []);
+
+                            foreach (var propertyMember in propertyMembers)
+                            {
+                                propertyBag.Add(propertyMember);
                             }
                         }
 
@@ -134,6 +150,10 @@ sealed class DotnetScenarioReader : IScenarioReader
                 return map;
             },
             StringComparer.Ordinal);
+        var propertiesByClass = classProperties.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value.ToList(),
+            StringComparer.Ordinal);
 
         var scenarios = new List<CodeScenarioTest>();
         var comments = new List<CodeComment>();
@@ -148,7 +168,7 @@ sealed class DotnetScenarioReader : IScenarioReader
             () => (Scenarios: new List<CodeScenarioTest>(), Comments: new List<CodeComment>(), Elements: new List<MarkedElement>(), Strays: new List<StrayMark>()),
             (entry, _, local) =>
             {
-                ReadParsedFile(entry.File, entry.Tree, entry.Root, methodsByClass, basesByClass, memberTypesByClass, local.Scenarios, local.Comments, local.Elements, local.Strays, stepCalls, probes, stepFacts);
+                ReadParsedFile(entry.File, entry.Tree, entry.Root, methodsByClass, basesByClass, memberTypesByClass, propertiesByClass, local.Scenarios, local.Comments, local.Elements, local.Strays, stepCalls, probes, stepFacts);
 
                 return local;
             },
@@ -283,6 +303,7 @@ sealed class DotnetScenarioReader : IScenarioReader
     /// <param name="methodsByClass">All declared methods indexed by simple class name across the test roots.</param>
     /// <param name="basesByClass">Direct base type names indexed by simple class name across the test roots.</param>
     /// <param name="memberTypesByClass">Declared field and property types indexed by simple class name across the test roots.</param>
+    /// <param name="propertiesByClass">Declared property and field declarations indexed by simple class name across the test roots.</param>
     /// <param name="scenarios">The scenarios collected so far, added to in place.</param>
     /// <param name="comments">The code comments collected so far, added to in place.</param>
     /// <param name="elements">The marked elements collected so far, added to in place.</param>
@@ -297,6 +318,7 @@ sealed class DotnetScenarioReader : IScenarioReader
         Dictionary<string, List<MethodDeclarationSyntax>> methodsByClass,
         Dictionary<string, List<string>> basesByClass,
         Dictionary<string, Dictionary<string, string>> memberTypesByClass,
+        Dictionary<string, List<MemberDeclarationSyntax>> propertiesByClass,
         List<CodeScenarioTest> scenarios,
         List<CodeComment> comments,
         List<MarkedElement> elements,
@@ -383,6 +405,32 @@ sealed class DotnetScenarioReader : IScenarioReader
                         known.Routes.Concat(facts.Routes).ToHashSet(StringComparer.Ordinal),
                         known.Statuses.Concat(facts.Statuses).ToHashSet(),
                         known.Codes.Concat(facts.Codes).ToHashSet(StringComparer.Ordinal)));
+
+                // A method carrying an anchored process-step mark also keys its calls and facts
+                // on that mark, so the step joins by its process mark and not only by method name.
+                foreach (var mark in MarkReader.Read(method))
+                {
+                    if (mark.Verb != MarkVerb.Implements
+                        || mark.Facet is not { Length: > 0 } facet
+                        || !mark.RecordId.StartsWith("process/", StringComparison.Ordinal)
+                        || !facet.StartsWith("step-", StringComparison.Ordinal)
+                        || facet.Length <= "step-".Length)
+                    {
+                        continue;
+                    }
+
+                    stepCalls.AddOrUpdate(
+                        mark.RawId,
+                        called,
+                        (_, known) => known.Concat(called).ToHashSet(StringComparer.Ordinal));
+                    stepFacts.AddOrUpdate(
+                        mark.RawId,
+                        facts,
+                        (_, known) => new StepFacts(
+                            known.Routes.Concat(facts.Routes).ToHashSet(StringComparer.Ordinal),
+                            known.Statuses.Concat(facts.Statuses).ToHashSet(),
+                            known.Codes.Concat(facts.Codes).ToHashSet(StringComparer.Ordinal)));
+                }
             }
         }
 
@@ -513,7 +561,7 @@ sealed class DotnetScenarioReader : IScenarioReader
                     file,
                     tree.GetLineSpan(method.Identifier.Span).StartLinePosition.Line + 1,
                     read
-                        .Select(mark => new CodeMark(mark.RecordId, mark.Style, mark.Verb, file, mark.Line))
+                        .Select(mark => new CodeMark(mark.RecordId, mark.Style, mark.Verb, file, mark.Line, mark.Facet, false, mark.HasMalformedFacet))
                         .ToList(),
                     true));
             }
@@ -527,7 +575,7 @@ sealed class DotnetScenarioReader : IScenarioReader
                     file,
                     tree.GetLineSpan(method.Identifier.Span).StartLinePosition.Line + 1,
                     read
-                        .Select(mark => new CodeMark(mark.RecordId, mark.Style, mark.Verb, file, mark.Line))
+                        .Select(mark => new CodeMark(mark.RecordId, mark.Style, mark.Verb, file, mark.Line, mark.Facet, false, mark.HasMalformedFacet))
                         .ToList()));
             }
 
@@ -539,6 +587,19 @@ sealed class DotnetScenarioReader : IScenarioReader
                 .Select(mark => mark.RecordId)
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
+
+            var claimPlanes = new Dictionary<string, string>(StringComparer.Ordinal);
+
+            foreach (var mark in read)
+            {
+                if (mark.Verb == MarkVerb.Proves
+                    && mark.HasRecordId
+                    && mark.Plane is { Length: > 0 } plane
+                    && !claimPlanes.ContainsKey(mark.RecordId))
+                {
+                    claimPlanes[mark.RecordId] = plane;
+                }
+            }
 
             if (claims.Count == 0)
             {
@@ -661,11 +722,12 @@ sealed class DotnetScenarioReader : IScenarioReader
                 UsesEnvelopeRedelivery = invocationNames.Overlaps(EnvelopeRedeliveryInvocationNames),
                 UsesClockAdvance = invocationNames.Overlaps(ClockAdvanceInvocationNames),
                 AssertsDeadLetter = invocationNames.Overlaps(DeadLetterInvocationNames),
-                UsesSyncedExamples = UsesSyncedData(method, reachedMethods, "CalculationExamples"),
-                UsesSyncedTransitions = UsesSyncedData(method, reachedMethods, "AggregateTransitions"),
+                UsesSyncedExamples = UsesSyncedData(method, reachedMethods, "CalculationExamples", methodsByClass, propertiesByClass, basesByClass),
+                UsesSyncedTransitions = UsesSyncedData(method, reachedMethods, "AggregateTransitions", methodsByClass, propertiesByClass, basesByClass),
                 HasScenarioHarnessPhases = invocationNames.Contains("Given")
                     && invocationNames.Contains("When")
                     && invocationNames.Contains("Then"),
+                ClaimPlanes = claimPlanes,
             });
         }
     }
@@ -2523,27 +2585,30 @@ sealed class DotnetScenarioReader : IScenarioReader
         }
     }
 
-    /// <summary>Whether a <c>MemberData</c> attribute on the test or a reached helper references the synced data marker.</summary>
+    /// <summary>
+    ///     Whether a <c>MemberData</c> attribute on the test or a reached helper references the synced
+    ///     data marker: directly in the attribute, through a <c>using</c> alias, or by naming a static
+    ///     property or method whose body reads the synced data, as <c>[MemberData(nameof(Examples))]</c>
+    ///     does when <c>Examples</c> returns the synced examples through their alias.
+    /// </summary>
     /// <param name="method">The test method declaration whose attributes are read first.</param>
     /// <param name="helpers">The helper method declarations the test reaches.</param>
-    /// <param name="marker">The synced data name the attribute argument must reference.</param>
-    /// <returns>True when a MemberData attribute references the marker; otherwise false.</returns>
-    private static bool UsesSyncedData(MethodDeclarationSyntax method, IReadOnlyList<MethodDeclarationSyntax> helpers, string marker)
+    /// <param name="marker">The synced data name the attribute must reference.</param>
+    /// <param name="methodsByClass">All declared methods indexed by simple class name across the test roots.</param>
+    /// <param name="propertiesByClass">Declared property and field declarations indexed by simple class name across the test roots.</param>
+    /// <param name="basesByClass">Direct base type names indexed by simple class name across the test roots.</param>
+    /// <returns>True when a MemberData attribute binds the test to the synced data; otherwise false.</returns>
+    private static bool UsesSyncedData(
+        MethodDeclarationSyntax method,
+        IReadOnlyList<MethodDeclarationSyntax> helpers,
+        string marker,
+        IReadOnlyDictionary<string, List<MethodDeclarationSyntax>> methodsByClass,
+        IReadOnlyDictionary<string, List<MemberDeclarationSyntax>> propertiesByClass,
+        IReadOnlyDictionary<string, List<string>> basesByClass)
     {
         foreach (var declaration in helpers.Prepend(method))
         {
-            var aliases = new List<string>();
-            if (declaration.SyntaxTree.GetRoot() is CompilationUnitSyntax unit)
-            {
-                foreach (var usingDirective in unit.Usings)
-                {
-                    if (usingDirective.Alias is not null
-                        && usingDirective.NamespaceOrType.ToString().Contains(marker, StringComparison.Ordinal))
-                    {
-                        aliases.Add(usingDirective.Alias.Name.Identifier.ValueText);
-                    }
-                }
-            }
+            var aliases = SyncedAliases(declaration, marker);
 
             foreach (var attributeList in declaration.AttributeLists)
             {
@@ -2557,11 +2622,21 @@ sealed class DotnetScenarioReader : IScenarioReader
                         attributeName = attributeName[..^"Attribute".Length];
                     }
 
-                    if (string.Equals(attributeName, "MemberData", StringComparison.Ordinal))
+                    if (!string.Equals(attributeName, "MemberData", StringComparison.Ordinal))
                     {
-                        var text = attribute.ToString();
-                        if (text.Contains(marker, StringComparison.Ordinal)
-                            || aliases.Any(alias => text.Contains($"typeof({alias})", StringComparison.Ordinal) || text.Contains($"{alias}.", StringComparison.Ordinal)))
+                        continue;
+                    }
+
+                    var text = attribute.ToString();
+
+                    if (MentionsSyncedData(text, marker, aliases))
+                    {
+                        return true;
+                    }
+
+                    foreach (var referenced in ReferencedMemberNames(attribute))
+                    {
+                        if (ReferencesSyncedData(referenced, declaration, marker, helpers, methodsByClass, propertiesByClass, basesByClass, aliases))
                         {
                             return true;
                         }
@@ -2571,6 +2646,299 @@ sealed class DotnetScenarioReader : IScenarioReader
         }
 
         return false;
+    }
+
+    /// <summary>The <c>using</c> aliases of one syntax tree that name the synced data marker: the compilation-unit usings and the usings of every enclosing namespace declaration.</summary>
+    /// <param name="node">A node of the tree whose using directives are read.</param>
+    /// <param name="marker">The synced data name an alias target must contain.</param>
+    /// <returns>The alias names that stand for the synced data in this tree.</returns>
+    private static List<string> SyncedAliases(SyntaxNode node, string marker)
+    {
+        var aliases = new List<string>();
+
+        void Collect(IEnumerable<UsingDirectiveSyntax> usings)
+        {
+            foreach (var usingDirective in usings)
+            {
+                if (usingDirective.Alias is not null
+                    && usingDirective.NamespaceOrType.ToString().Contains(marker, StringComparison.Ordinal))
+                {
+                    var alias = usingDirective.Alias.Name.Identifier.ValueText;
+
+                    if (!aliases.Contains(alias, StringComparer.Ordinal))
+                    {
+                        aliases.Add(alias);
+                    }
+                }
+            }
+        }
+
+        if (node.SyntaxTree.GetRoot() is CompilationUnitSyntax unit)
+        {
+            Collect(unit.Usings);
+        }
+
+        // A using alias may sit inside the enclosing namespace instead of the
+        // compilation unit, in a block-scoped or file-scoped namespace alike.
+        foreach (var space in node.Ancestors().OfType<BaseNamespaceDeclarationSyntax>())
+        {
+            Collect(space.Usings);
+        }
+
+        return aliases;
+    }
+
+    /// <summary>Whether a text names the synced data marker or uses one of its aliases.</summary>
+    /// <param name="text">The text to search.</param>
+    /// <param name="marker">The synced data name to look for.</param>
+    /// <param name="aliases">The alias names that stand for the synced data.</param>
+    /// <returns>True when the text names the marker or an alias; otherwise false.</returns>
+    private static bool MentionsSyncedData(string text, string marker, IReadOnlyCollection<string> aliases) =>
+        text.Contains(marker, StringComparison.Ordinal)
+        || aliases.Any(alias =>
+            text.Contains(alias + ".", StringComparison.Ordinal)
+            || text.Contains($"typeof({alias})", StringComparison.Ordinal));
+
+    /// <summary>
+    ///     The member and type names a <c>MemberData</c> attribute references: the <c>nameof</c> argument
+    ///     or string member name, and every <c>typeof</c> type the attribute names.
+    /// </summary>
+    /// <param name="attribute">The MemberData attribute whose referenced names are wanted.</param>
+    /// <returns>The referenced member and type names, without duplicates.</returns>
+    private static List<string> ReferencedMemberNames(AttributeSyntax attribute)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var arguments = attribute.ArgumentList?.Arguments ?? [];
+
+        for (var position = 0; position < arguments.Count; position++)
+        {
+            switch (arguments[position].Expression)
+            {
+                case InvocationExpressionSyntax
+                {
+                    Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" },
+                } nameofCall when nameofCall.ArgumentList.Arguments.Count > 0:
+                    AddRightmost(names, nameofCall.ArgumentList.Arguments[0].Expression);
+                    break;
+                case LiteralExpressionSyntax literal
+                    when position == 0 && literal.IsKind(SyntaxKind.StringLiteralExpression):
+                    names.Add(literal.Token.ValueText);
+                    break;
+                case TypeOfExpressionSyntax pinned:
+                    AddRightmost(names, pinned.Type);
+                    break;
+            }
+        }
+
+        return [.. names];
+    }
+
+    /// <summary>Adds the rightmost identifier of a name expression or type to a name set.</summary>
+    /// <param name="names">The names collected so far, added to in place.</param>
+    /// <param name="expression">The expression or type whose rightmost name is wanted.</param>
+    private static void AddRightmost(HashSet<string> names, SyntaxNode expression)
+    {
+        var name = expression switch
+        {
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+            GenericNameSyntax generic => generic.Identifier.ValueText,
+            MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+            QualifiedNameSyntax qualified => RightmostName(qualified.Right),
+            AliasQualifiedNameSyntax aliasQualified => RightmostName(aliasQualified.Name),
+            _ => "",
+        };
+
+        if (name.Length > 0)
+        {
+            names.Add(name);
+        }
+    }
+
+    /// <summary>
+    ///     Whether the static property, method, or field a MemberData attribute names reads the synced
+    ///     data, following at most one hop into a helper the named member calls.
+    /// </summary>
+    /// <param name="name">The referenced member name.</param>
+    /// <param name="declaration">The declaration carrying the MemberData attribute.</param>
+    /// <param name="marker">The synced data name to look for.</param>
+    /// <param name="helpers">The helper methods the test reaches.</param>
+    /// <param name="methodsByClass">All declared methods indexed by simple class name across the test roots.</param>
+    /// <param name="propertiesByClass">Declared property and field declarations indexed by simple class name across the test roots.</param>
+    /// <param name="basesByClass">Direct base type names indexed by simple class name across the test roots.</param>
+    /// <param name="aliases">The synced data aliases of the declaring tree.</param>
+    /// <returns>True when the named member reads the synced data; otherwise false.</returns>
+    private static bool ReferencesSyncedData(
+        string name,
+        MethodDeclarationSyntax declaration,
+        string marker,
+        IReadOnlyList<MethodDeclarationSyntax> helpers,
+        IReadOnlyDictionary<string, List<MethodDeclarationSyntax>> methodsByClass,
+        IReadOnlyDictionary<string, List<MemberDeclarationSyntax>> propertiesByClass,
+        IReadOnlyDictionary<string, List<string>> basesByClass,
+        IReadOnlyCollection<string> aliases)
+    {
+        var pending = new Queue<MemberDeclarationSyntax>(
+            SyncedDataMembers(name, declaration, methodsByClass, propertiesByClass, basesByClass));
+        var seen = new HashSet<MemberDeclarationSyntax>(ReferenceEqualityComparer.Instance);
+        var processed = 0;
+
+        while (pending.Count > 0 && processed < 16)
+        {
+            var candidate = pending.Dequeue();
+
+            if (!seen.Add(candidate))
+            {
+                continue;
+            }
+
+            processed++;
+
+            var candidateAliases = aliases.Concat(SyncedAliases(candidate, marker)).Distinct(StringComparer.Ordinal).ToList();
+
+            if (MentionsSyncedData(candidate.ToString(), marker, candidateAliases))
+            {
+                return true;
+            }
+
+            var calledNames = candidate.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>()
+                .Select(InvocationNameOf)
+                .OfType<string>()
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            foreach (var called in calledNames)
+            {
+                foreach (var helper in helpers.Where(helper => helper.Identifier.ValueText == called))
+                {
+                    pending.Enqueue(helper);
+                }
+
+                var holder = candidate.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();
+
+                if (holder is not null)
+                {
+                    foreach (var sibling in holder.Members.OfType<MethodDeclarationSyntax>()
+                                 .Where(sibling => sibling.Identifier.ValueText == called))
+                    {
+                        pending.Enqueue(sibling);
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     The members named <paramref name="name" /> on the containing type of a declaration: in its own
+    ///     tree, in same-tree partial declarations of that type, and across the test roots in partial
+    ///     files and base classes of that type. A referenced type name also seeds the search, so a
+    ///     member carried by a <c>typeof</c> type argument is found on that type.
+    /// </summary>
+    /// <param name="name">The member name to find.</param>
+    /// <param name="declaration">The declaration carrying the MemberData attribute.</param>
+    /// <param name="methodsByClass">All declared methods indexed by simple class name across the test roots.</param>
+    /// <param name="propertiesByClass">Declared property and field declarations indexed by simple class name across the test roots.</param>
+    /// <param name="basesByClass">Direct base type names indexed by simple class name across the test roots.</param>
+    /// <returns>The matching members, without duplicates.</returns>
+    private static List<MemberDeclarationSyntax> SyncedDataMembers(
+        string name,
+        MethodDeclarationSyntax declaration,
+        IReadOnlyDictionary<string, List<MethodDeclarationSyntax>> methodsByClass,
+        IReadOnlyDictionary<string, List<MemberDeclarationSyntax>> propertiesByClass,
+        IReadOnlyDictionary<string, List<string>> basesByClass)
+    {
+        var found = new List<MemberDeclarationSyntax>();
+        var seen = new HashSet<MemberDeclarationSyntax>(ReferenceEqualityComparer.Instance);
+
+        void Add(MemberDeclarationSyntax member)
+        {
+            if (seen.Add(member))
+            {
+                found.Add(member);
+            }
+        }
+
+        bool Matches(MemberDeclarationSyntax member) => member switch
+        {
+            PropertyDeclarationSyntax property => property.Identifier.ValueText == name,
+            MethodDeclarationSyntax method => method.Identifier.ValueText == name,
+            FieldDeclarationSyntax field => field.Declaration.Variables.Any(variable => variable.Identifier.ValueText == name),
+            _ => false,
+        };
+
+        var containing = declaration.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();
+
+        if (containing is not null)
+        {
+            foreach (var member in containing.Members.Where(Matches))
+            {
+                Add(member);
+            }
+
+            if (declaration.SyntaxTree.GetRoot() is CompilationUnitSyntax unit)
+            {
+                foreach (var partial in unit.DescendantNodes().OfType<TypeDeclarationSyntax>()
+                             .Where(type => type.Identifier.ValueText == containing.Identifier.ValueText))
+                {
+                    foreach (var member in partial.Members.Where(Matches))
+                    {
+                        Add(member);
+                    }
+                }
+            }
+        }
+
+        var seeds = new List<string>();
+
+        if (containing is not null)
+        {
+            seeds.Add(containing.Identifier.ValueText);
+        }
+
+        if (propertiesByClass.ContainsKey(name) || methodsByClass.ContainsKey(name))
+        {
+            seeds.Add(name);
+        }
+
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var queue = new Queue<string>(seeds);
+
+        while (queue.Count > 0 && visited.Count < 16)
+        {
+            var current = queue.Dequeue();
+
+            if (!visited.Add(current))
+            {
+                continue;
+            }
+
+            if (propertiesByClass.TryGetValue(current, out var properties))
+            {
+                foreach (var member in properties.Where(Matches))
+                {
+                    Add(member);
+                }
+            }
+
+            if (methodsByClass.TryGetValue(current, out var methods))
+            {
+                foreach (var method in methods.Where(method => method.Identifier.ValueText == name))
+                {
+                    Add(method);
+                }
+            }
+
+            if (basesByClass.TryGetValue(current, out var bases))
+            {
+                foreach (var baseType in bases)
+                {
+                    queue.Enqueue(baseType);
+                }
+            }
+        }
+
+        return found;
     }
 
     /// <summary>The rightmost name of a dotted attribute name.</summary>

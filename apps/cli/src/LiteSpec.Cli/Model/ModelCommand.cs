@@ -6,6 +6,7 @@ using LiteSpec.Cli.Model.Diff;
 using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Screens;
+using LiteSpec.Cli.Review;
 using LiteSpec.CommandLine;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -21,7 +22,7 @@ static partial class ModelCommand
     /// <summary>The usage text for the model command, printed on help and on usage errors.</summary>
     public const string Usage = """
         Usage:
-          litespec model check --root <consumer> [--format json] [--release] [--since <ref>] [--module <module>] [--only-paths <paths...>] [--record-proof] [--verbose]
+          litespec model check --root <consumer> [--format json] [--release] [--since <ref>] [--changed [<ref>]] [--module <module>] [--only-paths <paths...>] [--record-proof] [--verbose]
           litespec model review --root <consumer> [--intent] [--format json]
           litespec model format --root <consumer> [--check]
           litespec model render --root <consumer>
@@ -50,20 +51,26 @@ static partial class ModelCommand
         // --only-paths takes any number of paths, which the option parser reads as one
         // value, so the check arguments split them out before parsing.
         var onlyPaths = (Paths: (IReadOnlyList<string>)[], Error: (string?)null);
+        var changedOption = (Present: false, Base: "HEAD", Error: (string?)null);
         var checkArgs = args[1..];
 
         if (command == "check")
         {
             var split = ModelOptions.SplitOnlyPaths(args[1..]);
             onlyPaths = (split.Paths, split.Error);
-            checkArgs = split.Remaining;
+
+            // --changed takes an optional base, which the option parser cannot express
+            // as a flag or a required option, so it splits out before parsing too.
+            var changedSplit = ModelOptions.SplitChanged(split.Remaining);
+            changedOption = (changedSplit.Present, changedSplit.Base, changedSplit.Error);
+            checkArgs = changedSplit.Remaining;
         }
 
         var parsed = CliArgs.Parse(
             checkArgs,
             command switch
             {
-                "check" => ["--release", "--record-proof", "--verbose"],
+                "check" => ["--release", "--record-proof", "--verbose", "--changed"],
                 "review" => ["--intent"],
                 "format" => ["--check"],
                 _ => [],
@@ -86,7 +93,7 @@ static partial class ModelCommand
         var json = parsed.Json;
 
         // A usage error is reported before --help is honoured, so an unsupported --format value fails here too.
-        var usageError = onlyPaths.Error ?? parsed.Error ?? parsed.FormatError;
+        var usageError = onlyPaths.Error ?? changedOption.Error ?? parsed.Error ?? parsed.FormatError;
 
         if (parsed.Help && usageError is null)
         {
@@ -126,7 +133,29 @@ static partial class ModelCommand
                 consumerRun.Verbose = verbose;
                 var consumerPass = Task.Run(consumerRun.Execute);
 
+                // --changed scopes the checks that read a changed-file scope: the changed
+                // files are the working tree diff against the base, plus untracked files,
+                // and the scope is recorded on the model before any check runs.
+                HashSet<string>? changedFiles = null;
+
+                if (changedOption.Present)
+                {
+                    var (files, changedError) = ReviewGit.ChangedFiles(root, changedOption.Base);
+
+                    if (files is null)
+                    {
+                        return CommandFailure.UsageError(changedError, Usage, json);
+                    }
+
+                    changedFiles = files;
+                }
+
                 var model = ModelBuilder.Build(config, parsed.Value("--module") is { Length: > 0 } readModule ? readModule : null, collectTimings);
+
+                if (changedFiles is not null)
+                {
+                    ModelBuilder.SetChangedFiles(model, changedFiles);
+                }
                 List<Finding> findings;
                 IReadOnlyList<Finding> covered;
 

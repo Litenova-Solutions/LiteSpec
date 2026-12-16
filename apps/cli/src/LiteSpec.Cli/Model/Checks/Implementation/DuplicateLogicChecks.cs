@@ -58,6 +58,7 @@ internal static class DuplicateLogicChecks
         }
 
         var (bodies, helperBodies) = ReadBodies(model, helpers);
+        var changed = ModelBuilder.ChangedFilesOf(model);
 
         if (duplicates)
         {
@@ -66,6 +67,11 @@ internal static class DuplicateLogicChecks
                 var places = group.OrderBy(entry => entry.File, StringComparer.Ordinal).ThenBy(entry => entry.Line).ToList();
 
                 if (places.Select(entry => entry.Folder).Distinct(StringComparer.Ordinal).Count() < 2)
+                {
+                    continue;
+                }
+
+                if (changed is not null && !places.Any(entry => changed.Contains(entry.File)))
                 {
                     continue;
                 }
@@ -101,6 +107,7 @@ internal static class DuplicateLogicChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void ReportHelperDuplicates(ProjectModel model, List<HelperBody> helperBodies, List<Finding> findings)
     {
+        var changed = ModelBuilder.ChangedFilesOf(model);
         var groups = helperBodies
             .GroupBy(entry => (entry.Module, entry.Name, entry.Hash))
             .OrderBy(group => group.Key.Module, StringComparer.Ordinal)
@@ -113,6 +120,11 @@ internal static class DuplicateLogicChecks
             var handlers = places.Select(entry => (entry.File, entry.Type)).Distinct().Count();
 
             if (handlers < MinHandlers)
+            {
+                continue;
+            }
+
+            if (changed is not null && !places.Any(entry => changed.Contains(entry.File)))
             {
                 continue;
             }

@@ -447,7 +447,8 @@ static class NodeFrontendReader
             Invalidations = ArrayOf(entry, "invalidations", element => new InvalidationFact(
                 Text(element, "file"), Line(element), Text(element, "command"), Strings(element, "invalidates"))),
             RefusalSwitches = ArrayOf(entry, "refusalSwitches", element => new RefusalSwitchFact(
-                Text(element, "file"), Line(element), Text(element, "useCase"), Strings(element, "handledCodes"), Flag(element, "usesSharedPresenter"))),
+                Text(element, "file"), Line(element), Text(element, "useCase"), Strings(element, "handledCodes"), Flag(element, "usesSharedPresenter"),
+                Strings(element, "marks"), Text(element, "facet") is { Length: > 0 } facet ? facet : null)),
             PrefetchCatches = ArrayOf(entry, "prefetchCatches", element => new PrefetchFact(
                 Text(element, "file"), Line(element), Text(element, "query"), Flag(element, "hasCatch"))),
             TsConfigFlags = ParseTsConfigFlags(entry),

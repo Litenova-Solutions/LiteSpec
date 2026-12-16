@@ -1,10 +1,11 @@
 // The route permission gate refusal. The generated screen contract names
 // the permissions a screen needs, and a route or screen component that
-// implements such a screen gates its content on those permissions before
-// it renders the page template. Without the gate the template draws for a
-// reader the screen never meant to admit, and the refusal state stays
-// unreachable. A screen with no permissions, or with no contract entry,
-// has nothing to gate and stands.
+// implements such a screen gates its content on every declared permission
+// before it renders the page template. Without checking every declared
+// permission, the template draws for a reader the screen never meant to
+// admit, or misses one required capability behind a generic flag. A screen
+// with no permissions, or with no contract entry, has nothing to gate and
+// stands.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -147,11 +148,11 @@ function permissionsOf(entry) {
   if (match === null) {
     return [];
   }
-  return [...match[1].matchAll(/"([^"]+)"/g)].map((hit) => hit[1]);
+  return [...match[1].matchAll(/["']([^"']+)["']/g)].map((hit) => hit[1]);
 }
 
 /**
- * Unwrap the `as const` and `satisfies` wrappers around an expression.
+ * Unwrap TypeScript and grouping wrappers around an expression.
  * @param {object | null | undefined} node the expression node.
  * @returns {object | null | undefined} the expression under the wrappers.
  */
@@ -161,11 +162,260 @@ function unwrapExpression(node) {
     current &&
     (current.type === "TSAsExpression" ||
       current.type === "TSSatisfiesExpression" ||
-      current.type === "TSNonNullExpression")
+      current.type === "TSNonNullExpression" ||
+      current.type === "ChainExpression" ||
+      current.type === "ParenthesizedExpression")
   ) {
     current = current.expression;
   }
   return current;
+}
+
+/**
+ * Static string value of a literal or static template expression, or null.
+ * @param {object | null | undefined} node the expression node.
+ * @returns {string | null} the string value, or null.
+ */
+function stringValueOf(node) {
+  const inner = unwrapExpression(node);
+  if (inner?.type === "Literal" && typeof inner.value === "string") {
+    return inner.value;
+  }
+  if (inner?.type === "TemplateLiteral" && (inner.expressions ?? []).length === 0) {
+    return inner.quasis?.[0]?.value?.cooked ?? inner.quasis?.[0]?.value?.raw ?? "";
+  }
+  return null;
+}
+
+/**
+ * Whether a call expression logs to `console`, which is not a permission gate.
+ * @param {object} node the call expression node.
+ * @returns {boolean} true for a console call.
+ */
+function isConsoleCall(node) {
+  const callee = unwrapExpression(node.callee);
+  return (
+    callee?.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object?.type === "Identifier" &&
+    callee.object.name === "console"
+  );
+}
+
+/**
+ * Whether a node sits inside the `export const litespec = ...` mark initializer.
+ * @param {object} node an AST node.
+ * @returns {boolean} true when enclosed in the `litespec` declarator.
+ */
+function isInsideLiteSpecMark(node) {
+  let current = node;
+  while (current) {
+    if (
+      current.type === "VariableDeclarator" &&
+      current.id?.type === "Identifier" &&
+      current.id.name === "litespec"
+    ) {
+      return true;
+    }
+    current = current.parent;
+  }
+  return false;
+}
+
+/**
+ * Collect static string values referenced inside an expression, resolving
+ * local constant bindings where known.
+ * @param {unknown} node an expression node or array of nodes.
+ * @param {Map<string, Set<string>>} bindings local variable string bindings.
+ * @param {Set<string>} found collected string values.
+ * @param {Set<object>} seen visited AST nodes to guard cycles.
+ */
+function collectStrings(node, bindings, found, seen = new Set()) {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectStrings(item, bindings, found, seen);
+    }
+    return;
+  }
+  if (!node || typeof node !== "object" || typeof node.type !== "string" || seen.has(node)) {
+    return;
+  }
+  seen.add(node);
+  const inner = unwrapExpression(node);
+  if (!inner || typeof inner !== "object") {
+    return;
+  }
+  const literal = stringValueOf(inner);
+  if (literal !== null) {
+    found.add(literal);
+    return;
+  }
+  if (inner.type === "Identifier") {
+    const bound = bindings.get(inner.name);
+    if (bound) {
+      for (const value of bound) {
+        found.add(value);
+      }
+    }
+    return;
+  }
+  if (inner.type === "ArrayExpression") {
+    collectStrings(inner.elements, bindings, found, seen);
+    return;
+  }
+  if (inner.type === "ObjectExpression") {
+    for (const prop of inner.properties ?? []) {
+      if (prop.type === "Property") {
+        collectStrings(prop.value, bindings, found, seen);
+      } else if (prop.type === "SpreadElement") {
+        collectStrings(prop.argument, bindings, found, seen);
+      }
+    }
+    return;
+  }
+  if (inner.type === "SpreadElement") {
+    collectStrings(inner.argument, bindings, found, seen);
+    return;
+  }
+  if (inner.type === "ConditionalExpression") {
+    collectStrings(inner.consequent, bindings, found, seen);
+    collectStrings(inner.alternate, bindings, found, seen);
+    return;
+  }
+  if (inner.type === "LogicalExpression") {
+    collectStrings(inner.left, bindings, found, seen);
+    collectStrings(inner.right, bindings, found, seen);
+  }
+}
+
+/**
+ * Resolve local variable bindings whose initializers hold static strings or
+ * arrays of strings (or aliases to other bindings).
+ * @param {object[]} declarators variable declarators in the file.
+ * @returns {Map<string, Set<string>>} map of identifier name to string values.
+ */
+function buildStringBindings(declarators) {
+  /** @type {Map<string, Set<string>>} */
+  const bindings = new Map();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const declarator of declarators) {
+      if (declarator.id?.type !== "Identifier" || !declarator.init) {
+        continue;
+      }
+      const name = declarator.id.name;
+      const next = new Set();
+      collectStrings(declarator.init, bindings, next);
+      if (next.size === 0) {
+        continue;
+      }
+      const existing = bindings.get(name);
+      if (!existing) {
+        bindings.set(name, next);
+        changed = true;
+      } else {
+        for (const value of next) {
+          if (!existing.has(value)) {
+            existing.add(value);
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+  return bindings;
+}
+
+/**
+ * Whether two AST expressions represent the exact same reference or static
+ * string (so comparing them like `p === p` or `"a" === "a"` proves nothing).
+ * @param {object | null | undefined} left the left expression.
+ * @param {object | null | undefined} right the right expression.
+ * @returns {boolean} true when both sides are trivially identical.
+ */
+function isTrivialSameSide(left, right) {
+  const a = unwrapExpression(left);
+  const b = unwrapExpression(right);
+  if (!a || !b || a.type !== b.type) {
+    return false;
+  }
+  const strA = stringValueOf(a);
+  const strB = stringValueOf(b);
+  if (strA !== null && strB !== null) {
+    return strA === strB;
+  }
+  if (a.type === "Identifier" && b.type === "Identifier") {
+    return a.name === b.name;
+  }
+  if (a.type === "MemberExpression" && b.type === "MemberExpression" && a.computed === b.computed) {
+    return isTrivialSameSide(a.object, b.object) && isTrivialSameSide(a.property, b.property);
+  }
+  return false;
+}
+
+/**
+ * Whether an AST subtree contains a check expression (call, non-trivial
+ * comparison, computed lookup, or switch case) that references `identifierName`.
+ * Stops at nested function definitions so uncalled functions do not count.
+ * @param {unknown} node the subtree root.
+ * @param {string} identifierName the loop or callback parameter name.
+ * @returns {boolean} true when the identifier is checked inside the subtree.
+ */
+function checksIdentifierInside(node, identifierName) {
+  if (Array.isArray(node)) {
+    return node.some((child) => checksIdentifierInside(child, identifierName));
+  }
+  if (!node || typeof node !== "object" || typeof node.type !== "string") {
+    return false;
+  }
+  if (
+    node.type === "FunctionDeclaration" ||
+    node.type === "FunctionExpression" ||
+    node.type === "ArrowFunctionExpression"
+  ) {
+    return false;
+  }
+  const hasIdentifier = (target) => {
+    if (Array.isArray(target)) {
+      return target.some(hasIdentifier);
+    }
+    if (!target || typeof target !== "object" || typeof target.type !== "string") {
+      return false;
+    }
+    if (target.type === "Identifier" && target.name === identifierName) {
+      return true;
+    }
+    for (const key of Object.keys(target)) {
+      if (key !== "parent" && key !== "loc" && key !== "range" && hasIdentifier(target[key])) {
+        return true;
+      }
+    }
+    return false;
+  };
+  if (node.type === "CallExpression" && !isConsoleCall(node) && hasIdentifier(node.arguments)) {
+    return true;
+  }
+  if (
+    node.type === "BinaryExpression" &&
+    ["===", "!==", "==", "!=", "in"].includes(node.operator) &&
+    !isTrivialSameSide(node.left, node.right) &&
+    hasIdentifier(node.left) !== hasIdentifier(node.right)
+  ) {
+    return true;
+  }
+  if (node.type === "MemberExpression" && node.computed && hasIdentifier(node.property)) {
+    return true;
+  }
+  if (node.type === "SwitchCase" && node.test !== null && hasIdentifier(node.test)) {
+    return true;
+  }
+  for (const key of Object.keys(node)) {
+    if (key !== "parent" && key !== "loc" && key !== "range" && checksIdentifierInside(node[key], identifierName)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -233,13 +483,43 @@ function isScopedFile(fileName) {
 }
 
 /**
- * Whether an identifier name reads as a permission gate: a permission
- * check, an authorization check, or a plain `can` question.
- * @param {string} name the identifier name.
- * @returns {boolean} true when the name gates on permission.
+ * Iteration methods whose receiver elements are only checked when the
+ * callback inspects its element parameter.
+ * @type {ReadonlySet<string>}
  */
-function isGateName(name) {
-  return name === "can" || /permission/i.test(name) || /authori[sz]/i.test(name);
+const ITERATION_CHECK_METHODS = new Set(["every", "some", "filter", "map", "forEach"]);
+
+/**
+ * Membership methods whose static receiver elements are checked against
+ * a non-static runtime argument.
+ * @type {ReadonlySet<string>}
+ */
+const MEMBERSHIP_CHECK_METHODS = new Set(["includes", "has"]);
+
+/**
+ * Whether a callback passed to an array iteration method genuinely checks
+ * its element parameter.
+ * @param {object | null | undefined} callbackNode the callback argument node.
+ * @param {Map<string, { param: string | null, body: object }>} localFunctions local function definitions.
+ * @returns {boolean} true when the callback checks its parameter.
+ */
+function callbackChecksElement(callbackNode, localFunctions) {
+  const cb = unwrapExpression(callbackNode);
+  if (!cb) {
+    return false;
+  }
+  if (cb.type === "ArrowFunctionExpression" || cb.type === "FunctionExpression") {
+    const param = cb.params?.[0]?.type === "Identifier" ? cb.params[0].name : null;
+    return typeof param === "string" && checksIdentifierInside(cb.body, param);
+  }
+  if (cb.type === "Identifier") {
+    const local = localFunctions.get(cb.name);
+    if (!local) {
+      return cb.name !== "console";
+    }
+    return typeof local.param === "string" && checksIdentifierInside(local.body, local.param);
+  }
+  return false;
 }
 
 /** @type {import("eslint").Rule.RuleModule} */
@@ -248,11 +528,11 @@ const routePermissionGate = {
     type: "problem",
     docs: {
       description:
-        "Require a route or screen component whose screen contract names permissions to gate its content on them, by a permission or authorization check in the file. A screen with no permissions or no contract entry stands.",
+        "Require a route or screen component whose screen contract names permissions to explicitly check every declared permission. A screen with no permissions or no contract entry stands.",
     },
     messages: {
       missingPermissionGate:
-        '"{{screen}}" needs {{permissions}}, and this file renders it with no permission gate. Check the permission before the template renders, so a reader without it sees the refusal state instead.',
+        '"{{screen}}" needs {{permissions}}, and this file renders it with no permission gate. Check every declared permission before the template renders, so a reader without it sees the refusal state instead.',
     },
     schema: [],
   },
@@ -261,23 +541,59 @@ const routePermissionGate = {
     if (!isScopedFile(fileName)) {
       return {};
     }
-    let gated = false;
+    /** @type {object[]} */
+    const declarators = [];
+    /** @type {object[]} */
+    const functionDecls = [];
+    /** @type {object[]} */
+    const calls = [];
+    /** @type {object[]} */
+    const comparisons = [];
+    /** @type {object[]} */
+    const lookups = [];
+    /** @type {object[]} */
+    const switchCases = [];
+    /** @type {object[]} */
+    const forOfLoops = [];
+
     return {
-      /**
-       * @param {object} node the identifier node.
-       */
-      Identifier(node) {
-        if (isGateName(node.name)) {
-          gated = true;
+      VariableDeclarator(node) {
+        if (!isInsideLiteSpecMark(node)) {
+          declarators.push(node);
+        }
+      },
+      FunctionDeclaration(node) {
+        functionDecls.push(node);
+      },
+      CallExpression(node) {
+        if (!isInsideLiteSpecMark(node) && !isConsoleCall(node)) {
+          calls.push(node);
+        }
+      },
+      BinaryExpression(node) {
+        if (!isInsideLiteSpecMark(node) && ["===", "!==", "==", "!=", "in"].includes(node.operator)) {
+          comparisons.push(node);
+        }
+      },
+      MemberExpression(node) {
+        if (!isInsideLiteSpecMark(node) && node.computed) {
+          lookups.push(node);
+        }
+      },
+      SwitchCase(node) {
+        if (!isInsideLiteSpecMark(node) && node.test !== null) {
+          switchCases.push(node);
+        }
+      },
+      ForOfStatement(node) {
+        if (!isInsideLiteSpecMark(node)) {
+          forOfLoops.push(node);
         }
       },
       /**
        * @param {object} node the Program node, whose body holds the scripts.
        */
       "Program:exit"(node) {
-        if (gated) {
-          return;
-        }
         const text = contractTextAbove(fileName);
         if (text === null) {
           return;
@@ -294,11 +610,95 @@ const routePermissionGate = {
         if (permissions.length === 0) {
           return;
         }
+
+        const bindings = buildStringBindings(declarators);
+        /** @type {Map<string, { param: string | null, body: object }>} */
+        const localFunctions = new Map();
+        for (const fn of functionDecls) {
+          if (fn.id?.name && fn.body) {
+            const param = fn.params?.[0]?.type === "Identifier" ? fn.params[0].name : null;
+            localFunctions.set(fn.id.name, { param, body: fn.body });
+          }
+        }
+        for (const declarator of declarators) {
+          const init = unwrapExpression(declarator.init);
+          if (
+            declarator.id?.type === "Identifier" &&
+            (init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression")
+          ) {
+            const param = init.params?.[0]?.type === "Identifier" ? init.params[0].name : null;
+            localFunctions.set(declarator.id.name, { param, body: init.body });
+          }
+        }
+
+        /** @type {Set<string>} */
+        const checked = new Set();
+
+        for (const call of calls) {
+          collectStrings(call.arguments, bindings, checked);
+          const callee = unwrapExpression(call.callee);
+          if (
+            callee?.type === "MemberExpression" &&
+            !callee.computed &&
+            callee.property?.type === "Identifier"
+          ) {
+            const method = callee.property.name;
+            if (ITERATION_CHECK_METHODS.has(method) && callbackChecksElement(call.arguments?.[0], localFunctions)) {
+              collectStrings(callee.object, bindings, checked);
+            } else if (MEMBERSHIP_CHECK_METHODS.has(method) && (call.arguments ?? []).length > 0) {
+              const argStrings = new Set();
+              collectStrings(call.arguments[0], bindings, argStrings);
+              if (argStrings.size === 0 && !isTrivialSameSide(callee.object, call.arguments[0])) {
+                collectStrings(callee.object, bindings, checked);
+              }
+            }
+          }
+        }
+        for (const comparison of comparisons) {
+          if (isTrivialSameSide(comparison.left, comparison.right)) {
+            continue;
+          }
+          const leftStrings = new Set();
+          const rightStrings = new Set();
+          collectStrings(comparison.left, bindings, leftStrings);
+          collectStrings(comparison.right, bindings, rightStrings);
+          if (leftStrings.size > 0 && rightStrings.size > 0) {
+            continue;
+          }
+          for (const value of leftStrings) {
+            checked.add(value);
+          }
+          for (const value of rightStrings) {
+            checked.add(value);
+          }
+        }
+        for (const lookup of lookups) {
+          collectStrings(lookup.property, bindings, checked);
+        }
+        for (const switchCase of switchCases) {
+          collectStrings(switchCase.test, bindings, checked);
+        }
+        for (const loop of forOfLoops) {
+          const leftName =
+            loop.left?.type === "VariableDeclaration"
+              ? loop.left.declarations?.[0]?.id?.name
+              : loop.left?.type === "Identifier"
+                ? loop.left.name
+                : null;
+          if (typeof leftName === "string" && checksIdentifierInside(loop.body, leftName)) {
+            collectStrings(loop.right, bindings, checked);
+          }
+        }
+
+        const missing = permissions.filter((permission) => !checked.has(permission));
+        if (missing.length === 0) {
+          return;
+        }
         context.report({
           node,
           loc: { line: 1, column: 0 },
           messageId: "missingPermissionGate",
-          data: { screen, permissions: permissions.join(", ") },
+          data: { screen, permissions: missing.join(", ") },
         });
       },
     };

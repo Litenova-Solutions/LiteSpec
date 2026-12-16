@@ -27,6 +27,7 @@ onFailure:
   deadLetter:
     after: P1D
     action: The notice is dropped and the drop is logged; the loan still shows its due date.
+  surfacesIn: entry-point/library-app
 idempotency:
   mode: key
   key: loan-due-{loanId}

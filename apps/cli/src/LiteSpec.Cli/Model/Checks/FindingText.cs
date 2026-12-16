@@ -86,6 +86,9 @@ internal static class FindingText
         CodeKind.RuleTableRow => "Rule table row",
         CodeKind.ModuleEntry => "Module entry",
         CodeKind.PipelineHandler => "Pipeline handler",
+        CodeKind.EventTranslator => "Event translator",
+        CodeKind.ModulePart => "Module part",
+        CodeKind.FrontendPart => "Frontend part",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown code kind."),
     };
 

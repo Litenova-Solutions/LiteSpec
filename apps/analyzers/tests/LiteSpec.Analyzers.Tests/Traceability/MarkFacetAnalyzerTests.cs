@@ -336,4 +336,82 @@ public sealed class MarkFacetAnalyzerTests
                 }
                 """)],
             [ProjectFile(), ExternalSystem()]);
+
+    /// <summary>LS5016 accepts every valid proof plane on a scenario proves mark.</summary>
+    /// <param name="claim">The proves claim under test.</param>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Theory(DisplayName = "LS5016 accepts a valid proof plane on a scenario proves mark")]
+    [InlineData("scenario/submit-expense.submitting-with-a-receipt-succeeds#domain")]
+    [InlineData("scenario/submit-expense.submitting-with-a-receipt-succeeds#integration")]
+    [InlineData("scenario/submit-expense.submitting-with-a-receipt-succeeds#http")]
+    [InlineData("scenario/submit-expense.submitting-with-a-receipt-succeeds#live")]
+    public Task AcceptsAValidProofPlaneOnAScenario(string claim) =>
+        Verify.AnalyzerWithRecordsAsync<MarkFacetAnalyzer>(
+            [("Shop.Spending/Application/Source.cs", ProvesSource(claim, reported: false))],
+            [ProjectFile(), Scenario()]);
+
+    /// <summary>LS5016 accepts every valid proof plane on a rule proves mark.</summary>
+    /// <param name="claim">The proves claim under test.</param>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Theory(DisplayName = "LS5016 accepts a valid proof plane on a rule proves mark")]
+    [InlineData("rule/spending.receipt-required#domain")]
+    [InlineData("rule/spending.receipt-required#integration")]
+    [InlineData("rule/spending.receipt-required#http")]
+    [InlineData("rule/spending.receipt-required#live")]
+    public Task AcceptsAValidProofPlaneOnARule(string claim) =>
+        Verify.AnalyzerWithRecordsAsync<MarkFacetAnalyzer>(
+            [("Shop.Spending/Application/Source.cs", ProvesSource(claim, reported: false))],
+            [ProjectFile(), Rule()]);
+
+    /// <summary>LS5016 reports an invalid proof plane on a scenario proves mark.</summary>
+    /// <param name="claim">The proves claim under test.</param>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Theory(DisplayName = "LS5016 reports an invalid proof plane on a scenario proves mark")]
+    [InlineData("scenario/submit-expense.submitting-with-a-receipt-succeeds#bogus")]
+    [InlineData("scenario/submit-expense.submitting-with-a-receipt-succeeds#1bad")]
+    public Task ReportsAnInvalidProofPlaneOnAScenario(string claim) =>
+        Verify.AnalyzerWithRecordsAsync<MarkFacetAnalyzer>(
+            [("Shop.Spending/Application/Source.cs", ProvesSource(claim, reported: true))],
+            [ProjectFile(), Scenario()]);
+
+    /// <summary>LS5016 reports an invalid proof plane on a rule proves mark.</summary>
+    /// <param name="claim">The proves claim under test.</param>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Theory(DisplayName = "LS5016 reports an invalid proof plane on a rule proves mark")]
+    [InlineData("rule/spending.receipt-required#bogus")]
+    [InlineData("rule/spending.receipt-required#1bad")]
+    public Task ReportsAnInvalidProofPlaneOnARule(string claim) =>
+        Verify.AnalyzerWithRecordsAsync<MarkFacetAnalyzer>(
+            [("Shop.Spending/Application/Source.cs", ProvesSource(claim, reported: true))],
+            [ProjectFile(), Rule()]);
+
+    /// <summary>One test method source whose proves mark carries the claim, marked reported when LS5016 must fire on it.</summary>
+    /// <param name="claim">The proves claim as written.</param>
+    /// <param name="reported">Whether the claim carries the LS5016 span markup.</param>
+    /// <returns>The test source text.</returns>
+    private static string ProvesSource(string claim, bool reported)
+    {
+        var marked = reported ? "{|LS5016:" + claim + "|}" : claim;
+
+        return $$"""
+            using System;
+
+            namespace Claimwick.Spending.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class ExpenseTests
+            {
+                /// <proves>{{marked}}</proves>
+                [Fact]
+                public void SubmittingWithAReceiptSucceeds()
+                {
+                }
+            }
+            """;
+    }
 }

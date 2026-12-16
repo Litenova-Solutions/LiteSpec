@@ -3,86 +3,156 @@ using System.Text.Json;
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Tests;
+using LiteSpec.Cli.Verify.Full;
 using LiteSpec.Cli.Verify.Probes;
 using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Model.Readers.Verify;
 
 /// <summary>
-///     Reads test outcomes from the verify report. Absent when the report holds no probe outcome.
+///     Reads test outcomes from the verify reports: the probe entries of
+///     <c>.litespec/verify/report.json</c> and of
+///     <c>.litespec/verify/full-report.json</c> merge into one run, so a probe
+///     run proves its scenario whether verify ran alone or through the full
+///     verification. Absent when no report holds a probe outcome.
 /// </summary>
 /// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 sealed class ProbeRunReader : ITestRunReader
 {
-    /// <summary>Reads the run, or null when no verify report exists or no probe in it ran.</summary>
+    /// <summary>Reads the run, or null when no verify report exists or no probe in either report ran.</summary>
     /// <param name="config">The consumer configuration that locates the roots and files to read.</param>
     /// <returns>The test run, or null when no result file exists or no probe in it ran.</returns>
     public TestRun? Read(ConsumerConfig config)
     {
-        var file = Path.Combine(config.Root, ProbeReport.RelativePath);
+        TestRun? run = null;
 
-        if (!File.Exists(file))
+        foreach (var relative in new[] { ProbeReport.RelativePath, FullVerifyReport.RelativePath })
         {
-            return null;
-        }
+            var file = Path.Combine(config.Root, relative.Replace('/', Path.DirectorySeparatorChar));
 
-        JsonDocument document;
-
-        try
-        {
-            document = JsonDocument.Parse(File.ReadAllBytes(file));
-        }
-        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-
-        using (document)
-        {
-            if (document.RootElement.ValueKind != JsonValueKind.Object
-                || !document.RootElement.TryGetProperty("probes", out var probes)
-                || probes.ValueKind != JsonValueKind.Array)
+            if (!File.Exists(file))
             {
-                return null;
+                continue;
             }
 
-            var run = new TestRun();
-            run.Files.Add(PathText.Relative(config.Root, file));
-            run.Date = DateOf(document.RootElement) ?? FileDate(file);
+            JsonDocument document;
 
-            var unreachable = SubjectsOf(document.RootElement, "probe-unreachable");
-
-            foreach (var probe in probes.EnumerateArray())
+            try
             {
-                if (probe.ValueKind != JsonValueKind.Object
-                    || !probe.TryGetProperty("scenario", out var scenarioValue)
-                    || scenarioValue.ValueKind != JsonValueKind.String
-                    || scenarioValue.GetString() is not { Length: > 0 } scenario)
+                document = JsonDocument.Parse(File.ReadAllBytes(file));
+            }
+            catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            using (document)
+            {
+                if (document.RootElement.ValueKind != JsonValueKind.Object)
                 {
                     continue;
                 }
 
-                if (OutcomeOf(probe, scenario, unreachable) is not { } outcome)
+                var probes = ProbesOf(document.RootElement);
+
+                if (probes.Count == 0)
                 {
                     continue;
                 }
 
-                run.OutcomeByTest[scenario] = outcome;
-                run.MergeOutcome(run.OutcomeByScenario, scenario, outcome);
+                run ??= new TestRun();
+                run.Files.Add(PathText.Relative(config.Root, file));
+                run.Date ??= DateOf(document.RootElement) ?? FileDate(file);
+
+                var unreachable = SubjectsOf(document.RootElement, "probe-unreachable");
+
+                foreach (var probe in probes)
+                {
+                    var scenario = TextOf(probe, "scenario") ?? TextOf(probe, "scenarioId");
+
+                    if (scenario is not { Length: > 0 })
+                    {
+                        continue;
+                    }
+
+                    if (OutcomeOf(probe, scenario, unreachable) is not { } outcome)
+                    {
+                        continue;
+                    }
+
+                    run.MergeOutcome(run.OutcomeByTest, scenario, outcome);
+                    run.MergeOutcome(run.OutcomeByScenario, scenario, outcome);
+                }
             }
-
-            if (run.OutcomeByTest.Count == 0)
-            {
-                return null;
-            }
-
-            run.Total = run.OutcomeByTest.Count;
-            run.Passed = run.OutcomeByTest.Values.Count(outcome => outcome == "Passed");
-            run.Failed = run.OutcomeByTest.Values.Count(outcome => outcome == "Failed");
-
-            return run;
         }
+
+        if (run is null || run.OutcomeByTest.Count == 0)
+        {
+            return null;
+        }
+
+        run.Total = run.OutcomeByTest.Count;
+        run.Passed = run.OutcomeByTest.Values.Count(outcome => outcome == "Passed");
+        run.Failed = run.OutcomeByTest.Values.Count(outcome => outcome == "Failed");
+
+        return run;
     }
+
+    /// <summary>
+    ///     Every probe entry a verify report states: the entries of every
+    ///     <c>probes</c> array in the document, wherever it sits, in document
+    ///     order. The entries stay valid for the lifetime of the parsed document.
+    /// </summary>
+    /// <param name="root">The parsed verify report document.</param>
+    /// <returns>The probe entries the report states.</returns>
+    private static List<JsonElement> ProbesOf(JsonElement root)
+    {
+        var probes = new List<JsonElement>();
+
+        void Visit(JsonElement value)
+        {
+            if (value.ValueKind == JsonValueKind.Object)
+            {
+                if (value.TryGetProperty("probes", out var entries) && entries.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var probe in entries.EnumerateArray())
+                    {
+                        if (probe.ValueKind == JsonValueKind.Object)
+                        {
+                            probes.Add(probe);
+                        }
+                    }
+                }
+
+                foreach (var property in value.EnumerateObject())
+                {
+                    Visit(property.Value);
+                }
+            }
+            else if (value.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in value.EnumerateArray())
+                {
+                    Visit(item);
+                }
+            }
+        }
+
+        Visit(root);
+
+        return probes;
+    }
+
+    /// <summary>The string a JSON object property holds, or null when it holds none.</summary>
+    /// <param name="holder">The JSON object to read.</param>
+    /// <param name="name">The property name to read.</param>
+    /// <returns>The property text, or null.</returns>
+    private static string? TextOf(JsonElement holder, string name) =>
+        holder.ValueKind == JsonValueKind.Object
+        && holder.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     /// <summary>
     ///     The outcome one probe answers to, or null when the probe never ran: the stated result when the
@@ -99,17 +169,19 @@ sealed class ProbeRunReader : ITestRunReader
             && stated.ValueKind == JsonValueKind.String
             && stated.GetString() is { Length: > 0 } text)
         {
-            if (string.Equals(text, "unreachable", StringComparison.Ordinal))
+            var normalized = text.Trim().ToLowerInvariant();
+
+            if (normalized == "unreachable")
             {
                 return null;
             }
 
-            if (string.Equals(text, "failed", StringComparison.Ordinal))
+            if (normalized is "failed" or "fail")
             {
                 return "Failed";
             }
 
-            if (string.Equals(text, "passed", StringComparison.Ordinal))
+            if (normalized is "passed" or "pass")
             {
                 return "Passed";
             }

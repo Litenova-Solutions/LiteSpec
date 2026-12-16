@@ -362,6 +362,7 @@ Use this generated page to read what a finding code means and how to resolve it.
 | `dead-letter-incomplete` | G | behavior | no | - | An onFailure block with mode retry lacks deadLetter or names neither surfacesIn nor runbook. | Add deadLetter and name surfacesIn or runbook on the retry onFailure block. |
 | `contract-event-type-drift` | G | behavior | no | - | A module event or integration event field type or identifies target disagrees with the translated domain event field. | Match the contract event field type and identifies target to the translated domain event field. |
 | `integration-event-pii-undeclared` | G | behavior | no | - | An outbound integration event publishes a personal or sensitive field whose data class the target external system does not declare in processes. | Declare the data class in the external system's processes list, or remove the personal or sensitive field from the integration event. |
+| `integration-event-unused` | G | behavior | no | - | An inbound integration event with direction receive is consumed by no reaction, process trigger, or read model. | Consume the inbound integration event from a reaction, process trigger, or read model, or remove it. |
 
 ## Notes
 
