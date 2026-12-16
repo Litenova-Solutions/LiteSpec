@@ -1233,4 +1233,28 @@ public static class RecordFields
 
     /// <summary>Gets the name of the `tabs` field: the tab names the screen shows.</summary>
     public const string Tabs = "tabs";
+
+    /// <summary>Gets the name of the `releaseWhen` field: boolean result property names that release an idempotency claim.</summary>
+    public const string ReleaseWhen = "releaseWhen";
+
+    /// <summary>Gets the name of the `holdMode` field: the lock hold mode acquired while a command runs.</summary>
+    public const string HoldMode = "holdMode";
+
+    /// <summary>Gets the name of the `holdKey` field: the hold key template over command inputs.</summary>
+    public const string HoldKey = "holdKey";
+
+    /// <summary>Gets the name of the `patience` field: the maximum wait to acquire a command hold.</summary>
+    public const string Patience = "patience";
+
+    /// <summary>Gets the name of the `ownedBy` field: the tenant, owner, or scope field names queried by scope lookups.</summary>
+    public const string OwnedBy = "ownedBy";
+
+    /// <summary>Gets the name of the `compensatedBy` field: the compensating command that undoes a process step.</summary>
+    public const string CompensatedBy = "compensatedBy";
+
+    /// <summary>Gets the name of the `correlationIncludesTenant` field: whether a process correlation key includes the tenant identity.</summary>
+    public const string CorrelationIncludesTenant = "correlationIncludesTenant";
+
+    /// <summary>Gets the name of the `minPlane` field: the lowest proof plane required to confirm a scenario.</summary>
+    public const string MinPlane = "minPlane";
 }

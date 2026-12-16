@@ -126,6 +126,9 @@ sealed class ConsumerConfig
     /// <summary>Gets the generated client's sources.</summary>
     public string ApiClientSrc { get; private set; } = "";
 
+    /// <summary>Gets the declared workspace-level API client folder from <c>paths.apiClient</c>, or null when omitted.</summary>
+    public string? DeclaredApiClientRoot { get; private set; }
+
     /// <summary>Gets the shared UI package root, from <c>ui.package.path</c>; empty when the project declares none.</summary>
     public string SharedUiPackageRoot { get; private set; } = "";
 
@@ -381,6 +384,9 @@ sealed class ConsumerConfig
         config.Sync = ReadSyncTargets(document);
         config.StructureExtensions = ReadStructureExtensions(document, file, problems);
         config.Verify = VerifyConfig.Read(ObjectAt(document, "verify"));
+        config.DeclaredApiClientRoot = StringAt(paths, "apiClient") is { } declaredApiClient
+            ? Combine(config.Root, declaredApiClient)
+            : null;
         config.ApiClientSrc = Path.Combine(
             Combine(config.Root, ReadString(paths, "apiClient", "packages/api")), "src");
 
@@ -651,7 +657,8 @@ sealed class ConsumerConfig
                 found.Add(new FrontendConfig(
                     named, Combine(root, located), platform,
                     Optional("routeSuite"), Optional("visualGoldens"),
-                    JsonValues.PropString(frontend, "entryPoint"), Client()));
+                    JsonValues.PropString(frontend, "entryPoint"), Client(),
+                    StringAt(frontend, "audience")));
             }
         }
 
@@ -676,15 +683,29 @@ sealed class ConsumerConfig
                 && JsonValues.PropString(target, "stack") is { Length: > 0 } stack
                 && JsonValues.PropString(target, "path") is { Length: > 0 } path)
             {
-                var dbContext = JsonValues.PropString(target, "dbContext");
-                var assertionScope = target["assertionScope"] is JsonValue scopeValue
-                    && scopeValue.TryGetValue<bool>(out var scopeEnabled)
-                    && scopeEnabled;
+                static bool? OptionalBool(JsonObject container, string field) =>
+                    container[field] is JsonValue val && val.TryGetValue<bool>(out var parsed) ? parsed : null;
+
+                var dbContext = StringAt(target, "dbContext");
+                var assertionScope = OptionalBool(target, "assertionScope") ?? false;
                 found.Add(new SyncTarget(
                     kind, stack, path,
                     JsonValues.PropString(target, "namespace") ?? "",
-                    dbContext is { Length: > 0 } ? dbContext : null,
-                    assertionScope));
+                    dbContext,
+                    assertionScope,
+                    StringAt(target, "placement"),
+                    StringAt(target, "visibility"),
+                    OptionalBool(target, "allowNewInContracts"),
+                    StringAt(target, "accessPoliciesNamespace"),
+                    StringAt(target, "persistenceDialect"),
+                    OptionalBool(target, "schemaPerModule"),
+                    StringAt(target, "martenTenancy"),
+                    StringAt(target, "indexStrategy"),
+                    StringAt(target, "endpointStyle"),
+                    StringAt(target, "sessionBinder"),
+                    StringAt(target, "recordStyle"),
+                    StringAt(target, "exceptionConstructor"),
+                    StringAt(target, "moneyWireAmount")));
             }
         }
 

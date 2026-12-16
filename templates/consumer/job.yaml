@@ -47,7 +47,7 @@ onFailure:
   deadLetter:
     after: <how long the failure is kept, such as P1D>
     action: <what happens to the exhausted job>
-  surfacesIn: entry-point/<name, or remove this line>
+  surfacesIn: entry-point/<name>
   runbook: runbook/<name, or remove this line>
 idempotency:
   mode: <key|state|none>

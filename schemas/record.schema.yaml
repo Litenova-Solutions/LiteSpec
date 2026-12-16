@@ -147,6 +147,9 @@ $defs:
       identity:
         description: True when the part carries its own identity, so an identifies field can name it.
         type: boolean
+      type:
+        description: The optional contract value type of the aggregate part.
+        $ref: '#/$defs/contractValueType'
       choices:
         description: The closed set of values the part holds, when the part is a closed set.
         type: array
@@ -672,6 +675,9 @@ $defs:
           $ref: '#/$defs/ruleId'
         x-reads-as: is authorized under
         x-read-back-as: authorizes
+      condition:
+        description: The module authorization policy condition name evaluated beside the grant.
+        $ref: '#/$defs/nonEmptyString'
       runsAs:
         enum:
         - system
@@ -1252,6 +1258,18 @@ $defs:
         $ref: '#/$defs/aggregateIdArray'
         x-reads-as: holds the guard of
         x-read-back-as: is guarded by
+      holdMode:
+        description: The lock hold mode acquired while the command runs.
+        enum:
+        - exclusive
+        - shared
+        - multiple
+      holdKey:
+        description: The hold key template over command inputs.
+        $ref: '#/$defs/nonEmptyString'
+      patience:
+        description: The maximum duration the command waits to acquire the hold before refusing.
+        $ref: '#/$defs/isoDuration'
   conflictsObject:
     description: How a command resolves a write that conflicts with another, under the concurrency extension.
     type: object
@@ -1308,6 +1326,12 @@ $defs:
         required:
         - retry
         - ifExhausted
+        - deadLetter
+        anyOf:
+        - required:
+          - surfacesIn
+        - required:
+          - runbook
   effectEntry:
     type: object
     additionalProperties: false
@@ -1385,6 +1409,15 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       forEach:
         $ref: '#/$defs/nonEmptyString'
+      from:
+        description: Explicit target-input-to-trigger-event-field mappings for arguments whose names differ.
+        type: object
+        minProperties: 1
+        propertyNames:
+          type: string
+          pattern: '^[a-z][a-zA-Z0-9]*$'
+        additionalProperties:
+          $ref: '#/$defs/nonEmptyString'
     dependentRequired:
       onRefusal:
       - runs
@@ -1464,6 +1497,13 @@ $defs:
       enforcement:
         description: How the once-only promise is enforced, in one sentence.
         $ref: '#/$defs/nonEmptyString'
+      releaseWhen:
+        description: Closed list of boolean result property names that release the idempotency claim when true.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/nonEmptyString'
     allOf:
     - if:
         required:
@@ -2381,6 +2421,16 @@ $defs:
         $ref: '#/$defs/classification'
       dataClass:
         $ref: '#/$defs/nonEmptyString'
+      type:
+        description: The optional contract value type of the aggregate field.
+        $ref: '#/$defs/contractValueType'
+      identifies:
+        $ref: '#/$defs/identifiesId'
+        x-reads-as: identifies
+        x-read-back-as: is identified by
+      required:
+        description: Whether the aggregate field is required when typed.
+        type: boolean
   httpRoute:
     description: The route template of the use case endpoint, path only with each route input as {name}.
     type: string
@@ -3095,6 +3145,13 @@ $defs:
           type: object
       probe:
         $ref: '#/$defs/scenarioProbe'
+      minPlane:
+        description: The lowest proof plane required to confirm this scenario.
+        enum:
+        - domain
+        - integration
+        - http
+        - live
   scenarioProbe:
     description: "The black-box probe of the scenario: who calls, then either one request with its expected response or a steps list of requests that run in order on one session per caller."
     type: object
@@ -4056,6 +4113,14 @@ $defs:
         uniqueItems: true
         items:
           $ref: '#/$defs/processStepKey'
+      compensatedBy:
+        description: The compensating command that undoes this step when a later step fails.
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: is compensated by
+        x-read-back-as: compensates
+      timeout:
+        description: The maximum duration this process step may stay pending before timing out.
+        $ref: '#/$defs/isoDuration'
   flowPage:
     type: object
     additionalProperties: false
@@ -4153,6 +4218,9 @@ $defs:
       correlationKey:
         description: The field of the trigger event that keys one process instance.
         $ref: '#/$defs/nonEmptyString'
+      correlationIncludesTenant:
+        description: Whether the process correlation key includes the tenant identity.
+        type: boolean
       participants:
         description: The modules the process drives, each running one of its commands.
         type: array
@@ -4320,6 +4388,13 @@ $defs:
         - tenant
         - account
         - product
+      ownedBy:
+        description: The tenant, owner, or scope field names queried by scope lookups.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/nonEmptyString'
       parts:
         description: The child entities and value objects inside the aggregate that use cases act on, each with its kebab-case name and whether it carries its own identity.
         type: array
@@ -4867,13 +4942,15 @@ $defs:
         x-reads-as: uses
         x-read-back-as: is used by
       fields:
-        description: The names of the fields of the translated domain event that the module event publishes.
+        description: The names or typed field entries of the translated domain event that the module event publishes.
         type: array
         minItems: 1
         uniqueItems: true
         items:
-          type: string
-          pattern: '^[a-z][a-zA-Z0-9]*$'
+          anyOf:
+          - type: string
+            pattern: '^[a-z][a-zA-Z0-9]*$'
+          - $ref: '#/$defs/domainEventField'
       translates:
         $ref: '#/$defs/domainEventId'
         x-reads-as: translates

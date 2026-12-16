@@ -108,7 +108,7 @@ effects:
       deadLetter:
         after: <how long the failure is kept, such as P1D>
         action: <what happens to the exhausted effect>
-      surfacesIn: entry-point/<name, or remove this line>
+      surfacesIn: entry-point/<name>
       runbook: runbook/<name, or remove this line>
     onExhausted: <what the caller sees after every retry, or remove this line>
     before: <what runs before the effect, or remove this line>

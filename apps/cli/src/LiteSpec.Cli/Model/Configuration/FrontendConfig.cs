@@ -10,6 +10,7 @@ namespace LiteSpec.Cli.Model.Configuration;
 /// <param name="VisualGoldens">The absolute path of the visual goldens folder, or null when the frontend declares none.</param>
 /// <param name="EntryPoint">The entry point id the frontend serves, or null to derive it from its screens.</param>
 /// <param name="Client">The generated API client's contract and folder, or null when the frontend declares none.</param>
+/// <param name="Audience">The authentication and transport audience profile: session, capability-token, device-key, or static.</param>
 sealed record FrontendConfig(
     string Name,
     string Path,
@@ -17,7 +18,8 @@ sealed record FrontendConfig(
     string? RouteSuite = null,
     string? VisualGoldens = null,
     string? EntryPoint = null,
-    FrontendClientConfig? Client = null)
+    FrontendClientConfig? Client = null,
+    string? Audience = null)
 {
     /// <summary>Gets the routes root the Svelte reader reads.</summary>
     public string RoutesRoot => System.IO.Path.Combine(Path, "src", "routes");

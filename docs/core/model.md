@@ -442,6 +442,7 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `triggeredBy` | process | domain event, module event | is triggered by | triggers |
 | `participants` | process | module | coordinates | is coordinated by |
 | `steps.runs` | process | use case | runs | is run by |
+| `steps.compensatedBy` | process | use case | is compensated by | compensates |
 | `completesWith.runs` | process | use case | completes with | completes |
 | `result` | scenario | result, derived result | ends in | is shown by |
 | `exercises` | scenario | rule | exercises | is exercised by |
@@ -450,6 +451,7 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `probe.steps.as` | scenario | person | is probed as | calls the probe of |
 | `dependsOn` | module | module | depends on | is depended on by |
 | `transitions.movedBy` | aggregate | use case, job | is moved by | moves |
+| `data.identifies` | aggregate | identifies | identifies | is identified by |
 | `dataClasses.basedOn` | aggregate | constraint, requirement, decision | rests on | is the basis for |
 | `dataClasses.periodStartsAt` | aggregate | domain event, module event, integration event, aggregate field | starts at | starts the period of |
 | `dataClasses.enforcedBy` | aggregate | job, use case | is enforced by | enforces |

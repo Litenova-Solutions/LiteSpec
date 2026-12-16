@@ -173,7 +173,7 @@ properties:
       - path
       properties:
         kind:
-          description: 'The record facts the target writes: refusal codes, permission ids, domain event decisions, closed value sets, module wiring, cast values, typed ids, aggregate states, domain events, domain exceptions, marten repositories, efcore repositories, pipeline definitions, use-case messages, webapi transport, svelte use-case hooks, calculation examples, aggregate transitions, scenario harness, or persistence registry.'
+          description: 'The record facts the target writes: refusal codes, permission ids, domain event decisions, closed value sets, module wiring, cast values, typed ids, aggregate states, domain events, domain exceptions, marten repositories, efcore repositories, pipeline definitions, use-case messages, webapi transport, svelte use-case hooks, calculation examples, aggregate transitions, scenario harness, efcore configurations, marten configurations, read models, contract events, rule tables, persistence registry, validators, settings accessors, aggregate transition guards, mcp tools, scope lookups, read-model projectors, cross-module readers, outbox wiring, reaction dispatch, telemetry wiring, scenario tests, or browser scenario harness.'
           type: string
           enum:
           - refusal-codes
@@ -201,8 +201,20 @@ properties:
           - contract-events
           - rule-tables
           - persistence-registry
+          - validators
+          - settings-accessors
+          - aggregate-transition-guards
+          - mcp-tools
+          - scope-lookups
+          - read-model-projectors
+          - cross-module-readers
+          - outbox-wiring
+          - reaction-dispatch
+          - telemetry-wiring
+          - scenario-tests
+          - browser-scenario-harness
         stack:
-          description: 'The stack the target writes for: dotnet writes C#, svelte writes TypeScript. Cast targets support dotnet and svelte; svelte-use-case-hooks supports svelte; event decisions, closed sets, and .NET code generators need a .NET stack.'
+          description: 'The stack the target writes for: dotnet writes C#, svelte writes TypeScript. Cast targets support dotnet and svelte; svelte-use-case-hooks and browser-scenario-harness support svelte; event decisions, closed sets, and .NET code generators need a .NET stack.'
           type: string
           enum:
           - dotnet
@@ -214,10 +226,81 @@ properties:
           description: 'The C# namespace of the generated files, with {module} or {Module} for the module name. Required for a .NET stack; unused for a TypeScript stack.'
           type: string
           minLength: 1
-        dbContext:
-          description: 'Optional qualified EF Core DbContext type name for efcore-repositories targets, such as Claimwick.Platform.Persistence.Context.ClaimwickDbContext.'
+        placement:
+          description: 'Where typed-ids or use-case-messages are placed: contracts or domain. Defaults to contracts for shared identifiers and public messages.'
+          type: string
+          enum:
+          - contracts
+          - domain
+        visibility:
+          description: 'Type accessibility for typed-ids or use-case-messages: public or internal.'
+          type: string
+          enum:
+          - public
+          - internal
+        allowNewInContracts:
+          description: 'Whether typed-ids placed in Contracts emit a public New() factory method. Defaults to true.'
+          type: boolean
+        accessPoliciesNamespace:
+          description: 'Optional C# namespace holding AccessPolicies helpers for pipeline-definitions targets; defaults to <Root>.Platform.Access.'
           type: string
           minLength: 1
+        dbContext:
+          description: 'Optional qualified EF Core DbContext type name for efcore-repositories and efcore-configurations targets, such as Claimwick.Platform.Persistence.Context.ClaimwickDbContext.'
+          type: string
+          minLength: 1
+        persistenceDialect:
+          description: 'Optional persistence dialect for EF Core or Marten targets: relational, hybrid-sqlite, marten-standard, or marten-module-store.'
+          type: string
+          enum:
+          - relational
+          - hybrid-sqlite
+          - marten-standard
+          - marten-module-store
+        schemaPerModule:
+          description: 'Whether marten-configurations emits a separate database schema per module. Defaults to true.'
+          type: boolean
+        martenTenancy:
+          description: 'Optional Marten tenancy mode for marten-configurations targets: row-level or session. Defaults to row-level.'
+          type: string
+          enum:
+          - row-level
+          - session
+        indexStrategy:
+          description: 'Optional Marten index strategy for marten-configurations targets: index or duplicate-field. Defaults to index.'
+          type: string
+          enum:
+          - index
+          - duplicate-field
+        endpointStyle:
+          description: 'Optional endpoint mapping method style for webapi-transport targets: map or map-endpoint. Defaults to map.'
+          type: string
+          enum:
+          - map
+          - map-endpoint
+        sessionBinder:
+          description: 'Optional session binder parameter type for webapi-transport targets; defaults to VerifiedSession.'
+          type: string
+          minLength: 1
+        recordStyle:
+          description: 'Optional C# record style for use-case-messages targets: positional or init-properties.'
+          type: string
+          enum:
+          - positional
+          - init-properties
+        exceptionConstructor:
+          description: 'Optional constructor shape for domain-exceptions targets: parameterless, message, or message-and-id.'
+          type: string
+          enum:
+          - parameterless
+          - message
+          - message-and-id
+        moneyWireAmount:
+          description: 'Optional JSON wire representation of Money amounts for webapi-transport and screen-contracts targets: string or number. Defaults to string.'
+          type: string
+          enum:
+          - string
+          - number
         assertionScope:
           description: 'Optional boolean for scenario-harness targets. When true, Then wraps assertions in AwesomeAssertions.Execution.AssertionScope so every failed assertion in one Then block reports together.'
           type: boolean
@@ -270,6 +353,14 @@ properties:
           description: The browser entry point this frontend serves. Screens it drafts and use cases it reaches are read through this entry point.
           type: string
           pattern: '^entry-point/[a-z0-9][a-z0-9-]*$'
+        audience:
+          description: 'The authentication and transport audience profile of this frontend: session, capability-token, device-key, or static.'
+          type: string
+          enum:
+          - session
+          - capability-token
+          - device-key
+          - static
         routeSuite:
           description: 'The route suite for this frontend: the file or folder the route-suite check reads.'
           $ref: '#/$defs/projectPath'
