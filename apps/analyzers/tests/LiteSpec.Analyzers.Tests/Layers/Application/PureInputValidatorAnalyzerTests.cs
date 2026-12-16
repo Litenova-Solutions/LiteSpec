@@ -475,4 +475,37 @@ public sealed class PureInputValidatorAnalyzerTests
                 }
             }
             """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS2064 accepts a paged query in Inputs whose validator lives in the parent use-case namespace.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#separate-input-validation-from-invariants</proves>
+    [Fact(DisplayName = "LS2064 accepts a paged query in Inputs whose validator lives in the parent use-case namespace")]
+    public Task AcceptsPagedQueryInInputsWithParentNamespaceValidator() =>
+        Verify.AnalyzerAsync<PureInputValidatorAnalyzer>(
+            [
+                ("Shop.Spending/Application/UseCases/Orders/ListOrders/Inputs/ListOrdersQuery.cs", """
+                    namespace Shop.Spending.Application.UseCases.Orders.ListOrders.Inputs;
+
+                    public sealed record ListOrdersQuery(int Limit);
+                    """),
+                ("Shop.Spending/Application/UseCases/Orders/ListOrders/ListOrdersQueryValidator.cs", """
+                    using System;
+                    using Shop.Spending.Application.UseCases.Orders.ListOrders.Inputs;
+
+                    namespace Shop.Spending.Application.UseCases.Orders.ListOrders;
+
+                    internal sealed class ListOrdersQueryValidator
+                    {
+                        public bool Validate(ListOrdersQuery query)
+                        {
+                            if (query.Limit <= 0)
+                            {
+                                throw new ArgumentOutOfRangeException(nameof(query));
+                            }
+
+                            return true;
+                        }
+                    }
+                    """),
+            ]);
 }

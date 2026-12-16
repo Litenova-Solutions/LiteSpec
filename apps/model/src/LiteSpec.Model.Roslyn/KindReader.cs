@@ -242,7 +242,7 @@ public static class KindReader
             return CodeKind.RuleTableRow;
         }
 
-        if (IsRuleTable(type))
+        if (IsRuleTable(type, containingProject, containingLayer))
         {
             return CodeKind.RuleTable;
         }
@@ -482,7 +482,7 @@ public static class KindReader
             return CodeKind.RuleTableRow;
         }
 
-        if (IsRuleTable(type))
+        if (IsRuleTable(type, containingProject, containingLayer))
         {
             return CodeKind.RuleTable;
         }
@@ -1015,23 +1015,41 @@ public static class KindReader
         return false;
     }
 
-    /// <summary>Whether the declaration is a rule table: a rule table type or a rulebook catalog.</summary>
+    /// <summary>Whether the declaration is a rule table: a top-level class named <c>*RuleTable</c> or under <c>Rulebooks/</c>, outside platform and hosts.</summary>
     /// <param name="type">The type declaration.</param>
+    /// <param name="containingProject">The short project name holding the type, or null when unknown.</param>
+    /// <param name="containingLayer">The layer holding the type, or null when unknown.</param>
     /// <returns>True when the type is a rule table.</returns>
-    private static bool IsRuleTable(TypeDeclarationSyntax type) =>
-        IsClassLike(type)
-        && !IsNested(type)
-        && (type.Identifier.ValueText.EndsWith("RuleTable", StringComparison.Ordinal)
-            || HasSegment(SegmentsOf(type), "Rulebooks"));
+    private static bool IsRuleTable(TypeDeclarationSyntax type, string? containingProject, string? containingLayer)
+    {
+        if (!IsClassLike(type) || IsNested(type))
+        {
+            return false;
+        }
 
-    /// <summary>Whether the symbol is a rule table, from its name or its rulebook placement.</summary>
+        var segments = SegmentsOf(type);
+        return !IsPlatformOrHost(segments, containingProject, containingLayer)
+            && (type.Identifier.ValueText.EndsWith("RuleTable", StringComparison.Ordinal)
+                || HasSegment(segments, "Rulebooks"));
+    }
+
+    /// <summary>Whether the symbol is a rule table, from its name or its rulebook placement, outside platform and hosts.</summary>
     /// <param name="type">The type symbol.</param>
+    /// <param name="containingProject">The short project name holding the type, or null when unknown.</param>
+    /// <param name="containingLayer">The layer holding the type, or null when unknown.</param>
     /// <returns>True when the type is a rule table.</returns>
-    private static bool IsRuleTable(INamedTypeSymbol type) =>
-        type.TypeKind == TypeKind.Class
-        && type.ContainingType is null
-        && (type.Name.EndsWith("RuleTable", StringComparison.Ordinal)
-            || HasSegment(SegmentsOf(type), "Rulebooks"));
+    private static bool IsRuleTable(INamedTypeSymbol type, string? containingProject, string? containingLayer)
+    {
+        if (type.TypeKind != TypeKind.Class || type.ContainingType is not null)
+        {
+            return false;
+        }
+
+        var segments = SegmentsOf(type);
+        return !IsPlatformOrHost(segments, containingProject, containingLayer)
+            && (type.Name.EndsWith("RuleTable", StringComparison.Ordinal)
+                || HasSegment(segments, "Rulebooks"));
+    }
 
     /// <summary>Whether the declaration is a pipeline handler: a top-level class under <c>Infrastructure/Pipeline/</c> serving one use case.</summary>
     /// <param name="type">The type declaration.</param>

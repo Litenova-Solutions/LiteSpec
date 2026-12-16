@@ -154,7 +154,11 @@ public sealed class PureInputValidatorAnalyzer : LayerAnalyzer
         if (IsQuery(type) && HasPagingOrFilterInput(type) && !IsContractsAssembly(scope.AssemblyName, type))
         {
             var expected = $"{type.Name}Validator";
-            if (!HasQueryValidator(type.ContainingNamespace, expected)
+            var searchSpace = type.ContainingNamespace.Name == "Inputs"
+                && type.ContainingNamespace.ContainingNamespace is { IsGlobalNamespace: false } parent
+                ? parent
+                : type.ContainingNamespace;
+            if (!HasQueryValidator(searchSpace, expected)
                 && TypeLocation(type) is Location queryLocation)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
