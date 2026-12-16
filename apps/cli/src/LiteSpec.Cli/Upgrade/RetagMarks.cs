@@ -5,6 +5,7 @@ using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Model;
 using LiteSpec.Model.Roslyn;
 using LiteSpec.Standards;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -537,6 +538,11 @@ static class RetagMarks
     /// <returns>The facet without its number sign, or null.</returns>
     private static string? FacetForRetag(ParsedFile file, DeclInfo decl, string baseId)
     {
+        if (decl.Bases.Any(b => b.SimpleName is "ICommandHandler" or "IQueryHandler" or "IEventHandler" or "IEndpoint"))
+        {
+            return null;
+        }
+
         var segments = SegmentsOf(file.RelativePath);
 
         if (FacetFromBases(decl, out var facet, out _) && facet is not null)
@@ -570,33 +576,139 @@ static class RetagMarks
             return "schedule";
         }
 
+        if (baseId.StartsWith("aggregate/", StringComparison.Ordinal))
+        {
+            if (decl.Name.EndsWith("Repository", StringComparison.Ordinal)
+                || segments.Any(segment => SegmentIs(segment, "Repositories")))
+            {
+                return "repository";
+            }
+
+            if (segments.Any(segment => SegmentIs(segment, "Identifiers"))
+                || (decl.Declaration is RecordDeclarationSyntax rec
+                    && rec.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword)
+                    && decl.Name.EndsWith("Id", StringComparison.Ordinal)))
+            {
+                return "identifier";
+            }
+
+            if (segments.Any(segment => SegmentIs(segment, "States"))
+                || decl.Name.EndsWith("State", StringComparison.Ordinal))
+            {
+                return "state";
+            }
+
+            if (segments.Any(segment => SegmentIs(segment, "Entities")))
+            {
+                return "entity";
+            }
+
+            if (segments.Any(segment => SegmentIs(segment, "Values")))
+            {
+                return "value";
+            }
+
+            if (segments.Any(segment => SegmentIs(segment, "Persistence"))
+                && !segments.Any(segment => SegmentIs(segment, "ReadModels") || SegmentIs(segment, "ReadModelMappings")
+                    || SegmentIs(segment, "Platform") || segment.EndsWith(".Platform", StringComparison.OrdinalIgnoreCase)
+                    || SegmentIs(segment, "Hosts")))
+            {
+                return "persistence";
+            }
+
+            return null;
+        }
+
+        if (baseId.StartsWith("read-model/", StringComparison.Ordinal))
+        {
+            if (decl.Name.EndsWith("Projection", StringComparison.Ordinal))
+            {
+                return "projection";
+            }
+
+            if (decl.Name.EndsWith("Reader", StringComparison.Ordinal))
+            {
+                return "reader";
+            }
+
+            if (decl.Name.EndsWith("Key", StringComparison.Ordinal))
+            {
+                return "key";
+            }
+
+            if (decl.Name.EndsWith("Configuration", StringComparison.Ordinal)
+                || decl.Bases.Any(b => b.SimpleName == "IEntityTypeConfiguration"))
+            {
+                return "persistence";
+            }
+
+            return null;
+        }
+
+        if (baseId.StartsWith("external-system/", StringComparison.Ordinal)
+            && segments.Any(segment => SegmentIs(segment, "Ports"))
+            && decl.Declaration is not InterfaceDeclarationSyntax)
+        {
+            if (decl.Name.EndsWith("Options", StringComparison.Ordinal))
+            {
+                return "options";
+            }
+
+            if (decl.Name.EndsWith("Exception", StringComparison.Ordinal))
+            {
+                return "exception";
+            }
+
+            return "model";
+        }
+
+        if ((baseId.StartsWith("rule-table/", StringComparison.Ordinal)
+                || baseId.StartsWith("rulebook/", StringComparison.Ordinal))
+            && decl.Name.EndsWith("TableRow", StringComparison.Ordinal))
+        {
+            return "row";
+        }
+
         if (!baseId.StartsWith("use-case/", StringComparison.Ordinal))
         {
             return null;
         }
 
-        if (segments.Any(segment => SegmentIs(segment, "Inputs"))
-            && (decl.Name.EndsWith("Input", StringComparison.Ordinal)
-                || decl.Name.EndsWith("Command", StringComparison.Ordinal)
-                || decl.Name.EndsWith("Query", StringComparison.Ordinal)))
+        if (decl.Name.EndsWith("Validator", StringComparison.Ordinal)
+            && !segments.Any(segment => SegmentIs(segment, "Ports")))
+        {
+            return "validation";
+        }
+
+        if (segments.Any(segment => SegmentIs(segment, "Inputs")))
         {
             return "inputs";
         }
 
-        if (segments.Any(segment => SegmentIs(segment, "Outputs"))
-            && decl.Name.EndsWith("Result", StringComparison.Ordinal))
+        if (segments.Any(segment => SegmentIs(segment, "Outputs")))
         {
             return "outputs";
         }
 
-        if (segments.Any(segment => SegmentIs(segment, "Requests"))
-            && decl.Name.EndsWith("Request", StringComparison.Ordinal))
+        if (decl.Name.EndsWith("Parser", StringComparison.Ordinal)
+            && !segments.Any(segment => SegmentIs(segment, "Domain")))
+        {
+            return "parser";
+        }
+
+        if ((decl.Name.EndsWith("Mappings", StringComparison.Ordinal)
+                || decl.Name.EndsWith("Mapper", StringComparison.Ordinal))
+            && !segments.Any(segment => SegmentIs(segment, "Domain")))
+        {
+            return "mappings";
+        }
+
+        if (segments.Any(segment => SegmentIs(segment, "Requests")))
         {
             return "request";
         }
 
-        if (segments.Any(segment => SegmentIs(segment, "Responses"))
-            && decl.Name.EndsWith("Response", StringComparison.Ordinal))
+        if (segments.Any(segment => SegmentIs(segment, "Responses")))
         {
             return "response";
         }
@@ -646,6 +758,8 @@ static class RetagMarks
                     break;
                 case "IValidator":
                 case "IMessageValidator":
+                case "ICommandValidator":
+                case "IQueryValidator":
                     facet = "validation";
                     break;
                 default:

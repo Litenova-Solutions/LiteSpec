@@ -232,7 +232,7 @@ public static class KindReader
             return CodeKind.AggregatePart;
         }
 
-        if (IsPersistencePart(type))
+        if (IsPersistencePart(type, containingProject, containingLayer))
         {
             return CodeKind.PersistencePart;
         }
@@ -472,7 +472,7 @@ public static class KindReader
             return CodeKind.AggregatePart;
         }
 
-        if (IsPersistencePart(type))
+        if (IsPersistencePart(type, containingProject, containingLayer))
         {
             return CodeKind.PersistencePart;
         }
@@ -915,22 +915,43 @@ public static class KindReader
         return false;
     }
 
-    /// <summary>Whether the declaration is a persistence part: a stored, mapped, or configured type under <c>Persistence/</c>.</summary>
+    /// <summary>Whether the declaration is a persistence part: a stored, mapped, or configured type under <c>Persistence/</c>, outside platform, hosts, and read-model mappings.</summary>
     /// <param name="type">The type declaration.</param>
+    /// <param name="containingProject">The short project name holding the type, or null when unknown.</param>
+    /// <param name="containingLayer">The layer holding the type, or null when unknown.</param>
     /// <returns>True when the type is a persistence part.</returns>
-    private static bool IsPersistencePart(TypeDeclarationSyntax type) =>
-        !IsNested(type)
-        && HasSegment(SegmentsOf(type), "Persistence")
-        && !HasSegment(SegmentsOf(type), "ReadModels");
+    private static bool IsPersistencePart(TypeDeclarationSyntax type, string? containingProject, string? containingLayer)
+    {
+        if (IsNested(type))
+        {
+            return false;
+        }
 
-    /// <summary>Whether the symbol is a persistence part, from its <c>Persistence/</c> placement.</summary>
+        var segments = SegmentsOf(type);
+        return !IsPlatformOrHost(segments, containingProject, containingLayer)
+            && HasSegment(segments, "Persistence")
+            && !HasSegment(segments, "ReadModels")
+            && !HasSegment(segments, "ReadModelMappings");
+    }
+
+    /// <summary>Whether the symbol is a persistence part, from its <c>Persistence/</c> placement, outside platform, hosts, and read-model mappings.</summary>
     /// <param name="type">The type symbol.</param>
+    /// <param name="containingProject">The short project name holding the type, or null when unknown.</param>
+    /// <param name="containingLayer">The layer holding the type, or null when unknown.</param>
     /// <returns>True when the type is a persistence part.</returns>
-    private static bool IsPersistencePart(INamedTypeSymbol type) =>
-        type.ContainingType is null
-        && type.TypeKind != TypeKind.Enum
-        && HasSegment(SegmentsOf(type), "Persistence")
-        && !HasSegment(SegmentsOf(type), "ReadModels");
+    private static bool IsPersistencePart(INamedTypeSymbol type, string? containingProject, string? containingLayer)
+    {
+        if (type.ContainingType is not null || type.TypeKind == TypeKind.Enum)
+        {
+            return false;
+        }
+
+        var segments = SegmentsOf(type);
+        return !IsPlatformOrHost(segments, containingProject, containingLayer)
+            && HasSegment(segments, "Persistence")
+            && !HasSegment(segments, "ReadModels")
+            && !HasSegment(segments, "ReadModelMappings");
+    }
 
     /// <summary>Whether the declaration is a rule table row: a table row type, or a row of a rulebook table.</summary>
     /// <param name="type">The type declaration.</param>
@@ -1025,18 +1046,28 @@ public static class KindReader
         }
 
         var segments = SegmentsOf(type);
-        if (HasSegment(segments, "Platform") || HasSegment(segments, "Hosts"))
+        if (IsPlatformOrHost(segments, containingProject, containingLayer))
         {
             return false;
         }
 
-        return HasSegmentPair(segments, "Infrastructure", "Pipeline")
-            || (type.Identifier.ValueText.EndsWith("PipelineHandler", StringComparison.Ordinal)
-                && (HasSegment(segments, "Infrastructure")
-                    || ExplicitProjectMatches(containingProject, containingLayer, "Infrastructure")));
+        if (HasPipelineHandlerBase(type))
+        {
+            return true;
+        }
+
+        var name = type.Identifier.ValueText;
+        var hasHandlerSuffix = name.EndsWith("PipelineHandler", StringComparison.Ordinal)
+            || name.EndsWith("PreHandler", StringComparison.Ordinal)
+            || name.EndsWith("PostHandler", StringComparison.Ordinal);
+
+        return hasHandlerSuffix
+            && (HasSegmentPair(segments, "Infrastructure", "Pipeline")
+                || HasSegment(segments, "Infrastructure")
+                || ExplicitProjectMatches(containingProject, containingLayer, "Infrastructure"));
     }
 
-    /// <summary>Whether the symbol is a pipeline handler, from its <c>Infrastructure/Pipeline/</c> placement.</summary>
+    /// <summary>Whether the symbol is a pipeline handler, from its LiteBus pipeline contract or <c>Infrastructure/</c> handler name.</summary>
     /// <param name="type">The type symbol.</param>
     /// <param name="containingProject">The short project name holding the type, or null when unknown.</param>
     /// <param name="containingLayer">The layer holding the type, or null when unknown.</param>
@@ -1049,15 +1080,82 @@ public static class KindReader
         }
 
         var segments = SegmentsOf(type);
-        if (HasSegment(segments, "Platform") || HasSegment(segments, "Hosts"))
+        if (IsPlatformOrHost(segments, containingProject, containingLayer))
         {
             return false;
         }
 
-        return HasSegmentPair(segments, "Infrastructure", "Pipeline")
-            || (type.Name.EndsWith("PipelineHandler", StringComparison.Ordinal)
-                && (HasSegment(segments, "Infrastructure")
-                    || ExplicitProjectMatches(containingProject, containingLayer, "Infrastructure")));
+        if (ImplementsPipelineHandler(type))
+        {
+            return true;
+        }
+
+        var hasHandlerSuffix = type.Name.EndsWith("PipelineHandler", StringComparison.Ordinal)
+            || type.Name.EndsWith("PreHandler", StringComparison.Ordinal)
+            || type.Name.EndsWith("PostHandler", StringComparison.Ordinal);
+
+        return hasHandlerSuffix
+            && (HasSegmentPair(segments, "Infrastructure", "Pipeline")
+                || HasSegment(segments, "Infrastructure")
+                || ExplicitProjectMatches(containingProject, containingLayer, "Infrastructure"));
+    }
+
+    /// <summary>Whether the declaration lists a LiteBus pipeline pre/post handler base interface.</summary>
+    /// <param name="type">The type declaration.</param>
+    /// <returns>True when a base interface names a LiteBus pre-handler or post-handler contract.</returns>
+    private static bool HasPipelineHandlerBase(TypeDeclarationSyntax type) =>
+        HasBaseName(type, "ICommandPreHandler")
+        || HasBaseName(type, "ICommandPostHandler")
+        || HasBaseName(type, "IQueryPreHandler")
+        || HasBaseName(type, "IQueryPostHandler")
+        || HasBaseName(type, "IEventPreHandler")
+        || HasBaseName(type, "IEventPostHandler")
+        || HasBaseName(type, "IMessagePreHandler")
+        || HasBaseName(type, "IMessagePostHandler");
+
+    /// <summary>Whether the symbol implements a LiteBus pipeline pre/post handler interface.</summary>
+    /// <param name="type">The type symbol.</param>
+    /// <returns>True when an implemented interface names a LiteBus pre-handler or post-handler contract.</returns>
+    private static bool ImplementsPipelineHandler(INamedTypeSymbol type) =>
+        Implements(type, "ICommandPreHandler")
+        || Implements(type, "ICommandPostHandler")
+        || Implements(type, "IQueryPreHandler")
+        || Implements(type, "IQueryPostHandler")
+        || Implements(type, "IEventPreHandler")
+        || Implements(type, "IEventPostHandler")
+        || Implements(type, "IMessagePreHandler")
+        || Implements(type, "IMessagePostHandler");
+
+    /// <summary>Whether a type sits in a Platform or Hosts project or folder.</summary>
+    /// <param name="segments">The placement segments.</param>
+    /// <param name="containingProject">The short project name holding the type, or null when unknown.</param>
+    /// <param name="containingLayer">The layer holding the type, or null when unknown.</param>
+    /// <returns>True when the type belongs to Platform or Hosts.</returns>
+    private static bool IsPlatformOrHost(IReadOnlyList<string> segments, string? containingProject, string? containingLayer)
+    {
+        if (containingProject is not null
+            && (containingProject.Equals("Platform", StringComparison.Ordinal)
+                || containingProject.EndsWith(".Platform", StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        if (string.Equals(containingLayer, "Platform", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var segment in segments)
+        {
+            if (string.Equals(segment, "Platform", StringComparison.OrdinalIgnoreCase)
+                || segment.EndsWith(".Platform", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(segment, "Hosts", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether the declaration is an input part: a message or input type outside the web transport folders.</summary>
@@ -1850,6 +1948,8 @@ public static class KindReader
 
         return HasBaseName(type, "IValidator")
             || HasBaseName(type, "IMessageValidator")
+            || HasBaseName(type, "ICommandValidator")
+            || HasBaseName(type, "IQueryValidator")
             || (IsOtherPart(type) && context.Validators.Contains(type.Identifier.ValueText))
             || BaseCarries(type, context.Validators);
     }
@@ -1870,6 +1970,8 @@ public static class KindReader
 
         return Implements(type, "IValidator")
             || Implements(type, "IMessageValidator")
+            || Implements(type, "ICommandValidator")
+            || Implements(type, "IQueryValidator")
             || context.Validators.Contains(type.Name)
             || BaseChainCarries(type, context.Validators);
     }

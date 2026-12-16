@@ -91,22 +91,16 @@ public static class EventProducers
                     HandleInvocation(tree, invocation, Add, AddCreation);
                     break;
                 case TypeDeclarationSyntax declaration when IsTranslator(declaration):
-                    foreach (var creation in declaration.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
+                    foreach (var creation in TranslatorCreations(declaration))
                     {
-                        if (SimpleName(creation.Type).EndsWith("Event", StringComparison.Ordinal))
-                        {
-                            AddCreation(creation, "translator");
-                        }
+                        AddCreation(creation, "translator");
                     }
 
                     break;
                 case TypeDeclarationSyntax bridge when IsBridgeHandler(bridge):
-                    foreach (var creation in bridge.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
+                    foreach (var creation in BridgeCreations(bridge))
                     {
-                        if (SimpleName(creation.Type).EndsWith("Event", StringComparison.Ordinal))
-                        {
-                            AddCreation(creation, "bridge");
-                        }
+                        AddCreation(creation, "bridge");
                     }
 
                     break;
@@ -218,7 +212,7 @@ public static class EventProducers
                 add(type, invocation, line, kind);
             }
 
-            foreach (var creation in ArgumentCreations(invocation, eventsOnly: name == CollectMethodName))
+            foreach (var creation in ArgumentCreations(invocation, eventsOnly: false))
             {
                 addCreation(creation, kind);
             }
@@ -354,6 +348,39 @@ public static class EventProducers
     private static bool IsBridgeHandler(TypeDeclarationSyntax declaration) =>
         declaration.Identifier.ValueText.StartsWith("Bridge", StringComparison.Ordinal)
         && declaration.Identifier.ValueText.EndsWith("Handler", StringComparison.Ordinal);
+
+    /// <summary>The event constructions a translator directly produces: event-named constructions plus any returned or yielded constructions.</summary>
+    /// <param name="declaration">The translator type declaration.</param>
+    /// <returns>The event constructions produced by the translator.</returns>
+    private static IEnumerable<ObjectCreationExpressionSyntax> TranslatorCreations(TypeDeclarationSyntax declaration)
+    {
+        foreach (var creation in declaration.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
+        {
+            if (SimpleName(creation.Type).EndsWith("Event", StringComparison.Ordinal)
+                || creation.Parent is ReturnStatementSyntax or YieldStatementSyntax or ArrowExpressionClauseSyntax)
+            {
+                yield return creation;
+            }
+        }
+    }
+
+    /// <summary>The event constructions a bridge handler produces: event-named constructions plus top-level arguments to Collect/Publish/Stage.</summary>
+    /// <param name="declaration">The bridge handler type declaration.</param>
+    /// <returns>The event constructions produced by the bridge handler.</returns>
+    private static IEnumerable<ObjectCreationExpressionSyntax> BridgeCreations(TypeDeclarationSyntax declaration)
+    {
+        foreach (var creation in declaration.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
+        {
+            if (SimpleName(creation.Type).EndsWith("Event", StringComparison.Ordinal)
+                || (creation.Parent is ArgumentSyntax argument
+                    && argument.Parent is ArgumentListSyntax list
+                    && list.Parent is InvocationExpressionSyntax invocation
+                    && InvocationName(invocation) is CollectMethodName or StageMethodName or "PublishAsync" or "Publish"))
+            {
+                yield return creation;
+            }
+        }
+    }
 
     /// <summary>Reads the simple name an invocation calls.</summary>
     /// <param name="invocation">The invocation to read.</param>

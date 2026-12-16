@@ -357,6 +357,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
             {
                 var accessed = model.GetSymbolInfo(access).Symbol;
                 if (accessed is not (IPropertySymbol or IFieldSymbol) || accessed.IsStatic
+                    || accessed.Name == "Id"
                     || RootOf(access, model) is not { } root
                     || !roots.Contains(root)
                     || !IsDeclaredOnRootOrBase(accessed.ContainingType, TypeOfRoot(root)))

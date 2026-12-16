@@ -385,7 +385,7 @@ public sealed class MarkFacetAnalyzer : TraceabilityAnalyzer
     {
         foreach (var contract in type.AllInterfaces)
         {
-            if (contract.Name is "IValidator" or "IMessageValidator")
+            if (contract.Name is "IValidator" or "IMessageValidator" or "ICommandValidator" or "IQueryValidator")
             {
                 return true;
             }
