@@ -28,7 +28,9 @@ internal sealed class RecordModel : IEquatable<RecordModel>
         ImmutableArray<RuleCode>.Empty,
         ImmutableArray<PermissionFacts>.Empty,
         ImmutableArray<RoleFacts>.Empty,
-        ImmutableArray<UseCaseGrant>.Empty);
+        ImmutableArray<UseCaseGrant>.Empty,
+        ImmutableArray<UseCaseOperationFacts>.Empty,
+        ImmutableArray<DomainEventTranslationFacts>.Empty);
 
     /// <summary>Initializes a new instance of the <see cref="RecordModel"/> class.Creates a record model.</summary>
     /// <param name="valid">Whether a project file was found and parsed.</param>
@@ -38,6 +40,8 @@ internal sealed class RecordModel : IEquatable<RecordModel>
     /// <param name="permissions">Each permission with its scope, group and risks, sorted by id.</param>
     /// <param name="roles">Each role with its scope and granted permissions, sorted by id.</param>
     /// <param name="grants">Each use case with an access grant, sorted by use case.</param>
+    /// <param name="operations">Each use-case operation with its kind, permissions, refusals, and invalidations, sorted by operation name.</param>
+    /// <param name="domainEventTranslations">Each domain event with its translated module and integration events, sorted by domain event id.</param>
     public RecordModel(
         bool valid,
         MarkStyle style,
@@ -45,7 +49,9 @@ internal sealed class RecordModel : IEquatable<RecordModel>
         ImmutableArray<RuleCode> ruleCodes,
         ImmutableArray<PermissionFacts> permissions,
         ImmutableArray<RoleFacts> roles,
-        ImmutableArray<UseCaseGrant> grants)
+        ImmutableArray<UseCaseGrant> grants,
+        ImmutableArray<UseCaseOperationFacts> operations,
+        ImmutableArray<DomainEventTranslationFacts> domainEventTranslations)
     {
         Valid = valid;
         Style = style;
@@ -54,6 +60,8 @@ internal sealed class RecordModel : IEquatable<RecordModel>
         Permissions = permissions;
         Roles = roles;
         Grants = grants;
+        Operations = operations;
+        DomainEventTranslations = domainEventTranslations;
     }
 
     /// <summary>Gets a value indicating whether whether a project file was found and parsed.</summary>
@@ -76,6 +84,12 @@ internal sealed class RecordModel : IEquatable<RecordModel>
 
     /// <summary>Gets each use case with an access grant, sorted by use case.</summary>
     public ImmutableArray<UseCaseGrant> Grants { get; }
+
+    /// <summary>Gets each use-case operation with its kind, permissions, refusals, and invalidations, sorted by operation name.</summary>
+    public ImmutableArray<UseCaseOperationFacts> Operations { get; }
+
+    /// <summary>Gets each domain event with its translated module and integration events, sorted by domain event id.</summary>
+    public ImmutableArray<DomainEventTranslationFacts> DomainEventTranslations { get; }
 
     /// <summary>
     /// Reads the model from the additional files: the project file beside the consumer root, and
@@ -110,6 +124,9 @@ internal sealed class RecordModel : IEquatable<RecordModel>
         var roots = paths.DocsRoots;
         var records = new List<IRecordFields>();
         var grants = new Dictionary<string, string>(StringComparer.Ordinal);
+        var refusalCatalog = new Dictionary<string, OperationRefusalFacts>(StringComparer.Ordinal);
+        var rawUseCases = new Dictionary<string, HostRecordReader.RawUseCase>(StringComparer.Ordinal);
+        var translations = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
         foreach (var text in ordered)
         {
@@ -131,6 +148,7 @@ internal sealed class RecordModel : IEquatable<RecordModel>
             }
 
             records.AddRange(RecordFiles.Read(text.Path, content));
+            HostRecordReader.Collect(content, refusalCatalog, rawUseCases, translations);
 
             foreach (var grant in GrantReader.Read(content))
             {
@@ -150,7 +168,9 @@ internal sealed class RecordModel : IEquatable<RecordModel>
             RuleCodesOf(index),
             PermissionsOf(index),
             RolesOf(index),
-            GrantsOf(index, grants));
+            GrantsOf(index, grants),
+            HostRecordReader.BuildOperations(rawUseCases, refusalCatalog),
+            HostRecordReader.BuildTranslations(translations));
     }
 
     /// <inheritdoc />
@@ -162,7 +182,9 @@ internal sealed class RecordModel : IEquatable<RecordModel>
         && RuleCodes.SequenceEqual(other.RuleCodes)
         && Permissions.SequenceEqual(other.Permissions)
         && Roles.SequenceEqual(other.Roles)
-        && Grants.SequenceEqual(other.Grants);
+        && Grants.SequenceEqual(other.Grants)
+        && Operations.SequenceEqual(other.Operations)
+        && DomainEventTranslations.SequenceEqual(other.DomainEventTranslations);
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is RecordModel other && Equals(other);
@@ -199,6 +221,16 @@ internal sealed class RecordModel : IEquatable<RecordModel>
             foreach (var grant in Grants)
             {
                 hash = hash * 31 + grant.GetHashCode();
+            }
+
+            foreach (var operation in Operations)
+            {
+                hash = hash * 31 + operation.GetHashCode();
+            }
+
+            foreach (var translation in DomainEventTranslations)
+            {
+                hash = hash * 31 + translation.GetHashCode();
             }
 
             return hash;

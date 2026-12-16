@@ -45,6 +45,8 @@ internal static class GeneratedSourceWriter
             && records.Permissions.IsEmpty
             && records.Roles.IsEmpty
             && records.Grants.IsEmpty
+            && records.Operations.IsEmpty
+            && records.DomainEventTranslations.IsEmpty
             && types.IsEmpty)
         {
             return;
@@ -104,13 +106,18 @@ internal static class GeneratedSourceWriter
         // roles through that project, so it generates none of its own.
         if (!host.ModuleHost)
         {
-            EmitRegistry(context, ordered, grants);
+            EmitRegistry(context, ordered, grants, records.DomainEventTranslations);
         }
-        else if (host.Layer == ArchitectureLayer.WebApi)
+        else if (host.Layer is ArchitectureLayer.WebApi or ArchitectureLayer.Worker or ArchitectureLayer.Mcp)
         {
-            // The host still maps the operations of the endpoints it holds, which the module
-            // project cannot see.
-            context.AddSource("LiteSpecHostOperations.g.cs", HostOperationsText(OperationUseCasesOf(ordered)));
+            // The host maps every declared operation's use case, permissions, refusals,
+            // invalidations, and domain-event translations at compile time.
+            context.AddSource(
+                "LiteSpecHostOperations.g.cs",
+                HostOperationsText(
+                    OperationUseCasesOf(ordered),
+                    records.Operations,
+                    records.DomainEventTranslations));
         }
 
         if (!host.ModuleHost)
