@@ -27,7 +27,7 @@ export function checkInListScreen() {
   const stateLabels = $derived<Readonly<Record<string, string>>>(common.checkInStates);
 
   // The list draws a state as text, so each row carries the state's words.
-  const rows = $derived<ListRow[]>(
+  const rows = $derived(
     toListRowsWithStateLabels(toListCheckInsRows(healthChecks.data?.checkIns ?? []), stateLabels),
   );
   const pageState = $derived<TemplateState>(

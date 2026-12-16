@@ -32,7 +32,8 @@ var app = builder.Build();
 
 if (args.Contains("--migrate"))
 {
-    var context = app.Services.GetRequiredService<__NAMESPACE__DbContext>();
+    await using var scope = app.Services.CreateAsyncScope();
+    var context = scope.ServiceProvider.GetRequiredService<__NAMESPACE__DbContext>();
     await context.Database.MigrateAsync();
     return;
 }

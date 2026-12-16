@@ -211,4 +211,40 @@ public sealed class PlatformOwnershipAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2024 accepts store configuration inside an IModule entry type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#plug-modules-into-the-platform-through-contributions</proves>
+    [Fact(DisplayName = "LS2024 accepts store configuration inside an IModule entry type")]
+    public Task AcceptsStoreConfigurationInsideAModuleEntryType() =>
+        Verify.AnalyzerWithMetadataAsync<PlatformOwnershipAnalyzer>(
+            [
+                ("Claimwick.Spending/SpendingModule.cs", """
+                    using PlatformStubs;
+
+                    namespace Claimwick.Spending;
+
+                    public sealed class SpendingModule : IModule
+                    {
+                        public void ConfigureStore(StoreOptions options)
+                        {
+                            _ = options;
+                        }
+                    }
+                    """),
+            ],
+            [
+                new Verify.ReferencedAssembly(
+                    "Claimwick.Platform",
+                    [
+                        ("Claimwick.Platform/Stubs.cs", Stubs + """
+
+                            public interface IModule
+                            {
+                                void ConfigureStore(StoreOptions options);
+                            }
+                            """),
+                    ]),
+            ],
+            assemblyName: "Claimwick.Spending");
 }

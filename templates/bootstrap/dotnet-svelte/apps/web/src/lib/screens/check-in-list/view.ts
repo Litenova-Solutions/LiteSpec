@@ -1,7 +1,6 @@
 // The check-in list view of the __PROJECT__ web app: the display rows of
 // the list, with each stored state worded through the dictionary labels
 // the reader language carries.
-import type { ListRow } from "#lib/components/blocks/ListPage.svelte";
 import type { ListCheckInsRow } from "#lib/modules/health/index.ts";
 
 /**
@@ -15,7 +14,7 @@ import type { ListCheckInsRow } from "#lib/modules/health/index.ts";
 export function toListRowsWithStateLabels(
   rows: readonly ListCheckInsRow[],
   stateLabels: Readonly<Record<string, string>>,
-): ListRow[] {
+): ListCheckInsRow[] {
   return rows.map((row) => ({
     ...row,
     state: stateLabels[row.state] ?? row.state,

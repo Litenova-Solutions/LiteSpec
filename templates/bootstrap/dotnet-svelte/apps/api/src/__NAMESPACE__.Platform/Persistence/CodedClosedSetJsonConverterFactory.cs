@@ -74,7 +74,8 @@ public sealed class CodedClosedSetJsonConverterFactory : JsonConverterFactory
         type.GetProperties(InstanceMembers).Any(property =>
             property.GetIndexParameters().Length == 0
             && property.GetMethod is not null
-            && !string.Equals(property.Name, "Code", StringComparison.Ordinal));
+            && !string.Equals(property.Name, "Code", StringComparison.Ordinal)
+            && !string.Equals(property.Name, "EqualityContract", StringComparison.Ordinal));
 
     /// <summary>Reads and writes one closed set as its code, plus its payload when it declares any.</summary>
     /// <typeparam name="T">The closed-set type.</typeparam>

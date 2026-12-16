@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ReadCheckIn;
-using __NAMESPACE__.Health.Domain.HealthChecks.Exceptions;
 using __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
 using __NAMESPACE__.Platform.Http;
 
@@ -38,7 +37,6 @@ internal sealed class ReadCheckInEndpoint : IEndpoint
     /// <param name="queries">The query mediator.</param>
     /// <param name="cancellationToken">The request cancellation token.</param>
     /// <returns>200 with the stored check-in.</returns>
-    /// <exception cref="HealthCheckUnknownDomainException">The check-in is unknown.</exception>
     private async Task<Ok<ReadCheckInResponse>> GetAsync(
         HealthCheckId checkInId,
         IQueryMediator queries,
@@ -46,10 +44,6 @@ internal sealed class ReadCheckInEndpoint : IEndpoint
     {
         ArgumentNullException.ThrowIfNull(queries);
         var result = await queries.QueryAsync(new ReadCheckInQuery(checkInId), cancellationToken).ConfigureAwait(false);
-        if (result is null)
-        {
-            throw new HealthCheckUnknownDomainException();
-        }
 
         return TypedResults.Ok(new ReadCheckInResponse(result.CheckInId, result.RecordedAt, result.Note, result.State));
     }

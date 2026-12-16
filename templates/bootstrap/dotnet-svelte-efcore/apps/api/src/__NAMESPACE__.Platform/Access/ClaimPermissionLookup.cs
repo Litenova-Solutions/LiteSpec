@@ -16,12 +16,12 @@ public sealed class ClaimPermissionLookup : IPermissionLookup
     public const string PermissionClaimType = "permission";
 
     /// <inheritdoc />
-    public Task<bool> HasPermissionAsync(ExecutionIdentity identity, string permission, AuthorizationContext context, CancellationToken cancellationToken)
+    public ValueTask<bool> HasPermissionAsync(ExecutionIdentity identity, string permission, AuthorizationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentException.ThrowIfNullOrWhiteSpace(permission);
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(identity.Principal?.HasClaim(PermissionClaimType, permission) == true);
+        return ValueTask.FromResult(identity.Principal?.HasClaim(PermissionClaimType, permission) == true);
     }
 }

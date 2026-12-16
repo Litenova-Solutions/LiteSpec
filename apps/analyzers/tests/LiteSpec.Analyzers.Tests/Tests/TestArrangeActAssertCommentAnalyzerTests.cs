@@ -760,4 +760,36 @@ public sealed class TestArrangeActAssertCommentAnalyzerTests
                 }
             }
             """, assemblyName: "Shop.Acceptance.Tests");
+
+    /// <summary>LS4010 accepts a local declaration act statement between the Act and Assert comments.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/testing#mark-arrange-act-assert-in-every-test</proves>
+    [Fact(DisplayName = "LS4010 accepts a local declaration act statement between Act and Assert")]
+    public Task AcceptsALocalDeclarationActStatementBetweenActAndAssert() =>
+        Verify.AnalyzerAsync<TestArrangeActAssertCommentAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftReturnsPlaced()
+                {
+                    // Arrange
+                    var draft = true;
+
+                    // Act
+                    var placed = draft;
+
+                    // Assert
+                    if (!placed)
+                    {
+                        throw new InvalidOperationException("The order was not placed.");
+                    }
+                }
+            }
+            """, assemblyName: "Shop.Acceptance.Tests");
 }

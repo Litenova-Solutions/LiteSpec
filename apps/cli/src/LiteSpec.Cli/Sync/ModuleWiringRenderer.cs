@@ -48,11 +48,13 @@ static class ModuleWiringRenderer
     /// <param name="Options">The marked options registrations.</param>
     /// <param name="OutboxHarvest">The outbox event harvest entries.</param>
     /// <param name="RefusalProblems">The refusal problem catalog entries.</param>
+    /// <param name="Usings">Optional additional namespaces required by the registered service and options types.</param>
     public sealed record GeneratedServices(
         IReadOnlyList<ServiceRegistration> Services,
         IReadOnlyList<OptionsRegistration> Options,
         IReadOnlyList<OutboxHarvestEntry> OutboxHarvest,
-        IReadOnlyList<RefusalProblemEntry> RefusalProblems);
+        IReadOnlyList<RefusalProblemEntry> RefusalProblems,
+        IReadOnlyList<string>? Usings = null);
 
     /// <summary>
     ///     Renders one module's wiring as C#: a public static class with its refusal map
@@ -113,6 +115,23 @@ static class ModuleWiringRenderer
             "",
             "using System;",
             "using Microsoft.Extensions.DependencyInjection;",
+        };
+
+        if (services.Usings is { Count: > 0 })
+        {
+            foreach (var extra in services.Usings
+                .Where(ns => !string.IsNullOrWhiteSpace(ns)
+                    && !string.Equals(ns, "System", StringComparison.Ordinal)
+                    && !string.Equals(ns, "Microsoft.Extensions.DependencyInjection", StringComparison.Ordinal)
+                    && !string.Equals(ns, @namespace, StringComparison.Ordinal))
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(ns => ns, StringComparer.Ordinal))
+            {
+                lines.Add($"using {extra};");
+            }
+        }
+
+        lines.AddRange([
             "",
             $"namespace {@namespace};",
             "",
@@ -138,7 +157,7 @@ static class ModuleWiringRenderer
             "    /// <summary>Every refusal the module declares, by refusal code, pointing at the generated refusal constants.</summary>",
             "    public static readonly System.Collections.Generic.IReadOnlyDictionary<string, string> RefusalMap = new System.Collections.Generic.Dictionary<string, string>(System.StringComparer.Ordinal)",
             "    {",
-        };
+        ]);
 
         foreach (var entry in orderedRefusals)
         {

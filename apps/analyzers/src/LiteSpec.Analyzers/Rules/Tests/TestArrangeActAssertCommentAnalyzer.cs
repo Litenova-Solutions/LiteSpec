@@ -237,8 +237,13 @@ public sealed class TestArrangeActAssertCommentAnalyzer : LayerAnalyzer
         int actEnd,
         int assertStart)
     {
-        foreach (var statement in body.DescendantNodes().OfType<ExpressionStatementSyntax>())
+        foreach (var statement in body.DescendantNodes().OfType<StatementSyntax>())
         {
+            if (statement is BlockSyntax or EmptyStatementSyntax or LocalFunctionStatementSyntax)
+            {
+                continue;
+            }
+
             if (statement.SpanStart >= actEnd
                 && statement.Span.End <= assertStart
                 && !InsideLocalFunction(localFunctionSpans, statement.SpanStart, statement.Span.End))

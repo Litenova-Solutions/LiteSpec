@@ -106,5 +106,6 @@ internal sealed class ClosedSetSchemaTransformer : IOpenApiSchemaTransformer
         type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance).Any(property =>
             property.GetIndexParameters().Length == 0
             && property.GetMethod is not null
-            && !string.Equals(property.Name, "Code", StringComparison.Ordinal));
+            && !string.Equals(property.Name, "Code", StringComparison.Ordinal)
+            && !string.Equals(property.Name, "EqualityContract", StringComparison.Ordinal));
 }

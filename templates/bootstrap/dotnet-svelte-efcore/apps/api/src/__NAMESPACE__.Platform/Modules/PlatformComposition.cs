@@ -129,8 +129,9 @@ public static class PlatformComposition
 
     private static void AddEfCore(IServiceCollection services, PlatformBuilder platform)
     {
-        services.AddDbContext<__NAMESPACE__DbContext>(options =>
-            options.UseSqlite(platform.ConnectionString));
+        services.AddDbContext<__NAMESPACE__DbContext>(
+            options => options.UseSqlite(platform.ConnectionString),
+            optionsLifetime: ServiceLifetime.Singleton);
         services.AddDbContextFactory<__NAMESPACE__DbContext>(options =>
             options.UseSqlite(platform.ConnectionString));
         services.AddScoped<IReadDbContext>(provider =>

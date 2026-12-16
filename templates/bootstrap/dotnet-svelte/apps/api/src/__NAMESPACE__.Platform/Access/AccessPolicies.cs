@@ -46,6 +46,7 @@ public static class AccessPolicies
     /// <param name="subjectId">Reads the subject identifier the message names.</param>
     /// <returns>The self policy.</returns>
     public static MessagePolicy Self<TMessage>(Func<TMessage, string> subjectId)
+        where TMessage : notnull
     {
         ArgumentNullException.ThrowIfNull(subjectId);
         return MessagePolicy.Self(subjectId);

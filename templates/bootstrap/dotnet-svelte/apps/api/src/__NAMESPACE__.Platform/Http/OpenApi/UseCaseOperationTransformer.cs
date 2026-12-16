@@ -43,6 +43,7 @@ internal sealed class UseCaseOperationTransformer : IOpenApiOperationTransformer
         operation.OperationId = pascal;
         if (UseCasesByOperation.Value.TryGetValue(pascal, out var useCase))
         {
+            operation.Extensions ??= new Dictionary<string, IOpenApiExtension>(StringComparer.Ordinal);
             operation.Extensions[UseCaseExtensionName] = new JsonNodeExtension(JsonValue.Create(useCase)!);
         }
 

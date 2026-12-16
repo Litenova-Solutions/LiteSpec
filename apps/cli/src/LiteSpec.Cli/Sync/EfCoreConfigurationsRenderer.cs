@@ -79,7 +79,7 @@ static class EfCoreConfigurationsRenderer
         if (configuration.StateType is not null)
         {
             lines.Add($"    private static readonly ValueComparer<{configuration.StateType}> StateComparer = new(");
-            lines.Add("        (left, right) => left is null ? right is null : left.Equals(right),");
+            lines.Add("        (left, right) => left == null ? right == null : left.Equals(right),");
             lines.Add("        state => state.Code.GetHashCode(StringComparison.Ordinal),");
             lines.Add($"        state => {configuration.StateType}.FromCode(state.Code));");
             lines.Add("");
@@ -259,6 +259,11 @@ static class EfCoreConfigurationsRenderer
             "Microsoft.EntityFrameworkCore",
             "Microsoft.EntityFrameworkCore.Metadata.Builders",
         };
+
+        if (configuration.StateType is not null)
+        {
+            usings.Add("Microsoft.EntityFrameworkCore.ChangeTracking");
+        }
 
         if (configuration.IdentifierType is not null
             || configuration.StateType is not null

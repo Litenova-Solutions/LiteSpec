@@ -217,22 +217,44 @@ jobs:
           name: web-assets
           path: apps/cli
 
-      - name: Prove the fresh starter is green
+      - name: Prove the fresh starters are green
         env:
           LITESPEC_HOME: ${{ github.workspace }}
         run: |
-          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} -- init --preset dotnet-svelte --size small --root "$RUNNER_TEMP/starter-green" --name "Team Expenses" --bootstrap
-          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- sync --root "$RUNNER_TEMP/starter-green"
-          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- sync --check --root "$RUNNER_TEMP/starter-green"
-          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- model check --root "$RUNNER_TEMP/starter-green"
-          cat >> "$RUNNER_TEMP/starter-green/pnpm-workspace.yaml" <<EOF
+          mkdir -p "$RUNNER_TEMP/local-feed"
+          dotnet pack apps/analyzers/src/LiteSpec.Analyzers/LiteSpec.Analyzers.csproj --configuration ${{ inputs.configuration }} -o "$RUNNER_TEMP/local-feed"
+          for persistence in marten efcore; do
+            root="$RUNNER_TEMP/starter-$persistence"
+            extra=()
+            if [ "$persistence" = "efcore" ]; then
+              extra=(--persistence efcore)
+            fi
+            dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} -- init --preset dotnet-svelte --size small --root "$root" --name "Team Expenses" "${extra[@]}" --bootstrap
+            dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- sync --root "$root"
+            dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- sync --check --root "$root"
+            dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- model check --root "$root"
+            cat > "$root/apps/api/nuget.config" <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <add key="litespec-local" value="$RUNNER_TEMP/local-feed" />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            </packageSources>
+          </configuration>
+          EOF
+            (cd "$root/apps/api" && dotnet build --configuration ${{ inputs.configuration }} && dotnet test --configuration ${{ inputs.configuration }} --no-build)
+            if [ "$persistence" = "efcore" ]; then
+              ASPNETCORE_ENVIRONMENT=Development dotnet "$root/apps/api/src/Hosts/TeamExpenses.WebApi/bin/${{ inputs.configuration }}/net11.0/TeamExpenses.WebApi.dll" --ConnectionStrings:team-expenses="Data Source=$RUNNER_TEMP/efcore-ci.db" --migrate
+            fi
+            cat >> "$root/pnpm-workspace.yaml" <<EOF
           overrides:
             "@litespec/eslint-plugin": "link:${{ github.workspace }}/apps/eslint-plugin"
           EOF
-          pnpm --dir "$RUNNER_TEMP/starter-green" install --no-frozen-lockfile
-          pnpm --dir "$RUNNER_TEMP/starter-green/apps/web" check
-          pnpm --dir "$RUNNER_TEMP/starter-green/apps/web" build
-          pnpm --dir "$RUNNER_TEMP/starter-green/apps/web" lint
+            pnpm --dir "$root" install --no-frozen-lockfile
+            pnpm --dir "$root/apps/web" check
+            pnpm --dir "$root/apps/web" build
+            pnpm --dir "$root/apps/web" lint
+          done
 
   # Names whether the change touches the UI Registry or its preview, which gates the sharded
   # component stress suite. The daily schedule always runs the suite, and a push with no parent

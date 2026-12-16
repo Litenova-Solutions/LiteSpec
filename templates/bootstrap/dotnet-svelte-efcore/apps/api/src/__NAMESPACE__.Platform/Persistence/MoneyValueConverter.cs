@@ -16,10 +16,13 @@ public sealed class MoneyValueConverter : ValueConverter<Money, string>
     /// <summary>Creates the converter between a money value and its stored text.</summary>
     public MoneyValueConverter()
         : base(
-            money => string.Create(CultureInfo.InvariantCulture, $"{money.Amount} {money.Currency}"),
+            money => Format(money),
             stored => Parse(stored))
     {
     }
+
+    private static string Format(Money money) =>
+        string.Create(CultureInfo.InvariantCulture, $"{money.Amount} {money.Currency}");
 
     private static Money Parse(string stored)
     {

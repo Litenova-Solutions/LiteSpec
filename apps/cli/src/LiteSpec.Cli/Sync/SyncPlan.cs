@@ -1694,13 +1694,31 @@ static partial class SyncPlan
         var seen = modules.ToDictionary(module => module, _ => new HashSet<(string Interface, string Implementation)>(), StringComparer.Ordinal);
         var options = modules.ToDictionary(module => module, _ => new List<ModuleWiringRenderer.OptionsRegistration>(), StringComparer.Ordinal);
         var harvest = modules.ToDictionary(module => module, _ => new HashSet<string>(StringComparer.Ordinal), StringComparer.Ordinal);
+        var usings = modules.ToDictionary(module => module, _ => new HashSet<string>(StringComparer.Ordinal), StringComparer.Ordinal);
         var categories = RefusalCategories(model);
         var ports = model.Code.Elements
             .Where(element => !element.InTests && element.Kind == CodeKind.Port)
             .OrderBy(element => element.Class, StringComparer.Ordinal)
             .ToList();
+        var repoFiles = model.Code.DomainTypes
+            .Where(domainType => domainType.Name.EndsWith("Repository", StringComparison.Ordinal))
+            .GroupBy(domainType => domainType.Name, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().File, StringComparer.Ordinal);
 
-        void AddService(string? module, string face, string implementation)
+        void AddUsingFromFile(string? module, string? file)
+        {
+            if (module is null || string.IsNullOrEmpty(file))
+            {
+                return;
+            }
+
+            if (NamespaceOfFile(model, file) is { Length: > 0 } ns)
+            {
+                usings[module].Add(ns);
+            }
+        }
+
+        void AddService(string? module, string face, string implementation, string? faceFile = null, string? implFile = null)
         {
             if (module is null || !seen[module].Add((face, implementation)))
             {
@@ -1708,11 +1726,14 @@ static partial class SyncPlan
             }
 
             services[module].Add(new ModuleWiringRenderer.ServiceRegistration(face, implementation, "Scoped"));
+            AddUsingFromFile(module, faceFile);
+            AddUsingFromFile(module, implFile);
         }
 
         foreach (var implementation in model.Code.RepositoryImplementations)
         {
-            AddService(ModuleOfFile(implementation.File, modules), implementation.Interface, implementation.Class);
+            repoFiles.TryGetValue(implementation.Interface, out var faceFile);
+            AddService(ModuleOfFile(implementation.File, modules), implementation.Interface, implementation.Class, faceFile, implementation.File);
         }
 
         foreach (var element in model.Code.Elements.Where(entry => !entry.InTests))
@@ -1726,11 +1747,13 @@ static partial class SyncPlan
 
             if (isAdapter)
             {
-                AddService(ModuleOfFile(element.File, modules), PortOf(element, ports), element.Class);
+                var port = PortOf(element, ports);
+                var portFile = ports.FirstOrDefault(candidate => candidate.Class == port)?.File;
+                AddService(ModuleOfFile(element.File, modules), port, element.Class, portFile, element.File);
             }
             else if (isReader || isService)
             {
-                AddService(ModuleOfFile(element.File, modules), element.Class, element.Class);
+                AddService(ModuleOfFile(element.File, modules), element.Class, element.Class, element.File, element.File);
             }
         }
 
@@ -1740,6 +1763,7 @@ static partial class SyncPlan
                 && options[module].All(entry => entry.OptionsName != bound.Class))
             {
                 options[module].Add(new ModuleWiringRenderer.OptionsRegistration(bound.Class, bound.SectionName));
+                AddUsingFromFile(module, bound.File);
             }
         }
 
@@ -1772,10 +1796,41 @@ static partial class SyncPlan
                 services[module],
                 options[module],
                 [.. harvest[module].OrderBy(name => name, StringComparer.Ordinal).Select(name => new ModuleWiringRenderer.OutboxHarvestEntry(name))],
-                problems);
+                problems,
+                [.. usings[module].OrderBy(ns => ns, StringComparer.Ordinal)]);
         }
 
         return byModule;
+    }
+
+    /// <summary>Reads the first declared namespace from one C# source file, or null when unreadable or in the global namespace.</summary>
+    /// <param name="model">The built project model holding cached syntax trees.</param>
+    /// <param name="file">The full path of the C# source file.</param>
+    /// <returns>The declared namespace name, or null.</returns>
+    private static string? NamespaceOfFile(ProjectModel model, string file)
+    {
+        if (!model.SourceTrees.TryGetValue(file, out var tree))
+        {
+            if (!File.Exists(file))
+            {
+                return null;
+            }
+
+            try
+            {
+                tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
+        return tree.GetRoot()
+            .DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.BaseNamespaceDeclarationSyntax>()
+            .Select(space => space.Name.ToString())
+            .FirstOrDefault();
     }
 
     /// <summary>The port interface an adapter implements: the port element sharing one of its marks, or the adapter itself when no port shares a mark.</summary>

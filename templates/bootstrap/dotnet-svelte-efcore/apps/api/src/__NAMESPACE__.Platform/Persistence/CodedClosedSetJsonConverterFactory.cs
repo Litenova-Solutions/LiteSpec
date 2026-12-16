@@ -209,6 +209,6 @@ public sealed class CodedClosedSetJsonConverterFactory : JsonConverterFactory
         /// <param name="options">The serializer options.</param>
         /// <returns>The property name as stored.</returns>
         private static string NameOf(PropertyInfo property, JsonSerializerOptions options) =>
-            options.PropertyNamingPolicy?.Convert(property.Name) ?? property.Name;
+            options.PropertyNamingPolicy?.ConvertName(property.Name) ?? property.Name;
     }
 }

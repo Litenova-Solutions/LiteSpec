@@ -9,165 +9,176 @@ using __NAMESPACE__.Platform.Persistence;
 
 namespace __NAMESPACE__.Platform.Persistence.Migrations;
 
-/// <summary>
-/// The model snapshot of the initial create migration: the check-in rows and
-/// the transactional outbox rows the platform context maps.
-/// </summary>
 [DbContext(typeof(__NAMESPACE__DbContext))]
-public partial class __NAMESPACE__DbContextModelSnapshot : ModelSnapshot
+partial class __NAMESPACE__DbContextModelSnapshot : ModelSnapshot
 {
-    /// <inheritdoc />
+    // If you encounter a merge conflict in the line below, it means you need to
+    // discard one of the migration branches and recreate its migrations on top of
+    // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
+    public override string LastMigrationId => "20261115090000_InitialCreate";
+
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
-        ArgumentNullException.ThrowIfNull(modelBuilder);
-
-        modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.0")
-            .HasAnnotation("Relational:MaxIdentifierLength", 64);
-
-        modelBuilder.Entity("__NAMESPACE__.Health.Domain.HealthChecks.HealthCheck", b =>
-        {
-            b.Property<Guid>("Id")
-                .ValueGeneratedNever()
-                .HasColumnType("TEXT")
-                .HasColumnName("id");
-
-            b.Property<string>("Amount")
-                .HasColumnType("TEXT")
-                .HasColumnName("amount");
-
-            b.Property<string>("Note")
-                .HasColumnType("TEXT")
-                .HasColumnName("note");
-
-            b.Property<DateTimeOffset>("RecordedAt")
-                .HasColumnType("TEXT")
-                .HasColumnName("recorded_at");
-
-            b.Property<string>("State")
-                .IsRequired()
-                .HasColumnType("TEXT")
-                .HasColumnName("state");
-
-            b.Property<uint>("Version")
-                .IsConcurrencyToken()
-                .ValueGeneratedNever()
-                .HasColumnType("INTEGER")
-                .HasColumnName("version");
-
-            b.HasKey("Id");
-
-
-            b.ToTable("health_checks");
-        });
+#pragma warning disable 612, 618
+        modelBuilder.HasAnnotation("ProductVersion", "11.0.0");
 
         modelBuilder.Entity("LiteBus.Outbox.Storage.EntityFrameworkCore.OutboxMessageEntity", b =>
-        {
-            b.Property<Guid>("Id")
-                .HasColumnType("TEXT")
-                .HasColumnName("id");
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("message_id");
 
-            b.Property<int>("AttemptCount")
-                .HasColumnType("INTEGER")
-                .HasColumnName("attempt_count");
+                b.Property<int>("AttemptCount")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("attempt_count");
 
-            b.Property<string>("CausationId")
-                .HasColumnType("TEXT")
-                .HasColumnName("causation_id");
+                b.Property<string>("CausationId")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("causation_id");
 
-            b.Property<string>("ContractName")
-                .IsRequired()
-                .HasColumnType("TEXT")
-                .HasColumnName("contract_name");
+                b.Property<string>("ContractName")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("contract_name");
 
-            b.Property<int>("ContractVersion")
-                .HasColumnType("INTEGER")
-                .HasColumnName("contract_version");
+                b.Property<int>("ContractVersion")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("contract_version");
 
-            b.Property<Guid?>("CorrelationId")
-                .HasColumnType("TEXT")
-                .HasColumnName("correlation_id");
+                b.Property<string>("CorrelationId")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("correlation_id");
 
-            b.Property<DateTimeOffset>("CreatedAt")
-                .HasColumnType("TEXT")
-                .HasColumnName("created_at");
+                b.Property<long>("CreatedAt")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("created_at");
 
-            b.Property<DateTimeOffset?>("DeadLetteredAt")
-                .HasColumnType("TEXT")
-                .HasColumnName("dead_lettered_at");
+                b.Property<long?>("DeadLetteredAt")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("dead_lettered_at");
 
-            b.Property<string>("ErrorType")
-                .HasColumnType("TEXT")
-                .HasColumnName("error_type");
+                b.Property<string>("ErrorType")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("error_type");
 
-            b.Property<DateTimeOffset?>("FirstFailedAt")
-                .HasColumnType("TEXT")
-                .HasColumnName("first_failed_at");
+                b.Property<long?>("FirstFailedAt")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("first_failed_at");
 
-            b.Property<string>("Handler")
-                .HasColumnType("TEXT")
-                .HasColumnName("handler");
+                b.Property<string>("Handler")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("handler");
 
-            b.Property<string>("IdempotencyKey")
-                .HasColumnType("TEXT")
-                .HasColumnName("idempotency_key");
+                b.Property<string>("IdempotencyKey")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("idempotency_key");
 
-            b.Property<DateTimeOffset?>("LastAttemptedAt")
-                .HasColumnType("TEXT")
-                .HasColumnName("last_attempted_at");
+                b.Property<long?>("LastAttemptedAt")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("last_attempted_at");
 
-            b.Property<string>("LastError")
-                .HasColumnType("TEXT")
-                .HasColumnName("last_error");
+                b.Property<string>("LastError")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("last_error");
 
-            b.Property<string>("LastLeaseOwner")
-                .HasColumnType("TEXT")
-                .HasColumnName("last_lease_owner");
+                b.Property<string>("LastLeaseOwner")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("last_lease_owner");
 
-            b.Property<long>("LeaseGeneration")
-                .HasColumnType("INTEGER")
-                .HasColumnName("lease_generation");
+                b.Property<long?>("LeaseExpiresAt")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("lease_expires_at");
 
-            b.Property<DateTimeOffset?>("LeaseExpiresAt")
-                .HasColumnType("TEXT")
-                .HasColumnName("lease_expires_at");
+                b.Property<long>("LeaseGeneration")
+                    .IsConcurrencyToken()
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("lease_generation");
 
-            b.Property<string>("LeaseOwner")
-                .HasColumnType("TEXT")
-                .HasColumnName("lease_owner");
+                b.Property<string>("LeaseOwner")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("lease_owner");
 
-            b.Property<string>("Payload")
-                .IsRequired()
-                .HasColumnType("TEXT")
-                .HasColumnName("payload");
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("payload");
 
-            b.Property<DateTimeOffset?>("PublishedAt")
-                .HasColumnType("TEXT")
-                .HasColumnName("published_at");
+                b.Property<long?>("PublishedAt")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("published_at");
 
-            b.Property<int>("Status")
-                .HasColumnType("INTEGER")
-                .HasColumnName("status");
+                b.Property<int>("Status")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("status");
 
-            b.Property<string>("TenantId")
-                .HasColumnType("TEXT")
-                .HasColumnName("tenant_id");
+                b.Property<string>("TenantId")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("tenant_id");
 
-            b.Property<string>("Topic")
-                .HasColumnType("TEXT")
-                .HasColumnName("topic");
+                b.Property<string>("Topic")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("topic");
 
-            b.Property<string>("TraceContext")
-                .HasColumnType("TEXT")
-                .HasColumnName("trace_context");
+                b.Property<string>("TraceContext")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("trace_context");
 
-            b.Property<DateTimeOffset?>("VisibleAfter")
-                .HasColumnType("TEXT")
-                .HasColumnName("visible_after");
+                b.Property<long?>("VisibleAfter")
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("visible_after");
 
-            b.HasKey("Id");
+                b.HasKey("Id");
 
-            b.ToTable("outbox_messages");
-        });
+                b.HasIndex("CreatedAt")
+                    .HasDatabaseName("ix__lite_bus__outbox__created_at");
+
+                b.HasIndex("Topic")
+                    .HasDatabaseName("ix_litebus_outbox_messages_topic")
+                    .HasFilter("topic IS NOT NULL");
+
+                b.HasIndex("TenantId", "IdempotencyKey")
+                    .IsUnique()
+                    .HasDatabaseName("ix_litebus_outbox_messages_tenant_id_idempotency_key")
+                    .HasFilter("idempotency_key IS NOT NULL");
+
+                b.HasIndex("Status", "VisibleAfter", "LeaseExpiresAt", "CreatedAt")
+                    .HasDatabaseName("ix_litebus_outbox_messages_status_visible_after_lease_expires_at_created_at");
+
+                b.ToTable("litebus_outbox_messages");
+            });
+
+        modelBuilder.Entity("__NAMESPACE__.Health.Domain.HealthChecks.HealthCheck", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("id");
+
+                b.Property<string>("Amount")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("amount");
+
+                b.Property<string>("Note")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("note");
+
+                b.Property<DateTimeOffset>("RecordedAt")
+                    .HasColumnType("TEXT")
+                    .HasColumnName("recorded_at");
+
+                b.Property<string>("State")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .HasColumnName("state");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("INTEGER")
+                    .HasColumnName("version");
+
+                b.HasKey("Id");
+
+                b.ToTable("health_checks");
+            });
+#pragma warning restore 612, 618
     }
 }

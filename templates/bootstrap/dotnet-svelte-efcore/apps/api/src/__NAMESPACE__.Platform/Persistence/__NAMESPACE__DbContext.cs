@@ -71,7 +71,7 @@ public class __NAMESPACE__DbContext : DbContext, IReadDbContext, IOutboxDbContex
 
             foreach (var index in entityType.GetIndexes())
             {
-                index.SetDatabaseName(ToSnakeCase(index.GetDatabaseName() ?? index.GetName() ?? string.Empty));
+                index.SetDatabaseName(ToSnakeCase(index.GetDatabaseName() ?? string.Empty));
             }
         }
     }

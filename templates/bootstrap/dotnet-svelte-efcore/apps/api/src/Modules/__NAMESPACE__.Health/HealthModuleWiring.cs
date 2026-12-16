@@ -3,6 +3,8 @@
 
 using System;
 using Microsoft.Extensions.DependencyInjection;
+using __NAMESPACE__.Health.Domain.HealthChecks;
+using __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 
 namespace __NAMESPACE__.Health;
 

@@ -43,8 +43,9 @@ public sealed class FileTypeNameAnalyzer : LayerAnalyzer
             return;
         }
 
-        // Generated dotted endings stay out of the file name check, as in LS4009.
-        if (IsGeneratedFileName(Path.GetFileName(context.Tree.FilePath)))
+        // Generated dotted endings and EF Core timestamped migrations stay out of the file name check, as in LS4009.
+        if (IsGeneratedFileName(Path.GetFileName(context.Tree.FilePath))
+            || IsMigrationFile(context.Tree.FilePath))
         {
             return;
         }
@@ -192,5 +193,40 @@ public sealed class FileTypeNameAnalyzer : LayerAnalyzer
         }
 
         return false;
+    }
+
+    /// <summary>Returns true when the file path is an EF Core timestamped migration under a Migrations folder.</summary>
+    /// <param name="path">The source file path to inspect.</param>
+    /// <returns>True when the file sits under a Migrations segment and opens with digits and an underscore.</returns>
+    private static bool IsMigrationFile(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return false;
+        }
+
+        var normalized = path!.Replace('\\', '/');
+        if (normalized.IndexOf("/Migrations/", StringComparison.OrdinalIgnoreCase) < 0
+            && !normalized.StartsWith("Migrations/", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var fileName = Path.GetFileNameWithoutExtension(path);
+        var underscore = fileName.IndexOf('_');
+        if (underscore <= 0)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < underscore; i++)
+        {
+            if (fileName[i] < '0' || fileName[i] > '9')
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

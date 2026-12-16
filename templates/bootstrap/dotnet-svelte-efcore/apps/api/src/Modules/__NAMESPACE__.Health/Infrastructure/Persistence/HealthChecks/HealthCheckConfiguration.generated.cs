@@ -3,6 +3,7 @@
 #nullable enable
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using System;
@@ -17,7 +18,7 @@ namespace __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 internal sealed partial class HealthCheckConfiguration : IEntityTypeConfiguration<HealthCheck>
 {
     private static readonly ValueComparer<HealthCheckState> StateComparer = new(
-        (left, right) => left is null ? right is null : left.Equals(right),
+        (left, right) => left == null ? right == null : left.Equals(right),
         state => state.Code.GetHashCode(StringComparison.Ordinal),
         state => HealthCheckState.FromCode(state.Code));
 

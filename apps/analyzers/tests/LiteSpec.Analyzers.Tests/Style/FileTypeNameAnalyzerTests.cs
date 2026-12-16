@@ -229,4 +229,16 @@ public sealed class FileTypeNameAnalyzerTests
                 public sealed record {|LS3003:OrderLineKept|}(string Sku) { }
                 """)]);
 
+    /// <summary>LS3003 ignores EF Core timestamped migration files under Migrations.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#match-c-files-and-primary-types</proves>
+    [Fact(DisplayName = "LS3003 ignores EF Core timestamped migration files under Migrations")]
+    public Task IgnoresEfCoreTimestampedMigrationFilesUnderMigrations() =>
+        Verify.AnalyzerAsync<FileTypeNameAnalyzer>(
+            [("Shop.Platform/Persistence/Migrations/20261115090000_InitialCreate.cs", """
+                namespace Shop.Platform.Persistence.Migrations;
+
+                public partial class InitialCreate { }
+                """)], assemblyName: "Shop.Platform");
+
 }

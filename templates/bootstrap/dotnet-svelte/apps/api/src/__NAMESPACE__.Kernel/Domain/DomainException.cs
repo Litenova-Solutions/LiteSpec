@@ -14,5 +14,5 @@ public abstract class DomainException : Exception
     }
 
     /// <summary>The refusal code, such as health.check-in-unknown.</summary>
-    public virtual string Code { get; }
+    public string Code { get; }
 }

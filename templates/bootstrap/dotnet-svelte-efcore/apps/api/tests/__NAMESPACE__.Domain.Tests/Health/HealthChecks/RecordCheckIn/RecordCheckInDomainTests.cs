@@ -97,12 +97,15 @@ public sealed class RecordCheckInDomainTests
     [Fact]
     public void The_health_check_transition_matrix_declares_the_recorded_creation()
     {
+        // Arrange
+        const string from = "-";
+
         // Act
         var allowed = HealthAggregateTransitions.HealthCheck.AllowedTransitions();
 
         // Assert
         var row = Assert.Single(allowed);
-        Assert.Equal("-", row.From);
+        Assert.Equal(from, row.From);
         Assert.Equal("recorded", row.To);
         Assert.Equal("use-case/health.record-check-in", row.MovedBy);
         Assert.True(HealthAggregateTransitions.HealthCheck.IsAllowed("-", "recorded", "use-case/health.record-check-in"));
@@ -129,7 +132,7 @@ public sealed class RecordCheckInDomainTests
 
         /// <summary>The detailed payload state: its code plus a reason payload.</summary>
         /// <param name="Reason">The reason payload the state carries.</param>
-        private sealed record DetailedPayloadState(string Reason) : PayloadState
+        public sealed record DetailedPayloadState(string Reason) : PayloadState
         {
             /// <summary>The stored code of the detailed payload state.</summary>
             public const string DetailedCode = "detailed";

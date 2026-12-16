@@ -76,6 +76,11 @@ public sealed class PlatformOwnershipAnalyzer : LayerAnalyzer
             return;
         }
 
+        if (name.Equals("StoreOptions", StringComparison.Ordinal) && IsInsideModuleEntry(context))
+        {
+            return;
+        }
+
         context.ReportDiagnostic(Diagnostic.Create(
             Descriptors.LS2024,
             node.Identifier.GetLocation(),
@@ -187,6 +192,29 @@ public sealed class PlatformOwnershipAnalyzer : LayerAnalyzer
         foreach (var contract in GuardContracts)
         {
             if (name.Equals(contract, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the syntax node sits inside a module entry implementing <c>IModule</c>.</summary>
+    /// <param name="context">The syntax node analysis context.</param>
+    /// <returns>True when the enclosing type implements <c>IModule</c>; otherwise false.</returns>
+    private static bool IsInsideModuleEntry(SyntaxNodeAnalysisContext context)
+    {
+        var containing = context.ContainingSymbol?.ContainingType ?? context.ContainingSymbol as INamedTypeSymbol;
+
+        if (containing is null)
+        {
+            return false;
+        }
+
+        foreach (var contract in containing.AllInterfaces)
+        {
+            if (contract.Name.Equals("IModule", StringComparison.Ordinal))
             {
                 return true;
             }
