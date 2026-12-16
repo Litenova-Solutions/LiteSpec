@@ -281,6 +281,10 @@ public sealed class SyncKindAndWiringTests
               namespace: Library.{Module}
             """);
 
+        var written = TestCli.Run("sync", "--root", temp.Path);
+        Assert.Equal(0, written.Status);
+        Assert.DoesNotContain("is unknown", written.Stderr, StringComparison.Ordinal);
+
         var valid = TestCli.Run("sync", "--root", temp.Path, "--check");
         Assert.Equal(0, valid.Status);
         Assert.DoesNotContain("is unknown", valid.Stderr, StringComparison.Ordinal);

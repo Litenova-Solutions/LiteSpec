@@ -2,6 +2,9 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -16,21 +19,46 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class DomainExceptionsRenderer
 {
-    /// <summary>One refusal exception shell a rule declares: its rule, its refusal code and meaning, and its class name.</summary>
+    /// <summary>One refusal exception shell a rule declares: its rule, its refusal code and meaning, its class name, its constructor strategy, and its optional base overrides.</summary>
     /// <param name="RuleId">The identifier of the rule the shell implements.</param>
     /// <param name="Code">The refusal code the rule names.</param>
     /// <param name="Meaning">What the refusal says to the caller.</param>
     /// <param name="ClassName">The exception class name: the root and the refusal name with the DomainException suffix.</param>
     /// <param name="RefusalCodesClass">The module refusal codes class the base call cites, or null to derive it from the namespace.</param>
     /// <param name="RefusalCodeConst">The refusal code constant the base call cites, or null to derive it from the code.</param>
-    public sealed record DomainExceptionShell(string RuleId, string Code, string Meaning, string ClassName, string? RefusalCodesClass = null, string? RefusalCodeConst = null);
+    /// <param name="ExceptionConstructor">The constructor strategy (<c>parameterless</c>, <c>message</c>, or <c>message-and-id</c>), or null for parameterless.</param>
+    /// <param name="EmitIsNotFound">Whether to emit <c>public override bool IsNotFound =&gt; true;</c>.</param>
+    /// <param name="EmitIsUnprocessable">Whether to emit <c>public override bool IsUnprocessable =&gt; true;</c>.</param>
+    /// <param name="RefusalCodesNamespace">The namespace holding the module refusal codes class when it differs from the exception namespace, or null.</param>
+    /// <param name="BaseTakesMessageOnly">Whether the consumer's base <c>DomainException</c> declares only a one-argument message constructor.</param>
+    public sealed record DomainExceptionShell(
+        string RuleId,
+        string Code,
+        string Meaning,
+        string ClassName,
+        string? RefusalCodesClass = null,
+        string? RefusalCodeConst = null,
+        string? ExceptionConstructor = null,
+        bool EmitIsNotFound = false,
+        bool EmitIsUnprocessable = false,
+        string? RefusalCodesNamespace = null,
+        bool BaseTakesMessageOnly = false);
+
+    /// <summary>Virtual capability and constructor shape flags declared on the consumer's base <c>DomainException</c>.</summary>
+    /// <param name="HasVirtualIsNotFound">Whether <c>DomainException</c> declares a public virtual or abstract <c>IsNotFound</c> boolean property.</param>
+    /// <param name="HasVirtualIsUnprocessable">Whether <c>DomainException</c> declares a public virtual or abstract <c>IsUnprocessable</c> boolean property.</param>
+    /// <param name="BaseTakesMessageOnly">Whether <c>DomainException</c> declares only a one-argument constructor taking the message.</param>
+    private readonly record struct BaseExceptionCapabilities(
+        bool HasVirtualIsNotFound,
+        bool HasVirtualIsUnprocessable,
+        bool BaseTakesMessageOnly);
 
     /// <summary>
     ///     Renders one exception shell as C#: an internal sealed partial class deriving from the
     ///     kernel DomainException the Kernel.Domain using imports, marked with the rule it
-    ///     implements, whose constructor passes the refusal code constant and the refusal
-    ///     meaning to the base. No Code member is declared, so the generator part that adds
-    ///     the Code override stays compatible.
+    ///     implements, whose constructors pass the refusal code constant and the refusal
+    ///     meaning or caller-supplied diagnostic details to the base. No Code member is declared,
+    ///     so the generator part that adds the Code override stays compatible.
     /// </summary>
     /// <param name="shell">The shell to render.</param>
     /// <param name="namespace">The C# namespace of the synced class.</param>
@@ -38,30 +66,96 @@ static class DomainExceptionsRenderer
     public static string RenderDotnet(DomainExceptionShell shell, string @namespace)
     {
         var root = @namespace.Split('.')[0];
+        var usings = new SortedSet<string>(StringComparer.Ordinal) { root + ".Kernel.Domain" };
+
+        if (!shell.BaseTakesMessageOnly
+            && shell.RefusalCodesNamespace is { Length: > 0 } codesNamespace
+            && !string.Equals(codesNamespace, @namespace, StringComparison.Ordinal))
+        {
+            usings.Add(codesNamespace);
+        }
+
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
             "// <auto-generated/>",
             "#nullable enable",
             "",
-            $"using {root}.Kernel.Domain;",
-            "",
-            $"namespace {@namespace};",
-            "",
         };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
 
         lines.AddRange(SyncNaming.XmlDocLines(shell.Meaning, ""));
         lines.Add($"/// <implements>{SyncNaming.EscapeXml(shell.RuleId)}</implements>");
         var codesClass = shell.RefusalCodesClass ?? RefusalCodesClassOf(@namespace, shell.Code);
         var codeConst = shell.RefusalCodeConst ?? SyncNaming.ConstName(KeyOf(shell.Code));
+        var escapedCode = SyncNaming.EscapeXml(shell.Code);
+        var escapedMeaning = SyncNaming.EscapeLiteral(shell.Meaning);
+
+        string BaseCall(string messageExpression) =>
+            shell.BaseTakesMessageOnly
+                ? $"        : base({messageExpression})"
+                : $"        : base({codesClass}.{codeConst}, {messageExpression})";
 
         lines.Add($"internal sealed partial class {shell.ClassName} : DomainException");
         lines.Add("{");
-        lines.Add($"    /// <summary>Creates the rejection for {SyncNaming.EscapeXml(shell.Code)}.</summary>");
+        lines.Add($"    /// <summary>Creates the rejection for {escapedCode}.</summary>");
         lines.Add($"    public {shell.ClassName}()");
-        lines.Add($"        : base({codesClass}.{codeConst}, \"{SyncNaming.EscapeLiteral(shell.Meaning)}\")");
+        lines.Add(BaseCall($"\"{escapedMeaning}\""));
         lines.Add("    {");
         lines.Add("    }");
+
+        if (shell.ExceptionConstructor is "message" or "message-and-id")
+        {
+            lines.Add("");
+            lines.Add($"    /// <summary>Creates the rejection for {escapedCode} with a custom diagnostic message.</summary>");
+            lines.Add("    /// <param name=\"message\">The diagnostic message for logs.</param>");
+            lines.Add($"    public {shell.ClassName}(string message)");
+            lines.Add(BaseCall("message"));
+            lines.Add("    {");
+            lines.Add("    }");
+        }
+
+        if (shell.ExceptionConstructor is "message-and-id")
+        {
+            lines.Add("");
+            lines.Add($"    /// <summary>Creates the rejection for {escapedCode} with an aggregate identifier.</summary>");
+            lines.Add("    /// <param name=\"id\">The aggregate identifier associated with the rejection.</param>");
+            lines.Add($"    public {shell.ClassName}(object id)");
+            lines.Add(BaseCall($"\"{escapedMeaning} (\" + id + \")\""));
+            lines.Add("    {");
+            lines.Add("    }");
+            lines.Add("");
+            lines.Add($"    /// <summary>Creates the rejection for {escapedCode} with a custom diagnostic message and aggregate identifier.</summary>");
+            lines.Add("    /// <param name=\"message\">The diagnostic message for logs.</param>");
+            lines.Add("    /// <param name=\"id\">The aggregate identifier associated with the rejection.</param>");
+            lines.Add($"    public {shell.ClassName}(string message, object? id)");
+            lines.Add(BaseCall("id is null ? message : message + \" (\" + id + \")\""));
+            lines.Add("    {");
+            lines.Add("    }");
+        }
+
+        if (shell.EmitIsNotFound)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>Gets a value indicating whether this refusal represents a missing resource.</summary>");
+            lines.Add("    public override bool IsNotFound => true;");
+        }
+
+        if (shell.EmitIsUnprocessable)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>Gets a value indicating whether this refusal represents an unprocessable request.</summary>");
+            lines.Add("    public override bool IsUnprocessable => true;");
+        }
+
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
@@ -246,7 +340,12 @@ static class DomainExceptionsRenderer
     /// <param name="model">The built project model holding the rule records and the refusal sets.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
-    internal static void Collect(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files)
+    /// <param name="refusalCategories">Optional refusal category map keyed by refusal code.</param>
+    internal static void Collect(
+        ProjectModel model,
+        SyncTarget target,
+        List<SyncPlan.SyncedFile> files,
+        IReadOnlyDictionary<string, string>? refusalCategories = null)
     {
         var refusals = new Dictionary<string, RefusalEntry>(StringComparer.Ordinal);
 
@@ -255,6 +354,10 @@ static class DomainExceptionsRenderer
             refusals.TryAdd(entry.Code, entry);
         }
 
+        var categories = LoadCategories(model, refusals.Values, refusalCategories);
+        var baseCapabilities = DetectBaseCapabilities(model);
+        var refusalCodesTarget = model.Config.Sync.FirstOrDefault(item =>
+            item.Kind == "refusal-codes" && item.Stack == "dotnet");
         var constNamesByModule = model.RefusalSets
             .GroupBy(entry => entry.Module, StringComparer.Ordinal)
             .ToDictionary(
@@ -292,9 +395,26 @@ static class DomainExceptionsRenderer
                 && names.TryGetValue(code, out var named)
                     ? named
                     : SyncNaming.ConstName(refusalName);
+            var refusalCodesNamespace = refusalCodesTarget is { Namespace.Length: > 0 }
+                ? SyncNaming.ResolveModule(refusalCodesTarget.Namespace, entry.Module)
+                : null;
+            var category = CategoryOf(entry, categories);
+            var emitIsNotFound = baseCapabilities.HasVirtualIsNotFound && category == "not-found";
+            var emitIsUnprocessable = baseCapabilities.HasVirtualIsUnprocessable
+                && category is "precondition" or "invalid-input";
 
             shells.Add((entry.Module, Naming.PluralPascal(singular), new DomainExceptionShell(
-                record.Id, code, entry.Meaning, NameOf(root, refusalName), codesClass, codeConst)));
+                record.Id,
+                code,
+                entry.Meaning,
+                NameOf(root, refusalName),
+                codesClass,
+                codeConst,
+                target.ExceptionConstructor,
+                emitIsNotFound,
+                emitIsUnprocessable,
+                refusalCodesNamespace,
+                baseCapabilities.BaseTakesMessageOnly)));
         }
 
         foreach (var (module, plural, shell) in shells
@@ -320,6 +440,312 @@ static class DomainExceptionsRenderer
                 RenderDotnet(shell, @namespace)));
         }
     }
+
+    /// <summary>Merges pre-loaded refusal categories with any refusal set files referenced directly by entries on disk.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="entries">The declared refusal entries.</param>
+    /// <param name="preloaded">Optional refusal categories pre-loaded by the sync plan.</param>
+    /// <returns>The refusal category by refusal code.</returns>
+    private static Dictionary<string, string> LoadCategories(
+        ProjectModel model,
+        IEnumerable<RefusalEntry> entries,
+        IReadOnlyDictionary<string, string>? preloaded)
+    {
+        var categories = preloaded is not null
+            ? new Dictionary<string, string>(preloaded, StringComparer.Ordinal)
+            : new Dictionary<string, string>(StringComparer.Ordinal);
+        var readFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in entries)
+        {
+            if (categories.ContainsKey(entry.Code)
+                || entry.File is not { Length: > 0 } file
+                || !readFiles.Add(file)
+                || !File.Exists(file))
+            {
+                continue;
+            }
+
+            ReadCategoriesFromFile(file, categories);
+        }
+
+        if (categories.Count == 0 && Directory.Exists(model.Config.BehaviorDocs))
+        {
+            var modules = Path.Combine(model.Config.BehaviorDocs, "modules");
+
+            if (Directory.Exists(modules))
+            {
+                foreach (var file in Directory.EnumerateFiles(modules, "refusals.yaml", SearchOption.AllDirectories)
+                    .OrderBy(candidate => candidate, StringComparer.Ordinal))
+                {
+                    if (readFiles.Add(file))
+                    {
+                        ReadCategoriesFromFile(file, categories);
+                    }
+                }
+            }
+        }
+
+        return categories;
+    }
+
+    /// <summary>Reads refusal categories from one <c>refusals.yaml</c> file into the category map.</summary>
+    /// <param name="file">The refusal set file path.</param>
+    /// <param name="categories">The map to populate keyed by refusal code.</param>
+    private static void ReadCategoriesFromFile(string file, Dictionary<string, string> categories)
+    {
+        JsonText root;
+
+        try
+        {
+            root = YamlText.Parse(File.ReadAllText(file));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonTextException)
+        {
+            return;
+        }
+
+        if (root.Kind != JsonKind.Object
+            || !root.TryGetProperty(RecordFields.Refusals, out var list)
+            || list.Kind != JsonKind.Array)
+        {
+            return;
+        }
+
+        foreach (var item in list.Items)
+        {
+            if (!item.TryGetProperty(RecordFields.Id, out var idNode)
+                || !item.TryGetProperty(RecordFields.Category, out var categoryNode))
+            {
+                continue;
+            }
+
+            var id = idNode.GetString();
+            var category = categoryNode.GetString();
+
+            if (id is { Length: > 0 }
+                && category is { Length: > 0 }
+                && Identifiers.TrySplit(id, out _, out var home, out var name)
+                && home is { Length: > 0 }
+                && name.Length > 0)
+            {
+                categories.TryAdd(home + "." + name, category);
+            }
+        }
+    }
+
+    /// <summary>Resolves the refusal category of one entry from loaded categories or its HTTP status code.</summary>
+    /// <param name="entry">The refusal entry.</param>
+    /// <param name="categories">The loaded category map.</param>
+    /// <returns>The refusal category, or null when unknown.</returns>
+    private static string? CategoryOf(RefusalEntry entry, Dictionary<string, string> categories)
+    {
+        if (categories.TryGetValue(entry.Code, out var category))
+        {
+            return category;
+        }
+
+        return entry.Status switch
+        {
+            404 => "not-found",
+            400 => "invalid-input",
+            422 => "precondition",
+            _ => null,
+        };
+    }
+
+    /// <summary>Inspects the consumer's <c>DomainException</c> declaration across loaded syntax trees or source files on disk for public virtual <c>IsNotFound</c> / <c>IsUnprocessable</c> properties and base constructor arity.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The detected virtual property flags and constructor arity.</returns>
+    private static BaseExceptionCapabilities DetectBaseCapabilities(ProjectModel model)
+    {
+        var hasVirtualIsNotFound = false;
+        var hasVirtualIsUnprocessable = false;
+        var hasOneArgCtor = false;
+        var hasTwoArgCtor = false;
+
+        IEnumerable<SyntaxTree> trees = model.SourceTrees.Count > 0
+            ? model.SourceTrees.Values
+            : ReadDomainExceptionTreesFromDisk(model.Config.Root);
+
+        foreach (var tree in trees)
+        {
+            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
+            {
+                if (!string.Equals(declaration.Identifier.ValueText, "DomainException", StringComparison.Ordinal)
+                    || !IsKernelDomainException(declaration))
+                {
+                    continue;
+                }
+
+                if (declaration.ParameterList is { } primary)
+                {
+                    if (primary.Parameters.Count == 1)
+                    {
+                        hasOneArgCtor = true;
+                    }
+                    else if (primary.Parameters.Count == 2)
+                    {
+                        hasTwoArgCtor = true;
+                    }
+                }
+
+                foreach (var ctor in declaration.Members.OfType<ConstructorDeclarationSyntax>())
+                {
+                    if (ctor.Modifiers.Any(SyntaxKind.StaticKeyword) || ctor.Modifiers.Any(SyntaxKind.PrivateKeyword))
+                    {
+                        continue;
+                    }
+
+                    if (ctor.ParameterList.Parameters.Count == 1)
+                    {
+                        hasOneArgCtor = true;
+                    }
+                    else if (ctor.ParameterList.Parameters.Count == 2)
+                    {
+                        hasTwoArgCtor = true;
+                    }
+                }
+
+                foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                {
+                    var isPublicOverridable = property.Modifiers.Any(SyntaxKind.PublicKeyword)
+                        && (property.Modifiers.Any(SyntaxKind.VirtualKeyword) || property.Modifiers.Any(SyntaxKind.AbstractKeyword));
+
+                    if (!isPublicOverridable)
+                    {
+                        continue;
+                    }
+
+                    var typeName = property.Type.ToString();
+
+                    if (typeName is not ("bool" or "Boolean" or "System.Boolean"))
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(property.Identifier.ValueText, "IsNotFound", StringComparison.Ordinal))
+                    {
+                        hasVirtualIsNotFound = true;
+                    }
+                    else if (string.Equals(property.Identifier.ValueText, "IsUnprocessable", StringComparison.Ordinal))
+                    {
+                        hasVirtualIsUnprocessable = true;
+                    }
+                }
+            }
+        }
+
+        return new BaseExceptionCapabilities(
+            hasVirtualIsNotFound,
+            hasVirtualIsUnprocessable,
+            hasOneArgCtor && !hasTwoArgCtor);
+    }
+
+    /// <summary>Whether a <c>DomainException</c> class declaration represents the Kernel base exception (derives from <c>Exception</c> or lives in a <c>Kernel.Domain</c> namespace).</summary>
+    /// <param name="declaration">The class declaration under inspection.</param>
+    /// <returns>True when the declaration represents the Kernel base <c>DomainException</c>.</returns>
+    private static bool IsKernelDomainException(ClassDeclarationSyntax declaration)
+    {
+        if (declaration.BaseList is { Types: var bases }
+            && bases.Any(baseType => string.Equals(SimpleTypeName(baseType.Type), "Exception", StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        var declaredNamespace = string.Join(
+            ".",
+            declaration.Ancestors()
+                .OfType<BaseNamespaceDeclarationSyntax>()
+                .Reverse()
+                .Select(space => space.Name.ToString()));
+
+        return string.Equals(declaredNamespace, "Kernel.Domain", StringComparison.Ordinal)
+            || declaredNamespace.EndsWith(".Kernel.Domain", StringComparison.Ordinal);
+    }
+
+    /// <summary>The simple identifier of a base type syntax node, stripping namespace or alias qualifiers.</summary>
+    /// <param name="type">The type syntax node.</param>
+    /// <returns>The simple type name.</returns>
+    private static string SimpleTypeName(TypeSyntax type) => type switch
+    {
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+        AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        _ => type.ToString(),
+    };
+
+    /// <summary>Parses C# source files under the consumer root that mention <c>DomainException</c> when <see cref="ProjectModel.SourceTrees" /> is empty.</summary>
+    /// <param name="root">The consumer root directory.</param>
+    /// <returns>Parsed syntax trees containing <c>DomainException</c>.</returns>
+    private static IEnumerable<SyntaxTree> ReadDomainExceptionTreesFromDisk(string root)
+    {
+        if (root.Length == 0 || !Directory.Exists(root))
+        {
+            yield break;
+        }
+
+        var pending = new Stack<string>();
+        pending.Push(root);
+
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            string[] subdirectories;
+
+            try
+            {
+                subdirectories = Directory.GetDirectories(current);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var directory in subdirectories)
+            {
+                var name = Path.GetFileName(directory);
+
+                if (name is "bin" or "obj" or ".git" or ".litespec" or "node_modules")
+                {
+                    continue;
+                }
+
+                pending.Push(directory);
+            }
+
+            string[] files;
+
+            try
+            {
+                files = Directory.GetFiles(current, "*.cs");
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var file in files)
+            {
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                if (text.Contains("DomainException", StringComparison.Ordinal))
+                {
+                    yield return CSharpSyntaxTree.ParseText(text, path: file);
+                }
+            }
+        }
+    }
 }
 
 // The renderer and the sync plan part it implements share one file, one per sync kind.
@@ -332,6 +758,6 @@ static partial class SyncPlan
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectDomainExceptions(ProjectModel model, SyncTarget target, List<SyncedFile> files) =>
-        DomainExceptionsRenderer.Collect(model, target, files);
+        DomainExceptionsRenderer.Collect(model, target, files, RefusalCategories(model));
 }
 #pragma warning restore SA1402

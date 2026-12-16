@@ -3,9 +3,11 @@ using static LiteSpec.Cli.Scaffold.AggregateScaffoldPlan;
 namespace LiteSpec.Cli.Scaffold;
 
 /// <summary>
-///     Renders one aggregate scaffold as C#: the aggregate root shell with one method stub per
-///     declared transition, and its repository interface staging through Store and Remove, in the
-///     Domain folder of the aggregate.
+///     Renders one aggregate scaffold as C#: the hand-written partial aggregate root holding
+///     one custom body stub per declared transition, and its repository interface staging
+///     through Store and Remove, in the Domain folder of the aggregate. The generated
+///     companion of the aggregate-transition-guards sync kind declares the root state, its
+///     typed properties, and the guard methods that call these bodies.
 /// </summary>
 /// <follows>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</follows>
 static class AggregateScaffoldRender
@@ -36,7 +38,7 @@ static class AggregateScaffoldRender
     /// <returns>The root segment.</returns>
     private static string RootSegmentOf(ScaffoldedAggregate plan) => plan.NamespaceBase.Split('.')[0];
 
-    /// <summary>Renders the aggregate root shell: the identity constructor, the lifecycle state, and one stub per transition.</summary>
+    /// <summary>Renders the hand-written partial root: one custom body stub per declared transition, and nothing the generated companion declares.</summary>
     /// <param name="plan">The resolved aggregate scaffold.</param>
     /// <returns>The file text with LF line endings.</returns>
     private static string RootShell(ScaffoldedAggregate plan)
@@ -46,45 +48,26 @@ static class AggregateScaffoldRender
         var lines = new List<string>
         {
             $"using {domain}.Identifiers;",
+            $"using {RootSegmentOf(plan)}.Kernel.Domain;",
+            "",
+            $"namespace {domain};",
+            "",
+            plan.Title.Length > 0 ? $"/// <summary>{plan.Title}.</summary>" : $"/// <summary>The {kebab} aggregate.</summary>",
+            ScaffoldNaming.ImplementsLine(plan.AggregateId),
+            $"internal sealed partial class {plan.Root} : AggregateRoot<{plan.Root}Id>",
+            "{",
         };
-
-        if (plan.States.Count > 0)
-        {
-            lines.Add($"using {domain}.States;");
-        }
-
-        lines.Add($"using {RootSegmentOf(plan)}.Kernel.Domain;");
-        lines.Add("");
-        lines.Add($"namespace {domain};");
-        lines.Add("");
-        lines.Add(plan.Title.Length > 0 ? $"/// <summary>{plan.Title}.</summary>" : $"/// <summary>The {kebab} aggregate.</summary>");
-        lines.Add(ScaffoldNaming.ImplementsLine(plan.AggregateId));
-        lines.Add($"internal sealed class {plan.Root} : AggregateRoot<{plan.Root}Id>");
-        lines.Add("{");
-        lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{plan.Root}\"/> class with its identity.</summary>");
-        lines.Add($"    /// <param name=\"id\">The identity of the {kebab}.</param>");
-        lines.Add($"    private {plan.Root}({plan.Root}Id id)");
-        lines.Add("        : base(id)");
-        lines.Add("    {");
-
-        if (plan.States.Count > 0)
-        {
-            lines.Add($"        State = new {plan.Root}{LiteSpec.Model.Naming.Pascal(plan.States[0])}State();");
-        }
-
-        lines.Add("    }");
-
-        if (plan.States.Count > 0)
-        {
-            lines.Add("");
-            lines.Add($"    /// <summary>The lifecycle state of the {kebab}.</summary>");
-            lines.Add($"    public {plan.Root}State State {{ get; private set; }}");
-        }
+        var first = true;
 
         foreach (var transition in plan.Transitions)
         {
-            lines.Add("");
-            lines.AddRange(TransitionStub(plan, transition));
+            if (!first)
+            {
+                lines.Add("");
+            }
+
+            first = false;
+            lines.AddRange(BodyStub(plan, transition));
         }
 
         lines.Add("}");
@@ -92,11 +75,11 @@ static class AggregateScaffoldRender
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders one transition stub: a static factory for a creation, an instance act otherwise.</summary>
+    /// <summary>Renders one custom body stub: the hand-written implementation of the body hook its generated guard calls.</summary>
     /// <param name="plan">The resolved aggregate scaffold.</param>
-    /// <param name="transition">The transition to stub.</param>
+    /// <param name="transition">The transition whose body is stubbed.</param>
     /// <returns>The stub lines.</returns>
-    private static List<string> TransitionStub(ScaffoldedAggregate plan, AggregateTransition transition)
+    private static List<string> BodyStub(ScaffoldedAggregate plan, AggregateTransition transition)
     {
         var kebab = LiteSpec.Model.Naming.Kebab(plan.Root);
         var lines = new List<string>();
@@ -112,20 +95,13 @@ static class AggregateScaffoldRender
             lines.Add($"    /// <param name=\"{LiteSpec.Model.Naming.Camel(argument.Name)}\">{meaning}</param>");
         }
 
-        if (transition.Creation)
-        {
-            lines.Add($"    /// <returns>The new {kebab}.</returns>");
-        }
-
         if (transition.MovedBy.Length > 0)
         {
             lines.Add("    " + ScaffoldNaming.ImplementsLine(transition.MovedBy));
         }
 
         var parameters = string.Join(", ", transition.Arguments.Select(argument => $"{ArgumentType(argument)} {LiteSpec.Model.Naming.Camel(argument.Name)}"));
-        var signature = transition.Creation
-            ? $"    public static {plan.Root} {transition.Act}({parameters})"
-            : $"    public void {transition.Act}({parameters})";
+        var signature = $"    private partial void {transition.Act}Body({parameters})";
         var body = transition.Creation
             ? $"        throw new InvalidOperationException(\"Create the {plan.Root} and raise its creation event.\");"
             : $"        throw new InvalidOperationException(\"Move the {plan.Root} from {ScaffoldNaming.Escape(transition.From)} to {ScaffoldNaming.Escape(transition.To)}.\");";

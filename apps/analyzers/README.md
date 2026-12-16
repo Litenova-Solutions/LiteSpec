@@ -187,6 +187,7 @@ The resolver reads each file: the nearest layer folder (`Domain/`, `Application/
 | `LS2069` | `DevelopmentSeedGuardAnalyzer` | Production, Test |
 | `LS2070` | `TypedIdentifierLoadMismatchAnalyzer` | Application, Infrastructure, Worker |
 | `LS2071` | `SystemIdentityTenancyAnalyzer` | Application, Infrastructure, Worker |
+| `LS2072` | `RawCrossModuleCommandAnalyzer` | Every production layer |
 | `LS3001`, `LS3002` | `AsyncMethodAnalyzer` | Every production layer |
 | `LS3003` | `FileTypeNameAnalyzer` | Every production layer |
 | `LS3004` | `SealedClassAnalyzer` | Every production layer |

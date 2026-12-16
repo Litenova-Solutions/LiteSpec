@@ -3,6 +3,7 @@
 #nullable enable
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 using __NAMESPACE__.Kernel.Values;
 
 namespace __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
@@ -45,7 +46,7 @@ internal readonly record struct HealthCheckId : ITypedId, IParsable<HealthCheckI
     /// <param name="provider">The format provider.</param>
     /// <param name="result">The identifier when the text is a non-empty GUID.</param>
     /// <returns>True when the text is a non-empty GUID.</returns>
-    public static bool TryParse(string? value, IFormatProvider? provider, out HealthCheckId result)
+    public static bool TryParse([NotNullWhen(true)] string? value, IFormatProvider? provider, [MaybeNullWhen(false)] out HealthCheckId result)
     {
         if (Guid.TryParse(value, out var parsed) && parsed != Guid.Empty)
         {

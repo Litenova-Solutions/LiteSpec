@@ -100,14 +100,14 @@ public sealed class PipelineDefinitionsSyncTests
 
         var borrowCopy = Render(signedIn, "BorrowCopyCommand");
         Assert.Contains(
-            "public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.SignedIn, AccessPolicies.RecentSignIn(\"setting/authentication.recent-sign-in\"));",
+            "public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.RecentSignIn(\"setting/authentication.recent-sign-in\"));",
             borrowCopy);
         Assert.DoesNotContain("WithRecentSignIn", borrowCopy);
         Assert.Contains(
             "public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.System);",
             Render(system, "ExpireLoansCommand"));
         Assert.Contains(
-            "public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.Self(\"read-loans\"));",
+            "public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.SelfPermission(\"read-loans\"));",
             Render(self, "ReadLoanQuery"));
         Assert.Contains("public TenancyDeclaration Tenancy => TenancyDeclaration.None(\"No tenant owns the expiry sweep.\");", Render(system, "ExpireLoansCommand"));
         Assert.Contains("public TenancyDeclaration Tenancy => TenancyDeclaration.CrossTenant(\"The record declares cross-tenant reach.\");", Render(self, "ReadLoanQuery"));
@@ -489,7 +489,7 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.Empty(plan.Files);
     }
 
-    /// <summary>An acts-again replay releases the claim and replays the result, a refuses replay on an output-less command replays nothing, and a refuses replay on a result-producing command keeps the error note with the replay the LiteBus API requires.</summary>
+    /// <summary>An acts-again replay releases the claim and replays the result, a refuses replay on an output-less command replays nothing, and a refuses replay on a result-producing command is a hard sync error.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ActsAgainAndRefusesRenderTheirReplayPositions()
@@ -516,15 +516,15 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.Contains(
             "IdempotencyDeclaration.KeyedBy<ExpireLoansCommand>(static command => command.CopyId.ToString()) with { ReplayResult = false, Scope = \"tenant\" }",
             Render(refusesVoid, "ExpireLoansCommand"));
-        var refusesText = Render(refusesResult, "SubmitExpenseCommand");
-        Assert.Contains("ERROR: replay refuses cannot be declared ReplayResult = false", refusesText);
-        Assert.Contains("with { ReplayResult = true, Scope = \"tenant\" }", refusesText);
+        var error = Assert.Throws<InvalidOperationException>(() => Render(refusesResult, "SubmitExpenseCommand"));
+        Assert.Contains("use-case/spending.submit-expense", error.Message);
+        Assert.Contains("replay 'refuses' on a result-producing command cannot be declared", error.Message);
     }
 
-    /// <summary>A runsAs system grant wraps the person policy with the system policy, and a duration recent sign-in window binds a TimeSpan policy with its usings.</summary>
+    /// <summary>A runsAs system grant with a recent sign-in window wraps the recent sign-in permission policy with the system policy in one authorized argument.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void RunsAsSystemAndDurationWindowRenderRealPolicies()
+    public void RunsAsSystemAndRecentSignInWindowRenderOneArgumentPolicy()
     {
         using var temp = TestCli.Temp("sync");
         var record = UseCase(
@@ -540,12 +540,346 @@ public sealed class PipelineDefinitionsSyncTests
             "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs");
 
         Assert.NotNull(text);
-        Assert.Contains("AccessPolicies.SystemOr(AccessPolicies.Permission(\"borrow-copy\"))", text);
-        Assert.Contains("AccessPolicies.RecentSignIn(TimeSpan.FromMinutes(15))", text);
-        Assert.Contains("using System;", text);
+        Assert.Contains("public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.SystemOr(AccessPolicies.RecentSignIn(\"borrow-copy\")));", text);
         Assert.Contains("using Library.Platform.Access;", text);
         Assert.Contains("using LiteBus.Messaging.Abstractions;", text);
         Assert.Contains("<implements>use-case/lending.borrow-copy#authorization</implements>", text);
+    }
+
+    /// <summary>A self permission with a recent sign-in window and a module condition renders the recent sign-in self policy inside the condition policy, and a signed-in grant with a duration window binds the window as a TimeSpan.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SelfRecentSignInWithConditionAndSignedInDurationWindowRenderTheirPolicies()
+    {
+        using var temp = TestCli.Temp("sync");
+        var self = UseCase(
+            "use-case/lending.read-loan",
+            Path.Combine(temp.Path, "read-loan.yaml"),
+            """{"title": "Read Loan", "kind": "query", "access": {"grant": "self(permission/read-loans)", "tenant": "own", "recentSignInWindow": "setting/authentication.recent-sign-in", "condition": "account-open"}}""");
+        var signedIn = UseCase(
+            "use-case/lending.borrow-copy",
+            Path.Combine(temp.Path, "borrow-copy.yaml"),
+            """{"title": "Borrow Copy", "kind": "command", "access": {"grant": "signed-in", "tenant": "own", "recentSignInWindow": "PT15M"}}""");
+
+        Assert.Contains(
+            "public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.When(\"account-open\", AccessPolicies.RecentSignInSelf(\"read-loans\")));",
+            Render(self, "ReadLoanQuery"));
+        var signedInText = Render(signedIn, "BorrowCopyCommand");
+        Assert.Contains(
+            "public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.RecentSignIn(TimeSpan.FromMinutes(15)));",
+            signedInText);
+        Assert.Contains("using System;", signedInText);
+    }
+
+    /// <summary>An any-permission grant renders the any-permission policy of its listed permissions, and an in-tenant grant renders the in-tenant policy of its permission.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void AnyPermissionAndInTenantGrantsRenderTheirPolicies()
+    {
+        using var temp = TestCli.Temp("sync");
+        var any = UseCase(
+            "use-case/lending.read-loan",
+            Path.Combine(temp.Path, "any.yaml"),
+            """{"title": "Read Loan", "kind": "query", "access": {"grant": "any(permission/read-loans,permission/borrow-copy)", "tenant": "own"}}""");
+        var inTenant = UseCase(
+            "use-case/lending.read-loan",
+            Path.Combine(temp.Path, "in-tenant.yaml"),
+            """{"title": "Read Loan", "kind": "query", "access": {"grant": "in-tenant(permission/read-loans)", "tenant": "own"}}""");
+
+        Assert.Contains(
+            "AuthorizationDeclaration.Authorized(AccessPolicies.AnyPermission(\"read-loans\", \"borrow-copy\"))",
+            Render(any, "ReadLoanQuery"));
+        Assert.Contains(
+            "AuthorizationDeclaration.Authorized(AccessPolicies.InTenant(\"read-loans\"))",
+            Render(inTenant, "ReadLoanQuery"));
+    }
+
+    /// <summary>A stated releaseWhen list releases the idempotency claim only for a result whose named flag holds, instead of releasing every repeat.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ReleaseWhenRendersConditionalResultPredicate()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = UseCase(
+            "use-case/spending.submit-expense",
+            Path.Combine(temp.Path, "release-when.yaml"),
+            """{"title": "Submit Expense", "kind": "command", "access": {"grant": "permission/request-expense", "tenant": "own"}, "inputs": [{"name": "expenseId", "meaning": "The expense.", "type": "id"}], "idempotency": {"mode": "key", "key": "{expenseId}", "scope": "tenant", "replay": "acts-again", "releaseWhen": ["outcomeUnknown", "chargeBusy"]}}""");
+
+        var text = Render(record, "SubmitExpenseCommand");
+
+        Assert.Contains(
+            ".ReleaseClaimWhen<SubmitExpenseCommandResult>(static result => result.OutcomeUnknown || result.ChargeBusy) with { ReplayResult = true, Scope = \"tenant\" }",
+            text);
+        Assert.DoesNotContain("static _ => true", text);
+    }
+
+    /// <summary>Holds render their stated mode, key template, and patience through the partial key selector; a multiple hold without a key template selects its guarded state, and a guards-only record keeps the exclusive thirty-second hold.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HoldsRenderKeyedModesWithPatienceAndPartialSelector()
+    {
+        using var temp = TestCli.Temp("sync");
+        var shared = UseCase(
+            "use-case/spending.close-period",
+            Path.Combine(temp.Path, "shared.yaml"),
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "inputs": [{"name": "periodCode", "meaning": "The period code.", "type": "string"}], "consistency": {"mode": "atomic", "guards": ["aggregate/spending.period"], "holdMode": "shared", "holdKey": "{periodCode}", "patience": "PT10S"}}""");
+        var multiple = UseCase(
+            "use-case/spending.close-period",
+            Path.Combine(temp.Path, "multiple.yaml"),
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "consistency": {"mode": "atomic", "guards": ["aggregate/spending.period"], "holdMode": "multiple"}}""");
+        var exclusive = UseCase(
+            "use-case/spending.close-period",
+            Path.Combine(temp.Path, "exclusive.yaml"),
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "consistency": {"mode": "atomic", "guards": ["aggregate/spending.period"]}}""");
+
+        var sharedText = PipelineDefinitionsRenderer.RenderConcernDotnet(
+            shared,
+            "ClosePeriodCommand",
+            "Hold",
+            "Library.Lending.Application.UseCases.Loans.ClosePeriod.Definitions",
+            "Library.Lending.Application.UseCases.Loans.ClosePeriod.Inputs");
+        Assert.NotNull(sharedText);
+        Assert.Contains("internal sealed partial class ClosePeriodCommandHoldDefinition : IHoldDefinition<ClosePeriodCommand>", sharedText);
+        Assert.Contains("public HoldDeclaration Hold => HoldDeclaration.Shared<ClosePeriodCommand>(static command => HoldKeyOf(command), TimeSpan.FromSeconds(10));", sharedText);
+        Assert.Contains("private static string HoldKeyOf(ClosePeriodCommand command)", sharedText);
+        Assert.Contains("string? key = command.PeriodCode.ToString();", sharedText);
+        Assert.Contains("OverrideHoldKey(command, ref key);", sharedText);
+        Assert.Contains("static partial void OverrideHoldKey(ClosePeriodCommand command, ref string? key);", sharedText);
+        Assert.DoesNotContain("private static partial string HoldKeyOf", sharedText);
+        Assert.Contains("using System;", sharedText);
+        Assert.Contains("<implements>use-case/spending.close-period#hold</implements>", sharedText);
+
+        var multipleText = Render(multiple, "ClosePeriodCommand");
+        Assert.Contains("HoldDeclaration.Multiple<ClosePeriodCommand>(static command => HoldKeysOf(command), TimeSpan.FromSeconds(30))", multipleText);
+        Assert.Contains("private static IReadOnlyList<HoldKey> HoldKeysOf(ClosePeriodCommand command)", multipleText);
+        Assert.Contains("var keys = new List<HoldKey> { new(\"period\", HoldMode.Exclusive) };", multipleText);
+        Assert.Contains("OverrideHoldKeys(command, keys);", multipleText);
+        Assert.Contains("static partial void OverrideHoldKeys(ClosePeriodCommand command, List<HoldKey> keys);", multipleText);
+        Assert.Contains("using System.Collections.Generic;", multipleText);
+
+        var exclusiveText = Render(exclusive, "ClosePeriodCommand");
+        Assert.Contains("HoldDeclaration.Exclusive<ClosePeriodCommand>(static command => HoldKeyOf(command), TimeSpan.FromSeconds(30))", exclusiveText);
+        Assert.Contains("string? key = \"period\";", exclusiveText);
+        Assert.Contains("static partial void OverrideHoldKey(ClosePeriodCommand command, ref string? key);", exclusiveText);
+    }
+
+    /// <summary>A complex hold key referencing placeholders outside declared inputs emits the ResolveHoldKey partial void hook instead of a literal placeholder string.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ComplexHoldKeyFallsBackToResolveHoldKeyPartialHook()
+    {
+        using var temp = TestCli.Temp("sync");
+        var single = UseCase(
+            "use-case/spending.close-period",
+            Path.Combine(temp.Path, "single-complex.yaml"),
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "inputs": [{"name": "periodCode", "meaning": "The period code.", "type": "string"}], "consistency": {"mode": "atomic", "holdMode": "exclusive", "holdKey": "{tenantId}:{periodCode}"}}""");
+        var multiple = UseCase(
+            "use-case/spending.close-period",
+            Path.Combine(temp.Path, "multiple-complex.yaml"),
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "inputs": [{"name": "periodCode", "meaning": "The period code.", "type": "string"}], "consistency": {"mode": "atomic", "holdMode": "multiple", "holdKey": "{lineItemIds}"}}""");
+
+        var singleText = Render(single, "ClosePeriodCommand");
+        Assert.Contains("ResolveHoldKey(command, ref key);", singleText);
+        Assert.Contains("static partial void ResolveHoldKey(ClosePeriodCommand command, ref string? key);", singleText);
+        Assert.DoesNotContain("OverrideHoldKey", singleText);
+        Assert.DoesNotContain("{{tenantId}}", singleText);
+
+        var multipleText = Render(multiple, "ClosePeriodCommand");
+        Assert.Contains("HoldDeclaration.Multiple<ClosePeriodCommand>(static command => HoldKeysOf(command), TimeSpan.FromSeconds(30))", multipleText);
+        Assert.Contains("ResolveHoldKeys(command, keys);", multipleText);
+        Assert.Contains("static partial void ResolveHoldKeys(ClosePeriodCommand command, List<HoldKey> keys);", multipleText);
+        Assert.DoesNotContain("OverrideHoldKeys", multipleText);
+    }
+
+    /// <summary>A hand-written partial hold definition implementing OverrideHoldKey keeps the generated definition, while one implementing HoldKeyOf omits only the generated selector body.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenPartialHoldDefinitionPreservesGeneratedContractAndRespectsCustomHoldKeyOf()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendPipelineSyncTarget(temp.Path);
+        var record = TestModel.Record(
+            "use-case",
+            "use-case/lending.borrow-copy",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml"),
+            """{"title": "Borrow Copy", "kind": "command", "access": {"grant": "permission/borrow-copy", "tenant": "own"}, "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id"}], "consistency": {"mode": "atomic", "guards": ["aggregate/lending.loan"], "holdKey": "{copyId}"}}""");
+        var definitions = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions");
+        if (Directory.Exists(definitions))
+        {
+            Directory.Delete(definitions, true);
+        }
+
+        Directory.CreateDirectory(definitions);
+        var partialPath = Path.Combine(definitions, "BorrowCopyCommandHoldDefinition.Custom.cs");
+        File.WriteAllText(
+            partialPath,
+            """
+            namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions;
+
+            internal sealed partial class BorrowCopyCommandHoldDefinition
+            {
+                static partial void OverrideHoldKey(BorrowCopyCommand command, ref string? key) => key = $"custom:{key}";
+            }
+            """);
+
+        var planWithHook = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record));
+        var generatedWithHook = Assert.Single(
+            planWithHook.Files,
+            file => file.AbsolutePath.EndsWith("BorrowCopyCommandHoldDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("internal sealed partial class BorrowCopyCommandHoldDefinition : IHoldDefinition<BorrowCopyCommand>", generatedWithHook.Content);
+        Assert.Contains("OverrideHoldKey(command, ref key);", generatedWithHook.Content);
+
+        File.WriteAllText(
+            partialPath,
+            """
+            namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions;
+
+            internal sealed partial class BorrowCopyCommandHoldDefinition
+            {
+                private static string HoldKeyOf(BorrowCopyCommand command) => $"custom:{command.CopyId}";
+            }
+            """);
+
+        var planWithCustomSelector = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record));
+        var generatedWithCustomSelector = Assert.Single(
+            planWithCustomSelector.Files,
+            file => file.AbsolutePath.EndsWith("BorrowCopyCommandHoldDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("HoldDeclaration.Exclusive<BorrowCopyCommand>(static command => HoldKeyOf(command), TimeSpan.FromSeconds(30))", generatedWithCustomSelector.Content);
+        Assert.DoesNotContain("private static string HoldKeyOf(", generatedWithCustomSelector.Content);
+        Assert.DoesNotContain("OverrideHoldKey", generatedWithCustomSelector.Content);
+    }
+
+    /// <summary>Multiple holds with a resolved key template and multiple guarded aggregates emit HoldKey entries with HoldMode.Exclusive.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void MultipleHoldRendersResolvedKeyAndMultiGuardHoldKeys()
+    {
+        using var temp = TestCli.Temp("sync");
+        var keyed = UseCase(
+            "use-case/spending.close-period",
+            Path.Combine(temp.Path, "keyed-multiple.yaml"),
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "inputs": [{"name": "periodCode", "meaning": "The period code.", "type": "string"}], "consistency": {"mode": "atomic", "holdMode": "multiple", "holdKey": "{periodCode}", "patience": "PT15S"}}""");
+        var multiGuard = UseCase(
+            "use-case/spending.close-period",
+            Path.Combine(temp.Path, "multi-guard.yaml"),
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "consistency": {"mode": "atomic", "guards": ["aggregate/spending.period", "aggregate/spending.budget"], "holdMode": "multiple"}}""");
+
+        var keyedText = Render(keyed, "ClosePeriodCommand");
+        Assert.Contains("HoldDeclaration.Multiple<ClosePeriodCommand>(static command => HoldKeysOf(command), TimeSpan.FromSeconds(15))", keyedText);
+        Assert.Contains("string? resolved = command.PeriodCode.ToString();", keyedText);
+        Assert.Contains("var keys = new List<HoldKey> { new(resolved ?? string.Empty, HoldMode.Exclusive) };", keyedText);
+
+        var multiGuardText = Render(multiGuard, "ClosePeriodCommand");
+        Assert.Contains("var keys = new List<HoldKey> { new(\"period\", HoldMode.Exclusive), new(\"budget\", HoldMode.Exclusive) };", multiGuardText);
+    }
+
+    /// <summary>Audit records declaring both target and targetKind emit Audited with targetKind and WithTargetFrom on the audit definition.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void AuditWithTargetAndTargetKindEmitsAuditedWithTargetKindAndTargetSelector()
+    {
+        using var temp = TestCli.Temp("sync");
+        var withCategory = UseCase(
+            "use-case/spending.submit-expense",
+            Path.Combine(temp.Path, "with-category.yaml"),
+            """
+            {"title": "Submit Expense", "kind": "command",
+             "access": {"grant": "permission/request-expense", "tenant": "own"},
+             "inputs": [{"name": "expenseId", "meaning": "The expense.", "type": "id"}],
+             "audit": {"level": "required", "category": "monetary-action", "target": "expenseId", "targetKind": "aggregate/spending.expense"}}
+            """);
+        var withoutCategory = UseCase(
+            "use-case/spending.submit-expense",
+            Path.Combine(temp.Path, "without-category.yaml"),
+            """
+            {"title": "Submit Expense", "kind": "command",
+             "access": {"grant": "permission/request-expense", "tenant": "own"},
+             "inputs": [{"name": "expenseId", "meaning": "The expense.", "type": "id"}],
+             "audit": {"level": "required", "target": "expenseId", "targetKind": "expense"}}
+            """);
+
+        Assert.Contains(
+            "AuditDeclaration.Audited(\"use-case/spending.submit-expense\", \"monetary-action\", \"expense\").WithTargetFrom<SubmitExpenseCommand>(static command => command.ExpenseId.ToString())",
+            Render(withCategory, "SubmitExpenseCommand"));
+        Assert.Contains(
+            "AuditDeclaration.Audited(\"use-case/spending.submit-expense\", targetKind: \"expense\").WithTargetFrom<SubmitExpenseCommand>(static command => command.ExpenseId.ToString())",
+            Render(withoutCategory, "SubmitExpenseCommand"));
+    }
+
+    /// <summary>A hand-written audit target companion beside the use case never suppresses the generated audit definition, while the other concerns still render beside it.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenAuditTargetDefinitionDoesNotSuppressAuditDefinition()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendPipelineSyncTarget(temp.Path);
+        var record = BorrowCopyRecord(temp.Path);
+        var definitions = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions");
+        if (Directory.Exists(definitions))
+        {
+            Directory.Delete(definitions, true);
+        }
+
+        Directory.CreateDirectory(definitions);
+        File.WriteAllText(
+            Path.Combine(definitions, "BorrowCopyAuditTargets.cs"),
+            """
+            namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions;
+
+            internal sealed class BorrowCopyAuditTargets : IAuditTargetDefinition<BorrowCopyCommand>
+            {
+            }
+            """);
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("BorrowCopyCommandAuditDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("BorrowCopyCommandAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A pipeline-definitions target that configures its AccessPolicies namespace renders that namespace, not the platform access default.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ConfiguredAccessPoliciesNamespaceRendersConfiguredUsing()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+
+            sync:
+            - kind: pipeline-definitions
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              accessPoliciesNamespace: Library.Custom.Access
+
+            """);
+        var record = TestModel.Record(
+            "use-case",
+            "use-case/lending.list-loans",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "use-cases", "list-loans", "list-loans.yaml"),
+            """
+            {"title": "List Loans", "kind": "query",
+             "access": {"grant": "permission/read-loans", "tenant": "own"},
+             "audit": {"exemptBecause": "Read-only query."}}
+            """);
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var authorization = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("ListLoansQueryAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Custom.Access;", authorization.Content);
+        Assert.DoesNotContain("using Library.Platform.Access;", authorization.Content);
     }
 
     /// <summary>A hand-written tenancy definition under a non-default class name suppresses the generated tenancy definition; the other concerns still render.</summary>

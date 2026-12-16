@@ -4,6 +4,8 @@ using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Cli.Tests.Support;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Sync;
@@ -162,7 +164,7 @@ public sealed class DomainExceptionsSyncTests
             moduleFolder, "Loans", "Exceptions", "LoanNotActiveDomainException.generated.cs"));
         Assert.Contains("namespace Library.Lending.Domain.Loans.Exceptions;", loanNotActive);
         Assert.Contains("using Library.Kernel.Domain;", loanNotActive);
-        Assert.Contains("        : base(LendingRefusalCodes.LoanNotActive, \"The loan is already returned.\")", loanNotActive);
+        Assert.Contains("        : base(\"The loan is already returned.\")", loanNotActive);
 
         Assert.False(
             File.Exists(Path.Combine(moduleFolder, "Loans", "Exceptions", "LoanCopyNotAvailableDomainException.generated.cs")),
@@ -297,6 +299,405 @@ public sealed class DomainExceptionsSyncTests
         Assert.Contains("/// <implements>rule/loan.first-rule</implements>", file.Content);
     }
 
+    /// <summary>The exception constructor option renders parameterless, message, or message-and-id constructors while keeping Code omitted for the generator.</summary>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact]
+    public void CollectHonorsConfiguredExceptionConstructorStrategy()
+    {
+        using var parameterlessTemp = TestCli.Temp("sync-exceptions-parameterless");
+        WriteProject(parameterlessTemp.Path, "parameterless");
+        var parameterlessPlan = SyncPlan.Build(Model(
+            parameterlessTemp.Path,
+            [RuleRecord(parameterlessTemp.Path, "rule/loan.returned-while-active", """{"refusal": "refusal/lending.loan-not-active"}""")],
+            [new RefusalEntry("lending", "lending.loan-not-active", "The loan is already returned.", "refusals.yaml", "loans")]));
+        var parameterlessText = Assert.Single(parameterlessPlan.Files).Content;
+        Assert.Contains("public LoanNotActiveDomainException()", parameterlessText);
+        Assert.DoesNotContain("(string message)", parameterlessText);
+        Assert.DoesNotContain("(object id)", parameterlessText);
+
+        using var messageTemp = TestCli.Temp("sync-exceptions-message");
+        WriteProject(messageTemp.Path, "message");
+        var messagePlan = SyncPlan.Build(Model(
+            messageTemp.Path,
+            [RuleRecord(messageTemp.Path, "rule/loan.returned-while-active", """{"refusal": "refusal/lending.loan-not-active"}""")],
+            [new RefusalEntry("lending", "lending.loan-not-active", "The loan is already returned.", "refusals.yaml", "loans")]));
+        var messageText = Assert.Single(messagePlan.Files).Content;
+        Assert.Contains("public LoanNotActiveDomainException()", messageText);
+        Assert.Contains("public LoanNotActiveDomainException(string message)", messageText);
+        Assert.Contains(": base(LendingRefusalCodes.LoanNotActive, message)", messageText);
+        Assert.DoesNotContain("(object id)", messageText);
+        Assert.DoesNotContain("(string message, object? id)", messageText);
+
+        using var idTemp = TestCli.Temp("sync-exceptions-id");
+        WriteProject(idTemp.Path, "message-and-id");
+        var idPlan = SyncPlan.Build(Model(
+            idTemp.Path,
+            [RuleRecord(idTemp.Path, "rule/loan.limit-exceeded", """{"refusal": "refusal/lending.limit-exceeded"}""")],
+            [new RefusalEntry("lending", "lending.limit-exceeded", "Loan limit {limit} exceeded.", "refusals.yaml", "loans")]));
+        var idText = Assert.Single(idPlan.Files).Content;
+        Assert.Contains("public LoanLimitExceededDomainException()", idText);
+        Assert.Contains("public LoanLimitExceededDomainException(string message)", idText);
+        Assert.Contains("public LoanLimitExceededDomainException(object id)", idText);
+        Assert.Contains(": base(LendingRefusalCodes.LimitExceeded, \"Loan limit {limit} exceeded. (\" + id + \")\")", idText);
+        Assert.Contains("public LoanLimitExceededDomainException(string message, object? id)", idText);
+        Assert.Contains(": base(LendingRefusalCodes.LimitExceeded, id is null ? message : message + \" (\" + id + \")\")", idText);
+        Assert.DoesNotContain("string Code", idText);
+    }
+
+    /// <summary>When the consumer base DomainException declares virtual IsNotFound and IsUnprocessable properties, not-found, precondition, and invalid-input refusals emit overrides while other categories do not.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CollectEmitsIsNotFoundAndIsUnprocessableOverridesWhenDeclaredOnBaseDomainException()
+    {
+        using var temp = TestCli.Temp("sync-exceptions-flags");
+        WriteProject(temp.Path);
+        WriteRefusalSet(
+            temp.Path,
+            """
+            refusals:
+            - id: refusal/lending.loan-not-found
+              title: Loan not found
+              meaning: The loan was not found.
+              category: not-found
+            - id: refusal/lending.loan-not-active
+              title: Loan not active
+              meaning: The loan is already returned.
+              category: precondition
+            - id: refusal/lending.loan-duration-invalid
+              title: Duration invalid
+              meaning: The loan duration is invalid.
+              category: invalid-input
+            - id: refusal/lending.loan-copy-conflict
+              title: Copy conflict
+              meaning: Another loan holds the copy.
+              category: conflict
+            """);
+
+        var baseExceptionPath = Path.Combine(temp.Path, "apps", "api", "src", "Library.Kernel", "Domain", "DomainException.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(baseExceptionPath)!);
+        var baseSource = """
+            namespace Library.Kernel.Domain;
+
+            public abstract class DomainException(string code, string message) : Exception(message)
+            {
+                public string Code { get; } = code;
+                public virtual bool IsNotFound => false;
+                public virtual bool IsUnprocessable => false;
+            }
+            """;
+        File.WriteAllText(baseExceptionPath, baseSource);
+
+        var refusalFile = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "refusals.yaml");
+        var model = Model(
+            temp.Path,
+            [
+                RuleRecord(temp.Path, "rule/loan.exists", """{"refusal": "refusal/lending.loan-not-found"}"""),
+                RuleRecord(temp.Path, "rule/loan.active", """{"refusal": "refusal/lending.loan-not-active"}"""),
+                RuleRecord(temp.Path, "rule/loan.duration", """{"refusal": "refusal/lending.loan-duration-invalid"}"""),
+                RuleRecord(temp.Path, "rule/loan.copy-conflict", """{"refusal": "refusal/lending.loan-copy-conflict"}"""),
+            ],
+            [
+                new RefusalEntry("lending", "lending.loan-not-found", "The loan was not found.", refusalFile, "loans"),
+                new RefusalEntry("lending", "lending.loan-not-active", "The loan is already returned.", refusalFile, "loans"),
+                new RefusalEntry("lending", "lending.loan-duration-invalid", "The loan duration is invalid.", refusalFile, "loans"),
+                new RefusalEntry("lending", "lending.loan-copy-conflict", "Another loan holds the copy.", refusalFile, "loans"),
+            ]);
+        model.SourceTrees = new Dictionary<string, SyntaxTree>(StringComparer.Ordinal)
+        {
+            [baseExceptionPath] = CSharpSyntaxTree.ParseText(
+                baseSource,
+                path: baseExceptionPath,
+                cancellationToken: TestContext.Current.CancellationToken),
+        };
+
+        var plan = SyncPlan.Build(model);
+
+        var notFound = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanNotFoundDomainException.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public override bool IsNotFound => true;", notFound.Content);
+        Assert.DoesNotContain("IsUnprocessable", notFound.Content);
+        Assert.DoesNotContain("string Code", notFound.Content);
+
+        var precondition = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanNotActiveDomainException.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public override bool IsUnprocessable => true;", precondition.Content);
+        Assert.DoesNotContain("IsNotFound", precondition.Content);
+
+        var invalidInput = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanDurationInvalidDomainException.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public override bool IsUnprocessable => true;", invalidInput.Content);
+        Assert.DoesNotContain("IsNotFound", invalidInput.Content);
+
+        var conflict = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanCopyConflictDomainException.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain("IsNotFound", conflict.Content);
+        Assert.DoesNotContain("IsUnprocessable", conflict.Content);
+    }
+
+    /// <summary>When the consumer base DomainException declares no public virtual IsNotFound or IsUnprocessable properties, or an unrelated DomainException helper exists, no overrides are emitted.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CollectOmitsIsNotFoundAndIsUnprocessableOverridesWhenBaseDeclaresNonePublicVirtual()
+    {
+        using var temp = TestCli.Temp("sync-exceptions-no-virtual-flags");
+        WriteProject(temp.Path);
+        WriteRefusalSet(
+            temp.Path,
+            """
+            refusals:
+            - id: refusal/lending.loan-not-found
+              title: Loan not found
+              meaning: The loan was not found.
+              category: not-found
+            - id: refusal/lending.loan-not-active
+              title: Loan not active
+              meaning: The loan is already returned.
+              category: precondition
+            """);
+
+        var baseExceptionPath = Path.Combine(temp.Path, "apps", "api", "src", "Library.Kernel", "Domain", "DomainException.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(baseExceptionPath)!);
+        File.WriteAllText(baseExceptionPath, """
+            namespace Library.Kernel.Domain;
+
+            public abstract class DomainException(string code, string message) : Exception(message)
+            {
+                public string Code { get; } = code;
+                public bool IsNotFound => false;
+                protected virtual bool IsUnprocessable => false;
+            }
+            """);
+
+        var unrelatedHelperPath = Path.Combine(temp.Path, "apps", "api", "tests", "TestHelpers", "DomainException.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(unrelatedHelperPath)!);
+        File.WriteAllText(unrelatedHelperPath, """
+            namespace Library.Tests.Helpers;
+
+            public class DomainException
+            {
+                public virtual bool IsNotFound => false;
+                public virtual bool IsUnprocessable => false;
+            }
+            """);
+
+        var refusalFile = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "refusals.yaml");
+        var model = Model(
+            temp.Path,
+            [
+                RuleRecord(temp.Path, "rule/loan.exists", """{"refusal": "refusal/lending.loan-not-found"}"""),
+                RuleRecord(temp.Path, "rule/loan.active", """{"refusal": "refusal/lending.loan-not-active"}"""),
+            ],
+            [
+                new RefusalEntry("lending", "lending.loan-not-found", "The loan was not found.", refusalFile, "loans"),
+                new RefusalEntry("lending", "lending.loan-not-active", "The loan is already returned.", refusalFile, "loans"),
+            ]);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Equal(2, plan.Files.Count);
+        Assert.All(plan.Files, file =>
+        {
+            Assert.DoesNotContain("IsNotFound", file.Content);
+            Assert.DoesNotContain("IsUnprocessable", file.Content);
+        });
+    }
+
+    /// <summary>When a refusal-codes target lives in a different namespace, two-argument bases import it while one-argument bases call base(message) without unused usings.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CollectHandlesRefusalCodesUsingAndOneArgumentBaseConstructor()
+    {
+        using var twoArgTemp = TestCli.Temp("sync-exceptions-two-arg-using");
+        WriteProjectWithRefusalCodes(twoArgTemp.Path, "message-and-id");
+        WriteRefusalSet(
+            twoArgTemp.Path,
+            """
+            refusals:
+            - id: refusal/lending.loan-not-found
+              title: Loan not found
+              meaning: The loan was not found.
+              category: not-found
+            """);
+        var twoArgBase = Path.Combine(twoArgTemp.Path, "apps", "api", "src", "Library.Kernel", "Domain", "DomainException.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(twoArgBase)!);
+        File.WriteAllText(twoArgBase, """
+            namespace Library.Kernel.Domain;
+
+            public abstract class DomainException(string code, string message) : Exception(message)
+            {
+                public string Code { get; } = code;
+                public virtual bool IsNotFound => false;
+            }
+            """);
+        var twoArgRefusals = Path.Combine(twoArgTemp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "refusals.yaml");
+        var twoArgModel = Model(
+            twoArgTemp.Path,
+            [RuleRecord(twoArgTemp.Path, "rule/loan.exists", """{"refusal": "refusal/lending.loan-not-found"}""")],
+            [new RefusalEntry("lending", "lending.loan-not-found", "The loan was not found.", twoArgRefusals, "loans")]);
+        var twoArgPlan = SyncPlan.Build(twoArgModel);
+        var twoArgException = Assert.Single(twoArgPlan.Files, file => file.AbsolutePath.EndsWith("LoanNotFoundDomainException.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending;", twoArgException.Content);
+        Assert.Contains(": base(LendingRefusalCodes.LoanNotFound, \"The loan was not found.\")", twoArgException.Content);
+        Assert.Contains("public override bool IsNotFound => true;", twoArgException.Content);
+
+        using var oneArgTemp = TestCli.Temp("sync-exceptions-one-arg");
+        WriteProjectWithRefusalCodes(oneArgTemp.Path, "message");
+        WriteRefusalSet(
+            oneArgTemp.Path,
+            """
+            refusals:
+            - id: refusal/lending.loan-not-active
+              title: Loan not active
+              meaning: The loan is already returned.
+              category: precondition
+            """);
+        var oneArgBase = Path.Combine(oneArgTemp.Path, "apps", "api", "src", "Library.Kernel", "Domain", "DomainException.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(oneArgBase)!);
+        File.WriteAllText(oneArgBase, """
+            namespace Library.Kernel.Domain;
+
+            public abstract class DomainException(string message) : Exception(message)
+            {
+                public abstract string Code { get; }
+                public virtual bool IsUnprocessable => false;
+            }
+            """);
+        var oneArgRefusals = Path.Combine(oneArgTemp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "refusals.yaml");
+        var oneArgModel = Model(
+            oneArgTemp.Path,
+            [RuleRecord(oneArgTemp.Path, "rule/loan.active", """{"refusal": "refusal/lending.loan-not-active"}""")],
+            [new RefusalEntry("lending", "lending.loan-not-active", "The loan is already returned.", oneArgRefusals, "loans")]);
+        var oneArgPlan = SyncPlan.Build(oneArgModel);
+        var oneArgException = Assert.Single(oneArgPlan.Files, file => file.AbsolutePath.EndsWith("LoanNotActiveDomainException.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain("using Library.Lending;", oneArgException.Content);
+        Assert.DoesNotContain("RefusalCodes", oneArgException.Content);
+        Assert.Contains(": base(\"The loan is already returned.\")", oneArgException.Content);
+        Assert.Contains(": base(message)", oneArgException.Content);
+        Assert.Contains("public override bool IsUnprocessable => true;", oneArgException.Content);
+    }
+
+    /// <summary>Rendered domain exceptions compile cleanly against both two-argument and one-argument Kernel bases with all constructor overloads and overrides.</summary>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact]
+    public void RenderedDomainExceptionsCompileWithZeroDiagnostics()
+    {
+        using var twoArgTemp = TestCli.Temp("sync-exceptions-compile-two-arg");
+        WriteProjectWithRefusalCodes(twoArgTemp.Path, "message-and-id");
+        WriteRefusalSet(
+            twoArgTemp.Path,
+            """
+            refusals:
+            - id: refusal/lending.loan-not-found
+              title: Loan not found
+              meaning: The loan was not found.
+              category: not-found
+            - id: refusal/lending.loan-not-active
+              title: Loan not active
+              meaning: The loan {loanId} is already returned.
+              category: precondition
+            """);
+        var twoArgBasePath = Path.Combine(twoArgTemp.Path, "apps", "api", "src", "Library.Kernel", "Domain", "DomainException.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(twoArgBasePath)!);
+        var twoArgBaseSource = """
+            namespace Library.Kernel.Domain
+            {
+                /// <summary>Base domain refusal exception.</summary>
+                /// <param name="code">Stable refusal code.</param>
+                /// <param name="message">Diagnostic message.</param>
+                public abstract class DomainException(string code, string message) : System.Exception(message)
+                {
+                    /// <summary>Stable refusal code.</summary>
+                    public virtual string Code { get; } = code;
+
+                    /// <summary>Whether the refusal indicates a missing resource.</summary>
+                    public virtual bool IsNotFound => false;
+
+                    /// <summary>Whether the refusal indicates an unprocessable request.</summary>
+                    public virtual bool IsUnprocessable => false;
+                }
+            }
+            """;
+        File.WriteAllText(twoArgBasePath, twoArgBaseSource);
+        var twoArgRefusalFile = Path.Combine(twoArgTemp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "refusals.yaml");
+        var twoArgModel = Model(
+            twoArgTemp.Path,
+            [
+                RuleRecord(twoArgTemp.Path, "rule/loan.exists", """{"refusal": "refusal/lending.loan-not-found"}"""),
+                RuleRecord(twoArgTemp.Path, "rule/loan.active", """{"refusal": "refusal/lending.loan-not-active"}"""),
+            ],
+            [
+                new RefusalEntry("lending", "lending.loan-not-found", "The loan was not found.", twoArgRefusalFile, "loans"),
+                new RefusalEntry("lending", "lending.loan-not-active", "The loan {loanId} is already returned.", twoArgRefusalFile, "loans"),
+            ]);
+        var twoArgPlan = SyncPlan.Build(twoArgModel);
+        var twoArgCallSites = """
+            namespace Library.Lending.Domain.Loans.Exceptions
+            {
+                /// <summary>Verifies constructor overloads.</summary>
+                internal static class ProbeCallers
+                {
+                    /// <summary>Constructs exceptions across all overloads.</summary>
+                    public static void Call(System.Guid id)
+                    {
+                        _ = new LoanNotFoundDomainException();
+                        _ = new LoanNotFoundDomainException("Custom message.");
+                        _ = new LoanNotFoundDomainException(id);
+                        _ = new LoanNotFoundDomainException("Custom message.", id);
+                        _ = new LoanNotActiveDomainException(id);
+                    }
+                }
+            }
+            """;
+        AssertCompiles(
+            "DomainExceptionsTwoArgProbe",
+            [twoArgBaseSource, twoArgCallSites, .. twoArgPlan.Files.Select(file => file.Content)]);
+
+        using var oneArgTemp = TestCli.Temp("sync-exceptions-compile-one-arg");
+        WriteProject(oneArgTemp.Path, "message");
+        WriteRefusalSet(
+            oneArgTemp.Path,
+            """
+            refusals:
+            - id: refusal/lending.loan-not-found
+              title: Loan not found
+              meaning: The loan was not found.
+              category: not-found
+            """);
+        var oneArgBasePath = Path.Combine(oneArgTemp.Path, "apps", "api", "src", "Library.Kernel", "Domain", "DomainException.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(oneArgBasePath)!);
+        var oneArgBaseSource = """
+            namespace Library.Kernel.Domain
+            {
+                /// <summary>Base domain refusal exception.</summary>
+                /// <param name="message">Diagnostic message.</param>
+                public abstract class DomainException(string message) : System.Exception(message)
+                {
+                    /// <summary>Stable refusal code.</summary>
+                    public abstract string Code { get; }
+
+                    /// <summary>Whether the refusal indicates a missing resource.</summary>
+                    public virtual bool IsNotFound => false;
+                }
+            }
+            """;
+        File.WriteAllText(oneArgBasePath, oneArgBaseSource);
+        var oneArgRefusalFile = Path.Combine(oneArgTemp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "refusals.yaml");
+        var oneArgModel = Model(
+            oneArgTemp.Path,
+            [RuleRecord(oneArgTemp.Path, "rule/loan.exists", """{"refusal": "refusal/lending.loan-not-found"}""")],
+            [new RefusalEntry("lending", "lending.loan-not-found", "The loan was not found.", oneArgRefusalFile, "loans")]);
+        var oneArgPlan = SyncPlan.Build(oneArgModel);
+        var oneArgGeneratedPart = """
+            namespace Library.Lending.Domain.Loans.Exceptions
+            {
+                internal sealed partial class LoanNotFoundDomainException
+                {
+                    /// <inheritdoc />
+                    public override string Code => "lending.loan-not-found";
+                }
+            }
+            """;
+        AssertCompiles(
+            "DomainExceptionsOneArgProbe",
+            [oneArgBaseSource, oneArgGeneratedPart, .. oneArgPlan.Files.Select(file => file.Content)]);
+    }
+
     /// <summary>Appends a sync target list to the fixture project file.</summary>
     /// <param name="root">The prepared fixture folder.</param>
     /// <param name="yaml">The sync list text.</param>
@@ -305,9 +706,13 @@ public sealed class DomainExceptionsSyncTests
 
     /// <summary>Writes a minimal project file with the domain-exceptions target.</summary>
     /// <param name="root">The folder the project root.</param>
-    static void WriteProject(string root)
+    /// <param name="exceptionConstructor">Optional constructor strategy for the target.</param>
+    static void WriteProject(string root, string? exceptionConstructor = null)
     {
         Directory.CreateDirectory(Path.Combine(root, ".litespec"));
+        var constructorLine = exceptionConstructor is null
+            ? ""
+            : $"  exceptionConstructor: {exceptionConstructor}\n";
         File.WriteAllText(
             Path.Combine(root, ".litespec", "project.yaml"),
             "selectedExtensions: []\n"
@@ -315,7 +720,81 @@ public sealed class DomainExceptionsSyncTests
             + "- kind: domain-exceptions\n"
             + "  stack: dotnet\n"
             + "  path: apps/gen\n"
-            + "  namespace: Library.{Module}\n");
+            + "  namespace: Library.{Module}\n"
+            + constructorLine);
+    }
+
+    /// <summary>Writes one aggregate refusal set YAML file under the loans aggregate.</summary>
+    /// <param name="root">The consumer root folder.</param>
+    /// <param name="yaml">The refusal set YAML text.</param>
+    static void WriteRefusalSet(string root, string yaml)
+    {
+        var path = Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "refusals.yaml");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, yaml);
+    }
+
+    /// <summary>Writes a project file with both refusal-codes and domain-exceptions targets.</summary>
+    /// <param name="root">The folder the project root.</param>
+    /// <param name="exceptionConstructor">Optional constructor strategy for domain-exceptions.</param>
+    static void WriteProjectWithRefusalCodes(string root, string? exceptionConstructor = null)
+    {
+        Directory.CreateDirectory(Path.Combine(root, ".litespec"));
+        var constructorLine = exceptionConstructor is null
+            ? ""
+            : $"  exceptionConstructor: {exceptionConstructor}\n";
+        File.WriteAllText(
+            Path.Combine(root, ".litespec", "project.yaml"),
+            "selectedExtensions: []\n"
+            + "sync:\n"
+            + "- kind: refusal-codes\n"
+            + "  stack: dotnet\n"
+            + "  path: apps/gen\n"
+            + "  namespace: Library.{Module}\n"
+            + "- kind: domain-exceptions\n"
+            + "  stack: dotnet\n"
+            + "  path: apps/gen\n"
+            + "  namespace: Library.{Module}\n"
+            + constructorLine);
+    }
+
+    /// <summary>Compiles C# sources with nullable reference types and warnings-as-errors, asserting zero diagnostics.</summary>
+    /// <param name="assemblyName">The probe assembly name.</param>
+    /// <param name="sources">The C# source texts to compile.</param>
+    static void AssertCompiles(string assemblyName, params string[] sources)
+    {
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
+        var trees = sources
+            .Select(source => CSharpSyntaxTree.ParseText(source, parseOptions, cancellationToken: TestContext.Current.CancellationToken))
+            .ToArray();
+        var references = new List<MetadataReference>();
+        var platformAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
+
+        if (!string.IsNullOrEmpty(platformAssemblies))
+        {
+            foreach (var path in platformAssemblies.Split(Path.PathSeparator))
+            {
+                references.Add(MetadataReference.CreateFromFile(path));
+            }
+        }
+
+        var compilation = CSharpCompilation.Create(
+            assemblyName,
+            trees,
+            references,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                generalDiagnosticOption: ReportDiagnostic.Error,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        using var stream = new MemoryStream();
+        using var xmlStream = new MemoryStream();
+        var emit = compilation.Emit(stream, xmlDocumentationStream: xmlStream, cancellationToken: TestContext.Current.CancellationToken);
+        var diagnostics = emit.Diagnostics
+            .Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
+            .Select(diagnostic => diagnostic.ToString())
+            .ToList();
+        Assert.True(emit.Success && diagnostics.Count == 0, string.Join("\n", diagnostics));
     }
 
     /// <summary>A rule record with the given JSON fields.</summary>

@@ -2109,6 +2109,9 @@ $defs:
         $ref: '#/$defs/contractMaxSize'
       unique:
         type: boolean
+      required:
+        description: Whether the domain event field is always populated; false renders a nullable type.
+        type: boolean
     allOf:
     - $ref: '#/$defs/contractValueRules'
   externalOperation:

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.CompletionStages;
@@ -10,19 +11,25 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the command, query and result messages of every use case the records
-///     declare: one sealed partial record per message in the Inputs folder of the use
-///     case Application folder and one per result in its Outputs folder, each carrying
-///     the implements mark of its use case record. An aggregate-scoped use case writes
-///     to <c>Application/UseCases/{Aggregates}/{Stem}/Inputs/</c> and
-///     <c>Application/UseCases/{Aggregates}/{Stem}/Outputs/</c>, and a module-level use
-///     case writes to <c>Application/UseCases/Module/{Stem}/Inputs/</c> and
-///     <c>Application/UseCases/Module/{Stem}/Outputs/</c>. A hand-written file of the
-///     same name in the same folder replaces the generated file, so an existing
-///     hand-written command, query or result is never duplicated.
+///     declare: one sealed partial record per message under a
+///     <c>[MessageContract]</c> attribute naming its stable contract, and one per
+///     result, each carrying the implements mark of its use case record. A use case
+///     another module reaches is public and writes to
+///     <c>Contracts/{Aggregates}/{Stem}/Inputs/</c> and
+///     <c>Contracts/{Aggregates}/{Stem}/Outputs/</c>, or to
+///     <c>Contracts/Module/{Stem}/Inputs/</c> and
+///     <c>Contracts/Module/{Stem}/Outputs/</c> when no aggregate holds it; a
+///     module-internal use case is internal and writes to the matching
+///     <c>Application/UseCases/</c> folders. A hand-written file of the same name in
+///     the same folder replaces the generated file, so an existing hand-written
+///     command, query or result is never duplicated.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class UseCaseMessagesRenderer
 {
+    /// <summary>The field count above which a message or result with no declared record style renders init properties instead of positional parameters.</summary>
+    private const int InitPropertiesThreshold = 6;
+
     /// <summary>One typed field a use-case message or result declares: its name as written, its meaning, the C# type it renders as, the record it identifies when it identifies one, and the part record it carries when it is an object or a list of rows.</summary>
     /// <param name="Name">The field name as the record writes it, such as copyId.</param>
     /// <param name="Meaning">The field meaning the record states.</param>
@@ -66,10 +73,12 @@ static class UseCaseMessagesRenderer
         stem + (kind == "command" ? "CommandResult" : "QueryResult");
 
     /// <summary>
-    ///     Renders one command or query message as C#: a public sealed partial record
-    ///     implementing <c>ICommand</c> or <c>IQuery</c> of its result, with one
-    ///     positional parameter per declared input in record order. An object input or
-    ///     a list of rows renders as a top-level part record in its own Inputs file.
+    ///     Renders one command or query message as C#: a sealed partial record under
+    ///     its message contract attribute, implementing <c>ICommand</c> or
+    ///     <c>IQuery</c> of its result, with one positional parameter per declared
+    ///     input in record order, or one required or optional init property per input
+    ///     in the init-properties style. An object input or a list of rows renders as
+    ///     a top-level part record in its own Inputs file.
     /// </summary>
     /// <param name="useCaseId">The use case identifier, such as use-case/lending.borrow-copy.</param>
     /// <param name="title">The use case title the record states.</param>
@@ -77,9 +86,13 @@ static class UseCaseMessagesRenderer
     /// <param name="messageName">The message type name, such as BorrowCopyCommand.</param>
     /// <param name="resultName">The result type name, such as BorrowCopyCommandResult.</param>
     /// <param name="fields">The typed inputs the use case record declares, in record order.</param>
-    /// <param name="namespace">The C# namespace of the synced message, including its Application, UseCases, aggregate or Module, stem and Inputs folders.</param>
+    /// <param name="namespace">The C# namespace of the synced message, including its Application, UseCases, aggregate or Module, stem and Inputs folders, or its Contracts folders.</param>
     /// <param name="outputsNamespace">The C# namespace holding the result type.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="visibility">The accessibility of the message record: public in Contracts, internal in Application.</param>
+    /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
+    /// <param name="idempotencyKeyTemplate">The idempotency key template the record declares for a command, or null for none.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderMessageDotnet(
         string useCaseId,
@@ -90,10 +103,15 @@ static class UseCaseMessagesRenderer
         IReadOnlyList<MessageField> fields,
         string @namespace,
         string outputsNamespace,
-        string targetNamespace)
+        string targetNamespace,
+        string visibility = "public",
+        string? recordStyle = null,
+        string? idempotencyKeyTemplate = null,
+        string? typedIdSegment = null)
     {
-        var usings = UsingsOf(fields, @namespace, targetNamespace);
+        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment);
         usings.Add(kind == "command" ? "LiteBus.Commands.Abstractions" : "LiteBus.Queries.Abstractions");
+        usings.Add("LiteBus.Messaging.Abstractions");
         usings.Add(outputsNamespace);
         var lines = new List<string>
         {
@@ -117,34 +135,378 @@ static class UseCaseMessagesRenderer
         lines.Add("");
         var heading = title.Length > 0 ? title : useCaseId;
         var summary = heading.EndsWith('.') ? heading : heading + ".";
-        AddDocs(lines, summary, fields, ParameterNamesOf(fields), "");
-        lines.Add(SyncNaming.ImplementsLine(useCaseId, "inputs"));
-        var contract = kind == "command" ? $"ICommand<{resultName}>" : $"IQuery<{resultName}>";
+        var initProperties = UseInitProperties(recordStyle, fields);
+        var parameterNames = ParameterNamesOf(fields);
 
-        if (fields.Count == 0)
+        if (initProperties)
         {
-            lines.Add($"public sealed partial record {messageName} : {contract};");
+            lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
         }
         else
         {
-            AddRecordDeclaration(lines, messageName, fields, "", $" : {contract}");
+            AddDocs(lines, summary, fields, parameterNames, "");
+        }
+
+        lines.Add(SyncNaming.ImplementsLine(useCaseId, "inputs"));
+        lines.Add($"[MessageContract(\"{SyncNaming.EscapeLiteral(ContractNameOf(useCaseId))}\", 1)]");
+        var contract = kind == "command" ? $"ICommand<{resultName}>" : $"IQuery<{resultName}>";
+        var keyTemplate = kind == "command" ? idempotencyKeyTemplate : null;
+
+        if (initProperties)
+        {
+            AddInitDeclaration(lines, messageName, fields, parameterNames, visibility, $" : {contract}", keyTemplate);
+        }
+        else if (fields.Count == 0 && keyTemplate is null)
+        {
+            lines.Add($"{visibility} sealed partial record {messageName} : {contract};");
+        }
+        else if (fields.Count == 0 && keyTemplate is not null)
+        {
+            lines.Add($"{visibility} sealed partial record {messageName} : {contract}");
+            lines.Add("{");
+            AddIdempotencyKeyOf(lines, keyTemplate, fields, parameterNames, "    ");
+            lines.Add("}");
+        }
+        else
+        {
+            AddRecordDeclaration(lines, messageName, fields, parameterNames, "", $" : {contract}", visibility, keyTemplate);
         }
 
         return string.Join('\n', lines) + "\n";
     }
 
+    /// <summary>The C# reserved keywords that must be escaped with <c>@</c> when used as parameter identifiers.</summary>
+    private static readonly HashSet<string> CSharpKeywords = new(StringComparer.Ordinal)
+    {
+        "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",
+        "class", "const", "continue", "decimal", "default", "delegate", "do", "double", "else",
+        "enum", "event", "explicit", "extern", "false", "finally", "fixed", "float", "for",
+        "foreach", "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock",
+        "long", "namespace", "new", "null", "object", "operator", "out", "override", "params",
+        "private", "protected", "public", "readonly", "ref", "return", "sbyte", "sealed",
+        "short", "sizeof", "stackalloc", "static", "string", "struct", "switch", "this", "throw",
+        "true", "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort", "using",
+        "virtual", "void", "volatile", "while",
+    };
+
     /// <summary>
-    ///     Renders one command or query result as C#: a public sealed partial record
-    ///     with one positional parameter per declared output in record order. An
-    ///     object output or a list of rows renders as a top-level part record in its
-    ///     own Outputs file.
+    ///     Renders the static cross-module dispatch factory helper for a public command
+    ///     placed in <c>Contracts</c>: a <c>public static class {CommandName}Dispatch</c>
+    ///     carrying <c>[GeneratedCode("LiteSpec.Cli", "7.0.0")]</c> with a <c>ForSystem</c>
+    ///     factory requiring explicit tenant identity (and an idempotency key when keyed)
+    ///     and returning the constructed command alongside <c>CommandMediationSettings</c>
+    ///     carrying <c>ExecutionIdentity.System with { TenantId = ... }</c>.
+    /// </summary>
+    /// <param name="messageName">The command type name, such as BorrowCopyCommand.</param>
+    /// <param name="fields">The typed inputs the command declares, in record order.</param>
+    /// <param name="namespace">The C# namespace of the command's Inputs folder.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
+    /// <param name="isKeyed">Whether the command declares keyed idempotency (<c>mode: key</c>).</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
+    /// <param name="tenantIdType">The tenant identifier parameter type (<c>Guid</c> or <c>TenantId</c>).</param>
+    /// <param name="tenantIdNamespace">The optional namespace holding the typed tenant identifier.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderDispatchDotnet(
+        string messageName,
+        IReadOnlyList<MessageField> fields,
+        string @namespace,
+        string targetNamespace,
+        string? recordStyle = null,
+        bool isKeyed = false,
+        string? typedIdSegment = null,
+        string tenantIdType = "Guid",
+        string? tenantIdNamespace = null)
+    {
+        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment);
+        usings.Add("LiteBus.Commands.Abstractions");
+        usings.Add("LiteBus.Messaging.Abstractions");
+        usings.Add("System");
+        usings.Add("System.CodeDom.Compiler");
+
+        if (tenantIdNamespace is { Length: > 0 })
+        {
+            usings.Add(tenantIdNamespace);
+        }
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.Add($"/// <summary>Creates <see cref=\"{SyncNaming.EscapeXml(messageName)}\"/> instances with explicit system mediation settings for cross-module dispatch.</summary>");
+        lines.Add("[GeneratedCode(\"LiteSpec.Cli\", \"7.0.0\")]");
+        lines.Add($"public static class {messageName}Dispatch");
+        lines.Add("{");
+
+        var propertyNames = ParameterNamesOf(fields);
+        var takenParams = new HashSet<string>(StringComparer.Ordinal) { "tenantId" };
+
+        if (isKeyed)
+        {
+            takenParams.Add("idempotencyKey");
+        }
+
+        var methodParams = new List<(string Type, string Name)>(fields.Count + 2)
+        {
+            (tenantIdType, "tenantId"),
+        };
+
+        if (isKeyed)
+        {
+            methodParams.Add(("string", "idempotencyKey"));
+        }
+
+        var payloadParams = new List<string>(fields.Count);
+
+        for (var index = 0; index < fields.Count; index++)
+        {
+            var paramName = SyncNaming.UniqueName(DispatchParameterNameOf(fields[index].Name), takenParams);
+            payloadParams.Add(paramName);
+            methodParams.Add((fields[index].CSharpType, paramName));
+        }
+
+        lines.Add($"    /// <summary>Creates a <see cref=\"{SyncNaming.EscapeXml(messageName)}\"/> paired with tenant-scoped system mediation settings.</summary>");
+        lines.Add("    /// <param name=\"tenantId\">The tenant the command executes in.</param>");
+
+        if (isKeyed)
+        {
+            lines.Add("    /// <param name=\"idempotencyKey\">The idempotency key supplied for the command dispatch.</param>");
+        }
+
+        for (var index = 0; index < fields.Count; index++)
+        {
+            var doc = fields[index].Meaning.Length > 0 ? fields[index].Meaning : $"The {fields[index].Name} input.";
+            var docParam = payloadParams[index].TrimStart('@');
+            lines.Add($"    /// <param name=\"{SyncNaming.EscapeXml(docParam)}\">{SyncNaming.EscapeXml(doc)}</param>");
+        }
+
+        lines.Add("    /// <returns>The constructed command and system mediation settings.</returns>");
+        lines.Add($"    public static ({messageName} Command, CommandMediationSettings Settings) ForSystem(");
+
+        for (var index = 0; index < methodParams.Count; index++)
+        {
+            var suffix = index + 1 < methodParams.Count ? "," : ")";
+            lines.Add($"        {methodParams[index].Type} {methodParams[index].Name}{suffix}");
+        }
+
+        lines.Add("    {");
+        var emptyCheck = tenantIdType == "Guid" ? "tenantId == Guid.Empty" : "tenantId.Value == Guid.Empty";
+        lines.Add($"        if ({emptyCheck})");
+        lines.Add("        {");
+        lines.Add("            throw new ArgumentException(\"Tenant identity is required.\", nameof(tenantId));");
+        lines.Add("        }");
+
+        if (isKeyed)
+        {
+            lines.Add("");
+            lines.Add("        ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);");
+        }
+
+        lines.Add("");
+
+        if (fields.Count == 0)
+        {
+            lines.Add($"        var command = new {messageName}();");
+        }
+        else if (UseInitProperties(recordStyle, fields))
+        {
+            lines.Add($"        var command = new {messageName}");
+            lines.Add("        {");
+
+            for (var index = 0; index < fields.Count; index++)
+            {
+                lines.Add($"            {propertyNames[index]} = {payloadParams[index]},");
+            }
+
+            lines.Add("        };");
+        }
+        else if (fields.Count == 1)
+        {
+            lines.Add($"        var command = new {messageName}({payloadParams[0]});");
+        }
+        else
+        {
+            lines.Add($"        var command = new {messageName}(");
+
+            for (var index = 0; index < fields.Count; index++)
+            {
+                var suffix = index + 1 < fields.Count ? "," : ");";
+                lines.Add($"            {payloadParams[index]}{suffix}");
+            }
+        }
+
+        lines.Add("        var settings = new CommandMediationSettings");
+        lines.Add("        {");
+        lines.Add("            Identity = ExecutionIdentity.System with { TenantId = tenantId.ToString() },");
+
+        if (isKeyed)
+        {
+            lines.Add("            Items =");
+            lines.Add("            {");
+            lines.Add("                [nameof(SuppliedIdempotencyKey)] = new SuppliedIdempotencyKey(idempotencyKey),");
+            lines.Add("            },");
+        }
+
+        lines.Add("        };");
+        lines.Add("");
+        lines.Add("        return (command, settings);");
+        lines.Add("    }");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Formats a record field name as a safe camelCase C# parameter identifier.</summary>
+    /// <param name="fieldName">The raw field name from the record.</param>
+    /// <returns>The camelCase parameter identifier, prefixed if numeric or reserved.</returns>
+    private static string DispatchParameterNameOf(string fieldName)
+    {
+        var camel = SyncNaming.Camel(fieldName);
+
+        if (camel.Length == 0)
+        {
+            return "value";
+        }
+
+        if (char.IsDigit(camel[0]))
+        {
+            return "_" + camel;
+        }
+
+        return CSharpKeywords.Contains(camel) ? "@" + camel : camel;
+    }
+
+    /// <summary>The stable message contract name of one use case: its module and kebab-case name, such as lending.borrow-copy.</summary>
+    /// <param name="useCaseId">The use case identifier.</param>
+    /// <returns>The contract name.</returns>
+    internal static string ContractNameOf(string useCaseId)
+    {
+        return Identifiers.TrySplit(useCaseId, out _, out var module, out var name) && module is { Length: > 0 } && name.Length > 0
+            ? $"{module}.{name}"
+            : useCaseId;
+    }
+
+    /// <summary>Whether fields render as init properties: when the declared style says so, or when no style is declared and the field count passes the init-properties threshold.</summary>
+    /// <param name="recordStyle">The declared record style, or null when the target declares none.</param>
+    /// <param name="fields">The fields of the record being rendered.</param>
+    /// <returns>True when the record renders init properties.</returns>
+    private static bool UseInitProperties(string? recordStyle, IReadOnlyList<MessageField> fields) =>
+        recordStyle == "init-properties" || (recordStyle is null && fields.Count > InitPropertiesThreshold);
+
+    /// <summary>Adds the computed idempotency key property of a command that declares a key template: its summary and its selector over the declared inputs.</summary>
+    /// <param name="lines">The output lines to append the property to.</param>
+    /// <param name="keyTemplate">The idempotency key template the record declares.</param>
+    /// <param name="fields">The typed inputs of the message.</param>
+    /// <param name="parameterNames">The rendered property name of each field, in field order.</param>
+    /// <param name="indent">The indentation of the property.</param>
+    private static void AddIdempotencyKeyOf(
+        List<string> lines,
+        string keyTemplate,
+        IReadOnlyList<MessageField> fields,
+        List<string> parameterNames,
+        string indent)
+    {
+        lines.Add($"{indent}/// <summary>The idempotency key the command declares.</summary>");
+        lines.Add($"{indent}public string IdempotencyKey => {IdempotencyKeyExpressionOf(keyTemplate, fields, parameterNames)};");
+    }
+
+    /// <summary>The key expression of one idempotency key template: each placeholder naming a declared input reads that input, an unknown placeholder stays literal, and a single placeholder reads its input directly.</summary>
+    /// <param name="keyTemplate">The idempotency key template as the record writes it.</param>
+    /// <param name="fields">The typed inputs of the message.</param>
+    /// <param name="parameterNames">The rendered property name of each field, in field order.</param>
+    /// <returns>The key selector expression text.</returns>
+    private static string IdempotencyKeyExpressionOf(string keyTemplate, IReadOnlyList<MessageField> fields, List<string> parameterNames)
+    {
+        var template = SyncNaming.EscapeLiteral(keyTemplate);
+        var builder = new StringBuilder(template.Length);
+        var names = new List<string>();
+        var index = 0;
+
+        while (index < template.Length)
+        {
+            var open = template.IndexOf('{', index);
+
+            if (open < 0)
+            {
+                builder.Append(template[index..]);
+                break;
+            }
+
+            var close = template.IndexOf('}', open + 1);
+
+            if (close < 0)
+            {
+                builder.Append(template[index..]);
+                break;
+            }
+
+            var placeholder = template[(open + 1)..close];
+            var at = -1;
+
+            for (var fieldIndex = 0; fieldIndex < fields.Count; fieldIndex++)
+            {
+                if (ScaffoldNaming.PropertyName(fields[fieldIndex].Name) == ScaffoldNaming.PropertyName(placeholder))
+                {
+                    at = fieldIndex;
+                    break;
+                }
+            }
+
+            builder.Append(template[index..open]);
+
+            if (at < 0)
+            {
+                builder.Append("{{");
+                builder.Append(placeholder);
+                builder.Append("}}");
+            }
+            else
+            {
+                names.Add(parameterNames[at]);
+                builder.Append('{');
+                builder.Append(parameterNames[at]);
+                builder.Append('}');
+            }
+
+            index = close + 1;
+        }
+
+        if (names.Count == 1 && builder.Length == names[0].Length + 2)
+        {
+            return $"{names[0]}.ToString()";
+        }
+
+        return $"$\"{builder}\"";
+    }
+
+    /// <summary>
+    ///     Renders one command or query result as C#: a sealed partial record with
+    ///     one positional parameter per declared output in record order, or one
+    ///     required or optional init property per output in the init-properties
+    ///     style. An object output or a list of rows renders as a top-level part
+    ///     record in its own Outputs file.
     /// </summary>
     /// <param name="useCaseId">The use case identifier, such as use-case/lending.borrow-copy.</param>
     /// <param name="summary">The result summary text.</param>
     /// <param name="resultName">The result type name, such as BorrowCopyCommandResult.</param>
     /// <param name="fields">The typed outputs the use case record declares, in record order.</param>
-    /// <param name="namespace">The C# namespace of the synced result, including its Application, UseCases, aggregate or Module, stem and Outputs folders.</param>
+    /// <param name="namespace">The C# namespace of the synced result, including its Application, UseCases, aggregate or Module, stem and Outputs folders, or its Contracts folders.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="visibility">The accessibility of the result record: public in Contracts, internal in Application.</param>
+    /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderResultDotnet(
         string useCaseId,
@@ -152,9 +514,12 @@ static class UseCaseMessagesRenderer
         string resultName,
         IReadOnlyList<MessageField> fields,
         string @namespace,
-        string targetNamespace)
+        string targetNamespace,
+        string visibility = "public",
+        string? recordStyle = null,
+        string? typedIdSegment = null)
     {
-        var usings = UsingsOf(fields, @namespace, targetNamespace);
+        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -175,16 +540,31 @@ static class UseCaseMessagesRenderer
 
         lines.Add($"namespace {@namespace};");
         lines.Add("");
-        AddDocs(lines, summary, fields, ParameterNamesOf(fields), "");
-        lines.Add(SyncNaming.ImplementsLine(useCaseId, "outputs"));
+        var parameterNames = ParameterNamesOf(fields);
+        var initProperties = UseInitProperties(recordStyle, fields);
 
-        if (fields.Count == 0)
+        if (initProperties)
         {
-            lines.Add($"public sealed partial record {resultName};");
+            lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
         }
         else
         {
-            AddRecordDeclaration(lines, resultName, fields, "", "");
+            AddDocs(lines, summary, fields, parameterNames, "");
+        }
+
+        lines.Add(SyncNaming.ImplementsLine(useCaseId, "outputs"));
+
+        if (fields.Count == 0 && !initProperties)
+        {
+            lines.Add($"{visibility} sealed partial record {resultName};");
+        }
+        else if (initProperties)
+        {
+            AddInitDeclaration(lines, resultName, fields, parameterNames, visibility, "", null);
+        }
+        else
+        {
+            AddRecordDeclaration(lines, resultName, fields, parameterNames, "", "", visibility, null);
         }
 
         return string.Join('\n', lines) + "\n";
@@ -202,7 +582,8 @@ static class UseCaseMessagesRenderer
     /// <summary>
     ///     Renders one top-level part record of a message as C#: its own file in the
     ///     Inputs folder, named for its type, with one positional parameter per
-    ///     declared field of the part.
+    ///     declared field of the part, or one init property per field in the
+    ///     init-properties style.
     /// </summary>
     /// <param name="useCaseId">The use case identifier, such as use-case/lending.borrow-copy.</param>
     /// <param name="partTypeName">The part type name, such as BorrowCopyCommandAddress.</param>
@@ -210,6 +591,9 @@ static class UseCaseMessagesRenderer
     /// <param name="fields">The typed fields of the part record, in record order.</param>
     /// <param name="namespace">The C# namespace of the synced part record.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="visibility">The accessibility of the part record, matching its holding record.</param>
+    /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderMessagePartDotnet(
         string useCaseId,
@@ -217,13 +601,17 @@ static class UseCaseMessagesRenderer
         string meaning,
         IReadOnlyList<MessageField> fields,
         string @namespace,
-        string targetNamespace) =>
-        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "inputs");
+        string targetNamespace,
+        string visibility = "public",
+        string? recordStyle = null,
+        string? typedIdSegment = null) =>
+        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "inputs", visibility, recordStyle, typedIdSegment);
 
     /// <summary>
     ///     Renders one top-level part record of a result as C#: its own file in the
     ///     Outputs folder, named for its type, with one positional parameter per
-    ///     declared field of the part.
+    ///     declared field of the part, or one init property per field in the
+    ///     init-properties style.
     /// </summary>
     /// <param name="useCaseId">The use case identifier, such as use-case/lending.borrow-copy.</param>
     /// <param name="partTypeName">The part type name, such as BorrowCopyCommandResultLoanRow.</param>
@@ -231,6 +619,9 @@ static class UseCaseMessagesRenderer
     /// <param name="fields">The typed fields of the part record, in record order.</param>
     /// <param name="namespace">The C# namespace of the synced part record.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="visibility">The accessibility of the part record, matching its holding record.</param>
+    /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderResultPartDotnet(
         string useCaseId,
@@ -238,10 +629,13 @@ static class UseCaseMessagesRenderer
         string meaning,
         IReadOnlyList<MessageField> fields,
         string @namespace,
-        string targetNamespace) =>
-        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "outputs");
+        string targetNamespace,
+        string visibility = "public",
+        string? recordStyle = null,
+        string? typedIdSegment = null) =>
+        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "outputs", visibility, recordStyle, typedIdSegment);
 
-    /// <summary>Renders one top-level part record as C#: the header, the usings its direct fields need, and one public sealed partial record with one positional parameter per field.</summary>
+    /// <summary>Renders one top-level part record as C#: the header, the usings its direct fields need, and one sealed partial record with one positional parameter or init property per field.</summary>
     /// <param name="useCaseId">The use case identifier the part implements.</param>
     /// <param name="partTypeName">The part type name.</param>
     /// <param name="meaning">The meaning the record states for the carrying field.</param>
@@ -249,6 +643,9 @@ static class UseCaseMessagesRenderer
     /// <param name="namespace">The C# namespace of the synced part record.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="facet">The facet the part mark carries: inputs or outputs.</param>
+    /// <param name="visibility">The accessibility of the part record, matching its holding record.</param>
+    /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <returns>The file text with LF line endings.</returns>
     private static string RenderPartDotnet(
         string useCaseId,
@@ -257,9 +654,12 @@ static class UseCaseMessagesRenderer
         IReadOnlyList<MessageField> fields,
         string @namespace,
         string targetNamespace,
-        string facet)
+        string facet,
+        string visibility,
+        string? recordStyle,
+        string? typedIdSegment)
     {
-        var usings = UsingsOf(fields, @namespace, targetNamespace);
+        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -281,16 +681,31 @@ static class UseCaseMessagesRenderer
         lines.Add($"namespace {@namespace};");
         lines.Add("");
         var summary = meaning.Length > 0 ? meaning : partTypeName + ".";
-        AddDocs(lines, summary, fields, ParameterNamesOf(fields), "");
-        lines.Add(SyncNaming.ImplementsLine(useCaseId, facet));
+        var parameterNames = ParameterNamesOf(fields);
+        var initProperties = UseInitProperties(recordStyle, fields);
 
-        if (fields.Count == 0)
+        if (initProperties)
         {
-            lines.Add($"public sealed partial record {partTypeName};");
+            lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
         }
         else
         {
-            AddRecordDeclaration(lines, partTypeName, fields, "", "");
+            AddDocs(lines, summary, fields, parameterNames, "");
+        }
+
+        lines.Add(SyncNaming.ImplementsLine(useCaseId, facet));
+
+        if (fields.Count == 0 && !initProperties)
+        {
+            lines.Add($"{visibility} sealed partial record {partTypeName};");
+        }
+        else if (initProperties)
+        {
+            AddInitDeclaration(lines, partTypeName, fields, parameterNames, visibility, "", null);
+        }
+        else
+        {
+            AddRecordDeclaration(lines, partTypeName, fields, parameterNames, "", "", visibility, null);
         }
 
         return string.Join('\n', lines) + "\n";
@@ -304,6 +719,9 @@ static class UseCaseMessagesRenderer
     /// <param name="namespace">The C# namespace of the folder.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="isResult">Whether the parts belong to the result record, or to the message record.</param>
+    /// <param name="visibility">The accessibility of the part records, matching their holding record.</param>
+    /// <param name="recordStyle">The declared record style of the target, or null.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain.</param>
     /// <param name="files">The output list to append generated files to.</param>
     private static void AddPartFiles(
         string useCaseId,
@@ -313,6 +731,9 @@ static class UseCaseMessagesRenderer
         string @namespace,
         string targetNamespace,
         bool isResult,
+        string visibility,
+        string? recordStyle,
+        string typedIdSegment,
         List<SyncPlan.SyncedFile> files)
     {
         foreach (var part in PartsOf(fields, ownerTypeName))
@@ -323,8 +744,8 @@ static class UseCaseMessagesRenderer
             }
 
             var content = isResult
-                ? RenderResultPartDotnet(useCaseId, part.TypeName, part.Meaning, part.Fields, @namespace, targetNamespace)
-                : RenderMessagePartDotnet(useCaseId, part.TypeName, part.Meaning, part.Fields, @namespace, targetNamespace);
+                ? RenderResultPartDotnet(useCaseId, part.TypeName, part.Meaning, part.Fields, @namespace, targetNamespace, visibility, recordStyle, typedIdSegment)
+                : RenderMessagePartDotnet(useCaseId, part.TypeName, part.Meaning, part.Fields, @namespace, targetNamespace, visibility, recordStyle, typedIdSegment);
             files.Add(new SyncPlan.SyncedFile(Path.Combine(folder, part.TypeName + ".generated.cs"), content));
         }
     }
@@ -354,22 +775,25 @@ static class UseCaseMessagesRenderer
 
     /// <summary>
     ///     Collects one generated message file and one generated result file per
-    ///     command or query use case of the target module, in the Application folder
-    ///     the scaffold resolves: under
-    ///     <c>Application/UseCases/{Aggregates}/{Stem}/Inputs/</c> and
-    ///     <c>Application/UseCases/{Aggregates}/{Stem}/Outputs/</c> when an aggregate
-    ///     holds the use case, and under
-    ///     <c>Application/UseCases/Module/{Stem}/Inputs/</c> and
-    ///     <c>Application/UseCases/Module/{Stem}/Outputs/</c> when none does. A
-    ///     hand-written file of the message or result name in the same folder
-    ///     suppresses that generated file; the other file still renders. A generated
-    ///     file from an earlier sync never suppresses a render.
+    ///     command or query use case of the target module. A use case another module
+    ///     reaches, one the target declares public, or one a contracts placement
+    ///     target declares is public and sits in the Contracts folder the placement
+    ///     check expects: under <c>Contracts/{Aggregates}/{Stem}/Inputs/</c> and
+    ///     <c>Contracts/{Aggregates}/{Stem}/Outputs/</c> when an aggregate holds the
+    ///     use case, and under <c>Contracts/Module/{Stem}/Inputs/</c> and
+    ///     <c>Contracts/Module/{Stem}/Outputs/</c> when none does. Every other use
+    ///     case is internal and sits in the matching Application folder the scaffold
+    ///     resolves. A hand-written file of the message or result name in the same
+    ///     folder suppresses that generated file; the other file still renders. A
+    ///     generated file from an earlier sync never suppresses a render.
     /// </summary>
     /// <param name="model">The built project model holding the use case records.</param>
     /// <param name="target">The validated use-case-messages sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     internal static void Collect(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files)
     {
+        var typedIdSegment = SyncPlan.TypedIdSegmentOf(SyncPlan.TypedIdsPlacementOf(model, target));
+
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.UseCase && !candidate.Derived)
             .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
@@ -392,18 +816,28 @@ static class UseCaseMessagesRenderer
             var messageName = MessageNameOf(stem, kind);
             var resultName = ResultNameOf(stem, kind);
             var (segment, aggregateName) = AggregateFolderOf(model, record);
+            var isPublic = IsPublic(target, record);
+            var visibility = isPublic ? "public" : "internal";
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
-            var appNamespace = segment is null
-                ? $"{moduleNamespace}.Application.UseCases.Module.{stem}"
-                : $"{moduleNamespace}.Application.UseCases.{segment}.{stem}";
-            var inputsNamespace = appNamespace + ".Inputs";
-            var outputsNamespace = appNamespace + ".Outputs";
+            var homeNamespace = isPublic
+                ? segment is null
+                    ? $"{moduleNamespace}.Contracts.Module.{stem}"
+                    : $"{moduleNamespace}.Contracts.{segment}.{stem}"
+                : segment is null
+                    ? $"{moduleNamespace}.Application.UseCases.Module.{stem}"
+                    : $"{moduleNamespace}.Application.UseCases.{segment}.{stem}";
+            var inputsNamespace = homeNamespace + ".Inputs";
+            var outputsNamespace = homeNamespace + ".Outputs";
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
-            var appFolder = segment is null
-                ? Path.Combine(moduleFolder, "Application", "UseCases", "Module", stem)
-                : Path.Combine(moduleFolder, "Application", "UseCases", segment, stem);
-            var inputsFolder = Path.Combine(appFolder, "Inputs");
-            var outputsFolder = Path.Combine(appFolder, "Outputs");
+            var homeFolder = isPublic
+                ? segment is null
+                    ? Path.Combine(moduleFolder, "Contracts", "Module", stem)
+                    : Path.Combine(moduleFolder, "Contracts", segment, stem)
+                : segment is null
+                    ? Path.Combine(moduleFolder, "Application", "UseCases", "Module", stem)
+                    : Path.Combine(moduleFolder, "Application", "UseCases", segment, stem);
+            var inputsFolder = Path.Combine(homeFolder, "Inputs");
+            var outputsFolder = Path.Combine(homeFolder, "Outputs");
 
             var inputFields = InputFieldsOf(record, messageName);
 
@@ -420,10 +854,34 @@ static class UseCaseMessagesRenderer
                         inputFields,
                         inputsNamespace,
                         outputsNamespace,
-                        target.Namespace)));
+                        target.Namespace,
+                        visibility,
+                        target.RecordStyle,
+                        IdempotencyKeyTemplateOf(record),
+                        typedIdSegment)));
             }
 
-            AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, files);
+            AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, visibility, target.RecordStyle, typedIdSegment, files);
+
+            if (kind == "command"
+                && isPublic
+                && !File.Exists(Path.Combine(inputsFolder, messageName + "Dispatch.cs")))
+            {
+                var (tenantIdType, tenantIdNamespace) = TenantIdSpecOf(model, target, inputFields, typedIdSegment);
+                files.Add(new SyncPlan.SyncedFile(
+                    Path.Combine(inputsFolder, messageName + "Dispatch.generated.cs"),
+                    RenderDispatchDotnet(
+                        messageName,
+                        inputFields,
+                        inputsNamespace,
+                        target.Namespace,
+                        target.RecordStyle,
+                        IsKeyedIdempotency(record),
+                        typedIdSegment,
+                        tenantIdType,
+                        tenantIdNamespace)));
+            }
+
             var declaredFields = DeclaredResultFieldsOf(record, kind, resultName);
             var resultFields = declaredFields.Count > 0 || kind != "command" || aggregateName is null
                 ? declaredFields
@@ -439,11 +897,115 @@ static class UseCaseMessagesRenderer
                         resultName,
                         resultFields,
                         outputsNamespace,
-                        target.Namespace)));
+                        target.Namespace,
+                        visibility,
+                        target.RecordStyle,
+                        typedIdSegment)));
             }
 
-            AddPartFiles(record.Id, resultFields, resultName, outputsFolder, outputsNamespace, target.Namespace, isResult: true, files);
+            AddPartFiles(record.Id, resultFields, resultName, outputsFolder, outputsNamespace, target.Namespace, isResult: true, visibility, target.RecordStyle, typedIdSegment, files);
         }
+    }
+
+    /// <summary>Whether one use case renders public in Contracts: false when the target declares internal visibility or domain placement, otherwise true when the target declares public visibility or contracts placement, or when its via names a consuming module.</summary>
+    /// <param name="target">The validated use-case-messages sync target.</param>
+    /// <param name="record">The use case record.</param>
+    /// <returns>True when the use case is public.</returns>
+    private static bool IsPublic(SyncTarget target, Record record)
+    {
+        if (target.Visibility == "internal" || target.Placement == "domain")
+        {
+            return false;
+        }
+
+        return target.Visibility == "public"
+            || target.Placement == "contracts"
+            || IsCrossModule(record);
+    }
+
+    /// <summary>Whether a command record declares keyed idempotency (<c>mode: key</c>).</summary>
+    /// <param name="record">The use case record.</param>
+    /// <returns>True when the command declares keyed idempotency.</returns>
+    private static bool IsKeyedIdempotency(Record record) =>
+        record.Raw.ValueKind == JsonValueKind.Object
+        && record.Raw.TryGetProperty(RecordFields.Idempotency, out var idempotency)
+        && idempotency.ValueKind == JsonValueKind.Object
+        && idempotency.TryGetProperty(RecordFields.Mode, out var mode)
+        && mode.ValueKind == JsonValueKind.String
+        && mode.GetString() == "key";
+
+    /// <summary>Resolves the tenant identifier parameter type and optional Contracts namespace for a generated command dispatch factory.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The active sync target.</param>
+    /// <param name="fields">The command input fields.</param>
+    /// <param name="typedIdSegment">The resolved typed-ID namespace segment (<c>Contracts</c> or <c>Domain</c>).</param>
+    /// <returns>The C# type name (<c>TenantId</c> or <c>Guid</c>) and the optional using namespace for <c>TenantId</c>.</returns>
+    private static (string TypeName, string? Namespace) TenantIdSpecOf(
+        ProjectModel model,
+        SyncTarget target,
+        IReadOnlyList<MessageField> fields,
+        string typedIdSegment)
+    {
+        if (typedIdSegment != "Contracts")
+        {
+            return ("Guid", null);
+        }
+
+        foreach (var field in fields)
+        {
+            if (SyncNaming.TrySplitAggregateIdentifies(field.Identifies, out var fieldModule, out var fieldAggregate)
+                && fieldAggregate == "tenant"
+                && fieldModule is { Length: > 0 })
+            {
+                return ("TenantId", SyncPlan.TypedIdNamespaceOf(model, target, fieldModule, "tenant"));
+            }
+        }
+
+        var tenantAggregate = model.Records
+            .Where(candidate => candidate.Type == RecordTypes.Aggregate && !candidate.Derived)
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal)
+            .FirstOrDefault(candidate =>
+                Identifiers.TrySplit(candidate.Id, out _, out _, out var aggName) && aggName == "tenant");
+
+        if (tenantAggregate is not null
+            && Identifiers.TrySplit(tenantAggregate.Id, out _, out var home, out _))
+        {
+            var ownerModule = home is { Length: > 0 } ? home : tenantAggregate.Module;
+
+            if (ownerModule is { Length: > 0 })
+            {
+                return ("TenantId", SyncPlan.TypedIdNamespaceOf(model, target, ownerModule, "tenant"));
+            }
+        }
+
+        return ("Guid", null);
+    }
+
+    /// <summary>Whether a use case is reached from another module: its via names a module, as the placement check derives a public use case.</summary>
+    /// <param name="record">The use case record.</param>
+    /// <returns>True when a via entry names a module.</returns>
+    private static bool IsCrossModule(Record record) =>
+        record.Ids(RecordFields.Via).Any(id =>
+            Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module);
+
+    /// <summary>The idempotency key template one command record declares, or null when it declares none in key mode.</summary>
+    /// <param name="record">The use case record.</param>
+    /// <returns>The key template, or null.</returns>
+    private static string? IdempotencyKeyTemplateOf(Record record)
+    {
+        if (record.Raw.ValueKind != JsonValueKind.Object
+            || !record.Raw.TryGetProperty(RecordFields.Idempotency, out var idempotency)
+            || idempotency.ValueKind != JsonValueKind.Object
+            || !idempotency.TryGetProperty(RecordFields.Mode, out var mode)
+            || mode.ValueKind != JsonValueKind.String
+            || mode.GetString() != "key"
+            || !idempotency.TryGetProperty(RecordFields.Key, out var key)
+            || key.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        return key.GetString() is { Length: > 0 } template ? template : null;
     }
 
     /// <summary>The aggregate plural folder segment and the aggregate name holding one use case, or null for a module-level use case.</summary>
@@ -462,34 +1024,103 @@ static class UseCaseMessagesRenderer
     }
 
     /// <summary>
-    ///     Adds one record declaration: the parameter list in field order, with the
-    ///     base contract text on the closing parameter when the record declares one.
-    ///     Part records a field carries render as top-level types in their own files.
+    ///     Adds one positional record declaration: the parameter list in field order,
+    ///     with the base contract text on the closing parameter when the record
+    ///     declares one, and a body holding the computed idempotency key property
+    ///     when the record declares a key template. Part records a field carries
+    ///     render as top-level types in their own files.
     /// </summary>
     /// <param name="lines">The output lines to append the declaration to.</param>
     /// <param name="typeName">The record type name.</param>
     /// <param name="fields">The fields of the record.</param>
+    /// <param name="parameterNames">The rendered parameter name of each field, in field order.</param>
     /// <param name="indent">The indentation of the declaration.</param>
     /// <param name="contract">The base contract text after the closing parameter, such as the command contract, or empty.</param>
+    /// <param name="visibility">The accessibility of the record.</param>
+    /// <param name="idempotencyKeyTemplate">The idempotency key template the record declares, or null for none.</param>
     private static void AddRecordDeclaration(
         List<string> lines,
         string typeName,
         IReadOnlyList<MessageField> fields,
+        List<string> parameterNames,
         string indent,
-        string contract)
+        string contract,
+        string visibility,
+        string? idempotencyKeyTemplate)
     {
-        var parameterNames = ParameterNamesOf(fields);
-
-        lines.Add($"{indent}public sealed partial record {typeName}(");
+        lines.Add($"{indent}{visibility} sealed partial record {typeName}(");
 
         for (var index = 0; index < fields.Count; index++)
         {
             var comma = index + 1 < fields.Count
                 ? ","
-                : $"){contract};";
+                : idempotencyKeyTemplate is null ? $"){contract};" : $"){contract}";
 
             lines.Add($"{indent}    {fields[index].CSharpType} {parameterNames[index]}{comma}");
         }
+
+        if (idempotencyKeyTemplate is not null)
+        {
+            lines.Add($"{indent}{{");
+            AddIdempotencyKeyOf(lines, idempotencyKeyTemplate, fields, parameterNames, indent + "    ");
+            lines.Add($"{indent}}}");
+        }
+    }
+
+    /// <summary>
+    ///     Adds one init-properties record declaration: one init property per field
+    ///     in field order, required when the field renders a non-nullable type and
+    ///     optional otherwise, with the base contract text on the declaration line
+    ///     when the record declares one, and the computed idempotency key property
+    ///     when the record declares a key template.
+    /// </summary>
+    /// <param name="lines">The output lines to append the declaration to.</param>
+    /// <param name="typeName">The record type name.</param>
+    /// <param name="fields">The fields of the record.</param>
+    /// <param name="parameterNames">The rendered property name of each field, in field order.</param>
+    /// <param name="visibility">The accessibility of the record.</param>
+    /// <param name="contract">The base contract text after the type name, such as the command contract, or empty.</param>
+    /// <param name="idempotencyKeyTemplate">The idempotency key template the record declares, or null for none.</param>
+    private static void AddInitDeclaration(
+        List<string> lines,
+        string typeName,
+        IReadOnlyList<MessageField> fields,
+        List<string> parameterNames,
+        string visibility,
+        string contract,
+        string? idempotencyKeyTemplate)
+    {
+        lines.Add($"{visibility} sealed partial record {typeName}{contract}");
+        lines.Add("{");
+
+        for (var index = 0; index < fields.Count; index++)
+        {
+            if (index > 0)
+            {
+                lines.Add("");
+            }
+
+            if (fields[index].Meaning.Length > 0)
+            {
+                lines.AddRange(SyncNaming.XmlDocLines(fields[index].Meaning, "    "));
+            }
+
+            var required = fields[index].CSharpType.EndsWith('?') ? "" : "required ";
+
+            lines.Add($"    public {required}{fields[index].CSharpType} {parameterNames[index]} {{ get; init; }}");
+        }
+
+        if (idempotencyKeyTemplate is not null)
+        {
+            if (fields.Count > 0)
+            {
+                lines.Add("");
+            }
+
+            AddIdempotencyKeyOf(lines, idempotencyKeyTemplate, fields, parameterNames, "    ");
+        }
+
+        lines.Add("}");
     }
 
     /// <summary>Adds the summary and the parameter documents of one record: one summary line per meaning line, and one parameter line per field that states a meaning.</summary>
@@ -862,15 +1493,21 @@ static class UseCaseMessagesRenderer
         return false;
     }
 
-    /// <summary>The using namespaces one message or result needs, in sorted order: the framework types its fields write, the Kernel money value, and the identifier folder of each typed identifier it carries, resolved in the module its identifies value names.</summary>
+    /// <summary>The using namespaces one message or result needs, in sorted order: the framework types its fields write, the Kernel money value, and the identifier folder of each typed identifier it carries, resolved in the module its identifies value names and the Contracts or Domain segment its placement states.</summary>
     /// <param name="fields">The typed fields the message or result declares.</param>
     /// <param name="namespace">The C# namespace of the synced record.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <returns>The using namespace names in sorted order.</returns>
-    private static SortedSet<string> UsingsOf(IReadOnlyList<MessageField> fields, string @namespace, string targetNamespace)
+    private static SortedSet<string> UsingsOf(
+        IReadOnlyList<MessageField> fields,
+        string @namespace,
+        string targetNamespace,
+        string? typedIdSegment = null)
     {
         var moduleNamespace = ModuleNamespaceOf(@namespace);
         var root = moduleNamespace.Split('.')[0];
+        var segment = typedIdSegment is { Length: > 0 } ? typedIdSegment : "Domain";
         var usings = new SortedSet<string>(StringComparer.Ordinal);
 
         foreach (var field in fields)
@@ -905,7 +1542,7 @@ static class UseCaseMessagesRenderer
                     var resolvedModuleNamespace = module.Length > 0
                         ? SyncNaming.ResolveModule(targetNamespace, module)
                         : moduleNamespace;
-                    usings.Add(resolvedModuleNamespace + ".Domain." + Naming.PluralPascal(name) + ".Identifiers");
+                    usings.Add(resolvedModuleNamespace + "." + segment + "." + Naming.PluralPascal(name) + ".Identifiers");
                 }
             }
         }
@@ -913,13 +1550,19 @@ static class UseCaseMessagesRenderer
         return usings;
     }
 
-    /// <summary>The module namespace above one message namespace: the namespace without its Application segments.</summary>
+    /// <summary>The module namespace above one message namespace: the namespace without its Application or Contracts segments.</summary>
     /// <param name="namespace">The C# namespace of the synced record.</param>
-    /// <returns>The module namespace, or the namespace itself when it carries no Application segment.</returns>
+    /// <returns>The module namespace, or the namespace itself when it carries no Application or Contracts segment.</returns>
     private static string ModuleNamespaceOf(string @namespace)
     {
-        var marker = ".Application";
-        var at = @namespace.IndexOf(marker, StringComparison.Ordinal);
+        var at = @namespace.IndexOf(".Application", StringComparison.Ordinal);
+
+        if (at > 0)
+        {
+            return @namespace[..at];
+        }
+
+        at = @namespace.IndexOf(".Contracts.", StringComparison.Ordinal);
 
         return at > 0 ? @namespace[..at] : @namespace;
     }

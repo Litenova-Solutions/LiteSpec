@@ -49,7 +49,7 @@ Each rule runs only in the layers its provision covers:
 - `LS5013` runs where the generator writes exception parts.
 - `LS5014` runs in every layer, including Test, on each type a file declares with a development-shortcut tag.
 - `LS5015` runs in every claimed compilation, on each source file that resolves to no architecture layer.
-- `LS2070` and `LS2071` run on Application, Infrastructure, and Worker files, as the [LS2070](rules/ls2070.md) and [LS2071](rules/ls2071.md) pages state. `LS5016` runs in every layer, as the [LS5016](rules/ls5016.md) page states.
+- `LS2070` and `LS2071` run on Application, Infrastructure, and Worker files, as the [LS2070](rules/ls2070.md) and [LS2071](rules/ls2071.md) pages state. `LS2072` runs in every claimed production layer outside the owning module, as the [LS2072](rules/ls2072.md) page states. `LS5016` runs in every layer, as the [LS5016](rules/ls5016.md) page states.
 
 The analyzers skip generated code.
 

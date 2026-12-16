@@ -6,6 +6,7 @@ using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -81,7 +82,10 @@ static class PipelineDefinitionsRenderer
             var folder = segment is null
                 ? Path.Combine(moduleFolder, "Application", "UseCases", "Module", stem, "Definitions")
                 : Path.Combine(moduleFolder, "Application", "UseCases", segment, stem, "Definitions");
-            var handWritten = HandWrittenConcerns(message, folder);
+            var (handWritten, handWrittenHoldMethods) = InspectUseCaseFolder(message, folder);
+            var accessPoliciesNamespace = SyncNaming.ResolveModule(
+                SyncPlan.AccessPoliciesNamespaceOf(target, moduleNamespace.Split('.')[0]),
+                module);
 
             foreach (var concern in declared)
             {
@@ -90,7 +94,7 @@ static class PipelineDefinitionsRenderer
                     continue;
                 }
 
-                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", appNamespace + ".Inputs") is { } content)
+                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", appNamespace + ".Inputs", accessPoliciesNamespace, handWrittenHoldMethods) is { } content)
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         Path.Combine(folder, message + concern + "Definition.generated.cs"),
@@ -124,8 +128,10 @@ static class PipelineDefinitionsRenderer
     /// <param name="definitionsNamespace">The C# namespace of the synced file.</param>
     /// <param name="inputsNamespace">The C# namespace holding the message type.</param>
     /// <param name="handWrittenConcerns">The concerns whose definition class a hand-written file already defines.</param>
+    /// <param name="accessPoliciesNamespace">The namespace holding the AccessPolicies helpers, or null to derive the platform access namespace from the definitions namespace root.</param>
+    /// <param name="handWrittenHoldMethods">Optional hold selector method names already implemented in a hand-written partial hold definition.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(Record useCase, string message, string definitionsNamespace, string inputsNamespace, IReadOnlySet<string> handWrittenConcerns)
+    public static string RenderDotnet(Record useCase, string message, string definitionsNamespace, string inputsNamespace, IReadOnlySet<string> handWrittenConcerns, string? accessPoliciesNamespace = null, IReadOnlySet<string>? handWrittenHoldMethods = null)
     {
         var blocks = new List<(string Concern, List<string> Lines)>();
 
@@ -135,7 +141,7 @@ static class PipelineDefinitionsRenderer
             ("Audit", () => AuditBlock(useCase, message)),
             ("Tenancy", () => TenancyBlock(useCase, message)),
             ("Idempotency", () => IdempotencyBlock(useCase, message)),
-            ("Hold", () => HoldBlock(useCase, message)),
+            ("Hold", () => HoldBlock(useCase, message, handWrittenHoldMethods)),
         })
         {
             if (handWrittenConcerns.Contains(concern))
@@ -153,7 +159,7 @@ static class PipelineDefinitionsRenderer
 
         foreach (var (concern, lines) in blocks)
         {
-            usings.UnionWith(UsingsOf(concern, string.Join('\n', lines), inputsNamespace, definitionsNamespace));
+            usings.UnionWith(UsingsOf(concern, string.Join('\n', lines), inputsNamespace, definitionsNamespace, accessPoliciesNamespace));
         }
 
         if (blocks.Count == 0)
@@ -201,8 +207,10 @@ static class PipelineDefinitionsRenderer
     /// <param name="concern">The pipeline concern: Authorization, Audit, Tenancy, Idempotency or Hold.</param>
     /// <param name="definitionsNamespace">The C# namespace of the synced file.</param>
     /// <param name="inputsNamespace">The C# namespace holding the message type.</param>
+    /// <param name="accessPoliciesNamespace">The namespace holding the AccessPolicies helpers, or null to derive the platform access namespace from the definitions namespace root.</param>
+    /// <param name="handWrittenHoldMethods">Optional hold selector method names already implemented in a hand-written partial hold definition.</param>
     /// <returns>The file text with LF line endings, or null when the record declares no such concern.</returns>
-    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace)
+    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, IReadOnlySet<string>? handWrittenHoldMethods = null)
     {
         var block = concern switch
         {
@@ -210,7 +218,7 @@ static class PipelineDefinitionsRenderer
             "Audit" => AuditBlock(useCase, message),
             "Tenancy" => TenancyBlock(useCase, message),
             "Idempotency" => IdempotencyBlock(useCase, message),
-            "Hold" => HoldBlock(useCase, message),
+            "Hold" => HoldBlock(useCase, message, handWrittenHoldMethods),
             _ => null,
         };
 
@@ -219,7 +227,7 @@ static class PipelineDefinitionsRenderer
             return null;
         }
 
-        var usings = UsingsOf(concern, string.Join('\n', block), inputsNamespace, definitionsNamespace);
+        var usings = UsingsOf(concern, string.Join('\n', block), inputsNamespace, definitionsNamespace, accessPoliciesNamespace);
 
         var lines = new List<string>
         {
@@ -247,8 +255,9 @@ static class PipelineDefinitionsRenderer
     /// <param name="blockText">The rendered block text the usings are read from.</param>
     /// <param name="inputsNamespace">The C# namespace holding the message type.</param>
     /// <param name="definitionsNamespace">The C# namespace of the synced file.</param>
+    /// <param name="accessPoliciesNamespace">The namespace holding the AccessPolicies helpers, or null to derive the platform access namespace from the definitions namespace root.</param>
     /// <returns>The using namespace names in sorted order.</returns>
-    private static SortedSet<string> UsingsOf(string concern, string blockText, string inputsNamespace, string definitionsNamespace)
+    private static SortedSet<string> UsingsOf(string concern, string blockText, string inputsNamespace, string definitionsNamespace, string? accessPoliciesNamespace = null)
     {
         var usings = new SortedSet<string>(StringComparer.Ordinal) { inputsNamespace };
 
@@ -277,12 +286,21 @@ static class PipelineDefinitionsRenderer
 
         if (blockText.Contains("AccessPolicies", StringComparison.Ordinal))
         {
-            usings.Add(definitionsNamespace.Split('.')[0] + ".Platform.Access");
+            usings.Add(accessPoliciesNamespace is { Length: > 0 }
+                ? accessPoliciesNamespace
+                : definitionsNamespace.Split('.')[0] + ".Platform.Access");
         }
 
-        if (blockText.Contains("TimeSpan", StringComparison.Ordinal))
+        if (blockText.Contains("TimeSpan", StringComparison.Ordinal)
+            || blockText.Contains("InvalidOperationException", StringComparison.Ordinal))
         {
             usings.Add("System");
+        }
+
+        if (blockText.Contains("IReadOnlyList<", StringComparison.Ordinal)
+            || blockText.Contains("List<", StringComparison.Ordinal))
+        {
+            usings.Add("System.Collections.Generic");
         }
 
         return usings;
@@ -296,34 +314,243 @@ static class PipelineDefinitionsRenderer
             ? inputsNamespace[..^".Inputs".Length] + ".Outputs"
             : null;
 
-    /// <summary>Renders the hold definition from the consistency guards of a command, or null when the record declares no guard.</summary>
+    /// <summary>Renders the hold definition of a command that declares cross-aggregate guards, a hold mode, or a hold key, or null when it declares none.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="message">The message type name.</param>
+    /// <param name="handWrittenHoldMethods">Optional hold selector method names already implemented in a hand-written partial hold definition.</param>
     /// <returns>The class lines, or null.</returns>
-    private static List<string>? HoldBlock(Record useCase, string message)
+    private static List<string>? HoldBlock(Record useCase, string message, IReadOnlySet<string>? handWrittenHoldMethods = null)
     {
-        if (useCase.Field(RecordFields.Kind) != "command")
+        if (useCase.Field(RecordFields.Kind) != "command" || !DeclaresHold(useCase))
         {
             return null;
         }
 
+        var consistency = ObjectOf(useCase.Raw, RecordFields.Consistency);
+        var mode = TextOf(consistency, RecordFields.HoldMode) is { Length: > 0 } stated ? stated : "exclusive";
+        var factory = mode switch
+        {
+            "shared" => "Shared",
+            "multiple" => "Multiple",
+            _ => "Exclusive",
+        };
+        var holdKey = TextOf(consistency, RecordFields.HoldKey);
         var guards = GuardsOf(useCase);
-
-        if (guards.Count == 0)
-        {
-            return null;
-        }
-
-        var names = guards.Select(guard => Naming.Kebab(NameOfGuard(guard)));
-        var key = string.Join("+", names);
-        var lines = DefinitionDocs($"Declares an exclusive hold over {string.Join(", ", names)} for {useCase.Title}.", useCase.Id, "hold");
-        lines.Add($"internal sealed class {message}HoldDefinition : IHoldDefinition<{message}>");
+        var names = guards.Select(guard => Naming.Kebab(NameOfGuard(guard))).ToList();
+        var declaredInputs = DeclaredInputNames(useCase);
+        var complexKey = holdKey is { Length: > 0 }
+            ? HasUnresolvedPlaceholder(holdKey, declaredInputs)
+            : names.Count == 0;
+        var summary = holdKey is { Length: > 0 }
+            ? $"Declares a {mode} hold keyed by {holdKey} for {useCase.Title}."
+            : $"Declares a {mode} hold over {string.Join(", ", names)} for {useCase.Title}.";
+        var patience = PatienceOf(consistency);
+        var lines = DefinitionDocs(summary, useCase.Id, "hold");
+        lines.Add($"internal sealed partial class {message}HoldDefinition : IHoldDefinition<{message}>");
         lines.Add("{");
         lines.Add("    /// <summary>Gets the hold the pipeline takes for the message.</summary>");
-        lines.Add($"    public HoldDeclaration Hold => HoldDeclaration.Exclusive<{message}>(static _ => \"{SyncNaming.EscapeLiteral(key)}\", TimeSpan.FromSeconds(30));");
+
+        if (mode == "multiple")
+        {
+            lines.Add($"    public HoldDeclaration Hold => HoldDeclaration.Multiple<{message}>(static command => HoldKeysOf(command), {patience});");
+
+            if (handWrittenHoldMethods?.Contains("HoldKeysOf") != true)
+            {
+                AppendMultipleHoldKeyMethods(lines, message, holdKey, names, declaredInputs, complexKey);
+            }
+        }
+        else
+        {
+            lines.Add($"    public HoldDeclaration Hold => HoldDeclaration.{factory}<{message}>(static command => HoldKeyOf(command), {patience});");
+
+            if (handWrittenHoldMethods?.Contains("HoldKeyOf") != true)
+            {
+                AppendSingleHoldKeyMethods(lines, message, holdKey, names, declaredInputs, complexKey);
+            }
+        }
+
         lines.Add("}");
 
         return lines;
+    }
+
+    /// <summary>Appends the single-key hold selector and its partial extension hook to a hold definition class.</summary>
+    /// <param name="lines">The class lines to append to.</param>
+    /// <param name="message">The message type name.</param>
+    /// <param name="holdKey">The stated hold key template, or null when the record states none.</param>
+    /// <param name="names">The guarded aggregate names in kebab-case.</param>
+    /// <param name="declaredInputs">The declared input member names of the command, in PascalCase.</param>
+    /// <param name="complexKey">Whether the key requires hand-written resolution in a partial companion.</param>
+    private static void AppendSingleHoldKeyMethods(
+        List<string> lines,
+        string message,
+        string? holdKey,
+        List<string> names,
+        HashSet<string> declaredInputs,
+        bool complexKey)
+    {
+        lines.Add("");
+        lines.Add($"    /// <summary>Selects the hold key of one {message}: the key the record states for the command, or the guarded state when it states none.</summary>");
+        lines.Add($"    private static string HoldKeyOf({message} command)");
+        lines.Add("    {");
+
+        if (complexKey)
+        {
+            var source = holdKey is { Length: > 0 } ? holdKey : "(unspecified)";
+            lines.Add("        string? key = null;");
+            lines.Add("        ResolveHoldKey(command, ref key);");
+            lines.Add($"        return key ?? throw new InvalidOperationException(\"Hold key '{SyncNaming.EscapeLiteral(source)}' for {message} must be resolved in ResolveHoldKey.\");");
+            lines.Add("    }");
+            lines.Add("");
+            lines.Add($"    static partial void ResolveHoldKey({message} command, ref string? key);");
+            return;
+        }
+
+        var defaultKey = holdKey is { Length: > 0 }
+            ? HoldKeySelectorBody(holdKey, declaredInputs)
+            : $"\"{SyncNaming.EscapeLiteral(string.Join("+", names))}\"";
+        lines.Add($"        string? key = {defaultKey};");
+        lines.Add("        OverrideHoldKey(command, ref key);");
+        lines.Add("        return key ?? string.Empty;");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add($"    static partial void OverrideHoldKey({message} command, ref string? key);");
+    }
+
+    /// <summary>Appends the multi-key hold selector and its partial extension hook to a multiple-hold definition class.</summary>
+    /// <param name="lines">The class lines to append to.</param>
+    /// <param name="message">The message type name.</param>
+    /// <param name="holdKey">The stated hold key template, or null when the record states none.</param>
+    /// <param name="names">The guarded aggregate names in kebab-case.</param>
+    /// <param name="declaredInputs">The declared input member names of the command, in PascalCase.</param>
+    /// <param name="complexKey">Whether the keys require hand-written resolution in a partial companion.</param>
+    private static void AppendMultipleHoldKeyMethods(
+        List<string> lines,
+        string message,
+        string? holdKey,
+        List<string> names,
+        HashSet<string> declaredInputs,
+        bool complexKey)
+    {
+        lines.Add("");
+        lines.Add($"    /// <summary>Selects the hold keys of one {message}: the keys the record states for the command, or the guarded states when it states none.</summary>");
+        lines.Add($"    private static IReadOnlyList<HoldKey> HoldKeysOf({message} command)");
+        lines.Add("    {");
+
+        if (complexKey)
+        {
+            var source = holdKey is { Length: > 0 } ? holdKey : "(unspecified)";
+            lines.Add("        var keys = new List<HoldKey>();");
+            lines.Add("        ResolveHoldKeys(command, keys);");
+            lines.Add("        if (keys.Count == 0)");
+            lines.Add("        {");
+            lines.Add($"            throw new InvalidOperationException(\"Hold keys '{SyncNaming.EscapeLiteral(source)}' for {message} must be resolved in ResolveHoldKeys.\");");
+            lines.Add("        }");
+            lines.Add("");
+            lines.Add("        return keys;");
+            lines.Add("    }");
+            lines.Add("");
+            lines.Add($"    static partial void ResolveHoldKeys({message} command, List<HoldKey> keys);");
+            return;
+        }
+
+        if (holdKey is { Length: > 0 })
+        {
+            lines.Add($"        string? resolved = {HoldKeySelectorBody(holdKey, declaredInputs)};");
+            lines.Add("        var keys = new List<HoldKey> { new(resolved ?? string.Empty, HoldMode.Exclusive) };");
+        }
+        else
+        {
+            var entries = string.Join(", ", names.Select(name => $"new(\"{SyncNaming.EscapeLiteral(name)}\", HoldMode.Exclusive)"));
+            lines.Add($"        var keys = new List<HoldKey> {{ {entries} }};");
+        }
+
+        lines.Add("        OverrideHoldKeys(command, keys);");
+        lines.Add("        return keys;");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add($"    static partial void OverrideHoldKeys({message} command, List<HoldKey> keys);");
+    }
+
+    /// <summary>Whether a key template references a placeholder that does not map to a declared command input.</summary>
+    /// <param name="key">The key template the record states.</param>
+    /// <param name="declaredInputs">The declared input member names of the command, in PascalCase.</param>
+    /// <returns>True when the command declares inputs and any placeholder is missing or malformed.</returns>
+    private static bool HasUnresolvedPlaceholder(string key, HashSet<string> declaredInputs)
+    {
+        if (declaredInputs.Count == 0)
+        {
+            return false;
+        }
+
+        var index = 0;
+
+        while (index < key.Length)
+        {
+            var open = key.IndexOf('{', index);
+
+            if (open < 0)
+            {
+                return false;
+            }
+
+            var close = key.IndexOf('}', open + 1);
+
+            if (close < 0)
+            {
+                return true;
+            }
+
+            var placeholder = key[(open + 1)..close];
+
+            if (placeholder.Length == 0
+                || placeholder.Any(ch => !char.IsLetterOrDigit(ch) && ch is not ('-' or '_'))
+                || !declaredInputs.Contains(Naming.Pascal(placeholder)))
+            {
+                return true;
+            }
+
+            index = close + 1;
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether a command record declares a hold: cross-aggregate guards, a hold mode, or a hold key in its consistency.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>True when the record declares a hold.</returns>
+    private static bool DeclaresHold(Record useCase)
+    {
+        if (GuardsOf(useCase).Count > 0)
+        {
+            return true;
+        }
+
+        var consistency = ObjectOf(useCase.Raw, RecordFields.Consistency);
+
+        return TextOf(consistency, RecordFields.HoldMode) is { Length: > 0 }
+            || TextOf(consistency, RecordFields.HoldKey) is { Length: > 0 };
+    }
+
+    /// <summary>The hold patience expression of a consistency object: the stated ISO duration as a TimeSpan, or thirty seconds when it states none or one that does not parse.</summary>
+    /// <param name="consistency">The consistency object, or null when the record states none.</param>
+    /// <returns>The TimeSpan factory expression.</returns>
+    private static string PatienceOf(JsonElement? consistency) =>
+        TextOf(consistency, RecordFields.Patience) is { Length: > 0 } patience
+        && IsoDurationTicks(patience, out var ticks)
+            ? DurationOf(ticks)
+            : "TimeSpan.FromSeconds(30)";
+
+    /// <summary>The body expression of the hold key selector for one hold key template: the template read from the command, through the same placeholder rule as the idempotency key.</summary>
+    /// <param name="holdKey">The hold key template the record states.</param>
+    /// <param name="declaredInputs">The declared input member names of the command, in PascalCase.</param>
+    /// <returns>The selector body expression, without the lambda.</returns>
+    private static string HoldKeySelectorBody(string holdKey, HashSet<string> declaredInputs)
+    {
+        var selector = KeySelector(holdKey, declaredInputs);
+        const string prefix = "static command => ";
+
+        return selector.StartsWith(prefix, StringComparison.Ordinal) ? selector[prefix.Length..] : selector;
     }
 
     /// <summary>The aggregate identifiers a use case record declares in its consistency guards.</summary>
@@ -410,7 +637,7 @@ static class PipelineDefinitionsRenderer
             concerns.Add("Idempotency");
         }
 
-        if (kind == "command" && GuardsOf(record).Count > 0)
+        if (kind == "command" && DeclaresHold(record))
         {
             concerns.Add("Hold");
         }
@@ -421,12 +648,15 @@ static class PipelineDefinitionsRenderer
     /// <summary>The pipeline concern names a definition class carries, in pipeline order.</summary>
     private static readonly string[] Concerns = ["Authorization", "Audit", "Tenancy", "Idempotency", "Hold"];
 
-    /// <summary>The definition interface names a hand-written definition class implements, each with the concern it suppresses.</summary>
+    /// <summary>
+    ///     The definition interface names a hand-written definition class implements, each with the concern it
+    ///     suppresses. <c>IAuditTargetDefinition</c> is deliberately absent: it is a companion of the audit
+    ///     definition, so a hand-written audit target definition never suppresses the generated audit definition.
+    /// </summary>
     private static readonly (string Interface, string Concern)[] DefinitionInterfaces =
     [
         ("IAuthorizationDefinition", "Authorization"),
         ("IAuditDefinition", "Audit"),
-        ("IAuditTargetDefinition", "Audit"),
         ("ITenancyDefinition", "Tenancy"),
         ("IIdempotencyDefinition", "Idempotency"),
         ("IHoldDefinition", "Hold"),
@@ -443,22 +673,24 @@ static class PipelineDefinitionsRenderer
     ];
 
     /// <summary>
-    ///     The concerns whose definition class a hand-written file already defines for the message: a top-level
-    ///     type in a non-generated C# file of the use case subtree either carries the generated definition class
-    ///     name of the concern or implements the definition interface of the concern for this message, so a
-    ///     hand-written non-default policy is never overwritten by the generated class of the same concern.
+    ///     Inspects non-generated C# files in the use case subtree for hand-written pipeline definitions
+    ///     and partial hold-key selector implementations. A non-partial top-level type carrying the generated
+    ///     definition name or any type implementing a concern's definition interface suppresses that concern;
+    ///     a partial hold definition implementing <c>HoldKeyOf</c> or <c>HoldKeysOf</c> suppresses only the
+    ///     generated selector body while keeping the generated <c>IHoldDefinition</c> declaration.
     /// </summary>
     /// <param name="message">The message type name, such as SubmitExpenseCommand.</param>
     /// <param name="definitionsFolder">The Definitions folder of the use case Application folder.</param>
-    /// <returns>The suppressed concern names; a generated file never suppresses a concern.</returns>
-    private static HashSet<string> HandWrittenConcerns(string message, string definitionsFolder)
+    /// <returns>The suppressed concern names and any hand-written hold selector method names.</returns>
+    private static (HashSet<string> SuppressedConcerns, HashSet<string> HoldMethods) InspectUseCaseFolder(string message, string definitionsFolder)
     {
         var suppressed = new HashSet<string>(StringComparer.Ordinal);
+        var holdMethods = new HashSet<string>(StringComparer.Ordinal);
         var useCaseFolder = Path.GetDirectoryName(definitionsFolder);
 
         if (useCaseFolder is null || !Directory.Exists(useCaseFolder))
         {
-            return suppressed;
+            return (suppressed, holdMethods);
         }
 
         try
@@ -488,11 +720,31 @@ static class PipelineDefinitionsRenderer
                         continue;
                     }
 
-                    foreach (var concern in Concerns)
+                    var isPartial = declaration is TypeDeclarationSyntax typeDeclaration
+                        && typeDeclaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
+
+                    if (!isPartial)
                     {
-                        if (declaration.Identifier.ValueText == message + concern + "Definition")
+                        foreach (var concern in Concerns)
                         {
-                            suppressed.Add(concern);
+                            if (declaration.Identifier.ValueText == message + concern + "Definition")
+                            {
+                                suppressed.Add(concern);
+                            }
+                        }
+                    }
+
+                    if (isPartial
+                        && declaration is TypeDeclarationSyntax holdType
+                        && declaration.Identifier.ValueText == message + "HoldDefinition")
+                    {
+                        foreach (var method in holdType.Members.OfType<MethodDeclarationSyntax>())
+                        {
+                            if (method.Identifier.ValueText is "HoldKeyOf" or "HoldKeysOf"
+                                && (method.Body is not null || method.ExpressionBody is not null))
+                            {
+                                holdMethods.Add(method.Identifier.ValueText);
+                            }
                         }
                     }
 
@@ -516,7 +768,7 @@ static class PipelineDefinitionsRenderer
             // An unreadable subtree keeps the concerns found so far; the generated files still render.
         }
 
-        return suppressed;
+        return (suppressed, holdMethods);
     }
 
     /// <summary>The concern a base type suppresses for the message: its definition interface, or its <c>IMessageDefinition</c> declaration type, when its message argument names this message.</summary>
@@ -594,13 +846,13 @@ static class PipelineDefinitionsRenderer
         return lines;
     }
 
-    /// <summary>The authorization declaration for one access grant: the authorized policy, wrapped for the system identity when the record states runsAs system, with the recent sign-in policy appended when the record states its window.</summary>
+    /// <summary>The authorization declaration for one access grant: the one-argument authorized policy of LiteBus 8.2.0, wrapped for the system identity when the record states runsAs system and for the module policy condition when the record states one.</summary>
     /// <param name="grant">The access grant as written.</param>
     /// <param name="access">The access object, or null when the record states none.</param>
     /// <returns>The declaration expression.</returns>
     private static string AuthorizationOf(string grant, JsonElement? access)
     {
-        if (PolicyOf(grant) is not { } policy)
+        if (PolicyOf(grant, access) is not { } policy)
         {
             return grant == "anonymous"
                 ? "AuthorizationDeclaration.Exempt(\"Anonymous callers reach this use case.\")"
@@ -612,37 +864,83 @@ static class PipelineDefinitionsRenderer
             policy = $"AccessPolicies.SystemOr({policy})";
         }
 
-        if (TextOf(access, RecordFields.RecentSignInWindow) is { Length: > 0 } window)
+        if (TextOf(access, RecordFields.Condition) is { Length: > 0 } condition)
         {
-            policy += $", {RecentSignInOf(window)}";
+            policy = $"AccessPolicies.When(\"{SyncNaming.EscapeLiteral(condition)}\", {policy})";
         }
 
         return $"AuthorizationDeclaration.Authorized({policy})";
     }
 
-    /// <summary>The access policy expression of one grant, or null when the grant exempts the use case instead.</summary>
+    /// <summary>The access policy expression of one grant, or null when the grant exempts the use case instead: a permission names its permission policy, a self permission its self policy, and a stated recent sign-in window binds the recent sign-in form of the same policy.</summary>
     /// <param name="grant">The access grant as written.</param>
+    /// <param name="access">The access object, or null when the record states none.</param>
     /// <returns>The policy expression, or null.</returns>
-    private static string? PolicyOf(string grant) => grant switch
+    private static string? PolicyOf(string grant, JsonElement? access)
     {
-        "system" => "AccessPolicies.System",
-        "signed-in" => "AccessPolicies.SignedIn",
-        _ when grant.StartsWith("self(permission/", StringComparison.Ordinal) && grant.EndsWith(')') =>
-            $"AccessPolicies.Self(\"{SyncNaming.EscapeLiteral(grant["self(permission/".Length..^1])}\")",
-        _ when grant.StartsWith("permission/", StringComparison.Ordinal) =>
-            $"AccessPolicies.Permission(\"{SyncNaming.EscapeLiteral(grant["permission/".Length..])}\")",
-        _ => null,
-    };
+        var window = TextOf(access, RecordFields.RecentSignInWindow);
 
-    /// <summary>The recent sign-in policy binding of one window: the setting identifier it names, or the duration it states as a TimeSpan.</summary>
-    /// <param name="window">The recent sign-in window as written.</param>
+        return grant switch
+        {
+            "system" => "AccessPolicies.System",
+            "signed-in" => window is { Length: > 0 }
+                ? $"AccessPolicies.RecentSignIn({RecentSignInWindowOf(window)})"
+                : "AccessPolicies.SignedIn",
+            _ when grant.StartsWith("self(permission/", StringComparison.Ordinal) && grant.EndsWith(')') =>
+                PermissionPolicyOf("SelfPermission", grant["self(permission/".Length..^1], window, self: true),
+            _ when grant.StartsWith("permission/", StringComparison.Ordinal) =>
+                PermissionPolicyOf("Permission", grant["permission/".Length..], window, self: false),
+            _ when grant.StartsWith("any(permission/", StringComparison.Ordinal) && grant.EndsWith(')') =>
+                AnyPermissionOf(grant["any(permission/".Length..^1]),
+            _ when grant.StartsWith("in-tenant(permission/", StringComparison.Ordinal) && grant.EndsWith(')') =>
+                $"AccessPolicies.InTenant(\"{SyncNaming.EscapeLiteral(grant["in-tenant(permission/".Length..^1])}\")",
+            _ => null,
+        };
+    }
+
+    /// <summary>The policy expression of one permission: its plain form, or its recent sign-in form when the record states a recent sign-in window.</summary>
+    /// <param name="plainForm">The plain policy factory name: Permission or SelfPermission.</param>
+    /// <param name="permission">The permission identifier segment, without its permission prefix.</param>
+    /// <param name="window">The recent sign-in window as written, or null when the record states none.</param>
+    /// <param name="self">Whether the permission is self-scoped.</param>
     /// <returns>The policy expression.</returns>
-    private static string RecentSignInOf(string window) =>
-        window.StartsWith("setting/", StringComparison.Ordinal)
-            ? $"AccessPolicies.RecentSignIn(\"{SyncNaming.EscapeLiteral(window)}\")"
-            : IsoDurationTicks(window, out var ticks)
-                ? $"AccessPolicies.RecentSignIn({DurationOf(ticks)})"
-                : $"AccessPolicies.RecentSignIn(\"{SyncNaming.EscapeLiteral(window)}\")";
+    private static string PermissionPolicyOf(string plainForm, string permission, string? window, bool self)
+    {
+        var escaped = SyncNaming.EscapeLiteral(permission);
+
+        if (window is not { Length: > 0 })
+        {
+            return $"AccessPolicies.{plainForm}(\"{escaped}\")";
+        }
+
+        return self
+            ? $"AccessPolicies.RecentSignInSelf(\"{escaped}\")"
+            : $"AccessPolicies.RecentSignIn(\"{escaped}\")";
+    }
+
+    /// <summary>The any-permission policy of an any grant: one permission policy name per listed permission, in declaration order.</summary>
+    /// <param name="permissions">The permission segments of the grant, comma-separated, each written as a permission identifier.</param>
+    /// <returns>The policy expression, or null when the grant lists no permission.</returns>
+    private static string? AnyPermissionOf(string permissions)
+    {
+        var names = permissions
+            .Split(',')
+            .Select(part => part.Trim())
+            .Where(part => part.Length > 0)
+            .Select(part => part.StartsWith("permission/", StringComparison.Ordinal) ? part["permission/".Length..] : part)
+            .Select(part => $"\"{SyncNaming.EscapeLiteral(part)}\"")
+            .ToList();
+
+        return names.Count == 0 ? null : $"AccessPolicies.AnyPermission({string.Join(", ", names)})";
+    }
+
+    /// <summary>The recent sign-in window argument of one window: the setting identifier it names, or the duration it states as a TimeSpan.</summary>
+    /// <param name="window">The recent sign-in window as written.</param>
+    /// <returns>The window argument expression.</returns>
+    private static string RecentSignInWindowOf(string window) =>
+        IsoDurationTicks(window, out var ticks)
+            ? DurationOf(ticks)
+            : $"\"{SyncNaming.EscapeLiteral(window)}\"";
 
     /// <summary>The TimeSpan expression of one duration in ticks, in the largest whole unit that divides it.</summary>
     /// <param name="ticks">The duration ticks.</param>
@@ -1032,58 +1330,64 @@ static class PipelineDefinitionsRenderer
             return null;
         }
 
-        var (declaration, comment) = IdempotencyDeclarationOf(useCase, message, idempotency, mode);
+        var declaration = IdempotencyDeclarationOf(useCase, message, idempotency, mode);
         var lines = DefinitionDocs($"Declares the {mode} idempotency of {useCase.Title}.", useCase.Id, "idempotency");
         lines.Add($"internal sealed class {message}IdempotencyDefinition : IIdempotencyDefinition<{message}>");
         lines.Add("{");
         lines.Add("    /// <summary>Gets the idempotency the pipeline enforces for the message.</summary>");
-
-        if (comment is { Length: > 0 })
-        {
-            lines.Add($"    // {comment}");
-        }
-
         lines.Add($"    public IdempotencyDeclaration Idempotency => {declaration};");
         lines.Add("}");
 
         return lines;
     }
 
-    /// <summary>The idempotency declaration of a command: the keyed declaration with its replay position and its non-default scope, or the exemption of a state or none mode.</summary>
+    /// <summary>The idempotency declaration of a command: the keyed declaration with its replay position, its stated release condition, and its non-default scope, or the exemption of a state or none mode.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="message">The message type name.</param>
     /// <param name="idempotency">The idempotency object, or null when the record states none.</param>
     /// <param name="mode">The idempotency mode as written.</param>
-    /// <returns>The declaration expression with the note a refuses replay on a result-producing command keeps, or null.</returns>
-    private static (string Declaration, string? Comment) IdempotencyDeclarationOf(Record useCase, string message, JsonElement? idempotency, string mode)
+    /// <returns>The declaration expression.</returns>
+    /// <exception cref="InvalidOperationException">The record declares a refuses replay on a result-producing command, which LiteBus 8.2.0 cannot declare.</exception>
+    private static string IdempotencyDeclarationOf(Record useCase, string message, JsonElement? idempotency, string mode)
     {
         if (mode != "key")
         {
             var reason = TextOf(idempotency, "reason") ?? TextOf(idempotency, "recognizedBy");
 
-            return ($"IdempotencyDeclaration.Exempt(\"{SyncNaming.EscapeLiteral(reason ?? mode)}\")", null);
+            return $"IdempotencyDeclaration.Exempt(\"{SyncNaming.EscapeLiteral(reason ?? mode)}\")";
+        }
+
+        if (TextOf(idempotency, RecordFields.Replay) == "refuses"
+            && useCase.Objects(RecordFields.Outputs).Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Pipeline definitions for '{useCase.Id}': idempotency replay 'refuses' on a result-producing command cannot be declared; " +
+                "LiteBus 8.2.0 requires ReplayResult = true for a command that returns a result. Change the record's replay to returns-first-result or acts-again, or remove its outputs.");
         }
 
         var declaration = $"IdempotencyDeclaration.KeyedBy<{message}>({KeySelector(TextOf(idempotency, "key"), DeclaredInputNames(useCase))})";
         var replay = TextOf(idempotency, RecordFields.Replay);
+        var releaseWhen = ReleaseWhenOf(idempotency);
         string? replayPart = null;
-        string? comment = null;
+
+        if (releaseWhen.Count > 0)
+        {
+            var predicate = string.Join(" || ", releaseWhen.Select(name => $"result.{name}"));
+            declaration += $".ReleaseClaimWhen<{ResultTypeNameOf(message)}>(static result => {predicate})";
+        }
+        else if (replay == "acts-again")
+        {
+            declaration += $".ReleaseClaimWhen<{ResultTypeNameOf(message)}>(static _ => true)";
+        }
 
         switch (replay)
         {
             case "returns-first-result":
-                replayPart = "ReplayResult = true";
-                break;
             case "acts-again":
-                declaration += $".ReleaseClaimWhen<{ResultTypeNameOf(message)}>(static _ => true)";
                 replayPart = "ReplayResult = true";
-                break;
-            case "refuses" when useCase.Objects(RecordFields.Outputs).Count == 0:
-                replayPart = "ReplayResult = false";
                 break;
             case "refuses":
-                comment = "ERROR: replay refuses cannot be declared ReplayResult = false for a result-producing command; LiteBus 8.2.0 requires ReplayResult = true. Hand-write this definition to refuse repeats.";
-                replayPart = "ReplayResult = true";
+                replayPart = "ReplayResult = false";
                 break;
         }
 
@@ -1104,7 +1408,33 @@ static class PipelineDefinitionsRenderer
             declaration += $" with {{ {string.Join(", ", parts)} }}";
         }
 
-        return (declaration, comment);
+        return declaration;
+    }
+
+    /// <summary>The released-result property names an idempotency object states in its releaseWhen list, in PascalCase and declaration order, with nameless entries left out.</summary>
+    /// <param name="idempotency">The idempotency object, or null when the record states none.</param>
+    /// <returns>The result property names that release the claim when true.</returns>
+    private static List<string> ReleaseWhenOf(JsonElement? idempotency)
+    {
+        var names = new List<string>();
+
+        if (idempotency is not JsonElement element
+            || element.ValueKind != JsonValueKind.Object
+            || !element.TryGetProperty(RecordFields.ReleaseWhen, out var releaseWhen)
+            || releaseWhen.ValueKind != JsonValueKind.Array)
+        {
+            return names;
+        }
+
+        foreach (var entry in releaseWhen.EnumerateArray())
+        {
+            if (entry.ValueKind == JsonValueKind.String && entry.GetString() is { Length: > 0 } name)
+            {
+                names.Add(Naming.Pascal(name));
+            }
+        }
+
+        return names;
     }
 
     /// <summary>The result type name of a message: its stem with the CommandResult or QueryResult suffix.</summary>

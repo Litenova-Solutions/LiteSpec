@@ -51,6 +51,8 @@ static class DomainEventsRenderer
     /// <param name="meaning">The event meaning the record states.</param>
     /// <param name="fields">The typed fields the event record declares, in record order.</param>
     /// <param name="namespace">The C# namespace of the synced record, including its Domain and Events folders.</param>
+    /// <param name="model">The built project model holding sync targets and aggregate records, or null to use Domain defaults.</param>
+    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderDotnet(
         string eventId,
@@ -58,7 +60,9 @@ static class DomainEventsRenderer
         string eventName,
         string meaning,
         IReadOnlyList<DomainEventField> fields,
-        string @namespace)
+        string @namespace,
+        ProjectModel? model = null,
+        SyncTarget? target = null)
     {
         var typeName = TypeNameOf(aggregate, eventName);
         var lines = new List<string>
@@ -69,18 +73,18 @@ static class DomainEventsRenderer
             "",
         };
 
-        var usings = UsingsOf(aggregate, fields, @namespace);
+        var root = @namespace.Split('.')[0];
+        var usings = new SortedSet<string>(StringComparer.Ordinal) { root + ".Kernel.Domain" };
+        usings.UnionWith(model is not null
+            ? SyncPlan.FieldUsingsOf(fields, @namespace, model, target)
+            : SyncPlan.FieldUsingsOf(fields, @namespace));
 
         foreach (var usingName in usings)
         {
             lines.Add($"using {usingName};");
         }
 
-        if (usings.Count > 0)
-        {
-            lines.Add("");
-        }
-
+        lines.Add("");
         lines.Add($"namespace {@namespace};");
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines(meaning.Length > 0 ? meaning : eventId, ""));
@@ -114,81 +118,12 @@ static class DomainEventsRenderer
             if (hasNested)
             {
                 lines.Add("{");
-                AddNestedRecords(lines, fields, "    ", typeName);
+                SyncPlan.AddNestedFieldRecords(lines, fields, "    ", typeName, "internal");
                 lines.Add("}");
             }
         }
 
         return string.Join('\n', lines) + "\n";
-    }
-
-    /// <summary>Adds the nested record definition of every field that carries one, in field order, separated by one blank line.</summary>
-    /// <param name="lines">The output lines to append the nested records to.</param>
-    /// <param name="fields">The fields of the record holding the nested records.</param>
-    /// <param name="indent">The indentation of the nested record declarations.</param>
-    /// <param name="ownerName">The simple name of the record holding the nested records, for the summary fallback.</param>
-    private static void AddNestedRecords(List<string> lines, IReadOnlyList<DomainEventField> fields, string indent, string ownerName)
-    {
-        var emitted = 0;
-
-        foreach (var field in fields)
-        {
-            if (field.NestedFields is null || field.NestedTypeName is null)
-            {
-                continue;
-            }
-
-            if (emitted++ > 0)
-            {
-                lines.Add("");
-            }
-
-            AddNestedRecord(lines, field, indent, ownerName);
-        }
-    }
-
-    /// <summary>Adds one nested record definition: its summary and one positional parameter per nested field, with its own nested records inside it when a field carries one.</summary>
-    /// <param name="lines">The output lines to append the nested record to.</param>
-    /// <param name="field">The field carrying the nested record.</param>
-    /// <param name="indent">The indentation of the nested record declaration.</param>
-    /// <param name="ownerName">The simple name of the record holding the nested record, for the summary fallback.</param>
-    private static void AddNestedRecord(List<string> lines, DomainEventField field, string indent, string ownerName)
-    {
-        var summary = field.Meaning is { Length: > 0 } meaning
-            ? meaning
-            : $"{field.NestedTypeName} of {ownerName}.";
-        var children = field.NestedFields ?? [];
-
-        lines.AddRange(SyncNaming.XmlDocLines(summary, indent));
-
-        if (children.Count == 0)
-        {
-            lines.Add($"{indent}internal sealed partial record {field.NestedTypeName};");
-            return;
-        }
-
-        var hasNested = children.Any(child => child.NestedFields is not null);
-        var taken = new HashSet<string>(StringComparer.Ordinal);
-
-        lines.Add($"{indent}internal sealed partial record {field.NestedTypeName}(");
-
-        for (var index = 0; index < children.Count; index++)
-        {
-            var child = children[index];
-            var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(child.Name), taken);
-            var comma = index + 1 < children.Count
-                ? ","
-                : hasNested ? ")" : ");";
-
-            lines.Add($"{indent}    {child.CSharpType} {parameter}{comma}");
-        }
-
-        if (hasNested)
-        {
-            lines.Add($"{indent}{{");
-            AddNestedRecords(lines, children, indent + "    ", field.NestedTypeName ?? ownerName);
-            lines.Add($"{indent}}}");
-        }
     }
 
     /// <summary>The typed fields of the domain event field nodes, qualified by the record holding them: a scalar field as <see cref="FieldTypeOf" /> states it, an object field as its nested record under the holding record, and a list of multi-field rows as a list of its row record under the holding record.</summary>
@@ -232,7 +167,7 @@ static class DomainEventsRenderer
 
             return new DomainEventField(
                 name,
-                $"{ownerTypeName}.{nestedName}",
+                WithOptionalNullable(node, $"{ownerTypeName}.{nestedName}"),
                 null,
                 children,
                 nestedName,
@@ -249,14 +184,14 @@ static class DomainEventsRenderer
 
             return new DomainEventField(
                 name,
-                $"IReadOnlyList<{ownerTypeName}.{nestedName}>",
+                WithOptionalNullable(node, $"IReadOnlyList<{ownerTypeName}.{nestedName}>"),
                 null,
                 children,
                 nestedName,
                 meaningOrNull);
         }
 
-        return new DomainEventField(name, FieldTypeOf(node), IdentifiesOf(node));
+        return new DomainEventField(name, WithOptionalNullable(node, FieldTypeOf(node)), IdentifiesOf(node));
     }
 
     /// <summary>The row record name of a list field, such as LineRow for lines, named as the scaffold row records are named.</summary>
@@ -324,7 +259,7 @@ static class DomainEventsRenderer
 
         if (ItemFieldOf(item) is { } single)
         {
-            return FieldTypeOf(single);
+            return WithOptionalNullable(single, FieldTypeOf(single));
         }
 
         if (RowFieldsOf(item) is not null)
@@ -332,8 +267,21 @@ static class DomainEventsRenderer
             return RowNameOf(TextOf(field, RecordFields.Name));
         }
 
-        return item.TryGetProperty(RecordFields.Type, out _) ? FieldTypeOf(item) : "string";
+        return item.TryGetProperty(RecordFields.Type, out _)
+            ? WithOptionalNullable(item, FieldTypeOf(item))
+            : "string";
     }
+
+    /// <summary>Appends a nullable suffix when the node marks <c>required: false</c> and the type text does not already end with one.</summary>
+    /// <param name="node">The field or item node as written.</param>
+    /// <param name="csharpType">The rendered C# type text.</param>
+    /// <returns>The rendered type text, nullable when marked optional.</returns>
+    private static string WithOptionalNullable(JsonElement node, string csharpType) =>
+        node.TryGetProperty(RecordFields.Required, out var required)
+        && required.ValueKind == JsonValueKind.False
+        && !csharpType.EndsWith('?')
+            ? csharpType + "?"
+            : csharpType;
 
     /// <summary>The item node of a list field, or null when the field states none.</summary>
     /// <param name="field">The field node as written.</param>
@@ -417,100 +365,6 @@ static class DomainEventsRenderer
         && value.ValueKind == JsonValueKind.String
             ? value.GetString() ?? ""
             : "";
-
-    /// <summary>Whether a rendered field type writes the given simple type name.</summary>
-    /// <param name="typeText">The rendered C# type text.</param>
-    /// <param name="simpleName">The simple type name to find.</param>
-    /// <returns>True when the type text holds the name as one word.</returns>
-    private static bool HoldsType(string typeText, string simpleName)
-    {
-        foreach (var part in typeText.Split(['<', '>', '[', ']', ' ', '.'], StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (part == simpleName)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>The using namespaces one domain event shell needs, in sorted order: the framework types its fields write, the Kernel domain contract, and the identifier folder of each typed identifier it carries.</summary>
-    /// <param name="aggregate">The aggregate name in kebab-case, the home segment of the event identifier.</param>
-    /// <param name="fields">The typed fields the event record declares.</param>
-    /// <param name="namespace">The C# namespace of the synced record.</param>
-    /// <returns>The using namespace names in sorted order.</returns>
-    private static List<string> UsingsOf(string aggregate, IReadOnlyList<DomainEventField> fields, string @namespace)
-    {
-        var root = @namespace.Split('.')[0];
-        var usings = new SortedSet<string>(StringComparer.Ordinal) { root + ".Kernel.Domain" };
-
-        foreach (var field in AllFieldsOf(fields))
-        {
-            if (HoldsType(field.CSharpType, "Guid")
-                || HoldsType(field.CSharpType, "DateTimeOffset")
-                || HoldsType(field.CSharpType, "DateOnly")
-                || HoldsType(field.CSharpType, "TimeSpan"))
-            {
-                usings.Add("System");
-            }
-
-            if (field.CSharpType.Contains("IReadOnlyList<", StringComparison.Ordinal))
-            {
-                usings.Add("System.Collections.Generic");
-            }
-
-            if (HoldsType(field.CSharpType, "Money"))
-            {
-                usings.Add(root + ".Kernel.Values");
-            }
-
-            if (field.Identifies is not null
-                && field.Identifies.StartsWith("aggregate/", StringComparison.Ordinal))
-            {
-                var name = AggregateNameOf(field.Identifies);
-
-                if (name.Length > 0 && HoldsType(field.CSharpType, SyncNaming.ModulePascal(name) + "Id"))
-                {
-                    usings.Add(ModuleNamespaceOf(@namespace, aggregate) + ".Domain." + Naming.PluralPascal(name) + ".Identifiers");
-                }
-            }
-        }
-
-        return [.. usings];
-    }
-
-    /// <summary>Every field of a domain event, with the nested fields of each object or list row field following the field that carries them.</summary>
-    /// <param name="fields">The typed fields the event record declares.</param>
-    /// <returns>The fields and their nested fields, in record order.</returns>
-    private static IEnumerable<DomainEventField> AllFieldsOf(IReadOnlyList<DomainEventField> fields)
-    {
-        foreach (var field in fields)
-        {
-            yield return field;
-
-            if (field.NestedFields is not null)
-            {
-                foreach (var nested in AllFieldsOf(field.NestedFields))
-                {
-                    yield return nested;
-                }
-            }
-        }
-    }
-
-    /// <summary>The module namespace above one event namespace: the namespace without its Domain and Events segments.</summary>
-    /// <param name="namespace">The C# namespace of the synced record.</param>
-    /// <param name="aggregate">The aggregate name in kebab-case, the home segment of the event identifier.</param>
-    /// <returns>The module namespace, or the namespace itself when it carries no Domain segment for the aggregate.</returns>
-    private static string ModuleNamespaceOf(string @namespace, string aggregate)
-    {
-        var suffix = ".Domain." + Naming.PluralPascal(aggregate) + ".Events";
-
-        return @namespace.EndsWith(suffix, StringComparison.Ordinal)
-            ? @namespace[..^suffix.Length]
-            : @namespace;
-    }
 }
 
 /// <summary>The domain event part of the sync plan.</summary>
@@ -554,7 +408,9 @@ static partial class SyncPlan
                     eventName,
                     record.Field(RecordFields.Meaning) ?? record.Title,
                     fields,
-                    eventNamespace)));
+                    eventNamespace,
+                    model,
+                    target)));
         }
     }
 }

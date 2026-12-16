@@ -1189,6 +1189,18 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls2072.md",
+      "path": "analyzers/rules/ls2072",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2072: Raw Cross-Module Command Construction",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
       "file": "docs/analyzers/rules/ls3001.md",
       "path": "analyzers/rules/ls3001",
       "style": "reference",

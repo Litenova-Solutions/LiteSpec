@@ -637,9 +637,13 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in ChildFiles(settings))
         {
-            if (!string.Equals(Path.GetFileName(file), options, StringComparison.OrdinalIgnoreCase))
+            var fileName = Path.GetFileName(file);
+
+            if (!string.Equals(fileName, options, StringComparison.OrdinalIgnoreCase)
+                && !fileName.EndsWith("SettingAccessor.generated.cs", StringComparison.OrdinalIgnoreCase)
+                && !fileName.EndsWith("SettingAccessor.cs", StringComparison.OrdinalIgnoreCase))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Settings/', which holds only '{options}'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Settings/', which holds only '{options}' and setting accessors.", file, 1, null));
             }
         }
     }
@@ -680,9 +684,11 @@ internal static partial class ClosedFolderChecks
     }
 
     /// <summary>File name suffixes of the actor files one Application use case folder holds at its root: the handler, validator, mappings and parser entries of the use case root suffixes.</summary>
-    private static readonly string[] ActorRootSuffixes = ApplicationUseCaseRootSuffixes
-        .Where(suffix => suffix is "Handler.cs" or "Validator.cs" or "Parser.cs" or "Mappings.cs")
-        .ToArray();
+    private static readonly string[] ActorRootSuffixes =
+    [
+        .. ApplicationUseCaseRootSuffixes.Where(suffix => suffix is "Handler.cs" or "Validator.cs" or "Parser.cs" or "Mappings.cs"),
+        "Validator.generated.cs",
+    ];
 
     /// <summary>Reports the layout of one Application use case folder: any subfolder outside Inputs, Outputs and Definitions, each message or result beside the actor, each invented helper or flat sub-type, and each nested record inside its messages and results. Inputs, Outputs and Definitions are the only allowed homes for sub-types, and each exists only when it holds a part.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
@@ -1074,6 +1080,7 @@ internal static partial class ClosedFolderChecks
         }
 
         var tool = name + "McpTool.cs";
+        var generatedTool = name + "McpTool.generated.cs";
         var files = ChildFiles(useCase);
 
         CheckUngrouped(config, useCase, children, "keep the use case folder flat and small, so move fan-out into a job", findings, [".cs"], files);
@@ -1082,7 +1089,8 @@ internal static partial class ClosedFolderChecks
         {
             var fileName = Path.GetFileName(file);
 
-            if (!string.Equals(fileName, tool, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(fileName, tool, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(fileName, generatedTool, StringComparison.OrdinalIgnoreCase))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits flat in use case '{name}'; its sub-type moves into 'Inputs/' or 'Outputs/' under its use case name.", file, 1, null));
                 continue;

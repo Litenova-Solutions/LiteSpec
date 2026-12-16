@@ -755,6 +755,15 @@ internal static class Descriptors
     /// <summary>The LS2071 descriptor under its semantic name: Tenantless system identity dispatches a tenant-required message.</summary>
     public static readonly DiagnosticDescriptor SystemIdentityTenancy = LS2071;
 
+    /// <summary>The LS2072 descriptor: Raw cross-module command constructed outside its owning module, generated files, and tests.</summary>
+    public static readonly DiagnosticDescriptor LS2072 = Create("LS2072", LayersCategory, HandlerMediationSettings,
+        "Raw cross-module command constructed outside dispatch factory",
+        "'{0}' constructs cross-module command '{1}' of module '{2}' directly; call its generated dispatch factory instead",
+        "Cross-module commands are constructed through generated static dispatch factory helpers that require explicit tenant and idempotency inputs and attach CommandMediationSettings; raw construction outside the owning module, generated files, and test projects is disallowed.");
+
+    /// <summary>The LS2072 descriptor under its semantic name: Raw cross-module command constructed outside its owning module, generated files, and tests.</summary>
+    public static readonly DiagnosticDescriptor RawCrossModuleCommandConstruction = LS2072;
+
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AsyncNames,
         "Asynchronous method name lacks Async",

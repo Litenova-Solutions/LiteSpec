@@ -124,6 +124,12 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
+            if (string.Equals(childName, "States", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckContractsStates(config, child, name, findings);
+                continue;
+            }
+
             if (childName.StartsWith("On", StringComparison.Ordinal) && childName.Length > 2 && char.IsUpper(childName[2]))
             {
                 findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' uses the retired 'On<Event>/' shape; published module events sit in '{name}/Events/'.", child, 1, null));
@@ -377,12 +383,39 @@ internal static partial class ClosedFolderChecks
         foreach (var file in ChildFiles(identifiers))
         {
             var fileName = Path.GetFileName(file);
-            if (fileName.EndsWith("Id.cs", StringComparison.Ordinal))
+            if (fileName.EndsWith("Id.cs", StringComparison.Ordinal)
+                || fileName.EndsWith("Id.generated.cs", StringComparison.Ordinal))
             {
                 continue;
             }
 
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{aggregateName}/Identifiers/', which holds typed identifier files ('*Id.cs') only.", file, 1, null));
+        }
+    }
+
+    /// <summary>Reports every subfolder and every non-state file under one Contracts aggregate States folder: States holds aggregate state files only.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="states">The absolute States folder under the aggregate in Contracts.</param>
+    /// <param name="aggregateName">The aggregate folder name in Contracts.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
+    private static void CheckContractsStates(ConsumerConfig config, string states, string aggregateName, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(states))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in '{aggregateName}/States/', which holds aggregate state files only.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(states))
+        {
+            var fileName = Path.GetFileName(file);
+            if (fileName.EndsWith("State.cs", StringComparison.Ordinal)
+                || fileName.EndsWith("State.generated.cs", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{aggregateName}/States/', which holds aggregate state files ('*State.cs') only.", file, 1, null));
         }
     }
 

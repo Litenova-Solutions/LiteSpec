@@ -1,0 +1,1599 @@
+using System.Text.Json;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.CompletionStages;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Scaffold;
+using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace LiteSpec.Cli.Sync;
+
+/// <summary>
+///     Renders the structural validators the use case records determine: one
+///     <c>internal sealed partial class {Message}Validator</c> implementing
+///     <c>ICommandValidator&lt;{Message}&gt;</c> or <c>IQueryValidator&lt;{Message}&gt;</c>
+///     under <c>Application/UseCases/{Aggregates}/{Stem}/</c> or
+///     <c>Application/UseCases/Module/{Stem}/</c>, checking required fields, choice
+///     membership, file content types and byte-converted size limits, unique row fields,
+///     and required nested row fields, returning <c>Validity.Valid</c> when empty and
+///     calling <c>partial void ValidateAdditional</c> for domain-adjacent custom checks.
+/// </summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+static class ValidatorsRenderer
+{
+    /// <summary>One declared input field along with its resolved C# property name and nested fields.</summary>
+    /// <param name="Name">The field name as written in YAML.</param>
+    /// <param name="PropertyName">The PascalCase C# property name on the containing record.</param>
+    /// <param name="Type">The record field type.</param>
+    /// <param name="Required">Whether the field is required in its context.</param>
+    /// <param name="Identifies">The optional <c>identifies</c> target.</param>
+    /// <param name="Choices">The declared allowed choice strings, if any.</param>
+    /// <param name="ContentTypes">The declared allowed file media types, if any.</param>
+    /// <param name="MaxSizeBytes">The declared maximum file size in bytes, or null.</param>
+    /// <param name="Unique">Whether a scalar list or scalar item is declared unique.</param>
+    /// <param name="MinItems">The minimum list item count, or null.</param>
+    /// <param name="UniqueFields">The row field names forming the uniqueness key of a row list.</param>
+    /// <param name="NestedTypeName">The part record name for an object or row-list field, or null.</param>
+    /// <param name="ScalarItem">The scalar item node for a scalar or file list, or null.</param>
+    /// <param name="NestedFields">The nested fields for an object or row-list field, or null.</param>
+    internal sealed record ValidatorField(
+        string Name,
+        string PropertyName,
+        string Type,
+        bool Required,
+        string? Identifies,
+        IReadOnlyList<string> Choices,
+        IReadOnlyList<string> ContentTypes,
+        long? MaxSizeBytes,
+        bool Unique,
+        int? MinItems,
+        IReadOnlyList<string> UniqueFields,
+        string? NestedTypeName,
+        ValidatorField? ScalarItem,
+        IReadOnlyList<ValidatorField>? NestedFields);
+
+    /// <summary>Resolved structural validator plan for one use case.</summary>
+    /// <param name="UseCaseId">The use case record identifier.</param>
+    /// <param name="Title">The use case title.</param>
+    /// <param name="Kind">The use case kind: <c>command</c> or <c>query</c>.</param>
+    /// <param name="MessageName">The message type name, such as <c>BorrowCopyCommand</c>.</param>
+    /// <param name="AppNamespace">The Application use-case namespace.</param>
+    /// <param name="InputsNamespace">The namespace holding the message and its part types.</param>
+    /// <param name="Fields">The non-derived input fields to validate.</param>
+    /// <param name="ExtraUsings">Additional namespaces needed by typed unique key sets.</param>
+    public sealed record ValidatorSpec(
+        string UseCaseId,
+        string Title,
+        string Kind,
+        string MessageName,
+        string AppNamespace,
+        string InputsNamespace,
+        IReadOnlyList<ValidatorField> Fields,
+        IReadOnlyList<string> ExtraUsings);
+
+    /// <summary>
+    ///     Collects one generated structural validator file per command or query use case
+    ///     whose <c>inputs[]</c> carry structural checks (or whose hand-written partial
+    ///     companion implements <c>ValidateAdditional</c>), omitting any validator where a
+    ///     hand-written <c>{Message}Validator.cs</c> already defines <c>ValidateAsync</c>
+    ///     or is non-partial.
+    /// </summary>
+    /// <param name="model">The built project model holding the use case records.</param>
+    /// <param name="target">The validated <c>validators</c> sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The error list to append sync-time contract errors to.</param>
+    internal static void Collect(
+        ProjectModel model,
+        SyncTarget target,
+        List<SyncPlan.SyncedFile> files,
+        List<string> errors)
+    {
+        foreach (var record in model.Records
+            .Where(candidate => candidate.Type == RecordTypes.UseCase && !candidate.Derived)
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+        {
+            var kind = record.Field(RecordFields.Kind);
+
+            if (kind is not ("command" or "query"))
+            {
+                continue;
+            }
+
+            if (!Identifiers.TrySplit(record.Id, out _, out var module, out var useCaseName)
+                || module is null
+                || useCaseName.Length == 0)
+            {
+                continue;
+            }
+
+            var stem = Naming.Pascal(useCaseName);
+            var messageName = UseCaseMessagesRenderer.MessageNameOf(stem, kind);
+            var segment = AggregateSegmentOf(model, record);
+            var layerSegment = segment ?? "Module";
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            var appNamespace = $"{moduleNamespace}.Application.UseCases.{layerSegment}.{stem}";
+            var inputsNamespace = ResolveInputsNamespace(model, target, record, module, layerSegment, stem);
+            var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+            var useCaseFolder = Path.Combine(moduleFolder, "Application", "UseCases", layerSegment, stem);
+            var handFile = Path.Combine(useCaseFolder, $"{messageName}Validator.cs");
+            var (overridesAll, hasAdditionalHook) = InspectHandWrittenValidator(handFile, $"{messageName}Validator");
+
+            if (overridesAll)
+            {
+                continue;
+            }
+
+            var fields = ReadValidatorFields(record, messageName, errors);
+            var hasRules = fields.Any(HasStructuralRule);
+
+            if (!hasRules && !hasAdditionalHook)
+            {
+                continue;
+            }
+
+            var extraUsings = CollectTypedIdUsings(model, target, module, fields);
+            var spec = new ValidatorSpec(
+                record.Id,
+                record.Title,
+                kind,
+                messageName,
+                appNamespace,
+                inputsNamespace,
+                fields,
+                extraUsings);
+
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(useCaseFolder, $"{messageName}Validator.generated.cs"),
+                RenderDotnet(spec)));
+        }
+    }
+
+    /// <summary>
+    ///     Renders one structural validator class as C#: an <c>internal sealed partial class</c>
+    ///     implementing <c>ICommandValidator&lt;{Message}&gt;</c> or
+    ///     <c>IQueryValidator&lt;{Message}&gt;</c>, evaluating every structural rule from
+    ///     <c>inputs[]</c>, invoking <c>ValidateAdditional</c>, and returning
+    ///     <c>Validity.Valid</c> when <c>failures</c> is empty.
+    /// </summary>
+    /// <param name="spec">The resolved validator specification.</param>
+    /// <returns>The rendered C# file text with LF line endings.</returns>
+    public static string RenderDotnet(ValidatorSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+
+        var contractInterface = spec.Kind == "command"
+            ? $"ICommandValidator<{spec.MessageName}>"
+            : $"IQueryValidator<{spec.MessageName}>";
+        var contractUsing = spec.Kind == "command"
+            ? "LiteBus.Commands.Abstractions"
+            : "LiteBus.Queries.Abstractions";
+
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            contractUsing,
+            "LiteBus.Messaging.Abstractions",
+            "System",
+            "System.Collections.Generic",
+            "System.Threading",
+            "System.Threading.Tasks",
+            spec.InputsNamespace,
+        };
+
+        foreach (var extraUsing in spec.ExtraUsings)
+        {
+            usings.Add(extraUsing);
+        }
+
+        var staticMembers = new List<string>();
+        var bodyLines = new List<string>();
+        var state = new EmitState();
+
+        foreach (var field in spec.Fields)
+        {
+            EmitTopLevelField(field, staticMembers, bodyLines, state);
+        }
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {spec.AppNamespace};");
+        lines.Add("");
+        var title = spec.Title.Length > 0 ? spec.Title : spec.UseCaseId;
+        lines.AddRange(SyncNaming.XmlDocLines($"Checks the structural input of {title} before Domain runs.", ""));
+        lines.Add(SyncNaming.ImplementsLine(spec.UseCaseId, "validation"));
+        lines.Add($"internal sealed partial class {spec.MessageName}Validator : {contractInterface}");
+        lines.Add("{");
+
+        if (staticMembers.Count > 0)
+        {
+            lines.AddRange(staticMembers);
+            lines.Add("");
+        }
+
+        lines.Add("    /// <inheritdoc />");
+        lines.Add($"    public Task<Validity> ValidateAsync({spec.MessageName} message, CancellationToken cancellationToken = default)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(message);");
+        lines.Add("        var failures = new List<ValidationFailure>();");
+
+        if (bodyLines.Count > 0)
+        {
+            lines.Add("");
+            lines.AddRange(bodyLines);
+        }
+
+        lines.Add("");
+        lines.Add("        ValidateAdditional(message, failures);");
+        lines.Add("");
+        lines.Add("        return Task.FromResult(failures.Count == 0 ? Validity.Valid : Validity.Invalid(failures));");
+        lines.Add("    }");
+
+        if (state.NeedsContentTypeHelper)
+        {
+            lines.Add("");
+            AppendContentTypeHelper(lines);
+        }
+
+        lines.Add("");
+        lines.Add("    /// <summary>Allows a hand-written partial companion to append domain-adjacent structural checks.</summary>");
+        lines.Add("    /// <param name=\"message\">The message under validation.</param>");
+        lines.Add("    /// <param name=\"failures\">The failure list to append to.</param>");
+        lines.Add($"    partial void ValidateAdditional({spec.MessageName} message, List<ValidationFailure> failures);");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Reads the non-derived validator fields from a use case record and reports structural contract errors.</summary>
+    /// <param name="record">The use case record.</param>
+    /// <param name="messageName">The message type name owning nested part records.</param>
+    /// <param name="errors">The error list receiving invalid <c>maxSize</c> or missing <c>unique</c> fields.</param>
+    /// <returns>The parsed fields in record order.</returns>
+    internal static List<ValidatorField> ReadValidatorFields(Record record, string messageName, List<string> errors)
+    {
+        var nodes = record.Objects(RecordFields.Inputs)
+            .Where(node => TextOf(node, RecordFields.Name) is { Length: > 0 }
+                && !string.Equals(TextOf(node, RecordFields.Origin), "derived", StringComparison.Ordinal));
+
+        return ReadFields(record, nodes, messageName, isInputContext: true, errors);
+    }
+
+    /// <summary>Reads a sibling collection of fields, resolving de-duplicated C# property names and nested shapes.</summary>
+    /// <param name="record">The owning use case record.</param>
+    /// <param name="nodes">The field nodes in record order.</param>
+    /// <param name="ownerTypeName">The owning type name for part record naming.</param>
+    /// <param name="isInputContext">Whether omitted <c>required</c> defaults to false (top-level input) or true (row leaf).</param>
+    /// <param name="errors">The error list receiving invalid field shapes.</param>
+    /// <returns>The parsed fields in record order.</returns>
+    private static List<ValidatorField> ReadFields(
+        Record record,
+        IEnumerable<JsonElement> nodes,
+        string ownerTypeName,
+        bool isInputContext,
+        List<string> errors)
+    {
+        var fields = new List<ValidatorField>();
+        var takenProps = new HashSet<string>(StringComparer.Ordinal);
+        var takenNested = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var node in nodes)
+        {
+            var name = TextOf(node, RecordFields.Name);
+
+            if (name is not { Length: > 0 })
+            {
+                continue;
+            }
+
+            var propName = SyncNaming.UniqueName(ScaffoldNaming.PropertyName(name), takenProps);
+            fields.Add(ReadField(record, node, name, propName, ownerTypeName, takenNested, isInputContext, errors));
+        }
+
+        return fields;
+    }
+
+    /// <summary>Reads one field node into a <see cref="ValidatorField"/>.</summary>
+    /// <param name="record">The owning use case record.</param>
+    /// <param name="node">The field JSON object.</param>
+    /// <param name="name">The field name.</param>
+    /// <param name="propName">The de-duplicated C# property name.</param>
+    /// <param name="ownerTypeName">The owning type name for part record naming.</param>
+    /// <param name="takenNested">The part record names already taken among siblings.</param>
+    /// <param name="isInputContext">Whether omitted <c>required</c> defaults to false.</param>
+    /// <param name="errors">The error list receiving invalid field shapes.</param>
+    /// <returns>The parsed field.</returns>
+    private static ValidatorField ReadField(
+        Record record,
+        JsonElement node,
+        string name,
+        string propName,
+        string ownerTypeName,
+        HashSet<string> takenNested,
+        bool isInputContext,
+        List<string> errors)
+    {
+        var type = TextOf(node, RecordFields.Type) ?? "text";
+        var required = RequiredOf(node, isInputContext);
+        var identifies = TextOf(node, RecordFields.Identifies);
+        var choices = StringArrayOf(node, RecordFields.Choices);
+        var contentTypes = StringArrayOf(node, RecordFields.ContentTypes);
+        var maxSizeBytes = ReadMaxSizeBytes(record, name, node, errors);
+        var uniqueFlag = FlagOf(node, RecordFields.Unique);
+
+        if (type == "object")
+        {
+            var nestedName = SyncNaming.UniqueName(ownerTypeName + ScaffoldNaming.PropertyName(name), takenNested);
+            var childNodes = ObjectArrayOf(node, RecordFields.Fields);
+            var children = ReadFields(record, childNodes, nestedName, isInputContext: false, errors);
+
+            return new ValidatorField(
+                name,
+                propName,
+                type,
+                required,
+                null,
+                choices,
+                contentTypes,
+                maxSizeBytes,
+                uniqueFlag,
+                null,
+                [],
+                nestedName,
+                null,
+                children);
+        }
+
+        if (type == "list" && ObjectOf(node, RecordFields.Items) is { } itemsNode)
+        {
+            if (itemsNode.TryGetProperty(RecordFields.Fields, out var rowFieldsElement)
+                && rowFieldsElement.ValueKind == JsonValueKind.Array)
+            {
+                var nestedName = SyncNaming.UniqueName(ownerTypeName + RowNameOf(name), takenNested);
+                var rowNodes = ObjectArrayOf(itemsNode, RecordFields.Fields);
+                var children = ReadFields(record, rowNodes, nestedName, isInputContext: false, errors);
+                var minItems = IntOf(itemsNode, RecordFields.MinItems);
+                var uniqueKeys = StringArrayOf(itemsNode, RecordFields.Unique);
+                var childNames = children.Select(child => child.Name).ToHashSet(StringComparer.Ordinal);
+
+                foreach (var key in uniqueKeys)
+                {
+                    if (!childNames.Contains(key))
+                    {
+                        errors.Add($"Use case '{record.Id}' input '{name}' declares unique field '{key}' that is missing from items.fields.");
+                    }
+                }
+
+                return new ValidatorField(
+                    name,
+                    propName,
+                    type,
+                    required,
+                    null,
+                    [],
+                    [],
+                    null,
+                    uniqueFlag,
+                    minItems,
+                    uniqueKeys,
+                    nestedName,
+                    null,
+                    children);
+            }
+
+            var scalarItem = ReadField(
+                record,
+                itemsNode,
+                name + "Item",
+                propName + "Item",
+                ownerTypeName,
+                takenNested,
+                isInputContext: false,
+                errors);
+            var listMinItems = IntOf(itemsNode, RecordFields.MinItems);
+
+            return new ValidatorField(
+                name,
+                propName,
+                type,
+                required,
+                null,
+                [],
+                [],
+                null,
+                uniqueFlag || scalarItem.Unique,
+                listMinItems,
+                [],
+                null,
+                scalarItem,
+                null);
+        }
+
+        return new ValidatorField(
+            name,
+            propName,
+            type,
+            required,
+            identifies,
+            choices,
+            contentTypes,
+            maxSizeBytes,
+            uniqueFlag,
+            null,
+            [],
+            null,
+            null,
+            null);
+    }
+
+    /// <summary>Emits the validation code for one top-level message property.</summary>
+    /// <param name="field">The top-level validator field.</param>
+    /// <param name="staticMembers">The class-level static fields list.</param>
+    /// <param name="bodyLines">The <c>ValidateAsync</c> method body lines.</param>
+    /// <param name="state">Per-class unique name and helper state.</param>
+    private static void EmitTopLevelField(
+        ValidatorField field,
+        List<string> staticMembers,
+        List<string> bodyLines,
+        EmitState state)
+    {
+        var expr = $"message.{field.PropertyName}";
+        var nameofExpr = $"nameof(message.{field.PropertyName})";
+        var label = LabelOf(field.Name);
+
+        if (field.Type == "object")
+        {
+            EmitObjectChecks(field, expr, nameofExpr, "message." + field.PropertyName, staticMembers, bodyLines, state);
+            return;
+        }
+
+        if (field.Type == "list")
+        {
+            EmitListChecks(field, expr, nameofExpr, staticMembers, bodyLines, state);
+            return;
+        }
+
+        if (field.Type == "file")
+        {
+            EmitFileChecks(field, expr, nameofExpr, field.Required, staticMembers, bodyLines, state, "        ");
+            return;
+        }
+
+        if (field.Type == "choice")
+        {
+            EmitChoiceChecks(field, expr, nameofExpr, field.Required, staticMembers, bodyLines, state, "        ");
+            return;
+        }
+
+        if (field.Required && PresenceExpression(field, expr) is { } check)
+        {
+            AppendLineGap(bodyLines);
+            bodyLines.Add($"        if ({check})");
+            bodyLines.Add("        {");
+            bodyLines.Add("            failures.Add(new ValidationFailure(");
+            bodyLines.Add($"                \"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+            bodyLines.Add("        }");
+        }
+    }
+
+    /// <summary>Emits structural checks for an <c>object</c> field and its scalar group fields.</summary>
+    /// <param name="field">The object validator field.</param>
+    /// <param name="expr">The C# expression accessing the object property.</param>
+    /// <param name="nameofExpr">The C# property name expression for failure reporting.</param>
+    /// <param name="pathPrefix">The diagnostic path prefix.</param>
+    /// <param name="staticMembers">The class-level static fields list.</param>
+    /// <param name="bodyLines">The <c>ValidateAsync</c> method body lines.</param>
+    /// <param name="state">Per-class unique name and helper state.</param>
+    private static void EmitObjectChecks(
+        ValidatorField field,
+        string expr,
+        string nameofExpr,
+        string pathPrefix,
+        List<string> staticMembers,
+        List<string> bodyLines,
+        EmitState state)
+    {
+        var label = LabelOf(field.Name);
+        var children = field.NestedFields ?? [];
+        var hasChildRules = children.Any(HasStructuralRule);
+
+        if (!field.Required && !hasChildRules)
+        {
+            return;
+        }
+
+        var local = state.NextLocal(field.PropertyName);
+
+        if (field.Required)
+        {
+            AppendLineGap(bodyLines);
+            bodyLines.Add($"        if ({expr} is not {{ }} {local})");
+            bodyLines.Add("        {");
+            bodyLines.Add("            failures.Add(new ValidationFailure(");
+            bodyLines.Add($"                \"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+            bodyLines.Add("        }");
+
+            if (hasChildRules)
+            {
+                bodyLines.Add("        else");
+                bodyLines.Add("        {");
+                EmitGroupChildren(children, local, $"{{{nameofExpr}}}", staticMembers, bodyLines, state, "            ");
+                bodyLines.Add("        }");
+            }
+        }
+        else if (hasChildRules)
+        {
+            AppendLineGap(bodyLines);
+            bodyLines.Add($"        if ({expr} is {{ }} {local})");
+            bodyLines.Add("        {");
+            EmitGroupChildren(children, local, $"{{{nameofExpr}}}", staticMembers, bodyLines, state, "            ");
+            bodyLines.Add("        }");
+        }
+    }
+
+    /// <summary>Emits structural checks for the children of a non-null group object.</summary>
+    /// <param name="children">The scalar group fields.</param>
+    /// <param name="ownerVar">The local variable holding the non-null group object.</param>
+    /// <param name="ownerPathFragment">The interpolated string fragment naming the group object path.</param>
+    /// <param name="staticMembers">The class-level static fields list.</param>
+    /// <param name="bodyLines">The <c>ValidateAsync</c> method body lines.</param>
+    /// <param name="state">Per-class unique name and helper state.</param>
+    /// <param name="indent">The line indentation.</param>
+    private static void EmitGroupChildren(
+        IReadOnlyList<ValidatorField> children,
+        string ownerVar,
+        string ownerPathFragment,
+        List<string> staticMembers,
+        List<string> bodyLines,
+        EmitState state,
+        string indent)
+    {
+        foreach (var child in children)
+        {
+            var childExpr = $"{ownerVar}.{child.PropertyName}";
+            var childNameof = $"$\"{ownerPathFragment}.{{nameof({ownerVar}.{child.PropertyName})}}\"";
+            var childLabel = LabelOf(child.Name);
+
+            if (child.Type == "choice")
+            {
+                EmitChoiceChecks(child, childExpr, childNameof, child.Required, staticMembers, bodyLines, state, indent);
+                continue;
+            }
+
+            if (child.Required && PresenceExpression(child, childExpr) is { } check)
+            {
+                bodyLines.Add($"{indent}if ({check})");
+                bodyLines.Add($"{indent}{{");
+                bodyLines.Add($"{indent}    failures.Add(new ValidationFailure(");
+                bodyLines.Add($"{indent}        \"A {SyncNaming.EscapeLiteral(childLabel)} is required.\", {childNameof}, \"required\"));");
+                bodyLines.Add($"{indent}}}");
+            }
+        }
+    }
+
+    /// <summary>Emits structural checks for a <c>list</c> field (required, minItems, unique, scalar items, or nested row fields).</summary>
+    /// <param name="field">The list validator field.</param>
+    /// <param name="expr">The C# expression accessing the list property.</param>
+    /// <param name="nameofExpr">The C# property name expression for failure reporting.</param>
+    /// <param name="staticMembers">The class-level static fields list.</param>
+    /// <param name="bodyLines">The <c>ValidateAsync</c> method body lines.</param>
+    /// <param name="state">Per-class unique name and helper state.</param>
+    private static void EmitListChecks(
+        ValidatorField field,
+        string expr,
+        string nameofExpr,
+        List<string> staticMembers,
+        List<string> bodyLines,
+        EmitState state)
+    {
+        var label = LabelOf(field.Name);
+        var hasRowRules = field.NestedFields is { Count: > 0 } rows
+            && (field.UniqueFields.Count > 0 || rows.Any(HasStructuralRule));
+        var hasScalarItemRules = field.ScalarItem is not null
+            && (field.Unique || HasStructuralRule(field.ScalarItem));
+        var needsLoop = hasRowRules || hasScalarItemRules || (field.MinItems is > 0 && !(field.Required && field.MinItems == 1));
+
+        if (!field.Required && !needsLoop)
+        {
+            return;
+        }
+
+        var listLocal = state.NextLocal(field.PropertyName);
+
+        if (field.Required)
+        {
+            AppendLineGap(bodyLines);
+            bodyLines.Add($"        if ({expr} is not {{ Count: > 0 }} {listLocal})");
+            bodyLines.Add("        {");
+            bodyLines.Add("            failures.Add(new ValidationFailure(");
+            bodyLines.Add($"                \"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+            bodyLines.Add("        }");
+
+            if (needsLoop)
+            {
+                bodyLines.Add("        else");
+                bodyLines.Add("        {");
+                EmitListBody(field, listLocal, nameofExpr, staticMembers, bodyLines, state, "            ");
+                bodyLines.Add("        }");
+            }
+        }
+        else if (needsLoop)
+        {
+            AppendLineGap(bodyLines);
+            bodyLines.Add($"        if ({expr} is {{ }} {listLocal})");
+            bodyLines.Add("        {");
+            EmitListBody(field, listLocal, nameofExpr, staticMembers, bodyLines, state, "            ");
+            bodyLines.Add("        }");
+        }
+    }
+
+    /// <summary>Emits the inside of the non-null list check: minItems, scalar item checks, row field checks, and uniqueness.</summary>
+    /// <param name="field">The list validator field.</param>
+    /// <param name="listVar">The local variable holding the non-null list.</param>
+    /// <param name="nameofExpr">The C# property name expression for failure reporting.</param>
+    /// <param name="staticMembers">The class-level static fields list.</param>
+    /// <param name="bodyLines">The <c>ValidateAsync</c> method body lines.</param>
+    /// <param name="state">Per-class unique name and helper state.</param>
+    /// <param name="indent">The line indentation.</param>
+    private static void EmitListBody(
+        ValidatorField field,
+        string listVar,
+        string nameofExpr,
+        List<string> staticMembers,
+        List<string> bodyLines,
+        EmitState state,
+        string indent)
+    {
+        if (field.MinItems is { } minItems && minItems > 0 && !(field.Required && minItems == 1))
+        {
+            bodyLines.Add($"{indent}if ({listVar}.Count < {minItems})");
+            bodyLines.Add($"{indent}{{");
+            bodyLines.Add($"{indent}    failures.Add(new ValidationFailure(");
+            bodyLines.Add($"{indent}        \"The {SyncNaming.EscapeLiteral(LabelOf(field.Name))} requires at least {minItems} item(s).\", {nameofExpr}, \"min-items\"));");
+            bodyLines.Add($"{indent}}}");
+        }
+
+        if (field.NestedFields is { Count: > 0 } rowFields)
+        {
+            EmitRowListLoop(field, rowFields, listVar, nameofExpr, staticMembers, bodyLines, state, indent);
+            return;
+        }
+
+        if (field.ScalarItem is { } scalarItem)
+        {
+            EmitScalarListLoop(field, scalarItem, listVar, nameofExpr, staticMembers, bodyLines, state, indent);
+        }
+    }
+
+    /// <summary>Emits row-level checks and row uniqueness across a list of row records.</summary>
+    /// <param name="listField">The parent list validator field.</param>
+    /// <param name="rowFields">The fields on each row record.</param>
+    /// <param name="listVar">The local variable holding the non-null list.</param>
+    /// <param name="nameofExpr">The C# property name expression for failure reporting.</param>
+    /// <param name="staticMembers">The class-level static fields list.</param>
+    /// <param name="bodyLines">The <c>ValidateAsync</c> method body lines.</param>
+    /// <param name="state">Per-class unique name and helper state.</param>
+    /// <param name="indent">The line indentation.</param>
+    private static void EmitRowListLoop(
+        ValidatorField listField,
+        IReadOnlyList<ValidatorField> rowFields,
+        string listVar,
+        string nameofExpr,
+        List<string> staticMembers,
+        List<string> bodyLines,
+        EmitState state,
+        string indent)
+    {
+        var hasUnique = listField.UniqueFields.Count > 0;
+        var hasAnyRowRule = rowFields.Any(HasStructuralRule);
+
+        if (!hasUnique && !hasAnyRowRule)
+        {
+            return;
+        }
+
+        string? seenVar = null;
+        var keyFields = new List<ValidatorField>();
+
+        if (hasUnique)
+        {
+            foreach (var keyName in listField.UniqueFields)
+            {
+                if (rowFields.FirstOrDefault(rf => string.Equals(rf.Name, keyName, StringComparison.Ordinal)) is { } match)
+                {
+                    keyFields.Add(match);
+                }
+            }
+
+            if (keyFields.Count > 0)
+            {
+                seenVar = state.NextLocal("seen" + listField.PropertyName + "Keys");
+                var keyType = keyFields.Count == 1
+                    ? NonNullableRowFieldType(keyFields[0])
+                    : $"({string.Join(", ", keyFields.Select(NonNullableRowFieldType))})";
+                var comparer = keyFields.Count == 1 && IsStringType(keyFields[0])
+                    ? "StringComparer.Ordinal"
+                    : "";
+                bodyLines.Add($"{indent}var {seenVar} = new HashSet<{keyType}>({comparer});");
+            }
+        }
+
+        var indexVar = state.NextLocal("index");
+        var rowVar = state.NextLocal("row");
+        bodyLines.Add($"{indent}for (var {indexVar} = 0; {indexVar} < {listVar}.Count; {indexVar}++)");
+        bodyLines.Add($"{indent}{{");
+        bodyLines.Add($"{indent}    var {rowVar} = {listVar}[{indexVar}];");
+        bodyLines.Add($"{indent}    if ({rowVar} is null)");
+        bodyLines.Add($"{indent}    {{");
+        bodyLines.Add($"{indent}        failures.Add(new ValidationFailure(");
+        bodyLines.Add($"{indent}            \"A row in {SyncNaming.EscapeLiteral(LabelOf(listField.Name))} is required.\", $\"{{{nameofExpr}}}[{{{indexVar}}}]\", \"required\"));");
+        bodyLines.Add($"{indent}        continue;");
+        bodyLines.Add($"{indent}    }}");
+
+        if (seenVar is not null && keyFields.Count > 0)
+        {
+            var keyExpr = keyFields.Count == 1
+                ? KeyComponentExpression(rowVar, keyFields[0])
+                : $"({string.Join(", ", keyFields.Select(kf => KeyComponentExpression(rowVar, kf)))})";
+            var keyLabels = string.Join(", ", keyFields.Select(kf => LabelOf(kf.Name)));
+            bodyLines.Add($"{indent}    if (!{seenVar}.Add({keyExpr}))");
+            bodyLines.Add($"{indent}    {{");
+            bodyLines.Add($"{indent}        failures.Add(new ValidationFailure(");
+            bodyLines.Add($"{indent}            \"Duplicate {SyncNaming.EscapeLiteral(keyLabels)} in {SyncNaming.EscapeLiteral(LabelOf(listField.Name))}.\", $\"{{{nameofExpr}}}[{{{indexVar}}}]\", \"duplicate\"));");
+            bodyLines.Add($"{indent}    }}");
+        }
+
+        foreach (var rowField in rowFields)
+        {
+            var rowFieldExpr = $"{rowVar}.{rowField.PropertyName}";
+            var rowFieldFragment = $"{{{nameofExpr}}}[{{{indexVar}}}].{{nameof({rowVar}.{rowField.PropertyName})}}";
+            var rowFieldNameof = $"$\"{rowFieldFragment}\"";
+
+            if (rowField.Type == "object")
+            {
+                var nestedChildren = rowField.NestedFields ?? [];
+                var hasNestedRules = nestedChildren.Any(HasStructuralRule);
+
+                if (!rowField.Required && !hasNestedRules)
+                {
+                    continue;
+                }
+
+                var nestedLocal = state.NextLocal(rowField.PropertyName);
+
+                if (rowField.Required)
+                {
+                    bodyLines.Add($"{indent}    if ({rowFieldExpr} is not {{ }} {nestedLocal})");
+                    bodyLines.Add($"{indent}    {{");
+                    bodyLines.Add($"{indent}        failures.Add(new ValidationFailure(");
+                    bodyLines.Add($"{indent}            \"A {SyncNaming.EscapeLiteral(LabelOf(rowField.Name))} is required.\", {rowFieldNameof}, \"required\"));");
+                    bodyLines.Add($"{indent}    }}");
+
+                    if (hasNestedRules)
+                    {
+                        bodyLines.Add($"{indent}    else");
+                        bodyLines.Add($"{indent}    {{");
+                        EmitGroupChildren(nestedChildren, nestedLocal, rowFieldFragment, staticMembers, bodyLines, state, indent + "        ");
+                        bodyLines.Add($"{indent}    }}");
+                    }
+                }
+                else if (hasNestedRules)
+                {
+                    bodyLines.Add($"{indent}    if ({rowFieldExpr} is {{ }} {nestedLocal})");
+                    bodyLines.Add($"{indent}    {{");
+                    EmitGroupChildren(nestedChildren, nestedLocal, rowFieldFragment, staticMembers, bodyLines, state, indent + "        ");
+                    bodyLines.Add($"{indent}    }}");
+                }
+
+                continue;
+            }
+
+            if (rowField.Type == "choice")
+            {
+                EmitChoiceChecks(rowField, rowFieldExpr, rowFieldNameof, rowField.Required, staticMembers, bodyLines, state, indent + "    ");
+                continue;
+            }
+
+            if (rowField.Required && PresenceExpression(rowField, rowFieldExpr) is { } check)
+            {
+                bodyLines.Add($"{indent}    if ({check})");
+                bodyLines.Add($"{indent}    {{");
+                bodyLines.Add($"{indent}        failures.Add(new ValidationFailure(");
+                bodyLines.Add($"{indent}            \"A {SyncNaming.EscapeLiteral(LabelOf(rowField.Name))} is required.\", {rowFieldNameof}, \"required\"));");
+                bodyLines.Add($"{indent}    }}");
+            }
+        }
+
+        bodyLines.Add($"{indent}}}");
+    }
+
+    /// <summary>Emits item-level checks across a list of scalar or file items.</summary>
+    /// <param name="listField">The parent list validator field.</param>
+    /// <param name="itemField">The scalar or file item descriptor.</param>
+    /// <param name="listVar">The local variable holding the non-null list.</param>
+    /// <param name="nameofExpr">The C# property name expression for failure reporting.</param>
+    /// <param name="staticMembers">The class-level static fields list.</param>
+    /// <param name="bodyLines">The <c>ValidateAsync</c> method body lines.</param>
+    /// <param name="state">Per-class unique name and helper state.</param>
+    /// <param name="indent">The line indentation.</param>
+    private static void EmitScalarListLoop(
+        ValidatorField listField,
+        ValidatorField itemField,
+        string listVar,
+        string nameofExpr,
+        List<string> staticMembers,
+        List<string> bodyLines,
+        EmitState state,
+        string indent)
+    {
+        var hasUnique = listField.Unique || itemField.Unique;
+        var hasItemRules = HasStructuralRule(itemField);
+
+        if (!hasUnique && !hasItemRules)
+        {
+            return;
+        }
+
+        string? seenVar = null;
+
+        if (hasUnique)
+        {
+            seenVar = state.NextLocal("seen" + listField.PropertyName);
+            var itemType = NonNullableRowFieldType(itemField);
+            var comparer = IsStringType(itemField) ? "StringComparer.Ordinal" : "";
+            bodyLines.Add($"{indent}var {seenVar} = new HashSet<{itemType}>({comparer});");
+        }
+
+        var indexVar = state.NextLocal("index");
+        var itemVar = state.NextLocal("item");
+        bodyLines.Add($"{indent}for (var {indexVar} = 0; {indexVar} < {listVar}.Count; {indexVar}++)");
+        bodyLines.Add($"{indent}{{");
+        bodyLines.Add($"{indent}    var {itemVar} = {listVar}[{indexVar}];");
+        var itemNameof = $"$\"{{{nameofExpr}}}[{{{indexVar}}}]\"";
+
+        if (seenVar is not null)
+        {
+            var keyExpr = IsStringType(itemField) ? $"{itemVar} ?? \"\"" : itemVar;
+            bodyLines.Add($"{indent}    if (!{seenVar}.Add({keyExpr}))");
+            bodyLines.Add($"{indent}    {{");
+            bodyLines.Add($"{indent}        failures.Add(new ValidationFailure(");
+            bodyLines.Add($"{indent}            \"Duplicate item in {SyncNaming.EscapeLiteral(LabelOf(listField.Name))}.\", {itemNameof}, \"duplicate\"));");
+            bodyLines.Add($"{indent}    }}");
+        }
+
+        if (itemField.Type == "file")
+        {
+            EmitFileChecks(itemField, itemVar, itemNameof, required: true, staticMembers, bodyLines, state, indent + "    ");
+        }
+        else if (itemField.Type == "choice")
+        {
+            EmitChoiceChecks(itemField, itemVar, itemNameof, required: true, staticMembers, bodyLines, state, indent + "    ");
+        }
+
+        bodyLines.Add($"{indent}}}");
+    }
+
+    /// <summary>Emits <c>required</c> and <c>choices</c> membership checks for a choice value.</summary>
+    /// <param name="field">The choice field descriptor.</param>
+    /// <param name="expr">The C# expression reading the choice value.</param>
+    /// <param name="nameofExpr">The C# property name expression for failure reporting.</param>
+    /// <param name="required">Whether the choice value is required.</param>
+    /// <param name="staticMembers">The class-level static fields list.</param>
+    /// <param name="bodyLines">The <c>ValidateAsync</c> method body lines.</param>
+    /// <param name="state">Per-class unique name and helper state.</param>
+    /// <param name="indent">The line indentation.</param>
+    private static void EmitChoiceChecks(
+        ValidatorField field,
+        string expr,
+        string nameofExpr,
+        bool required,
+        List<string> staticMembers,
+        List<string> bodyLines,
+        EmitState state,
+        string indent)
+    {
+        var label = LabelOf(field.Name);
+        var hasChoices = field.Choices.Count > 0;
+        string? setName = null;
+
+        if (hasChoices)
+        {
+            setName = state.NextStatic("Allowed" + field.PropertyName + "Choices");
+            var literals = string.Join(", ", field.Choices.Select(choice => $"\"{SyncNaming.EscapeLiteral(choice)}\""));
+            staticMembers.Add($"    /// <summary>The allowed choice values for {SyncNaming.EscapeXml(label)}.</summary>");
+            staticMembers.Add($"    private static readonly HashSet<string> {setName} = new(StringComparer.Ordinal) {{ {literals} }};");
+        }
+
+        if (indent == "        ")
+        {
+            AppendLineGap(bodyLines);
+        }
+
+        if (required)
+        {
+            bodyLines.Add($"{indent}if (string.IsNullOrWhiteSpace({expr}))");
+            bodyLines.Add($"{indent}{{");
+            bodyLines.Add($"{indent}    failures.Add(new ValidationFailure(");
+            bodyLines.Add($"{indent}        \"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+            bodyLines.Add($"{indent}}}");
+
+            if (setName is not null)
+            {
+                bodyLines.Add($"{indent}else if (!{setName}.Contains({expr}))");
+                bodyLines.Add($"{indent}{{");
+                bodyLines.Add($"{indent}    failures.Add(new ValidationFailure(");
+                bodyLines.Add($"{indent}        \"The {SyncNaming.EscapeLiteral(label)} value is not an allowed choice.\", {nameofExpr}, \"invalid-choice\"));");
+                bodyLines.Add($"{indent}}}");
+            }
+        }
+        else if (setName is not null)
+        {
+            bodyLines.Add($"{indent}if ({expr} is not null && !{setName}.Contains({expr}))");
+            bodyLines.Add($"{indent}{{");
+            bodyLines.Add($"{indent}    failures.Add(new ValidationFailure(");
+            bodyLines.Add($"{indent}        \"The {SyncNaming.EscapeLiteral(label)} value is not an allowed choice.\", {nameofExpr}, \"invalid-choice\"));");
+            bodyLines.Add($"{indent}}}");
+        }
+    }
+
+    /// <summary>Emits <c>required</c>, <c>maxSize</c> (in bytes), and <c>contentTypes</c> checks for a file value.</summary>
+    /// <param name="field">The file field descriptor.</param>
+    /// <param name="expr">The C# expression reading the byte array.</param>
+    /// <param name="nameofExpr">The C# property name expression for failure reporting.</param>
+    /// <param name="required">Whether the file is required.</param>
+    /// <param name="staticMembers">The class-level static fields list.</param>
+    /// <param name="bodyLines">The <c>ValidateAsync</c> method body lines.</param>
+    /// <param name="state">Per-class unique name and helper state.</param>
+    /// <param name="indent">The line indentation.</param>
+    private static void EmitFileChecks(
+        ValidatorField field,
+        string expr,
+        string nameofExpr,
+        bool required,
+        List<string> staticMembers,
+        List<string> bodyLines,
+        EmitState state,
+        string indent)
+    {
+        var label = LabelOf(field.Name);
+        var hasContentTypes = field.ContentTypes.Count > 0;
+        var hasMaxSize = field.MaxSizeBytes is > 0;
+        string? typesName = null;
+        string? maxBytesName = null;
+
+        if (hasContentTypes)
+        {
+            typesName = state.NextStatic("Allowed" + field.PropertyName + "ContentTypes");
+            var literals = string.Join(", ", field.ContentTypes.Select(ct => $"\"{SyncNaming.EscapeLiteral(ct)}\""));
+            staticMembers.Add($"    /// <summary>The allowed media types for {SyncNaming.EscapeXml(label)}.</summary>");
+            staticMembers.Add($"    private static readonly string[] {typesName} = [{literals}];");
+            state.NeedsContentTypeHelper = true;
+        }
+
+        if (hasMaxSize)
+        {
+            maxBytesName = state.NextStatic("Max" + field.PropertyName + "Bytes");
+            staticMembers.Add($"    /// <summary>The maximum allowed byte length for {SyncNaming.EscapeXml(label)}.</summary>");
+            staticMembers.Add($"    private const long {maxBytesName} = {field.MaxSizeBytes!.Value}L;");
+        }
+
+        if (indent == "        ")
+        {
+            AppendLineGap(bodyLines);
+        }
+
+        var local = state.NextLocal(field.PropertyName + "Bytes");
+
+        if (required)
+        {
+            bodyLines.Add($"{indent}if ({expr} is not {{ Length: > 0 }} {local})");
+            bodyLines.Add($"{indent}{{");
+            bodyLines.Add($"{indent}    failures.Add(new ValidationFailure(");
+            bodyLines.Add($"{indent}        \"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+            bodyLines.Add($"{indent}}}");
+
+            if (hasMaxSize || hasContentTypes)
+            {
+                bodyLines.Add($"{indent}else");
+                bodyLines.Add($"{indent}{{");
+                EmitFileConstraintChecks(local, label, nameofExpr, maxBytesName, typesName, bodyLines, indent + "    ");
+                bodyLines.Add($"{indent}}}");
+            }
+        }
+        else if (hasMaxSize || hasContentTypes)
+        {
+            bodyLines.Add($"{indent}if ({expr} is {{ Length: > 0 }} {local})");
+            bodyLines.Add($"{indent}{{");
+            EmitFileConstraintChecks(local, label, nameofExpr, maxBytesName, typesName, bodyLines, indent + "    ");
+            bodyLines.Add($"{indent}}}");
+        }
+    }
+
+    /// <summary>Emits the byte-length and content-type signature checks on a non-empty file buffer.</summary>
+    /// <param name="bufferVar">The local variable holding the non-empty byte array.</param>
+    /// <param name="label">The human-readable field label.</param>
+    /// <param name="nameofExpr">The C# property name expression for failure reporting.</param>
+    /// <param name="maxBytesName">The constant name holding the byte limit, or null.</param>
+    /// <param name="typesName">The static field name holding allowed content types, or null.</param>
+    /// <param name="bodyLines">The <c>ValidateAsync</c> method body lines.</param>
+    /// <param name="indent">The line indentation.</param>
+    private static void EmitFileConstraintChecks(
+        string bufferVar,
+        string label,
+        string nameofExpr,
+        string? maxBytesName,
+        string? typesName,
+        List<string> bodyLines,
+        string indent)
+    {
+        if (maxBytesName is not null)
+        {
+            bodyLines.Add($"{indent}if ({bufferVar}.LongLength > {maxBytesName})");
+            bodyLines.Add($"{indent}{{");
+            bodyLines.Add($"{indent}    failures.Add(new ValidationFailure(");
+            bodyLines.Add($"{indent}        \"The {SyncNaming.EscapeLiteral(label)} exceeds the maximum allowed size.\", {nameofExpr}, \"file-too-large\"));");
+            bodyLines.Add($"{indent}}}");
+        }
+
+        if (typesName is not null)
+        {
+            bodyLines.Add($"{indent}if (!HasAllowedContentType({bufferVar}, {typesName}))");
+            bodyLines.Add($"{indent}{{");
+            bodyLines.Add($"{indent}    failures.Add(new ValidationFailure(");
+            bodyLines.Add($"{indent}        \"The {SyncNaming.EscapeLiteral(label)} media type is not allowed.\", {nameofExpr}, \"invalid-content-type\"));");
+            bodyLines.Add($"{indent}}}");
+        }
+    }
+
+    /// <summary>Appends the magic-byte content-type detection helper when at least one file field checks content types.</summary>
+    /// <param name="lines">The class lines list to append the helper methods to.</param>
+    private static void AppendContentTypeHelper(List<string> lines)
+    {
+        lines.Add("    /// <summary>Checks whether <paramref name=\"content\"/> matches at least one declared media type signature.</summary>");
+        lines.Add("    /// <param name=\"content\">The uploaded file bytes.</param>");
+        lines.Add("    /// <param name=\"allowedContentTypes\">The declared media types.</param>");
+        lines.Add("    /// <returns>True when the bytes match an allowed media type; otherwise false.</returns>");
+        lines.Add("    private static bool HasAllowedContentType(byte[] content, string[] allowedContentTypes)");
+        lines.Add("    {");
+        lines.Add("        foreach (var contentType in allowedContentTypes)");
+        lines.Add("        {");
+        lines.Add("            if (MatchesContentType(content, contentType))");
+        lines.Add("            {");
+        lines.Add("                return true;");
+        lines.Add("            }");
+        lines.Add("        }");
+        lines.Add("");
+        lines.Add("        return false;");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <summary>Matches file magic bytes or textual structure against one media type.</summary>");
+        lines.Add("    /// <param name=\"content\">The uploaded file bytes.</param>");
+        lines.Add("    /// <param name=\"contentType\">The expected media type.</param>");
+        lines.Add("    /// <returns>True when the content satisfies the signature check for <paramref name=\"contentType\"/>.</returns>");
+        lines.Add("    private static bool MatchesContentType(byte[] content, string contentType) => contentType switch");
+        lines.Add("    {");
+        lines.Add("        \"application/pdf\" => content.Length >= 5 && content[0] == 0x25 && content[1] == 0x50 && content[2] == 0x44 && content[3] == 0x46 && content[4] == 0x2D,");
+        lines.Add("        \"image/png\" => content.Length >= 8 && content[0] == 0x89 && content[1] == 0x50 && content[2] == 0x4E && content[3] == 0x47 && content[4] == 0x0D && content[5] == 0x0A && content[6] == 0x1A && content[7] == 0x0A,");
+        lines.Add("        \"image/jpeg\" or \"image/jpg\" => content.Length >= 3 && content[0] == 0xFF && content[1] == 0xD8 && content[2] == 0xFF,");
+        lines.Add("        \"image/gif\" => content.Length >= 6 && content[0] == (byte)'G' && content[1] == (byte)'I' && content[2] == (byte)'F' && content[3] == (byte)'8' && (content[4] == (byte)'7' || content[4] == (byte)'9') && content[5] == (byte)'a',");
+        lines.Add("        \"image/webp\" => content.Length >= 12 && content[0] == (byte)'R' && content[1] == (byte)'I' && content[2] == (byte)'F' && content[3] == (byte)'F' && content[8] == (byte)'W' && content[9] == (byte)'E' && content[10] == (byte)'B' && content[11] == (byte)'P',");
+        lines.Add("        \"application/zip\" => content.Length >= 4 && content[0] == 0x50 && content[1] == 0x4B && ((content[2] == 0x03 && content[3] == 0x04) || (content[2] == 0x05 && content[3] == 0x06)),");
+        lines.Add("        \"application/json\" => IsTrimmedLead(content, (byte)'{', (byte)'['),");
+        lines.Add("        \"application/xml\" or \"text/xml\" or \"image/svg+xml\" => IsTrimmedLead(content, (byte)'<', (byte)'<'),");
+        lines.Add("        \"text/plain\" or \"text/csv\" => Array.IndexOf(content, (byte)0) < 0,");
+        lines.Add("        _ => content.Length > 0,");
+        lines.Add("    };");
+        lines.Add("");
+        lines.Add("    /// <summary>Checks whether the first non-whitespace byte matches either expected prefix byte.</summary>");
+        lines.Add("    /// <param name=\"content\">The uploaded file bytes.</param>");
+        lines.Add("    /// <param name=\"first\">The first acceptable leading byte.</param>");
+        lines.Add("    /// <param name=\"second\">The second acceptable leading byte.</param>");
+        lines.Add("    /// <returns>True when the first non-whitespace byte matches; otherwise false.</returns>");
+        lines.Add("    private static bool IsTrimmedLead(byte[] content, byte first, byte second)");
+        lines.Add("    {");
+        lines.Add("        foreach (var value in content)");
+        lines.Add("        {");
+        lines.Add("            if (value is (byte)' ' or (byte)'\\t' or (byte)'\\r' or (byte)'\\n')");
+        lines.Add("            {");
+        lines.Add("                continue;");
+        lines.Add("            }");
+        lines.Add("");
+        lines.Add("            return value == first || value == second;");
+        lines.Add("        }");
+        lines.Add("");
+        lines.Add("        return false;");
+        lines.Add("    }");
+    }
+
+    /// <summary>Whether a field or any of its nested shapes carries at least one structural rule.</summary>
+    /// <param name="field">The validator field descriptor.</param>
+    /// <returns>True when at least one structural rule applies; otherwise false.</returns>
+    private static bool HasStructuralRule(ValidatorField field)
+    {
+        if (field.Type == "file")
+        {
+            return field.Required || field.ContentTypes.Count > 0 || field.MaxSizeBytes is > 0;
+        }
+
+        if (field.Type == "choice")
+        {
+            return field.Required || field.Choices.Count > 0;
+        }
+
+        if (field.Type == "object")
+        {
+            return field.Required || (field.NestedFields?.Any(HasStructuralRule) ?? false);
+        }
+
+        if (field.Type == "list")
+        {
+            return field.Required
+                || field.MinItems is > 0
+                || field.Unique
+                || field.UniqueFields.Count > 0
+                || (field.ScalarItem is not null && HasStructuralRule(field.ScalarItem))
+                || (field.NestedFields?.Any(HasStructuralRule) ?? false);
+        }
+
+        return field.Required && PresenceExpression(field, "x") is not null;
+    }
+
+    /// <summary>The presence-check expression for a required scalar field, or null when its type carries no empty sentinel.</summary>
+    /// <param name="field">The validator field descriptor.</param>
+    /// <param name="expr">The C# expression reading the field value.</param>
+    /// <returns>The boolean C# expression evaluating emptiness, or null.</returns>
+    private static string? PresenceExpression(ValidatorField field, string expr)
+    {
+        if (field.Type is "text" or "email" or "choice")
+        {
+            return $"string.IsNullOrWhiteSpace({expr})";
+        }
+
+        if (field.Type == "id")
+        {
+            return ScaffoldNaming.IdType(field.Identifies) == "Guid"
+                ? $"{expr} == Guid.Empty"
+                : $"{expr} == default";
+        }
+
+        if (field.Type is "date" or "date-time")
+        {
+            return $"{expr} == default";
+        }
+
+        if (field.Type == "file")
+        {
+            return $"{expr} is null || {expr}.Length == 0";
+        }
+
+        if (field.Type == "list")
+        {
+            return $"{expr} is null || {expr}.Count == 0";
+        }
+
+        if (field.Type == "object")
+        {
+            return $"{expr} is null";
+        }
+
+        return null;
+    }
+
+    /// <summary>Non-nullable C# type of a unique key or scalar list item for <c>HashSet&lt;T&gt;</c> construction.</summary>
+    /// <param name="field">The validator field descriptor.</param>
+    /// <returns>The non-nullable C# type name.</returns>
+    private static string NonNullableRowFieldType(ValidatorField field)
+    {
+        if (field.Type == "id")
+        {
+            return ScaffoldNaming.IdType(field.Identifies);
+        }
+
+        return ScaffoldNaming.FieldType(field.Type, required: true);
+    }
+
+    /// <summary>Expression reading a unique key component from a row variable, normalizing nullable strings to empty.</summary>
+    /// <param name="rowVar">The row variable name.</param>
+    /// <param name="field">The key field descriptor.</param>
+    /// <returns>The C# key component expression.</returns>
+    private static string KeyComponentExpression(string rowVar, ValidatorField field)
+    {
+        var expr = $"{rowVar}.{field.PropertyName}";
+
+        if (IsStringType(field) && !field.Required)
+        {
+            return $"{expr} ?? \"\"";
+        }
+
+        if (!field.Required && field.Type is not ("text" or "email" or "choice" or "file" or "list" or "object"))
+        {
+            return $"{expr} ?? default";
+        }
+
+        return expr;
+    }
+
+    /// <summary>Whether the field renders as a C# <c>string</c>.</summary>
+    /// <param name="field">The validator field descriptor.</param>
+    /// <returns>True when the field type maps to <c>string</c>.</returns>
+    private static bool IsStringType(ValidatorField field) =>
+        field.Type is "text" or "email" or "choice";
+
+    /// <summary>Collects typed identifier namespaces needed when unique row keys reference typed IDs.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="currentTarget">The active sync target.</param>
+    /// <param name="fallbackModule">The module owning the use case.</param>
+    /// <param name="fields">The parsed validator fields.</param>
+    /// <returns>Distinct sorted namespaces for typed IDs used in uniqueness sets.</returns>
+    private static List<string> CollectTypedIdUsings(
+        ProjectModel model,
+        SyncTarget currentTarget,
+        string fallbackModule,
+        IReadOnlyList<ValidatorField> fields)
+    {
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+        var placement = SyncPlan.TypedIdsPlacementOf(model, currentTarget);
+        var pattern = SyncPlan.TypedIdsNamespacePatternOf(model, currentTarget);
+        var root = pattern.Length > 0 ? pattern.Split('.')[0] : currentTarget.Namespace.Split('.')[0];
+        var segment = SyncPlan.TypedIdSegmentOf(placement);
+
+        void Scan(IEnumerable<ValidatorField> list)
+        {
+            foreach (var field in list)
+            {
+                if (field.NestedFields is { Count: > 0 } nested)
+                {
+                    foreach (var keyName in field.UniqueFields)
+                    {
+                        var keyField = nested.FirstOrDefault(nf => string.Equals(nf.Name, keyName, StringComparison.Ordinal));
+
+                        if (keyField is not null && keyField.Type == "id")
+                        {
+                            AddIdUsing(keyField.Identifies);
+                        }
+                    }
+
+                    Scan(nested);
+                }
+            }
+        }
+
+        void AddIdUsing(string? identifies)
+        {
+            if (!SyncNaming.TrySplitAggregateIdentifies(identifies, out var home, out var aggregateName))
+            {
+                return;
+            }
+
+            if (home is null)
+            {
+                var bare = SyncNaming.StripFragment(identifies!);
+                home = model.Records
+                    .FirstOrDefault(r => r.Type == RecordTypes.Aggregate && string.Equals(r.Id, bare, StringComparison.Ordinal))
+                    ?.Module ?? fallbackModule;
+            }
+
+            var ownerNamespace = pattern.Length > 0 && SyncNaming.HasModulePlaceholder(pattern)
+                ? TrimLayerSuffix(SyncNaming.ResolveModule(pattern, home))
+                : root + "." + SyncNaming.ModulePascal(home);
+
+            usings.Add($"{ownerNamespace}.{segment}.{SyncNaming.PluralPascal(aggregateName)}.Identifiers");
+        }
+
+        Scan(fields);
+        return [.. usings];
+    }
+
+    /// <summary>Trims <c>.Contracts</c> or <c>.Domain</c> from a resolved module namespace pattern.</summary>
+    /// <param name="resolved">The resolved namespace string.</param>
+    /// <returns>The trimmed module base namespace.</returns>
+    private static string TrimLayerSuffix(string resolved)
+    {
+        if (resolved.EndsWith(".Contracts", StringComparison.Ordinal))
+        {
+            return resolved[..^".Contracts".Length];
+        }
+
+        if (resolved.EndsWith(".Domain", StringComparison.Ordinal))
+        {
+            return resolved[..^".Domain".Length];
+        }
+
+        return resolved;
+    }
+
+    /// <summary>Resolves the namespace where the use case's <c>Inputs</c> message and part records live.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="validatorsTarget">The active validators sync target.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="layerSegment">The plural aggregate segment or <c>Module</c>.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <returns>The <c>Inputs</c> namespace holding the message type.</returns>
+    private static string ResolveInputsNamespace(
+        ProjectModel model,
+        SyncTarget validatorsTarget,
+        Record useCase,
+        string module,
+        string layerSegment,
+        string stem)
+    {
+        var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
+        var effective = messagesTarget ?? validatorsTarget;
+        var messageModuleNamespace = SyncNaming.ResolveModule(effective.Namespace, module);
+        var isCrossModule = useCase.Ids(RecordFields.Via).Any(id =>
+            Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module);
+        var isPublicMessage = effective.Visibility == "public"
+            || (effective.Visibility != "internal" && (effective.Placement == "contracts" || isCrossModule));
+
+        return isPublicMessage
+            ? $"{messageModuleNamespace}.Contracts.{layerSegment}.{stem}.Inputs"
+            : $"{messageModuleNamespace}.Application.UseCases.{layerSegment}.{stem}.Inputs";
+    }
+
+    /// <summary>Inspects a hand-written validator file to check whether it replaces generation or only contributes <c>ValidateAdditional</c>.</summary>
+    /// <param name="handFile">The path to the hand-written validator file.</param>
+    /// <param name="validatorClassName">The expected validator class name.</param>
+    /// <returns>Flags indicating full override and presence of a <c>ValidateAdditional</c> hook.</returns>
+    private static (bool OverridesAll, bool HasAdditionalHook) InspectHandWrittenValidator(string handFile, string validatorClassName)
+    {
+        if (!File.Exists(handFile))
+        {
+            return (false, false);
+        }
+
+        string text;
+
+        try
+        {
+            text = File.ReadAllText(handFile);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return (false, false);
+        }
+
+        var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+        var overridesAll = false;
+        var hasAdditional = false;
+
+        foreach (var type in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+        {
+            if (!string.Equals(type.Identifier.ValueText, validatorClassName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var isPartial = type.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
+
+            if (!isPartial)
+            {
+                overridesAll = true;
+            }
+
+            foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
+            {
+                if (string.Equals(method.Identifier.ValueText, "ValidateAsync", StringComparison.Ordinal))
+                {
+                    overridesAll = true;
+                }
+                else if (string.Equals(method.Identifier.ValueText, "ValidateAdditional", StringComparison.Ordinal))
+                {
+                    hasAdditional = true;
+                }
+            }
+        }
+
+        return (overridesAll, hasAdditional);
+    }
+
+    /// <summary>Parses a <c>file</c> input's <c>maxSize</c> into bytes and records a sync error on invalid text.</summary>
+    /// <param name="record">The owning use case record.</param>
+    /// <param name="fieldName">The input field name.</param>
+    /// <param name="node">The input JSON object.</param>
+    /// <param name="errors">The error list receiving invalid size messages.</param>
+    /// <returns>The size limit in bytes, or null when absent or invalid.</returns>
+    private static long? ReadMaxSizeBytes(Record record, string fieldName, JsonElement node, List<string> errors)
+    {
+        var raw = TextOf(node, RecordFields.MaxSize);
+
+        if (raw is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        var bytes = ScreenContractsRenderer.MaxSizeBytesOf(raw);
+
+        if (bytes is null)
+        {
+            errors.Add($"Use case '{record.Id}' input '{fieldName}' declares invalid maxSize '{raw}'.");
+        }
+
+        return bytes;
+    }
+
+    /// <summary>The plural aggregate folder segment of a use case, or null for a module-level use case.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="record">The use case record.</param>
+    /// <returns>The PascalCase plural aggregate name, or null.</returns>
+    private static string? AggregateSegmentOf(ProjectModel model, Record record)
+    {
+        var aggregate = UseCaseQueries.AggregateOf(model, record);
+
+        return aggregate is not null
+            && Identifiers.TrySplit(aggregate.Id, out _, out _, out var holder)
+            && holder.Length > 0
+                ? Naming.PluralPascal(holder)
+                : null;
+    }
+
+    /// <summary>Human-readable label for failure messages derived from the camelCase or kebab-case input name.</summary>
+    /// <param name="name">The input field name.</param>
+    /// <returns>The lowercase space-separated label.</returns>
+    private static string LabelOf(string name) => Naming.Kebab(name).Replace('-', ' ');
+
+    /// <summary>The row part name of a list field, matching <see cref="UseCaseMessagesRenderer"/>.</summary>
+    /// <param name="fieldName">The list field name.</param>
+    /// <returns>The row type suffix.</returns>
+    private static string RowNameOf(string fieldName) =>
+        ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(fieldName)) + "Row";
+
+    /// <summary>Reads the <c>required</c> boolean flag according to input or row context.</summary>
+    /// <param name="node">The field JSON object.</param>
+    /// <param name="isInputContext">Whether omitted <c>required</c> defaults to false.</param>
+    /// <returns>True when the field is required.</returns>
+    private static bool RequiredOf(JsonElement node, bool isInputContext)
+    {
+        bool? stated = node.ValueKind == JsonValueKind.Object
+            && node.TryGetProperty(RecordFields.Required, out var flag)
+            && flag.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? flag.ValueKind == JsonValueKind.True
+                : null;
+
+        return isInputContext ? stated == true : stated ?? true;
+    }
+
+    /// <summary>Reads an optional string property or returns null.</summary>
+    /// <param name="node">The JSON object.</param>
+    /// <param name="name">The property name.</param>
+    /// <returns>The string value, or null.</returns>
+    private static string? TextOf(JsonElement node, string name) =>
+        node.ValueKind == JsonValueKind.Object
+        && node.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    /// <summary>Reads an optional boolean flag, defaulting to false.</summary>
+    /// <param name="node">The JSON object.</param>
+    /// <param name="name">The property name.</param>
+    /// <returns>True when the property equals boolean true.</returns>
+    private static bool FlagOf(JsonElement node, string name) =>
+        node.ValueKind == JsonValueKind.Object
+        && node.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.True;
+
+    /// <summary>Reads an optional integer property or returns null.</summary>
+    /// <param name="node">The JSON object.</param>
+    /// <param name="name">The property name.</param>
+    /// <returns>The integer value, or null.</returns>
+    private static int? IntOf(JsonElement node, string name) =>
+        node.ValueKind == JsonValueKind.Object
+        && node.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.Number
+        && value.TryGetInt32(out var parsed)
+            ? parsed
+            : null;
+
+    /// <summary>Reads an optional nested JSON object.</summary>
+    /// <param name="node">The parent JSON object.</param>
+    /// <param name="name">The property name.</param>
+    /// <returns>The nested object, or null.</returns>
+    private static JsonElement? ObjectOf(JsonElement node, string name) =>
+        node.ValueKind == JsonValueKind.Object
+        && node.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.Object
+            ? value
+            : null;
+
+    /// <summary>Reads an optional array of JSON objects.</summary>
+    /// <param name="node">The parent JSON object.</param>
+    /// <param name="name">The property name.</param>
+    /// <returns>The object elements in declaration order.</returns>
+    private static List<JsonElement> ObjectArrayOf(JsonElement node, string name)
+    {
+        if (node.ValueKind != JsonValueKind.Object
+            || !node.TryGetProperty(name, out var array)
+            || array.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        return array.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object).ToList();
+    }
+
+    /// <summary>Reads an optional array of non-empty strings.</summary>
+    /// <param name="node">The parent JSON object.</param>
+    /// <param name="name">The property name.</param>
+    /// <returns>The string elements in declaration order.</returns>
+    private static List<string> StringArrayOf(JsonElement node, string name) =>
+        SyncPlan.EntryStrings(node, name);
+
+    /// <summary>Appends a blank separator line between top-level checks when body lines already exist.</summary>
+    /// <param name="lines">The method body lines list.</param>
+    private static void AppendLineGap(List<string> lines)
+    {
+        if (lines.Count > 0)
+        {
+            lines.Add("");
+        }
+    }
+
+    /// <summary>Per-validator local variable and static field naming state.</summary>
+    private sealed class EmitState
+    {
+        /// <summary>Reserved and allocated local variable names inside <c>ValidateAsync</c>.</summary>
+        private readonly HashSet<string> _locals = new(StringComparer.Ordinal)
+        {
+            "message", "cancellationToken", "failures",
+        };
+
+        /// <summary>Allocated static field names inside the validator class.</summary>
+        private readonly HashSet<string> _statics = new(StringComparer.Ordinal);
+
+        /// <summary>Gets or sets a value indicating whether the file-header helper must be emitted.</summary>
+        public bool NeedsContentTypeHelper { get; set; }
+
+        /// <summary>Returns a unique camelCase local variable name within <c>ValidateAsync</c>.</summary>
+        /// <param name="hint">The preferred local identifier hint.</param>
+        /// <returns>A valid unique local variable name.</returns>
+        public string NextLocal(string hint)
+        {
+            var camel = SyncNaming.Camel(SyncNaming.Kebab(hint));
+
+            if (camel.Length == 0 || char.IsDigit(camel[0]))
+            {
+                camel = "v" + camel;
+            }
+
+            if (camel is "default" or "object" or "string" or "event" or "params" or "in" or "out" or "ref")
+            {
+                camel += "Value";
+            }
+
+            return SyncNaming.UniqueName(camel, _locals);
+        }
+
+        /// <summary>Returns a unique PascalCase static field name within the validator class.</summary>
+        /// <param name="hint">The preferred static field name hint.</param>
+        /// <returns>A unique static field name.</returns>
+        public string NextStatic(string hint) => SyncNaming.UniqueName(hint, _statics);
+    }
+}
+
+/// <summary>The structural validators part of the sync plan.</summary>
+#pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
+static partial class SyncPlan
+{
+    /// <summary>Collects generated structural validator files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectValidators(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors) =>
+        ValidatorsRenderer.Collect(model, target, files, errors);
+}
+#pragma warning restore SA1402

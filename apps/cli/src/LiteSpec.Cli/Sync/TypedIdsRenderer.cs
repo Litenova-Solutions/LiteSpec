@@ -6,26 +6,36 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the strongly typed identifier of every aggregate the records declare: one
-///     internal readonly record struct per aggregate, wrapping one GUID value, implementing
-///     <c>ITypedId</c> for the shared identifier contract and <c>IParsable</c> for route
-///     and query binding. Every factory turns away the empty GUID value, and the default
-///     struct value stays unusable because the constructor is private.
+///     readonly record struct per aggregate (public in <c>Contracts</c> or internal in
+///     <c>Domain</c>), wrapping one GUID value, implementing <c>ITypedId</c> for the shared
+///     identifier contract and <c>IParsable</c> for route and query binding. Every factory
+///     turns away the empty GUID value, and the default struct value stays unusable because
+///     the constructor is private.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class TypedIdsRenderer
 {
     /// <summary>
-    ///     Renders one aggregate identifier as C#: an internal readonly record struct with a
-    ///     private constructor over one GUID value, a <c>New</c> factory that mints a new
+    ///     Renders one aggregate identifier as C#: a readonly record struct with a private
+    ///     constructor over one GUID value, an optional <c>New</c> factory that mints a new
     ///     version 7 value, a <c>From</c> factory that turns away the empty value, the
-    ///     <c>Parse</c> and <c>TryParse</c> pair the parsable contract requires, and a
-    ///     <c>ToString</c> that writes the value text.
+    ///     <c>Parse</c> and <c>TryParse</c> pair the parsable contract requires with
+    ///     nullability attributes, and a <c>ToString</c> that writes the value text.
     /// </summary>
     /// <param name="aggregate">The aggregate name in kebab-case, the name segment of its record identifier, such as expense.</param>
     /// <param name="namespace">The C# namespace of the synced struct.</param>
+    /// <param name="visibility">The type accessibility (<c>public</c> or <c>internal</c>); defaults to <c>internal</c>.</param>
+    /// <param name="includeNew">Whether to emit the <c>New()</c> version 7 factory method; defaults to true.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(string aggregate, string @namespace)
+    public static string RenderDotnet(
+        string aggregate,
+        string @namespace,
+        string visibility = "internal",
+        bool includeNew = true)
     {
+        var accessibility = visibility is "public" or "internal"
+            ? visibility
+            : throw new ArgumentOutOfRangeException(nameof(visibility), visibility, "Visibility must be 'public' or 'internal'.");
         var pascal = SyncNaming.ModulePascal(aggregate);
         var kebab = Naming.Kebab(aggregate);
         var lines = new List<string>
@@ -35,12 +45,13 @@ static class TypedIdsRenderer
             "#nullable enable",
             "",
             "using System;",
+            "using System.Diagnostics.CodeAnalysis;",
             $"using {KernelValuesNamespace(@namespace)};",
             "",
             $"namespace {@namespace};",
             "",
             $"/// <summary>The identifier of the {SyncNaming.EscapeXml(kebab)} aggregate.</summary>",
-            $"internal readonly record struct {pascal}Id : ITypedId, IParsable<{pascal}Id>",
+            $"{accessibility} readonly record struct {pascal}Id : ITypedId, IParsable<{pascal}Id>",
             "{",
             $"    private {pascal}Id(Guid value)",
             "    {",
@@ -49,9 +60,17 @@ static class TypedIdsRenderer
             "",
             "    /// <summary>The identifier value.</summary>",
             "    public Guid Value { get; }",
-            "",
-            $"    /// <summary>Creates a new {SyncNaming.EscapeXml(kebab)} identifier with a new version 7 GUID value.</summary>",
-            $"    public static {pascal}Id New() => new(Guid.CreateVersion7());",
+        };
+
+        if (includeNew)
+        {
+            lines.Add("");
+            lines.Add($"    /// <summary>Creates a new {SyncNaming.EscapeXml(kebab)} identifier with a new version 7 GUID value.</summary>");
+            lines.Add($"    public static {pascal}Id New() => new(Guid.CreateVersion7());");
+        }
+
+        lines.AddRange(
+        [
             "",
             $"    /// <summary>Creates a {SyncNaming.EscapeXml(kebab)} identifier from its GUID value, turning away the empty value.</summary>",
             "    /// <param name=\"value\">The GUID value.</param>",
@@ -75,9 +94,9 @@ static class TypedIdsRenderer
             $"    /// <summary>Tries to parse a {SyncNaming.EscapeXml(kebab)} identifier from its text, for route and query binding.</summary>",
             "    /// <param name=\"value\">The identifier text.</param>",
             "    /// <param name=\"provider\">The format provider.</param>",
-            $"    /// <param name=\"result\">The identifier when the text is a non-empty GUID.</param>",
+            "    /// <param name=\"result\">The identifier when the text is a non-empty GUID.</param>",
             "    /// <returns>True when the text is a non-empty GUID.</returns>",
-            $"    public static bool TryParse(string? value, IFormatProvider? provider, out {pascal}Id result)",
+            $"    public static bool TryParse([NotNullWhen(true)] string? value, IFormatProvider? provider, [MaybeNullWhen(false)] out {pascal}Id result)",
             "    {",
             "        if (Guid.TryParse(value, out var parsed) && parsed != Guid.Empty)",
             "        {",
@@ -92,7 +111,7 @@ static class TypedIdsRenderer
             "    /// <inheritdoc />",
             "    public override string ToString() => Value.ToString();",
             "}",
-        };
+        ]);
 
         return string.Join('\n', lines) + "\n";
     }
@@ -117,6 +136,13 @@ static partial class SyncPlan
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectTypedIds(ProjectModel model, SyncTarget target, List<SyncedFile> files)
     {
+        var placement = string.Equals(target.Placement, "contracts", StringComparison.Ordinal) ? "contracts" : "domain";
+        var segment = TypedIdSegmentOf(placement);
+        var visibility = target.Visibility is "public" or "internal"
+            ? target.Visibility
+            : placement == "contracts" ? "public" : "internal";
+        var includeNew = placement != "contracts" || (target.AllowNewInContracts ?? true);
+
         foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is not null)
             .OrderBy(record => record.Id, StringComparer.Ordinal))
@@ -131,15 +157,25 @@ static partial class SyncPlan
             var pascal = SyncNaming.ModulePascal(name);
             var folder = Path.Combine(
                 ResolveDotnetFolder(model.Config.Root, target, module),
-                "Domain",
+                segment,
                 plural,
                 "Identifiers");
-            var identifierNamespace =
-                SyncNaming.ResolveModule(target.Namespace, module) + ".Domain." + plural + ".Identifiers";
+            var resolvedModule = SyncNaming.ResolveModule(target.Namespace, module);
+
+            if (resolvedModule.EndsWith(".Contracts", StringComparison.Ordinal))
+            {
+                resolvedModule = resolvedModule[..^".Contracts".Length];
+            }
+            else if (resolvedModule.EndsWith(".Domain", StringComparison.Ordinal))
+            {
+                resolvedModule = resolvedModule[..^".Domain".Length];
+            }
+
+            var identifierNamespace = $"{resolvedModule}.{segment}.{plural}.Identifiers";
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{pascal}Id.generated.cs"),
-                TypedIdsRenderer.RenderDotnet(name, identifierNamespace)));
+                TypedIdsRenderer.RenderDotnet(name, identifierNamespace, visibility, includeNew)));
         }
     }
 }

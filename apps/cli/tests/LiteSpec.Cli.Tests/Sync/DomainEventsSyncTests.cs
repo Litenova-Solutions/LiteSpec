@@ -3,6 +3,8 @@ using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Sync;
@@ -268,6 +270,241 @@ public sealed class DomainEventsSyncTests
                 """{"meaning": "A loan opens only for an available copy."}"""));
 
         Assert.Empty(DomainEventFiles(model));
+    }
+
+    /// <summary>A cross-module identifies field resolves its using against the module named in the aggregate identifier rather than the event module, and honors typed-ids placement.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlanResolvesCrossModuleIdentifiesAndTypedIdPlacement()
+    {
+        using var domainTemp = ModelFixture.Prepare("small");
+        AppendDomainEventsTarget(domainTemp.Path);
+        var domainModel = TestModel.Model(
+            ConsumerConfig.Load(domainTemp.Path),
+            EventRecord(
+                "domain-event/loan.loan-borrowed",
+                "lending",
+                """{"meaning": "A copy was lent.", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "bookTitleId", "type": "id", "identifies": "aggregate/catalog.book-title#edition"}, {"name": "sponsor", "type": "object", "fields": [{"name": "accountId", "type": "id", "identifies": "aggregate/billing.account"}]}, {"name": "operatorId", "type": "id", "identifies": "actor/librarian"}]}"""));
+
+        var domainFile = Assert.Single(DomainEventFiles(domainModel));
+        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", domainFile.Content);
+        Assert.Contains("using Library.Catalog.Domain.BookTitles.Identifiers;", domainFile.Content);
+        Assert.Contains("using Library.Billing.Domain.Accounts.Identifiers;", domainFile.Content);
+        Assert.DoesNotContain("Library.Lending.Domain.BookTitles.Identifiers", domainFile.Content);
+        Assert.DoesNotContain("Library.Lending.Domain.Accounts.Identifiers", domainFile.Content);
+        Assert.DoesNotContain("Librarians.Identifiers", domainFile.Content);
+        Assert.Contains("internal sealed partial record LoanLoanBorrowedDomainEvent(", domainFile.Content);
+        Assert.DoesNotContain("Classification", domainFile.Content);
+
+        using var contractsTemp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(contractsTemp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: typed-ids
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}.Contracts
+              namespace: Library.Modules.{Module}.Contracts
+              placement: contracts
+            - kind: domain-events
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+        var contractsModel = TestModel.Model(
+            ConsumerConfig.Load(contractsTemp.Path),
+            EventRecord(
+                "domain-event/loan.loan-borrowed",
+                "lending",
+                """{"meaning": "A copy was lent.", "fields": [{"name": "bookTitleId", "type": "id", "identifies": "aggregate/catalog.book-title"}]}"""));
+
+        var contractsFile = Assert.Single(DomainEventFiles(contractsModel));
+        Assert.Contains("using Library.Modules.Catalog.Contracts.BookTitles.Identifiers;", contractsFile.Content);
+        Assert.DoesNotContain("Library.Catalog.Domain.BookTitles.Identifiers", contractsFile.Content);
+        Assert.DoesNotContain("Library.Lending.Domain.BookTitles.Identifiers", contractsFile.Content);
+    }
+
+    /// <summary>Optional fields with required false render nullable types across scalar, object, and list fields while preserving usings and keeping required fields non-nullable.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlanEmitsNullableTypesForOptionalFieldsAndKeepsRequiredFieldsNonNullable()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendDomainEventsTarget(temp.Path);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            EventRecord(
+                "domain-event/loan.loan-reviewed",
+                "lending",
+                """
+                {
+                  "meaning": "A loan was reviewed.",
+                  "fields": [
+                    {"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true},
+                    {"name": "reviewerId", "type": "id", "identifies": "aggregate/catalog.reviewer", "required": false},
+                    {"name": "note", "type": "text", "required": false},
+                    {"name": "fee", "type": "money", "required": false},
+                    {"name": "reviewedAt", "type": "date-time", "required": false},
+                    {"name": "tags", "type": "list", "required": false, "items": {"type": "text"}},
+                    {"name": "optionalNotes", "type": "list", "required": true, "items": {"fields": [{"name": "note", "type": "text", "required": false}]}},
+                    {"name": "optionalBooks", "type": "list", "required": false, "items": {"fields": [{"name": "bookTitleId", "type": "id", "identifies": "aggregate/catalog.book-title", "required": false}]}},
+                    {"name": "overrideInfo", "type": "object", "required": false, "fields": [{"name": "reason", "type": "text", "required": false}, {"name": "code", "type": "integer", "required": true}]},
+                    {"name": "adjustments", "type": "list", "required": false, "items": {"fields": [{"name": "label", "type": "text", "required": true}, {"name": "amount", "type": "money", "required": false}]}}
+                  ]
+                }
+                """));
+
+        var file = Assert.Single(DomainEventFiles(model));
+
+        Assert.Contains("using System;", file.Content);
+        Assert.Contains("using System.Collections.Generic;", file.Content);
+        Assert.Contains("using Library.Kernel.Values;", file.Content);
+        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", file.Content);
+        Assert.Contains("using Library.Catalog.Domain.Reviewers.Identifiers;", file.Content);
+        Assert.Contains("using Library.Catalog.Domain.BookTitles.Identifiers;", file.Content);
+        Assert.Contains(
+            "    LoanId LoanId,\n"
+            + "    ReviewerId? ReviewerId,\n"
+            + "    string? Note,\n"
+            + "    Money? Fee,\n"
+            + "    DateTimeOffset? ReviewedAt,\n"
+            + "    IReadOnlyList<string>? Tags,\n"
+            + "    IReadOnlyList<string?> OptionalNotes,\n"
+            + "    IReadOnlyList<BookTitleId?>? OptionalBooks,\n"
+            + "    LoanLoanReviewedDomainEvent.OverrideInfo? OverrideInfo,\n"
+            + "    IReadOnlyList<LoanLoanReviewedDomainEvent.AdjustmentRow>? Adjustments) : IDomainEvent",
+            file.Content);
+        Assert.Contains(
+            "    internal sealed partial record OverrideInfo(\n"
+            + "        string? Reason,\n"
+            + "        int Code);",
+            file.Content);
+        Assert.Contains(
+            "    internal sealed partial record AdjustmentRow(\n"
+            + "        string Label,\n"
+            + "        Money? Amount);",
+            file.Content);
+        Assert.DoesNotContain("LoanId?", file.Content);
+        Assert.DoesNotContain("int? Code", file.Content);
+        Assert.DoesNotContain("string? Label", file.Content);
+    }
+
+    /// <summary>Rendered domain events with cross-module identifiers, nested records, and optional fields compile cleanly with zero warnings.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RenderedDomainEventCompilesWithZeroDiagnostics()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: typed-ids
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}.Contracts
+              namespace: Library.Modules.{Module}.Contracts
+              placement: contracts
+            - kind: domain-events
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            EventRecord(
+                "domain-event/loan.loan-reviewed",
+                "lending",
+                """
+                {
+                  "meaning": "A loan was reviewed.",
+                  "fields": [
+                    {"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true},
+                    {"name": "bookTitleId", "type": "id", "identifies": "aggregate/catalog.book-title", "required": false},
+                    {"name": "optionalNotes", "type": "list", "items": {"fields": [{"name": "note", "type": "text", "required": false}]}},
+                    {"name": "fee", "type": "money", "required": false},
+                    {"name": "reviewedAt", "type": "date-time", "required": false},
+                    {"name": "lines", "type": "list", "items": {"fields": [{"name": "copyId", "type": "id", "identifies": "aggregate/lending.copy"}, {"name": "note", "type": "text", "required": false}]}}
+                  ]
+                }
+                """));
+
+        var file = Assert.Single(DomainEventFiles(model));
+        var support = """
+            namespace Library.Kernel.Domain
+            {
+                /// <summary>Domain event marker.</summary>
+                public interface IDomainEvent;
+            }
+
+            namespace Library.Kernel.Values
+            {
+                /// <summary>Monetary value.</summary>
+                /// <param name="Amount">Amount.</param>
+                public readonly record struct Money(decimal Amount);
+            }
+
+            namespace Library.Modules.Lending.Contracts.Loans.Identifiers
+            {
+                /// <summary>Loan identifier.</summary>
+                /// <param name="Value">Raw value.</param>
+                public readonly record struct LoanId(System.Guid Value);
+            }
+
+            namespace Library.Modules.Lending.Contracts.Copies.Identifiers
+            {
+                /// <summary>Copy identifier.</summary>
+                /// <param name="Value">Raw value.</param>
+                public readonly record struct CopyId(System.Guid Value);
+            }
+
+            namespace Library.Modules.Catalog.Contracts.BookTitles.Identifiers
+            {
+                /// <summary>Book title identifier.</summary>
+                /// <param name="Value">Raw value.</param>
+                public readonly record struct BookTitleId(System.Guid Value);
+            }
+            """;
+
+        AssertCompiles("DomainEventsProbe", support, file.Content);
+    }
+
+    /// <summary>Compiles C# sources with nullable reference types and warnings-as-errors, asserting zero diagnostics.</summary>
+    /// <param name="assemblyName">The probe assembly name.</param>
+    /// <param name="sources">The C# source texts to compile.</param>
+    private static void AssertCompiles(string assemblyName, params string[] sources)
+    {
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
+        var trees = sources
+            .Select(source => CSharpSyntaxTree.ParseText(source, parseOptions, cancellationToken: TestContext.Current.CancellationToken))
+            .ToArray();
+        var references = new List<MetadataReference>();
+        var platformAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
+
+        if (!string.IsNullOrEmpty(platformAssemblies))
+        {
+            foreach (var path in platformAssemblies.Split(Path.PathSeparator))
+            {
+                references.Add(MetadataReference.CreateFromFile(path));
+            }
+        }
+
+        var compilation = CSharpCompilation.Create(
+            assemblyName,
+            trees,
+            references,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                generalDiagnosticOption: ReportDiagnostic.Error,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        using var stream = new MemoryStream();
+        using var xmlStream = new MemoryStream();
+        var emit = compilation.Emit(stream, xmlDocumentationStream: xmlStream, cancellationToken: TestContext.Current.CancellationToken);
+        var diagnostics = emit.Diagnostics
+            .Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
+            .Select(diagnostic => diagnostic.ToString())
+            .ToList();
+        Assert.True(emit.Success && diagnostics.Count == 0, string.Join("\n", diagnostics));
     }
 
     /// <summary>The domain event files of one sync plan, in plan order.</summary>

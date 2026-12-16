@@ -1185,7 +1185,7 @@ public sealed class PlacementCheckTests
         WriteSource(file, "namespace Library.Lending.Application.Settings;\n\npublic sealed class ReminderPolicy\n{\n}\n");
 
         var finding = Assert.Single(Run(model));
-        Assert.Equal("File 'apps/api/src/Library.Modules/Lending/Application/Settings/ReminderPolicy.cs' sits in 'Settings/', which holds only 'LendingOptions.cs'.", finding.Message);
+        Assert.Equal("File 'apps/api/src/Library.Modules/Lending/Application/Settings/ReminderPolicy.cs' sits in 'Settings/', which holds only 'LendingOptions.cs' and setting accessors.", finding.Message);
         Assert.Equal(file, finding.Path);
     }
 

@@ -123,6 +123,7 @@ LS2068 | LiteSpec.Layers | Error | Descriptors
 LS2069 | LiteSpec.Layers | Error | Descriptors
 LS2070 | LiteSpec.Layers | Error | Descriptors
 LS2071 | LiteSpec.Layers | Error | Descriptors
+LS2072 | LiteSpec.Layers | Error | Descriptors
 LS3002 | LiteSpec.Style | Error | Descriptors
 LS3003 | LiteSpec.Style | Error | Descriptors
 LS3005 | LiteSpec.Style | Info | Descriptors

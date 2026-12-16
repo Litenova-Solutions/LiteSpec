@@ -3,6 +3,7 @@
 #nullable enable
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 
 namespace __NAMESPACE__.Health.Domain.HealthChecks.States;
 
@@ -15,16 +16,29 @@ internal abstract partial record HealthCheckState
     /// <summary>The check-in is stored with its time and note.</summary>
     public const string RecordedCode = "recorded";
 
+    /// <summary>Tries to read a state back from its stored code.</summary>
+    /// <param name="code">The stored code.</param>
+    /// <param name="result">The state the code names, or null when the code is unknown or carries a payload.</param>
+    /// <returns>True when the code names a constructible health-check state.</returns>
+    public static bool TryFromCode(string? code, [NotNullWhen(true)] out HealthCheckState? result)
+    {
+        result = code switch
+        {
+            RecordedCode => new HealthCheckRecordedState(),
+            _ => null,
+        };
+
+        return result is not null;
+    }
+
     /// <summary>Reads a state back from its stored code.</summary>
     /// <param name="code">The stored code.</param>
     /// <returns>The state the code names.</returns>
     /// <exception cref="ArgumentException">The code names no health-check state.</exception>
     public static HealthCheckState FromCode(string code) =>
-        code switch
-        {
-            RecordedCode => new HealthCheckRecordedState(),
-            _ => throw new ArgumentException($"The health-check state '{code}' is unknown.", nameof(code)),
-        };
+        TryFromCode(code, out var result)
+            ? result
+            : throw new ArgumentException($"The health-check state '{code}' is unknown.", nameof(code));
 }
 
 /// <summary>The check-in is stored with its time and note.</summary>
