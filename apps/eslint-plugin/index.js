@@ -294,9 +294,9 @@ function createRecommendedConfig(overrides) {
   return recommended.map((entry) => {
     const clone = {
       ...entry,
-      files: Array.isArray(entry.files) ? [...entry.files] : entry.files,
-      ignores: Array.isArray(entry.ignores) ? [...entry.ignores] : entry.ignores,
-      rules: entry.rules ? { ...entry.rules } : entry.rules,
+      ...(Array.isArray(entry.files) ? { files: [...entry.files] } : {}),
+      ...(Array.isArray(entry.ignores) ? { ignores: [...entry.ignores] } : {}),
+      ...(entry.rules ? { rules: { ...entry.rules } } : {}),
     };
     if (clone.rules) {
       if (globalAllowFiles !== undefined && Object.prototype.hasOwnProperty.call(clone.rules, "@litespec/no-raw-color")) {

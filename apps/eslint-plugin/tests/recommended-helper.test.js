@@ -21,4 +21,16 @@ describe("recommended config helper", () => {
     const entry = next.find((c) => c.rules?.["@litespec/no-raw-color"]);
     expect(entry.ignores).toContain("**/*.gen.ts");
   });
+
+  it("omits undefined ignores and rules keys for ESLint 10 flat-config validation", () => {
+    const next = litespec.createRecommendedConfig({ allowFiles: ["src/lib/qr/**"] });
+    for (const entry of next) {
+      if ("ignores" in entry) {
+        expect(Array.isArray(entry.ignores)).toBe(true);
+      }
+      if ("rules" in entry) {
+        expect(entry.rules).toBeTypeOf("object");
+      }
+    }
+  });
 });
