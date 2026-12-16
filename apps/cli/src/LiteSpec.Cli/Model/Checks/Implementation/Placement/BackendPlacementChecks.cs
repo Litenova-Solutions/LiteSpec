@@ -214,6 +214,14 @@ internal static class BackendPlacementChecks
             return false;
         }
 
+        if (element.Kind is CodeKind.PersistencePart or CodeKind.Repository
+            && segments.Length >= 4
+            && string.Equals(segments[1], "Persistence", StringComparison.OrdinalIgnoreCase)
+            && SameAggregate(segments[2], path.Aggregate))
+        {
+            return false;
+        }
+
         // A domain service in the module's Domain/Services folder serves several aggregates of the
         // module, so it sits at the lowest folder holding its consumers whichever aggregate's rule it marks.
         if (record.Type == RecordTypes.Rule
@@ -480,7 +488,9 @@ internal static class BackendPlacementChecks
     /// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
     private static bool CheckTriggerFolder(ProjectModel model, MarkedElement element, CodeMark mark, Record record, PlacementPath path, List<Finding> findings)
     {
-        if (TriggerHomeOf(model, record) is not { } home
+        var homes = TriggerHomesOf(model, record).ToList();
+
+        if (homes.Count == 0
             || RawModulePath(model.Config, element.File) is not { } raw
             || raw.Length < 2
             || !SameName(raw[0], path.Module!))
@@ -489,17 +499,19 @@ internal static class BackendPlacementChecks
         }
 
         var folders = raw[..^1];
-        var placed = folders.Length >= 4
+        var placed = homes.Any(home =>
+            folders.Length >= 4
             && string.Equals(folders[^3], "Application", StringComparison.OrdinalIgnoreCase)
             && string.Equals(folders[^2], home.Container, StringComparison.OrdinalIgnoreCase)
-            && SameName(folders[^1], home.Name);
+            && SameName(folders[^1], home.Name));
 
         if (placed)
         {
             return false;
         }
 
-        var expected = $"{raw[0]}/Application/{home.Container}/{home.Name}";
+        var first = homes[0];
+        var expected = $"{raw[0]}/Application/{first.Container}/{first.Name}";
 
         findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folders[^1]}', but its trigger '{mark.RecordId}' belongs in '{expected}'.", mark.File, mark.Line, mark.RecordId));
         return true;

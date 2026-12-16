@@ -737,6 +737,24 @@ internal static class Descriptors
         "Seed type '{0}' must compile only inside #if DEBUG",
         "Every type carrying a seeds mark compiles only in DEBUG builds so development seed code cannot ship in release binaries.");
 
+    /// <summary>The LS2070 descriptor: Document load keyed by the underlying value instead of the typed identifier.</summary>
+    public static readonly DiagnosticDescriptor LS2070 = Create("LS2070", LayersCategory, TypedIdentifierDocumentLoads,
+        "Document load passes the underlying value instead of the typed identifier",
+        "'{0}' passes '{1}' as the identifier of '{2}', whose identifier is '{3}'; pass the typed identifier '{3}'",
+        "A Marten load, delete, or exists check on a document whose id member is a typed identifier passes that typed identifier, never its underlying Guid, string, or integer value and never a different typed identifier, because Marten keys the document by the typed identifier.");
+
+    /// <summary>The LS2070 descriptor under its semantic name: Document load keyed by the underlying value instead of the typed identifier.</summary>
+    public static readonly DiagnosticDescriptor TypedIdentifierLoadMismatch = LS2070;
+
+    /// <summary>The LS2071 descriptor: Tenantless system identity dispatches a tenant-required message.</summary>
+    public static readonly DiagnosticDescriptor LS2071 = Create("LS2071", LayersCategory, HandlerMediationSettings,
+        "System identity dispatches a tenant-required message without a tenant",
+        "'{0}' dispatches '{1}' under a tenantless system identity, but the message requires a tenant; pass ExecutionIdentity.System with a TenantId so the nested use case runs in its tenant",
+        "A mediator dispatch that names the tenantless system identity for a message whose tenancy requires a tenant runs the nested use case with no tenant, so its tenant-scoped reads and writes miss their tenant; the dispatch passes the system identity with a TenantId instead.");
+
+    /// <summary>The LS2071 descriptor under its semantic name: Tenantless system identity dispatches a tenant-required message.</summary>
+    public static readonly DiagnosticDescriptor SystemIdentityTenancy = LS2071;
+
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AsyncNames,
         "Asynchronous method name lacks Async",
@@ -899,6 +917,15 @@ internal static class Descriptors
         "Source file could not be classified to an architecture layer",
         "File '{0}' in assembly '{1}' resolved to no architecture layer; place it under a declared layer folder, name the assembly by convention, or declare LiteSpecLayer",
         "Every non-generated C# file inside a claimed codebase root must resolve to a concrete architecture layer so analyzers never silently skip it.");
+
+    /// <summary>The LS5016 descriptor: Code element carries a mark whose facet the record does not declare.</summary>
+    public static readonly DiagnosticDescriptor LS5016 = Create("LS5016", TraceabilityCategory, PointToRecords,
+        "Mark facet is not declared for the record",
+        "'{0}' carries a '{1}' mark facet that record '{2}' does not declare; declare the facet on the record or remove the mark",
+        "Every mark facet a code element carries is a facet its record declares, so the mark points at a real part of the record instead of a facet the record does not hold.");
+
+    /// <summary>The LS5016 descriptor under its semantic name: Code element carries a mark whose facet the record does not declare.</summary>
+    public static readonly DiagnosticDescriptor MarkFacet = LS5016;
 
     /// <summary>Creates a diagnostic descriptor.</summary>
     /// <param name="id">The diagnostic identifier, such as LS1001.</param>

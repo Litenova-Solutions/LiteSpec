@@ -6,7 +6,6 @@ using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
 
 using static LiteSpec.Analyzers.Generation.Sources.GeneratedText;
-using static LiteSpec.Analyzers.Generation.Sources.GeneratedSourceWriter;
 
 namespace LiteSpec.Analyzers.Generation.Sources;
 
@@ -65,7 +64,7 @@ internal static class RegistryWriter
         {
             if (type.MessageFullName.Length == 0
                 || type.UseCaseMarkCount != 1
-                || FirstWithPrefix(type.MarkIds, "use-case/") is not string useCase)
+                || type.FirstBareWithPrefix("use-case/") is not string useCase)
             {
                 continue;
             }
@@ -76,7 +75,7 @@ internal static class RegistryWriter
                 grouped[type.MessageFullName] = group;
             }
 
-            group.Add(new MessageClaim(type.FullName, useCase));
+            group.Add(new MessageClaim(type.FullName, useCase, type.MarkLocation()));
         }
 
         var messages = new List<MessageUseCase>();
@@ -103,7 +102,7 @@ internal static class RegistryWriter
 
             context.ReportDiagnostic(Diagnostic.Create(
                 Descriptors.LS5011,
-                Location.None,
+                second.Location ?? first.Location ?? Location.None,
                 pair.Key,
                 first.Handler,
                 second.Handler));
@@ -120,10 +119,12 @@ internal static class RegistryWriter
         /// <summary>Initializes a new instance of the <see cref="MessageClaim"/> class.Creates a message claim.</summary>
         /// <param name="handler">The handler's full name.</param>
         /// <param name="useCase">The handler's use case.</param>
-        public MessageClaim(string handler, string useCase)
+        /// <param name="location">The location of the handler's mark, or null when it reads nowhere.</param>
+        public MessageClaim(string handler, string useCase, Location? location)
         {
             Handler = handler;
             UseCase = useCase;
+            Location = location;
         }
 
         /// <summary>Gets the handler's full name.</summary>
@@ -131,6 +132,9 @@ internal static class RegistryWriter
 
         /// <summary>Gets the handler's use case.</summary>
         public string UseCase { get; }
+
+        /// <summary>Gets the location of the handler's mark, or null when it reads nowhere.</summary>
+        public Location? Location { get; }
     }
 
     /// <summary>One message type with the use case its marked handler serves.</summary>
@@ -167,7 +171,7 @@ internal static class RegistryWriter
         foreach (var type in types)
         {
             if (type.Kind != CodeKind.Endpoint
-                || FirstWithPrefix(type.MarkIds, "use-case/") is not string useCase
+                || type.FirstBareWithPrefix("use-case/") is not string useCase
                 || OperationName(useCase) is not string operation)
             {
                 continue;
@@ -245,7 +249,7 @@ internal static class RegistryWriter
             {
                 var ids = new StringBuilder();
 
-                foreach (var id in type.MarkIds)
+                foreach (var id in type.BareMarkIds())
                 {
                     if (ids.Length > 0)
                     {
@@ -267,7 +271,7 @@ internal static class RegistryWriter
 
         foreach (var type in types)
         {
-            foreach (var id in type.MarkIds)
+            foreach (var id in type.BareMarkIds())
             {
                 if (id.StartsWith("use-case/", StringComparison.Ordinal)
                     && grants.ContainsKey(id)

@@ -56,6 +56,8 @@ A file the rules cannot place stays quiet.
 | LS1022 | Domain | A type declared under `Domain/<Plural>/` whose name does not start with its aggregate root name, or `I<AggregateRoot>` for its repository interface | [Name result parts after their result](https://litespec.dev/7.0.0/workspace/naming/#name-result-parts-after-their-result) |
 | LS1023 | Every production layer | A class in `Domain/Services/` not ending in `DomainService`, or a type outside `Domain/Services/` ending in `DomainService` | [Use architectural suffixes](https://litespec.dev/7.0.0/workspace/naming/#use-architectural-suffixes) |
 | LS1024 | Domain | A type in `Domain/<Plural>/Exceptions/` that does not inherit `DomainException` or does not end in `DomainException` | [Reject business violations with Domain exceptions](https://litespec.dev/7.0.0/packs/dotnet/domain/#reject-business-violations-with-domain-exceptions) |
+| LS1025 | Domain | A closed-set record that lacks a `Code` property or a `FromCode`/`TryFromCode` factory | [Model every closed set of domain values without enums](https://litespec.dev/7.0.0/packs/dotnet/domain/#model-every-closed-set-of-domain-values-without-enums) |
+| LS1026 | Domain | A shared Kernel contract redeclared outside the Kernel assembly | [Declare shared Domain contracts once in the Kernel](https://litespec.dev/7.0.0/packs/dotnet/domain/#declare-shared-domain-contracts-once-in-the-kernel) |
 | LS2001 | Application, Infrastructure, WebApi, Worker | A handler, validator, endpoint, or persistence implementation that is not `internal sealed` | [Keep implementation types internal](https://litespec.dev/7.0.0/packs/dotnet/architecture/#keep-implementation-types-internal) |
 | LS2003 | WebApi | An MVC controller | [Exclude MVC controllers from the stack](https://litespec.dev/7.0.0/packs/dotnet/api/#exclude-mvc-controllers-from-the-stack) |
 | LS2004 | Application, Infrastructure, Worker | A command handler that writes through a document session or `DbContext` | [Stage aggregate writes through repositories](https://litespec.dev/7.0.0/packs/dotnet/persistence/#stage-aggregate-writes-through-repositories) |
@@ -114,6 +116,16 @@ A file the rules cannot place stays quiet.
 | LS2059 | WebApi | An endpoint handler returning an untyped result | [Return typed results from each endpoint](https://litespec.dev/7.0.0/packs/dotnet/api/#return-typed-results-from-each-endpoint) |
 | LS2060 | WebApi | A `*QueryString` property without `[FromQuery(Name = "camelCase")]`, a `*Route` property without `[FromRoute]`, or a `*Filter` or `*Request` query binding | [Bind typed identifiers with parsable routes](https://litespec.dev/7.0.0/packs/dotnet/api/#bind-typed-identifiers-with-parsable-routes) |
 | LS2061 | Every production layer | An `I*Port`, `*Adapter`, `*ReadModel`, `*EventHandler`, `*ProcessOrchestrator`, `*ProcessState`, `*ModelConfiguration`, or `*StoreConfiguration` type outside its designated folder | [Use architectural suffixes](https://litespec.dev/7.0.0/workspace/naming/#use-architectural-suffixes) |
+| LS2062 | Application, Infrastructure, Worker | A handler or repository that calls `SaveChanges` directly | [Commit each command pipeline once](https://litespec.dev/7.0.0/core/backend-persistence/#commit-each-command-pipeline-once) |
+| LS2063 | Application, Infrastructure, Worker | A tenant-scoped query handler that queries without filtering by tenant or calling `ForTenant` | [Scope tenant-owned records](https://litespec.dev/7.0.0/core/tenancy/#scope-tenant-owned-records) |
+| LS2064 | Application | An input validator that holds outer-layer dependencies or declares no rules | [Separate input validation from invariants](https://litespec.dev/7.0.0/core/backend-application/#separate-input-validation-from-invariants) |
+| LS2065 | Application, Infrastructure, Worker | A command handler that invokes multiple mutating acts or duplicates state guards | [Keep command handlers to load, call, and stage](https://litespec.dev/7.0.0/core/backend-application/#keep-command-handlers-to-load-call-and-stage) |
+| LS2066 | Infrastructure | An aggregate persistence configuration that omits optimistic concurrency | [Version every stored aggregate](https://litespec.dev/7.0.0/core/backend-persistence/#version-every-stored-aggregate) |
+| LS2067 | Every layer | A `SaveChanges`/commit call outside the single Platform commit post-handler | [Commit each command pipeline once](https://litespec.dev/7.0.0/core/backend-persistence/#commit-each-command-pipeline-once) |
+| LS2068 | Every production layer | Production code that creates a raw `HttpClient` or omits an HTTP client resilience policy | [Enforce every claimed layer to equal depth](https://litespec.dev/7.0.0/core/principles/#enforce-every-claimed-layer-to-equal-depth) |
+| LS2069 | Every production layer | A development seed type that compiles outside `DEBUG` | [Enforce every claimed layer to equal depth](https://litespec.dev/7.0.0/core/principles/#enforce-every-claimed-layer-to-equal-depth) |
+| LS2070 | Application, Infrastructure, Worker | A document load, delete, or exists check keyed by an underlying value instead of the typed identifier | [Load documents keyed by typed identifiers one at a time](https://litespec.dev/7.0.0/packs/dotnet/persistence/#load-documents-keyed-by-typed-identifiers-one-at-a-time) |
+| LS2071 | Application, Infrastructure, Worker | A mediator dispatch of a tenant-required message under a tenantless system identity | [Pass explicit mediation settings to nested use cases](https://litespec.dev/7.0.0/packs/dotnet/application/#pass-explicit-mediation-settings-to-nested-use-cases) |
 | LS3001 | Every production layer | An asynchronous method whose name does not end in `Async` | [Reveal asynchrony and cancellation in operation names](https://litespec.dev/7.0.0/workspace/naming/#reveal-asynchrony-and-cancellation-in-operation-names) |
 | LS3002 | Every production layer | A `CancellationToken` parameter that is not last or not named `cancellationToken` | [Put the cancellation token last](https://litespec.dev/7.0.0/packs/dotnet/naming/#put-the-cancellation-token-last) |
 | LS3003 | Every production layer | A C# file whose name differs from its primary top-level type | [Match C# files and primary types](https://litespec.dev/7.0.0/packs/dotnet/naming/#match-c-files-and-primary-types) |
@@ -140,6 +152,8 @@ A file the rules cannot place stays quiet.
 | LS5011 | Every layer | A message two marked handlers serve with different use cases | [Point code and tests up to records](https://litespec.dev/7.0.0/core/system/#point-code-and-tests-up-to-records) |
 | LS5012 | Domain, Application, Infrastructure, WebApi | A permission granting a role no record declares | [Generate the registry, permissions, and roles from the records](https://litespec.dev/7.0.0/packs/dotnet/stack/#generate-the-registry-permissions-and-roles-from-the-records) |
 | LS5014 | Every layer | A development shortcut compiled into a build without DEBUG, or tagged with no reason | [Keep development shortcuts out of release builds](https://litespec.dev/7.0.0/quality/development/#keep-development-shortcuts-out-of-release-builds) |
+| LS5015 | Every layer | A source file inside a claimed root that could not be classified to an architecture layer | [Check resolved semantics and fail loudly on unknown shapes](https://litespec.dev/7.0.0/core/designing/#check-resolved-semantics-and-fail-loudly-on-unknown-shapes) |
+| LS5016 | Every layer | A code element carrying a mark facet the record does not declare | [Point code and tests up to records](https://litespec.dev/7.0.0/core/system/#point-code-and-tests-up-to-records) |
 | LS5013 | Domain | A marked exception inheriting a non-virtual `Code` | [Define the shared Domain contracts once](https://litespec.dev/7.0.0/packs/dotnet/domain/#define-the-shared-domain-contracts-once) |
 
 ### Change a Rule's Severity
@@ -153,6 +167,10 @@ dotnet_diagnostic.LS3004.severity = none
 ```
 
 A project that sets a Standard aside records a waiver citing the provision, as the [LiteSpec model page](https://litespec.dev/7.0.0/core/model/) describes.
+
+## Coexistence with LiteBus.Analyzers
+
+LiteSpec.Analyzers runs alongside `LiteBus.Analyzers` `8.2.0+`. LiteBus's `LB1032` flags a keyed `ICommand<TResult>` that omits `ReplayResult = true`, and LiteBus `8.2.0` startup validation (`EnableIdempotency`, `RequireDistinctHandlerSimpleNames`) rejects duplicate handler simple names and unconfigured idempotency at host startup. Keep both packages enabled: LiteSpec owns layering, naming, and traceability, while LiteBus owns mediation and handler shape.
 
 ## Limits
 

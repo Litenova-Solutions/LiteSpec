@@ -179,6 +179,8 @@ static class FrontendRecords
         lines.AddRange(Union("ScreenId", screenIds));
         lines.AddRange(Union("ProofTargetId", proofTargetIds));
         lines.Add("export interface LiteSpecMark { readonly implements: UseCaseId | ScreenId }");
+        lines.Add("export type LiteSpecFacet = \"inputs\" | \"outputs\" | \"request\" | \"response\" | \"route\" | \"query-string\" | \"validation\" | \"authorization\" | \"audit\" | \"tenancy\" | \"idempotency\" | \"hold\" | \"parser\" | \"mappings\" | \"state\" | \"entity\" | \"value\" | \"closed-set\" | \"identifier\" | \"repository\" | \"snapshot\" | \"persistence\" | \"model\" | \"key\" | \"reader\" | \"projection\" | \"schedule\" | \"selection\" | \"options\" | \"exception\" | \"row\";");
+        lines.Add("export interface LiteSpecFacetedMark extends LiteSpecMark { readonly facet: LiteSpecFacet }");
         lines.Add("export function proves(id: ProofTargetId): { annotation: [{ type: \"proves\"; description: ProofTargetId }] } {");
         lines.Add("  return { annotation: [{ type: \"proves\", description: id }] };");
         lines.Add("}");

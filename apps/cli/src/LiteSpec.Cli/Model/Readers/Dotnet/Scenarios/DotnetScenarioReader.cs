@@ -307,9 +307,10 @@ sealed class DotnetScenarioReader : IScenarioReader
     {
 
         // A steps method names the generated-client operations it calls, such as api.BorrowCopyAsync,
-        // so a scenario's when step is joined to the use case it really exercises.
+        // so a scenario's when step is joined to the use case it really exercises. A LightBDD scenario
+        // declares its step methods on its own partial test class, so every type with methods is indexed.
         foreach (var type in root.DescendantNodes().OfType<ClassDeclarationSyntax>()
-                     .Where(type => type.Identifier.Text.EndsWith("Steps", StringComparison.Ordinal)))
+                     .Where(type => type.Members.OfType<MethodDeclarationSyntax>().Any()))
         {
             if (ProbeTable(type) is { Count: > 0 } table)
             {
@@ -422,17 +423,38 @@ sealed class DotnetScenarioReader : IScenarioReader
                 return cachedDeclared;
             }
 
-            if (!basesByClass.TryGetValue(typeName, out var directBases) || directBases.Count == 0)
-            {
-                declaredForType[typeName] = declaredInFile;
-                return declaredInFile;
-            }
-
             var merged = new Dictionary<string, List<MethodDeclarationSyntax>>(StringComparer.Ordinal);
 
             foreach (var pair in declaredInFile)
             {
                 merged[pair.Key] = [.. pair.Value];
+            }
+
+            // A partial test class declares its LightBDD step methods in a sibling file, so the
+            // methods every file declares for this type name count as declared here too.
+            if (methodsByClass.TryGetValue(typeName, out var partialMethods))
+            {
+                foreach (var partial in partialMethods)
+                {
+                    var partialName = partial.Identifier.ValueText;
+
+                    if (!merged.TryGetValue(partialName, out var partialList))
+                    {
+                        partialList = [];
+                        merged[partialName] = partialList;
+                    }
+
+                    if (!partialList.Contains(partial))
+                    {
+                        partialList.Add(partial);
+                    }
+                }
+            }
+
+            if (!basesByClass.TryGetValue(typeName, out var directBases) || directBases.Count == 0)
+            {
+                declaredForType[typeName] = merged;
+                return merged;
             }
 
             var visited = new HashSet<string>(StringComparer.Ordinal) { typeName };
@@ -533,18 +555,7 @@ sealed class DotnetScenarioReader : IScenarioReader
 
             if (body is not null)
             {
-                foreach (var lambda in body.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>())
-                {
-                    AddStep(lambda.Parameter.Identifier.ValueText, lambda.Body, types, steps, statuses, thenBodies);
-                }
-
-                foreach (var lambda in body.DescendantNodes().OfType<ParenthesizedLambdaExpressionSyntax>())
-                {
-                    if (lambda.ParameterList.Parameters is [{ Identifier.ValueText: var phase }])
-                    {
-                        AddStep(phase, lambda.Body, types, steps, statuses, thenBodies);
-                    }
-                }
+                CollectSteps(body, containing?.Identifier.ValueText ?? "", types, steps, statuses, thenBodies);
             }
 
             var codes = new SortedSet<string>(StringComparer.Ordinal);
@@ -1274,35 +1285,273 @@ sealed class DotnetScenarioReader : IScenarioReader
     }
 
     /// <summary>
+    ///     Records every scenario step a test body states: the delegates of a LightBDD Runner.RunScenario
+    ///     or RunScenarioAsync call, whose parameters may be discarded and whose step methods may be
+    ///     method groups or methods of the test class itself, and any other step lambda. A step phase
+    ///     comes from the lambda parameter name, else the step method name, else the delegate position.
+    /// </summary>
+    /// <param name="body">The test method body to read.</param>
+    /// <param name="containingType">The simple name of the type declaring the test method.</param>
+    /// <param name="types">The member types of the containing type, by member name.</param>
+    /// <param name="steps">The scenario steps collected so far, added to in place.</param>
+    /// <param name="statuses">The asserted HTTP statuses collected so far, added to in place.</param>
+    /// <param name="thenBodies">The syntax bodies of the test's then steps.</param>
+    private static void CollectSteps(
+        SyntaxNode body,
+        string containingType,
+        IReadOnlyDictionary<string, string> types,
+        List<ScenarioStep> steps,
+        List<int> statuses,
+        List<SyntaxNode> thenBodies)
+    {
+        var handled = new HashSet<SyntaxNode>();
+
+        foreach (var runner in body.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                     .Where(candidate => InvocationNameOf(candidate) is "RunScenario" or "RunScenarioAsync"))
+        {
+            var arguments = runner.ArgumentList.Arguments;
+
+            for (var index = 0; index < arguments.Count; index++)
+            {
+                var phaseByPosition = index switch { 0 => "given", 1 => "when", _ => "then" };
+                var expression = arguments[index].Expression;
+
+                switch (expression)
+                {
+                    case SimpleLambdaExpressionSyntax simple:
+                        handled.Add(simple);
+                        AddStep(simple.Parameter.Identifier.ValueText, simple.Body, types, steps, statuses, thenBodies, containingType, phaseByPosition);
+                        break;
+                    case ParenthesizedLambdaExpressionSyntax parenthesized:
+                        handled.Add(parenthesized);
+                        var parameter = parenthesized.ParameterList.Parameters is [{ Identifier.ValueText: var named }] ? named : "";
+                        AddStep(parameter, parenthesized.Body, types, steps, statuses, thenBodies, containingType, phaseByPosition);
+                        break;
+                    case IdentifierNameSyntax or MemberAccessExpressionSyntax:
+                        AddMethodGroupStep(expression, phaseByPosition, "", containingType, types, steps, thenBodies);
+                        break;
+                }
+            }
+        }
+
+        foreach (var lambda in body.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>())
+        {
+            if (!handled.Contains(lambda))
+            {
+                AddStep(lambda.Parameter.Identifier.ValueText, lambda.Body, types, steps, statuses, thenBodies, containingType);
+            }
+        }
+
+        foreach (var lambda in body.DescendantNodes().OfType<ParenthesizedLambdaExpressionSyntax>())
+        {
+            if (handled.Contains(lambda))
+            {
+                continue;
+            }
+
+            var parameter = lambda.ParameterList.Parameters is [{ Identifier.ValueText: var named }] ? named : "";
+            AddStep(parameter, lambda.Body, types, steps, statuses, thenBodies, containingType);
+        }
+    }
+
+    /// <summary>The invocations a step lambda body runs: its single invocation, unwrapping await and parentheses, or each top-level statement invocation of a block body.</summary>
+    /// <param name="lambdaBody">The step lambda body to read.</param>
+    /// <returns>The step invocations in order.</returns>
+    private static List<InvocationExpressionSyntax> StepInvocationsOf(CSharpSyntaxNode lambdaBody)
+    {
+        var unwrapped = UnwrappedBody(lambdaBody);
+
+        if (unwrapped is InvocationExpressionSyntax invocation)
+        {
+            return [invocation];
+        }
+
+        if (unwrapped is BlockSyntax block)
+        {
+            var invocations = new List<InvocationExpressionSyntax>();
+
+            foreach (var statement in block.Statements)
+            {
+                var expression = statement switch
+                {
+                    ExpressionStatementSyntax expressionStatement => UnwrappedBody(expressionStatement.Expression),
+                    ReturnStatementSyntax returnStatement when returnStatement.Expression is not null => UnwrappedBody(returnStatement.Expression),
+                    _ => null,
+                };
+
+                if (expression is InvocationExpressionSyntax called)
+                {
+                    invocations.Add(called);
+                }
+            }
+
+            return invocations;
+        }
+
+        return [];
+    }
+
+    /// <summary>The expression a step body runs once await and parentheses are unwrapped.</summary>
+    /// <param name="node">The syntax node to unwrap.</param>
+    /// <returns>The unwrapped syntax node.</returns>
+    private static CSharpSyntaxNode UnwrappedBody(CSharpSyntaxNode node)
+    {
+        var current = node;
+
+        while (true)
+        {
+            switch (current)
+            {
+                case AwaitExpressionSyntax awaited:
+                    current = awaited.Expression;
+                    break;
+                case ParenthesizedExpressionSyntax parenthesized:
+                    current = parenthesized.Expression;
+                    break;
+                default:
+                    return current;
+            }
+        }
+    }
+
+    /// <summary>The step phase a method group step runs in, and the step it records: the phase from its method name when it names one, else the phase it was passed.</summary>
+    /// <param name="expression">The method group expression naming the step method.</param>
+    /// <param name="phase">The phase the step was passed in, used when the method name names none.</param>
+    /// <param name="lambdaParam">The step lambda parameter name the receiver may be, or an empty string.</param>
+    /// <param name="containingType">The simple name of the type declaring the test method.</param>
+    /// <param name="types">The member types of the containing type, by member name.</param>
+    /// <param name="steps">The scenario steps collected so far, added to in place.</param>
+    /// <param name="thenBodies">The syntax bodies of the test's then steps.</param>
+    private static void AddMethodGroupStep(
+        ExpressionSyntax expression,
+        string phase,
+        string lambdaParam,
+        string containingType,
+        IReadOnlyDictionary<string, string> types,
+        List<ScenarioStep> steps,
+        List<SyntaxNode> thenBodies)
+    {
+        string method;
+        var receiver = "";
+        string? receiverType = containingType.Length > 0 ? containingType : null;
+
+        switch (expression)
+        {
+            case IdentifierNameSyntax identifier:
+                method = identifier.Identifier.ValueText;
+                break;
+            case MemberAccessExpressionSyntax member:
+                method = member.Name.Identifier.ValueText;
+
+                if (member.Expression is IdentifierNameSyntax receiverName)
+                {
+                    receiver = receiverName.Identifier.ValueText;
+                    receiverType = lambdaParam.Length > 0
+                        && receiver == lambdaParam
+                        && containingType.Length > 0
+                            ? containingType
+                            : types.GetValueOrDefault(receiver);
+                }
+                else if (member.Expression is ThisExpressionSyntax)
+                {
+                    receiver = "";
+                    receiverType = containingType.Length > 0 ? containingType : null;
+                }
+                else if (member.Expression is InvocationExpressionSyntax { Expression: GenericNameSyntax { TypeArgumentList.Arguments: [var stepsType] } })
+                {
+                    receiver = "";
+                    receiverType = stepsType.ToString();
+                }
+                else if (member.Expression is ObjectCreationExpressionSyntax created)
+                {
+                    receiver = "";
+                    receiverType = created.Type.ToString();
+                }
+
+                break;
+            default:
+                return;
+        }
+
+        var resolved = PhaseOfMethodName(method) ?? (phase is "given" or "when" or "then" ? phase : null);
+
+        if (resolved is null)
+        {
+            return;
+        }
+
+        steps.Add(new ScenarioStep(resolved, receiver, receiverType, method));
+
+        if (resolved == "then")
+        {
+            thenBodies.Add(expression);
+        }
+    }
+
+    /// <summary>The step phase a step invocation runs in: the lambda parameter phase when it names one, else the phase its method name names, else the delegate position phase.</summary>
+    /// <param name="parameterPhase">The step lambda parameter name, such as given, when, then or a discarded parameter.</param>
+    /// <param name="methodName">The name of the step method the invocation calls.</param>
+    /// <param name="phaseFallback">The delegate position phase of a Runner scenario argument, or null outside one.</param>
+    /// <returns>The step phase, or null when neither name nor position states one.</returns>
+    private static string? PhaseOfStep(string parameterPhase, string methodName, string? phaseFallback)
+    {
+        if (parameterPhase is "given" or "when" or "then")
+        {
+            return parameterPhase;
+        }
+
+        return PhaseOfMethodName(methodName) ?? phaseFallback;
+    }
+
+    /// <summary>The step phase a step method name states by its Given, When or Then head, or null when it states none.</summary>
+    /// <param name="methodName">The step method name.</param>
+    /// <returns>The step phase, or null.</returns>
+    private static string? PhaseOfMethodName(string methodName) => methodName switch
+    {
+        _ when methodName.StartsWith("Given", StringComparison.Ordinal) => "given",
+        _ when methodName.StartsWith("When", StringComparison.Ordinal) => "when",
+        _ when methodName.StartsWith("Then", StringComparison.Ordinal) => "then",
+        _ => null,
+    };
+
+    /// <summary>
     ///     Records the step a step lambda invokes, and for a then step also records its body and any HTTP
     ///     status it states.
     /// </summary>
-    /// <param name="phase">The step phase: given, when, or then.</param>
+    /// <param name="phase">The step lambda parameter name: given, when or then, or any other parameter a Runner delegate discards.</param>
     /// <param name="lambdaBody">The body of the step lambda, holding the step invocation.</param>
     /// <param name="types">The member types of the containing type, by member name.</param>
     /// <param name="steps">The scenario steps collected so far, added to in place.</param>
     /// <param name="statuses">The asserted HTTP statuses collected so far, added to in place.</param>
     /// <param name="thenBodies">The syntax bodies of the test's then steps.</param>
+    /// <param name="containingType">The simple name of the type declaring the test method.</param>
+    /// <param name="phaseFallback">The delegate position phase of a Runner scenario argument, or null outside one.</param>
     private static void AddStep(
         string phase,
         CSharpSyntaxNode lambdaBody,
         IReadOnlyDictionary<string, string> types,
         List<ScenarioStep> steps,
         List<int> statuses,
-        List<SyntaxNode> thenBodies)
+        List<SyntaxNode> thenBodies,
+        string containingType = "",
+        string? phaseFallback = null)
     {
-        if (phase is not ("given" or "when" or "then"))
-        {
-            return;
-        }
+        var invocations = StepInvocationsOf(lambdaBody);
 
-        if (lambdaBody is InvocationExpressionSyntax invocation)
+        foreach (var invocation in invocations)
         {
-            steps.Add(ReadStep(phase, invocation, types));
+            var resolved = PhaseOfStep(phase, InvocationNameOf(invocation) ?? "", phaseFallback);
 
-            if (phase == "then")
+            if (resolved is null)
             {
-                thenBodies.Add(lambdaBody);
+                continue;
+            }
+
+            steps.Add(ReadStep(resolved, invocation, types, containingType, phase));
+
+            if (resolved == "then")
+            {
+                thenBodies.Add(lambdaBody is BlockSyntax ? invocation : lambdaBody);
 
                 foreach (var argument in invocation.ArgumentList.Arguments)
                 {
@@ -1315,18 +1564,30 @@ sealed class DotnetScenarioReader : IScenarioReader
                 }
             }
         }
+
+        if (invocations.Count == 0
+            && UnwrappedBody(lambdaBody) is ExpressionSyntax groupTarget
+            && groupTarget is IdentifierNameSyntax or MemberAccessExpressionSyntax
+            && PhaseOfStep(phase, "", phaseFallback) is { } groupPhase)
+        {
+            AddMethodGroupStep(groupTarget, groupPhase, phase, containingType, types, steps, thenBodies);
+        }
     }
 
     /// <summary>The scenario step for an invocation, with its string literal arguments.</summary>
     /// <param name="phase">The step phase: given, when, or then.</param>
     /// <param name="invocation">The invocation expression to inspect.</param>
     /// <param name="types">The member types of the containing type, by member name.</param>
+    /// <param name="containingType">The simple name of the type declaring the test method.</param>
+    /// <param name="lambdaParam">The step lambda parameter name the receiver may be, or an empty string.</param>
     /// <returns>The step together with its string literal arguments.</returns>
     private static ScenarioStep ReadStep(
         string phase,
         InvocationExpressionSyntax invocation,
-        IReadOnlyDictionary<string, string> types) =>
-        StepOf(phase, invocation, types) with
+        IReadOnlyDictionary<string, string> types,
+        string containingType = "",
+        string lambdaParam = "") =>
+        StepOf(phase, invocation, types, containingType, lambdaParam) with
         {
             Arguments = [.. invocation.ArgumentList.Arguments
                 .Select(argument => argument.Expression)
@@ -1339,20 +1600,39 @@ sealed class DotnetScenarioReader : IScenarioReader
     /// <param name="phase">The step phase: given, when, or then.</param>
     /// <param name="invocation">The invocation expression to inspect.</param>
     /// <param name="types">The member types of the containing type, by member name.</param>
+    /// <param name="containingType">The simple name of the type declaring the test method.</param>
+    /// <param name="lambdaParam">The step lambda parameter name the receiver may be, or an empty string.</param>
     /// <returns>The step naming its steps class, member type, and method.</returns>
     private static ScenarioStep StepOf(
         string phase,
         InvocationExpressionSyntax invocation,
-        IReadOnlyDictionary<string, string> types)
+        IReadOnlyDictionary<string, string> types,
+        string containingType = "",
+        string lambdaParam = "")
     {
         if (invocation.Expression is MemberAccessExpressionSyntax member)
         {
             if (member.Expression is IdentifierNameSyntax receiver)
             {
+                var receiverType = lambdaParam.Length > 0
+                    && receiver.Identifier.ValueText == lambdaParam
+                    && containingType.Length > 0
+                        ? containingType
+                        : types.GetValueOrDefault(receiver.Identifier.ValueText);
+
                 return new ScenarioStep(
                     phase,
                     receiver.Identifier.ValueText,
-                    types.GetValueOrDefault(receiver.Identifier.ValueText),
+                    receiverType,
+                    member.Name.Identifier.ValueText);
+            }
+
+            if (member.Expression is ThisExpressionSyntax)
+            {
+                return new ScenarioStep(
+                    phase,
+                    "",
+                    containingType.Length > 0 ? containingType : null,
                     member.Name.Identifier.ValueText);
             }
 
@@ -1377,7 +1657,7 @@ sealed class DotnetScenarioReader : IScenarioReader
             }
         }
 
-        return new ScenarioStep(phase, "", null, CalledName(invocation) ?? "");
+        return new ScenarioStep(phase, "", containingType.Length > 0 ? containingType : null, CalledName(invocation) ?? "");
     }
 
     /// <summary>

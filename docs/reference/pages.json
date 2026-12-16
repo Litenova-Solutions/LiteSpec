@@ -1165,6 +1165,30 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls2070.md",
+      "path": "analyzers/rules/ls2070",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2070: Marten Load or Delete Uses Wrong Identifier Type",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2071.md",
+      "path": "analyzers/rules/ls2071",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2071: Tenantless System Identity Dispatched to Tenant-Required Message",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
       "file": "docs/analyzers/rules/ls3001.md",
       "path": "analyzers/rules/ls3001",
       "style": "reference",
@@ -1494,6 +1518,18 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS5015: Code File Inside Claimed Root Resolves to No Layer",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls5016.md",
+      "path": "analyzers/rules/ls5016",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS5016: Mark Uses Invalid or Missing Facet",
       "intent": "",
       "sections": [
         "Reference",
@@ -4335,6 +4371,21 @@
       "style": "decision",
       "area": "intent",
       "title": "Software Factory Completeness Across Generators, Layers and Proof",
+      "intent": "",
+      "sections": [
+        "Context",
+        "Options",
+        "Decision",
+        "Consequences",
+        "Revisit Conditions"
+      ]
+    },
+    {
+      "file": "docs/intent/decisions/0139-facet-qualified-marks/0139-facet-qualified-marks.md",
+      "path": "intent/decisions/0139-facet-qualified-marks/0139-facet-qualified-marks",
+      "style": "decision",
+      "area": "intent",
+      "title": "Facet-Qualified Implements Marks Across Supporting Artifacts",
       "intent": "",
       "sections": [
         "Context",

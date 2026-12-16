@@ -9,6 +9,7 @@ using __NAMESPACE__.Health.Domain.HealthChecks;
 namespace __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 
 /// <summary>The generated Marten store configuration of the health-check (aggregate/health.health-check).</summary>
+/// <implements>aggregate/health.health-check#persistence</implements>
 internal sealed partial class HealthCheckStoreConfiguration
 {
     /// <summary>Registers the document on the store options.</summary>

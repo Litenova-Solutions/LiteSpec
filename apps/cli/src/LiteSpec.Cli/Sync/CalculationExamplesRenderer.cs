@@ -11,7 +11,7 @@ namespace LiteSpec.Cli.Sync;
 ///     Renders the calculation examples the scenario records declare: one static class
 ///     per module holding, per scenario, a strongly typed row record with one property
 ///     per examples column, the scenario identifier constant, and one method that
-///     returns every example row verbatim as xUnit theory data. Numeric columns render
+///     returns every example row verbatim as a plain row list. Numeric columns render
 ///     as decimal literals, so expected money outputs never pass through binary floats.
 ///     ISO date columns render as DateOnly values, so date expectations never parse from
 ///     text at runtime.
@@ -69,8 +69,8 @@ static class CalculationExamplesRenderer
     ///     Renders one module's calculation examples as C#: a public static class with,
     ///     per scenario, one nested public sealed row record whose properties are typed
     ///     from the column values across the table, one public const string holding the
-    ///     scenario identifier, and one public static method returning a populated
-    ///     <c>TheoryData</c> of the row record with every example row verbatim. A
+    ///     scenario identifier, and one public static method returning a plain
+    ///     <c>IReadOnlyList</c> of the row record with every example row verbatim. A
     ///     scenario with no rows renders nothing.
     /// </summary>
     /// <param name="module">The record module name in kebab-case, such as lending.</param>
@@ -104,12 +104,11 @@ static class CalculationExamplesRenderer
         lines.AddRange(
         [
             "using System.Collections.Generic;",
-            "using Xunit;",
             "",
             $"namespace {@namespace};",
             "",
             $"/// <summary>Calculation example rows for the {SyncNaming.EscapeXml(kebab)} module.</summary>",
-            "/// <remarks>Each nested row record and theory data method holds one scenario examples table verbatim from its YAML record. Edit the records, then run litespec sync.</remarks>",
+            "/// <remarks>Each nested row record and rows method holds one scenario examples table verbatim from its YAML record. Edit the records, then run litespec sync.</remarks>",
             $"public static class {pascalModule}CalculationExamples",
             "{",
         ]);
@@ -138,21 +137,18 @@ static class CalculationExamplesRenderer
             lines.Add($"    /// <remarks>Scenario <c>{id}</c>.</remarks>");
             lines.Add($"    public const string {stem}ScenarioId = \"{SyncNaming.EscapeLiteral(scenario.ScenarioId)}\";");
             lines.Add("");
-            lines.Add($"    /// <summary>The example rows of scenario <c>{id}</c> as xUnit theory data.</summary>");
+            lines.Add($"    /// <summary>The example rows of scenario <c>{id}</c>.</summary>");
             lines.Add($"    /// <returns>Every row of the examples table of scenario <c>{id}</c>, verbatim.</returns>");
-            lines.Add($"    public static TheoryData<{rowName}> {stem}()");
-            lines.Add("    {");
-            lines.Add($"        return new TheoryData<{rowName}>");
-            lines.Add("        {");
+            lines.Add($"    public static IReadOnlyList<{rowName}> {stem}() =>");
+            lines.Add("    [");
 
             foreach (var row in scenario.Rows)
             {
                 var arguments = string.Join(", ", columns.Select(column => $"{column.PropertyName}: {LiteralOf(ValueOf(row, column.Name), column)}"));
-                lines.Add($"            new {rowName}({arguments}),");
+                lines.Add($"        new {rowName}({arguments}),");
             }
 
-            lines.Add("        };");
-            lines.Add("    }");
+            lines.Add("    ];");
         }
 
         lines.Add("}");
@@ -443,7 +439,7 @@ static class CalculationExamplesRenderer
     }
 }
 
-/// <summary>The calculation examples part of the sync plan: collects one generated theory data file per module.</summary>
+/// <summary>The calculation examples part of the sync plan: collects one generated examples file per module.</summary>
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {

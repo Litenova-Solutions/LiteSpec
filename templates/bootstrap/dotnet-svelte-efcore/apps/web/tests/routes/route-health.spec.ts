@@ -11,7 +11,7 @@ import { proves } from "../../src/lib/app/litespec-records";
 // and zero critical or serious accessibility violations. Dutch (nl) and
 // America/New_York time zone renderings run in their own groups below. It
 // names no pixel geometry: layout stays a human review of the filmstrip page.
-const routes = ["/", "/check-ins", "/check-ins/missing-check-in-1"] as const;
+const routes = ["/", "/check-ins", "/check-ins/01900000-0000-7000-8000-000000000099"] as const;
 
 const rawLeakPatterns = [
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i,

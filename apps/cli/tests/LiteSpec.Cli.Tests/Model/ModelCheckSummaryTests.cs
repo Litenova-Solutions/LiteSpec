@@ -54,6 +54,7 @@ public sealed partial class ModelCheckSummaryTests
     {
         using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
         WriteScenario(fixture.Path);
+        WriteEmptyTestResults(fixture.Path);
         var result = TestCli.Run("model", "check", "--root", fixture.Path);
 
         Assert.Equal(1, result.Status);
@@ -94,6 +95,7 @@ public sealed partial class ModelCheckSummaryTests
     {
         using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
         WriteScenario(fixture.Path);
+        WriteEmptyTestResults(fixture.Path);
         var result = TestCli.Run("model", "check", "--root", fixture.Path);
 
         Assert.Equal(1, result.Status);
@@ -202,6 +204,25 @@ public sealed partial class ModelCheckSummaryTests
             # Borrowing an unavailable copy is refused
 
             A reader borrows a copy that is on loan.
+            """);
+    }
+
+    /// <summary>Writes an empty TRX run so ProofChecks reports per-use-case unverified findings instead of missing results.</summary>
+    /// <param name="root">The fixture consumer root folder.</param>
+    static void WriteEmptyTestResults(string root)
+    {
+        var folder = Path.Combine(root, "TestResults");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "results.trx"),
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+              <Results />
+              <ResultSummary outcome="Completed">
+                <Counters total="0" executed="0" passed="0" failed="0" />
+              </ResultSummary>
+            </TestRun>
             """);
     }
 }

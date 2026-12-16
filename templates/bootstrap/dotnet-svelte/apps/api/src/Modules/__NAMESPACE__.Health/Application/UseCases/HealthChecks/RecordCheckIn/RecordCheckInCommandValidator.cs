@@ -11,7 +11,7 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn;
 /// moment are present, and the note holds at most 500 characters. The unknown
 /// identifier and the business rules stay in the repository and the domain.
 /// </summary>
-/// <implements>use-case/health.record-check-in</implements>
+/// <implements>use-case/health.record-check-in#validation</implements>
 internal sealed class RecordCheckInCommandValidator : ICommandValidator<RecordCheckInCommand>
 {
     /// <summary>The longest note the sample stores.</summary>

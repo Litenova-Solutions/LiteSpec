@@ -507,4 +507,98 @@ public sealed class MarkCodeFixTests
             "Convert mark to documentation tag",
             [ProjectFile(), UseCase()],
             "Shop.Spending");
+
+    /// <summary>Convert mark keeps the facet when a tag becomes an attribute.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/stack#write-each-mark-in-the-declared-style</proves>
+    [Fact(DisplayName = "Convert mark keeps the facet when a tag becomes an attribute")]
+    public Task ConvertMarkKeepsTheFacetFromTagToAttribute() =>
+        Verify.CodeFixAsync<MarkStyleAnalyzer, ConvertMarkStyleCodeFixProvider>(
+            """
+            using System;
+
+            namespace Claimwick.Spending;
+
+            public interface ICommandHandler<TCommand, TResult>;
+
+            public sealed class SubmitExpenseCommand;
+
+            public sealed class SubmitExpenseCommandResult;
+
+            /// <implements>use-case/spending.submit-expense#inputs</implements>
+            internal sealed class SubmitExpenseCommandHandler : ICommandHandler<SubmitExpenseCommand, SubmitExpenseCommandResult>
+            {
+            }
+            """,
+            """
+            using System;
+
+            namespace Claimwick.Spending;
+
+            public interface ICommandHandler<TCommand, TResult>;
+
+            public sealed class SubmitExpenseCommand;
+
+            public sealed class SubmitExpenseCommandResult;
+
+            [LiteSpec.Implements("use-case/spending.submit-expense#inputs")]
+            internal sealed class SubmitExpenseCommandHandler : ICommandHandler<SubmitExpenseCommand, SubmitExpenseCommandResult>
+            {
+            }
+            """,
+            "Convert mark to attribute",
+            [ProjectFile(marks: "attribute"), UseCase()],
+            "Shop.Spending", path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>Convert mark keeps the facet when an attribute becomes a tag.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/stack#write-each-mark-in-the-declared-style</proves>
+    [Fact(DisplayName = "Convert mark keeps the facet when an attribute becomes a tag")]
+    public Task ConvertMarkKeepsTheFacetFromAttributeToTag() =>
+        Verify.CodeFixAsync<MarkStyleAnalyzer, ConvertMarkStyleCodeFixProvider>(
+            """
+            using System;
+
+            namespace Claimwick.Spending;
+
+            public interface ICommandHandler<TCommand, TResult>;
+
+            public sealed class SubmitExpenseCommand;
+
+            public sealed class SubmitExpenseCommandResult;
+
+            internal sealed class ImplementsAttribute : Attribute
+            {
+                public ImplementsAttribute(string id) { }
+            }
+
+            [Implements("use-case/spending.submit-expense#inputs")]
+            internal sealed class SubmitExpenseCommandHandler : ICommandHandler<SubmitExpenseCommand, SubmitExpenseCommandResult>
+            {
+            }
+            """,
+            """
+            using System;
+
+            namespace Claimwick.Spending;
+
+            public interface ICommandHandler<TCommand, TResult>;
+
+            public sealed class SubmitExpenseCommand;
+
+            public sealed class SubmitExpenseCommandResult;
+
+            internal sealed class ImplementsAttribute : Attribute
+            {
+                public ImplementsAttribute(string id) { }
+            }
+
+            /// <implements>use-case/spending.submit-expense#inputs</implements>
+            internal sealed class SubmitExpenseCommandHandler : ICommandHandler<SubmitExpenseCommand, SubmitExpenseCommandResult>
+            {
+            }
+            """,
+            "Convert mark to documentation tag",
+            [ProjectFile(), UseCase()],
+            "Shop.Spending", path: "Shop.Spending/Application/Source.cs");
 }

@@ -320,6 +320,9 @@ public sealed class TestScaffoldTests
         Assert.Contains("internal sealed class ExpireLoansJob", File.ReadAllText(job));
         Assert.Contains("internal sealed class ExpireLoansSchedule", File.ReadAllText(schedule));
         Assert.Contains("internal interface IExpireLoansSelection", File.ReadAllText(selection));
+        Assert.Contains("/// <implements>job/lending.expire-loans</implements>", File.ReadAllText(job));
+        Assert.Contains("/// <implements>job/lending.expire-loans#schedule</implements>", File.ReadAllText(schedule));
+        Assert.Contains("/// <implements>job/lending.expire-loans#selection</implements>", File.ReadAllText(selection));
 
         var file = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests", "Lending", "Jobs", "ExpireLoans", "ExpireLoansJobTests.cs");
         Assert.True(File.Exists(file), $"scaffolded file {file}");

@@ -43,7 +43,7 @@ public sealed class WebApiTransportSyncTests
         Assert.Contains("namespace Library.Lending.WebApi.Loans.ListLoans.Requests;", request.Content);
         Assert.Contains("public sealed partial record ListLoansRequest(", request.Content);
         Assert.Contains("    string? Status);", request.Content);
-        Assert.Contains("/// <implements>use-case/lending.list-loans</implements>", request.Content);
+        Assert.Contains("/// <implements>use-case/lending.list-loans#request</implements>", request.Content);
         Assert.DoesNotContain("\r", request.Content);
 
         var response = Assert.Single(
@@ -56,7 +56,7 @@ public sealed class WebApiTransportSyncTests
         Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", response.Content);
         Assert.Contains("public sealed partial record ListLoansResponse(", response.Content);
         Assert.Contains("    LoanId LoanId,\n    DateOnly DueDate);", response.Content);
-        Assert.Contains("/// <implements>use-case/lending.list-loans</implements>", response.Content);
+        Assert.Contains("/// <implements>use-case/lending.list-loans#response</implements>", response.Content);
 
         var contract = Assert.Single(
             plan.Files,
@@ -72,7 +72,6 @@ public sealed class WebApiTransportSyncTests
         Assert.Contains("public const string ReadLoans = \"permission/read-loans\";", contract.Content);
         Assert.Contains("public static class RefusalCodes", contract.Content);
         Assert.Contains("public const string NotFound = \"lending.not-found\";", contract.Content);
-        Assert.DoesNotContain("<implements>", contract.Content);
         Assert.EndsWith("}\n", contract.Content);
         Assert.False(contract.Content.EndsWith("}\n\n", StringComparison.Ordinal), "exactly one trailing newline");
 
@@ -448,7 +447,7 @@ public sealed class WebApiTransportSyncTests
                 StringComparison.Ordinal));
         Assert.Contains("namespace Library.Lending.WebApi.Copies.RegisterCopy.Requests;", requestPart.Content);
         Assert.Contains("public sealed partial record RegisterCopyRequestShelfLabel(\n    string Room,\n    int Aisle);", requestPart.Content);
-        Assert.Contains("/// <implements>use-case/lending.register-copy</implements>", requestPart.Content);
+        Assert.Contains("/// <implements>use-case/lending.register-copy#request</implements>", requestPart.Content);
 
         var response = Assert.Single(
             plan.Files,

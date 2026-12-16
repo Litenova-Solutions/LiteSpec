@@ -1,5 +1,4 @@
 using LiteBus.Auditing.Abstractions;
-using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ReadCheckIn.Outputs;
 using __NAMESPACE__.Health.Application.UseCases.HealthChecks.ReadCheckIn.Inputs;
 using LiteBus.Messaging.Abstractions;
 
@@ -9,6 +8,7 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.ReadCheckIn.Def
 /// Declares how the audit trail records a check-in read: the action with the
 /// check-in it read as its target.
 /// </summary>
+/// <implements>use-case/health.read-check-in#audit</implements>
 internal sealed class ReadCheckInQueryAuditDefinition : IAuditDefinition<ReadCheckInQuery>
 {
     /// <inheritdoc />

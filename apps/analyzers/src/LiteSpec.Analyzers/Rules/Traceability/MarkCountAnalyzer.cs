@@ -113,7 +113,7 @@ public sealed class MarkCountAnalyzer : TraceabilityAnalyzer
                 context.ReportDiagnostic,
                 Descriptors.LS5003,
                 "mark-count-invalid",
-                subject: null,
+                counted.Count > 0 ? counted[0] : null,
                 symbol.Locations[0],
                 symbol.Name,
                 counted.Count);

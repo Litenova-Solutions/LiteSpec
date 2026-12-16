@@ -674,10 +674,10 @@ public sealed class KindReaderTests
         }
     }
 
-    /// <summary>A message definition class takes no kind: definitions take no mark.</summary>
+    /// <summary>A message definition class is a pipeline definition.</summary>
     /// <proves>litespec/packs/dotnet/application#bind-the-pipeline-to-the-pinned-litebus-apis</proves>
-    [Fact(DisplayName = "A message definition class takes no kind")]
-    public void MessageDefinitionClassTakesNoKind()
+    [Fact(DisplayName = "A message definition class is a pipeline definition")]
+    public void MessageDefinitionClassIsPipelineDefinition()
     {
         var type = TestTrees.First<ClassDeclarationSyntax>("""
             internal sealed class SubmitExpenseCommandAuthorizationDefinition : IAuthorizationDefinition<SubmitExpenseCommand>
@@ -688,7 +688,7 @@ public sealed class KindReaderTests
             }
             """);
 
-        Assert.Null(KindReader.KindOf(type, KindContext.Empty, "Shop.Application"));
+        Assert.Equal(CodeKind.PipelineDefinition, KindReader.KindOf(type, KindContext.Empty, "Shop.Application"));
     }
 
     /// <summary>A class deriving a type with Definition inside its name is technical.</summary>

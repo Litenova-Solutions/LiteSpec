@@ -40,7 +40,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;", text);
         Assert.Contains("/// <summary>Borrow copy.</summary>", text);
         Assert.Contains("/// <param name=\"CopyId\">The copy the reader borrows.</param>", text);
-        Assert.Contains("/// <implements>use-case/lending.borrow-copy</implements>", text);
+        Assert.Contains("/// <implements>use-case/lending.borrow-copy#inputs</implements>", text);
         Assert.Contains(
             "public sealed partial record BorrowCopyCommand(\n"
             + "    CopyId CopyId,\n"
@@ -114,7 +114,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.DoesNotContain("Identifiers;", text);
         Assert.DoesNotContain("record ListLoansQueryResultLoanRow(", text);
         Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.ListLoans.Outputs;", text);
-        Assert.Contains("/// <implements>use-case/lending.list-loans</implements>", text);
+        Assert.Contains("/// <implements>use-case/lending.list-loans#outputs</implements>", text);
         Assert.Contains(
             "public sealed partial record ListLoansQueryResult(\n"
             + "    IReadOnlyList<ListLoansQueryResultLoanRow> Loans,\n"
@@ -134,6 +134,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("using System;", loanRow);
         Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", loanRow);
         Assert.Contains("/// <summary>One row per loan.</summary>", loanRow);
+        Assert.Contains("/// <implements>use-case/lending.list-loans#outputs</implements>", loanRow);
         Assert.Contains(
             "public sealed partial record ListLoansQueryResultLoanRow(\n"
             + "    LoanId LoanId,\n"
@@ -223,7 +224,7 @@ public sealed class UseCaseMessagesSyncTests
             + "    CopyId CopyId,\n"
             + "    ReaderId? ReaderId) : ICommand<BorrowCopyCommandResult>;\n",
             message.Content);
-        Assert.Contains("/// <implements>use-case/lending.borrow-copy</implements>", message.Content);
+        Assert.Contains("/// <implements>use-case/lending.borrow-copy#inputs</implements>", message.Content);
         Assert.DoesNotContain("BorrowedAt", message.Content);
         Assert.DoesNotContain("LoanId LoanId", message.Content);
 

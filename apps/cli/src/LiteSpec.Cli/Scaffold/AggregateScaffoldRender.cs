@@ -58,7 +58,7 @@ static class AggregateScaffoldRender
         lines.Add($"namespace {domain};");
         lines.Add("");
         lines.Add(plan.Title.Length > 0 ? $"/// <summary>{plan.Title}.</summary>" : $"/// <summary>The {kebab} aggregate.</summary>");
-        lines.Add($"/// <implements>{plan.AggregateId}</implements>");
+        lines.Add(ScaffoldNaming.ImplementsLine(plan.AggregateId));
         lines.Add($"internal sealed class {plan.Root} : AggregateRoot<{plan.Root}Id>");
         lines.Add("{");
         lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{plan.Root}\"/> class with its identity.</summary>");
@@ -119,7 +119,7 @@ static class AggregateScaffoldRender
 
         if (transition.MovedBy.Length > 0)
         {
-            lines.Add($"    /// <implements>{transition.MovedBy}</implements>");
+            lines.Add("    " + ScaffoldNaming.ImplementsLine(transition.MovedBy));
         }
 
         var parameters = string.Join(", ", transition.Arguments.Select(argument => $"{ArgumentType(argument)} {LiteSpec.Model.Naming.Camel(argument.Name)}"));
@@ -176,6 +176,7 @@ static class AggregateScaffoldRender
             "",
             $"/// <summary>Loads and stages {LiteSpec.Model.Naming.PluralKebab(plan.Root)}: load and stage only, no queries beyond the load",
             "/// the record use case needs; reads project through the read session.</summary>",
+            ScaffoldNaming.ImplementsLine(plan.AggregateId, "repository"),
             $"internal interface I{plan.Root}Repository",
             "{",
             $"    /// <summary>Loads a {kebab} by its identifier, or throws when it is unknown.</summary>",

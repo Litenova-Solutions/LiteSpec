@@ -37,7 +37,7 @@ public sealed class EfCoreRepositoriesSyncTests
         Assert.DoesNotContain("using Library.Lending.Infrastructure.Persistence;", text);
         Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.Copies;", text);
         Assert.Contains("/// <summary>The generated EF Core repository of the copy aggregate (aggregate/lending.copy).</summary>", text);
-        Assert.Contains("/// <implements>aggregate/lending.copy</implements>", text);
+        Assert.Contains("/// <implements>aggregate/lending.copy#repository</implements>", text);
         Assert.Contains("internal sealed partial class EfCoreCopyRepository(LendingDbContext dbContext) : ICopyRepository", text);
         Assert.Contains("public async Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken = default)", text);
         Assert.Contains("var copy = await dbContext.Set<Copy>().FindAsync(new object[] { id }, cancellationToken).ConfigureAwait(false);", text);
@@ -113,7 +113,7 @@ public sealed class EfCoreRepositoriesSyncTests
             "Claimwick.Spending");
 
         Assert.Contains("internal sealed partial class EfCoreReminderPreferenceRepository(SpendingDbContext dbContext) : IReminderPreferenceRepository", text);
-        Assert.Contains("/// <implements>aggregate/spending.reminder-preference</implements>", text);
+        Assert.Contains("/// <implements>aggregate/spending.reminder-preference#repository</implements>", text);
         Assert.Contains("public async Task<ReminderPreference> GetByIdAsync(ReminderPreferenceId id, CancellationToken cancellationToken = default)", text);
         Assert.Contains("var reminderPreference = await dbContext.Set<ReminderPreference>().FindAsync(new object[] { id }, cancellationToken).ConfigureAwait(false);", text);
         Assert.Contains("return reminderPreference ?? throw new ReminderPreferenceNotFoundDomainException();", text);
@@ -215,7 +215,7 @@ public sealed class EfCoreRepositoriesSyncTests
 
         Assert.EndsWith(Path.Combine("Copies", "EfCoreCopyRepository.generated.cs"), file.AbsolutePath);
         Assert.Contains("internal sealed partial class EfCoreCopyRepository(LendingDbContext dbContext) : ICopyRepository", file.Content);
-        Assert.Contains("/// <implements>aggregate/lending.copy</implements>", file.Content);
+        Assert.Contains("/// <implements>aggregate/lending.copy#repository</implements>", file.Content);
         Assert.DoesNotContain("using Library.Lending.Infrastructure.Persistence;", file.Content);
     }
 

@@ -11,7 +11,7 @@ export type RecordCheckInResponse = {
   state: string;
 };
 
-export type CheckInRow = {
+export type ListCheckInsResponseCheckInRow = {
   checkInId: string;
   recordedAt: string;
   note?: string | null;
@@ -19,7 +19,7 @@ export type CheckInRow = {
 };
 
 export type ListCheckInsResponse = {
-  checkIns: CheckInRow[];
+  checkIns: ListCheckInsResponseCheckInRow[];
 };
 
 export type ReadCheckInData = {

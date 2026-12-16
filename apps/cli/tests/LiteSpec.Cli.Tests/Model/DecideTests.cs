@@ -57,6 +57,7 @@ public sealed class DecideTests
     {
         using var fixture = ModelFixture.Prepare("small");
         WriteScenario(fixture.Path);
+        WriteEmptyTestResults(fixture.Path);
 
         var plain = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
         var (plainOutcome, _) = OutcomeOf(plain.Stdout, "use-case-unverified");
@@ -69,6 +70,21 @@ public sealed class DecideTests
 
         Assert.Equal(1, strict.Status);
         Assert.Equal("blocking", strictOutcome);
+    }
+
+    /// <summary>Missing test results block when no test run was read at all.</summary>
+    /// <proves>litespec/core/model#mark-every-check-with-its-level</proves>
+    [Fact]
+    public void MissingTestResultsBlocks()
+    {
+        using var fixture = ModelFixture.Prepare("small");
+        WriteScenario(fixture.Path);
+
+        var plain = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var (plainOutcome, _) = OutcomeOf(plain.Stdout, "test-results-missing");
+
+        Assert.Equal(1, plain.Status);
+        Assert.Equal("blocking", plainOutcome);
     }
 
     /// <summary>Each JSON finding carries its level and its decided outcome.</summary>
@@ -84,6 +100,7 @@ public sealed class DecideTests
 
         using var proofFixture = ModelFixture.Prepare("small");
         WriteScenario(proofFixture.Path);
+        WriteEmptyTestResults(proofFixture.Path);
         var proof = TestCli.Run("model", "check", "--root", proofFixture.Path, "--format", "json");
 
         Assert.Equal("blocking", OutcomeOf(proof.Stdout, "use-case-unverified").Outcome);
@@ -113,6 +130,24 @@ public sealed class DecideTests
         }
 
         throw new InvalidOperationException($"No finding carries '{code}'.");
+    }
+
+    /// <summary>Writes a test-results file holding no tests, so a run exists and no use case is verified by it.</summary>
+    /// <param name="root">The fixture consumer root folder.</param>
+    static void WriteEmptyTestResults(string root)
+    {
+        var folder = Path.Combine(root, "TestResults");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "results.trx"),
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+            + "<TestRun name=\"decide-fixture\" xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\">\n"
+            + "  <Results>\n"
+            + "  </Results>\n"
+            + "  <ResultSummary outcome=\"Completed\">\n"
+            + "    <Counters total=\"0\" executed=\"0\" passed=\"0\" failed=\"0\" />\n"
+            + "  </ResultSummary>\n"
+            + "</TestRun>\n");
     }
 
     /// <summary>Appends a scenario entry to borrow-copy with no proving test.</summary>

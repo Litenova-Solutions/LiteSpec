@@ -13,6 +13,7 @@ using __NAMESPACE__.Health.Domain.HealthChecks.States;
 namespace __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 
 /// <summary>The generated EF Core configuration of the health-check (aggregate/health.health-check).</summary>
+/// <implements>aggregate/health.health-check#persistence</implements>
 internal sealed partial class HealthCheckConfiguration : IEntityTypeConfiguration<HealthCheck>
 {
     private static readonly ValueComparer<HealthCheckState> StateComparer = new(
@@ -39,6 +40,11 @@ internal sealed partial class HealthCheckConfiguration : IEntityTypeConfiguratio
                 StateComparer);
         builder.Property(entity => entity.Version)
             .IsConcurrencyToken()
-            .ValueGeneratedOnAddOrUpdate();
+            .ValueGeneratedNever();
+        ConfigureDetails(builder);
     }
+
+    /// <summary>Maps the remaining declared properties the records determine no converter for; a hand-written partial part implements it.</summary>
+    /// <param name="builder">The entity type builder.</param>
+    partial void ConfigureDetails(EntityTypeBuilder<HealthCheck> builder);
 }

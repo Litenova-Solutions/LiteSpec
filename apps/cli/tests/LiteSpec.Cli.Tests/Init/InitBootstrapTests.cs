@@ -267,6 +267,7 @@ public sealed class InitBootstrapTests
                 ("closed-sets", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
                 ("module-wiring", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
                 ("cast", "dotnet", "deploy/__NAMESPACE__.AppHost/Development", "__NAMESPACE__.AppHost.Development"),
+                ("cast", "dotnet", "apps/api/src/__NAMESPACE__.Platform/Http", "__NAMESPACE__.Platform.Http"),
                 ("cast", "svelte", "apps/web/src/lib/app/dev", null),
                 ("typed-ids", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
                 ("aggregate-states", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),

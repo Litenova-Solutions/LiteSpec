@@ -231,7 +231,13 @@ static class KindClosure
             SimpleNames(qualifiedKinds.EventHandlers),
             SimpleNames(qualifiedKinds.JobHosts),
             SimpleNames(qualifiedKinds.DomainEvents),
-            SimpleNames(qualifiedKinds.TechnicalClasses));
+            SimpleNames(qualifiedKinds.TechnicalClasses),
+            validators: SimpleNames(qualifiedKinds.Validators),
+            parsers: SimpleNames(qualifiedKinds.Parsers),
+            pipelineDefinitions: SimpleNames(qualifiedKinds.PipelineDefinitions),
+            mcpTools: SimpleNames(qualifiedKinds.McpTools),
+            repositories: SimpleNames(qualifiedKinds.Repositories),
+            stateTypes: SimpleNames(qualifiedKinds.StateTypes));
 
         return (context, qualifiedKinds);
     }

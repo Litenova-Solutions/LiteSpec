@@ -23,6 +23,8 @@ public sealed class __NAMESPACE__DbContextFactory : IDesignTimeDbContextFactory<
             .Options;
         return new __NAMESPACE__DbContext(
             options,
-            [builder => new HealthCheckConfiguration().Configure(builder)]);
+            [
+                builder => builder.ApplyConfiguration(new HealthCheckConfiguration()),
+            ]);
     }
 }

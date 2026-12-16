@@ -5,10 +5,10 @@
 import { readCheckIn, readCheckInQueryKey } from "@__SCOPE__/api";
 import { SignInRequiredError } from "../../sign-in-required.ts";
 
-export function readCheckInQueryOptions(input: { checkInId: string }) {
+export function readCheckInQueryOptions(input: { checkInId: string; fetchFn?: typeof fetch }) {
   return {
     queryKey: readCheckInQueryKey(input.checkInId),
-    queryFn: () => loadCheckIn(input.checkInId),
+    queryFn: () => loadCheckIn(input.checkInId, input.fetchFn),
   };
 }
 

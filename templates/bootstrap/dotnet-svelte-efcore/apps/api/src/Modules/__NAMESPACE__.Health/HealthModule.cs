@@ -19,6 +19,7 @@ namespace __NAMESPACE__.Health;
 /// decisions. Endpoints are discovered from this assembly in deterministic
 /// type-name order, so the module declares no per-endpoint registration.
 /// </summary>
+/// <implements>module/health</implements>
 /// <follows>litespec/packs/dotnet/architecture#plug-modules-into-the-platform-through-contributions</follows>
 public sealed class HealthModule : IModule
 {
@@ -26,11 +27,9 @@ public sealed class HealthModule : IModule
     public void AddServices(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddScoped<IHealthCheckRepository, EfCoreHealthCheckRepository>();
+        services.AddHealthGeneratedServices();
         services.AddSingleton<Action<ModelBuilder>>(
-            _ => new HealthCheckConfiguration().Configure);
-        services.AddSingleton<Action<ModelBuilder>>(
-            _ => modelBuilder => HealthCheckConfiguration.ConfigureDetails(modelBuilder.Entity<HealthCheck>()));
+            _ => builder => builder.ApplyConfiguration(new HealthCheckConfiguration()));
     }
 
     /// <inheritdoc />

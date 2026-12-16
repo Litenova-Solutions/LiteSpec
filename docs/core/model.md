@@ -389,7 +389,7 @@ Each name stays unique in its record type, and a `record-key-duplicate` finding 
 
 A flow step id is `step/<flow>.<act>`, where `<flow>` is the flow's name and `<act>` is the step's act as a verb phrase in kebab case. List order is the main path; no position lives in an id. An act that only numbers the step, such as `s3` or `step-2`, is reported, and so is a `<flow>` segment naming another flow.
 
-A derived generic result is `result/<use-case>.forbidden`, `result/<use-case>.invalid-input`, `result/<use-case>.not-found`, `result/<use-case>.conflict`, `result/<use-case>.unauthenticated`, `result/<use-case>.sign-in-too-old` or `result/<use-case>.rule-not-stated`. Scenarios point at derived results. Derived results stay unwritten as records.
+A derived generic result is `result/<use-case>.forbidden`, `result/<use-case>.invalid-input`, `result/<use-case>.not-found`, `result/<use-case>.conflict`, `result/<use-case>.unauthenticated`, `result/<use-case>.sign-in-too-old` or `result/<use-case>.rule-not-stated`. Scenarios point at derived results. Derived results stay unwritten as records. The derived forbidden, invalid-input, and not-found results carry the codes stated in `refusals.forbidden`, `refusals.invalidInput`, and `refusals.notFound` in `.litespec/project.yaml`, which default to `authorization.forbidden`, `request.validation-failed`, and `request.not-found`.
 
 ### Common Fields
 
@@ -529,7 +529,7 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 
 Every link points up: from the lower or later record to the higher or earlier one. Intent links point up: `serves`, `solves`, `fulfills`, `basedOn`, `advances`, `grantedTo` and `represents` connect Behavior to Intent or Intent to the promise above it. A flow carries no use case name, and a requirement carries no rule name.
 
-Effect and structure links follow the effect graph within Behavior: `runs`, `sends`, `calls`, `queries`, `triggeredBy`, `translates`, `raises`, `offers`, `host`, `refusal`, `movedBy` and the read-model sources.
+Effect and structure links follow the effect graph within Behavior: `runs`, `sends`, `calls`, `queries`, `triggeredBy`, `translates`, `raises`, `offers`, `host`, `refusal`, `movedBy` and the read-model sources. An effect entry states one `timing`: `inline` runs inside the handling before the commit, `after-commit` runs after the commit, and `async` runs outside the handling. A command use case `sends` or `calls` effect with `timing: inline` carries a `compensation` naming the compensating action or reconciliation path that repairs the effect when the commit does not follow; without one, `litespec model check` reports `effect-timing-invalid` and `effect-compensation-missing`.
 
 `holds` stays: actor and role are both Intent, so an actor stating its roles leaves the layering unchanged. The reverse views are gathered, with no stored copy: `model query` and the book read a role's permissions from the permissions stating it in `grantedTo`, a decision's settled records from the records stating it in `basedOn`, and a system actor's outside system from the external system stating it in `represents`.
 
@@ -571,7 +571,9 @@ A mark is a written link from a code element to the record it serves. The link r
 
 It comes in one of two kinds: `implements` names the record served, and `follows` names the provision, decision, waiver, or project convention that shapes the code.
 
-This page is the one home of the mark rules: the marks table below states the mark each code element carries, and the [Write Code for a Use Case](../guide/write-code-for-a-use-case.md) page states where each element goes and what checks it. A folder path stays the map a reader follows through the code, with no link role beside it, except for a Domain part type, which takes no mark and belongs to the aggregate whose folder holds it (`litespec/core/backend-domain#place-every-part-type-in-its-aggregates-folder`).
+An `implements` mark on a primary implementation kind carries a bare record id and asserts proof (`ProvesImplementation = true`); an `implements` mark on a supporting artifact carries a facet-qualified mark `<record-id>#<facet>` and asserts no proof (`ProvesImplementation = false`). The closed facet vocabulary is `#inputs`, `#outputs`, `#validation`, `#parser`, `#mappings`, `#authorization`, `#audit`, `#tenancy`, `#idempotency`, `#hold`, `#request`, `#response`, `#route`, `#query-string`, `#state`, `#entity`, `#value`, `#closed-set`, `#identifier`, `#repository`, `#snapshot`, `#persistence`, `#model`, `#schedule`, `#selection`, `#key`, `#reader`, `#projection`, `#row`, `#options`, `#exception`. A module entry class carrying `IModule` carries a bare `module/<id>` mark, called `ModuleEntry`. Marks carrying `follows`, `proves`, or `seeds`, and method-level anchors of the form `external-system/<id>#<operation>`, are not type facets.
+
+This page is the one home of the mark rules: the marks table below states the mark each code element carries, and the [Write Code for a Use Case](../guide/write-code-for-a-use-case.md) page states where each element goes and what checks it. A folder path stays the map a reader follows through the code, with no link role beside it, and a Domain part type belongs to the aggregate whose folder holds it, carrying a facet-qualified mark on that aggregate where it carries a mark (`litespec/core/backend-domain#place-every-part-type-in-its-aggregates-folder`).
 
 | Record layer the code serves | Code element | Mark names |
 |:--|:--|:--|
@@ -580,7 +582,7 @@ This page is the one home of the mark rules: the marks table below states the ma
 | Domain | Domain event | `domain-event/<aggregate>.<fact>` |
 | Domain | Refusal type for one rejected rule | `rule/<home>.<name>` |
 | Domain | Domain service holding one rule calculation | `rule/<home>.<name>` |
-| Domain | Part type: identifier, state type, closed set, child entity, value object, repository interface | No mark: the builder derives its aggregate from its folder |
+| Domain | Part type: identifier, state type, closed set, child entity, value object, repository interface | `aggregate/<module>.<name>` under the `#identifier`, `#state`, `#entity`, `#value`, `#closed-set`, or `#repository` facet; an unmarked part derives its aggregate from its folder |
 | Application | Command or query handler | `use-case/<module>.<name>`, exactly one |
 | Application | Event handler | `reaction/<module>.<name>` |
 | Application or Infrastructure | Job host | `job/<module>.<name>` |
@@ -594,7 +596,7 @@ This page is the one home of the mark rules: the marks table below states the ma
 | Tests | Test | The lowest record it verifies: `scenario/<parent>.<name>` or `rule/<home>.<name>` for behavior; `requirement/<feature>.<name>` or `requirement/<name>` of kind quality; `decision/<number>-<name>` for a technical choice; `external-system/<name>` or `integration-event/<name>` for an outside agreement; `litespec/<page>#<slug>` for a provision the code must keep; `<project>/conventions#<slug>` for a project convention the code must keep |
 | Application, Infrastructure or API | Technical class: a top-level class that declares a method, or an options class that binds a setting, and takes no other mark. Nested types, records, interfaces, generated code, migrations, and model snapshots are never technical classes | One or more: a Behavior record it serves in an `implements` mark, or `litespec/<page>#<slug>`, `decision/<number>-<name>`, `waiver/<name>`, or `<project>/conventions#<slug>` in a `follows` mark |
 
-A code element serving a record names it in an `implements` mark. A technical class names the record it serves in an `implements` mark, as an input validator names its use case and a repository names its aggregate.
+A code element serving a record names it in an `implements` mark. A technical class names the record it serves in an `implements` mark, as an input validator names its use case under `#validation` and a repository names its aggregate under `#repository`.
 
 Where it serves no record, it names the reason it is built the way it is in a `follows` mark: the LiteSpec provision behind its shape, the technical decision that chose it, the waiver behind it, or the project convention that states it. A `follows` mark also fits any other code element where it explains its shape.
 

@@ -37,7 +37,8 @@ public sealed class AggregateTransitionsSyncTests
         Assert.Contains("public static class Application", text);
         Assert.Contains("public static readonly IReadOnlyList<string> States = [\"draft\", \"submitted\", \"approved\", \"rejected\"];", text);
         Assert.Contains("(\"-\", \"draft\", \"create\"),", text);
-        Assert.Contains("using Xunit;", text);
+        Assert.DoesNotContain("using Xunit;", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("TheoryData", text, StringComparison.Ordinal);
         Assert.DoesNotContain('\r', text);
 
         var type = CompileMatrix(text, "App.Tests.Transitions.AppAggregateTransitions+Application");
@@ -262,9 +263,9 @@ public sealed class AggregateTransitionsSyncTests
     static IReadOnlyList<string> StatesOf(Type type) =>
         ((IEnumerable)type.GetField("States")!.GetValue(null)!).Cast<object>().Select(value => (string)value).ToList();
 
-    /// <summary>Reads the rows one TheoryData method of a compiled matrix class returns.</summary>
+    /// <summary>Reads the rows one row list method of a compiled matrix class returns.</summary>
     /// <param name="type">The compiled matrix class.</param>
-    /// <param name="method">The TheoryData method name.</param>
+    /// <param name="method">The row list method name.</param>
     /// <returns>The rows as source, target, and trigger triples.</returns>
     static List<(string From, string To, string MovedBy)> RowsOf(Type type, string method)
     {
@@ -273,11 +274,8 @@ public sealed class AggregateTransitionsSyncTests
 
         foreach (var item in data)
         {
-            var iface = item!.GetType().GetInterfaces().FirstOrDefault(i => i.Name == "ITheoryDataRow");
-            var row = iface?.GetMethod("GetData")?.Invoke(item, null) is object?[] values
-                ? values
-                : (object?[])item;
-            rows.Add(((string)row[0]!, (string)row[1]!, (string)row[2]!));
+            var tuple = (System.Runtime.CompilerServices.ITuple)item!;
+            rows.Add(((string)tuple[0]!, (string)tuple[1]!, (string)tuple[2]!));
         }
 
         return rows;

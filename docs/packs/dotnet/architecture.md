@@ -73,6 +73,10 @@ services.AddTravel(x => x.Add<Germany>().Add<Netherlands>());
 
 Kernel, Platform, and Port shorten earlier patterns to what each project holds, and [Lineage](../../learn/lineage.md#kernel-platform-and-port) states the sources and the names set aside.
 
+### Module Entry, Platform, and Multi-Trigger Folders
+
+An `IModule` entry class carries a bare `module/<id>` mark as `ModuleEntry`, written as `<implements>module/<id></implements>`. The `Platform` is a technical classification, while the `Kernel` is exempt from the module and aggregate placement rules that govern product code. A reaction that answers several triggers lives in a multi-trigger `On{Fact}/` folder under `Application/Reactions/`, one folder per fact it answers. A port name disambiguates its direction with a `{System}Reader` or `{System}Writer` suffix; the `*Port` suffix stays forbidden.
+
 ## Standards
 
 ### Keep Closed Folder Sets at Every Level

@@ -38,7 +38,7 @@ static class DomainEventsRenderer
         SyncNaming.ModulePascal(aggregate) + SyncNaming.ModulePascal(eventName) + "DomainEvent";
 
     /// <summary>
-    ///     Renders one domain event as C#: a public sealed partial record implementing
+    ///     Renders one domain event as C#: an internal sealed partial record implementing
     ///     <c>IDomainEvent</c>, with one positional parameter per declared field in record
     ///     order. An object field or a list of multi-field rows renders as a typed nested
     ///     record inside the event record, named as the scaffold row records are named. The
@@ -87,18 +87,18 @@ static class DomainEventsRenderer
 
         // The mark is the only trace the generator needs: a partial event carrying it takes
         // its classification from the record, and a declared member of that name would stop it.
-        lines.Add($"/// <implements>{SyncNaming.EscapeXml(eventId)}</implements>");
+        lines.Add(SyncNaming.ImplementsLine(eventId));
 
         if (fields.Count == 0)
         {
-            lines.Add($"public sealed partial record {typeName} : IDomainEvent;");
+            lines.Add($"internal sealed partial record {typeName} : IDomainEvent;");
         }
         else
         {
             var taken = new HashSet<string>(StringComparer.Ordinal);
             var hasNested = fields.Any(field => field.NestedFields is not null);
 
-            lines.Add($"public sealed partial record {typeName}(");
+            lines.Add($"internal sealed partial record {typeName}(");
 
             for (var index = 0; index < fields.Count; index++)
             {
@@ -163,14 +163,14 @@ static class DomainEventsRenderer
 
         if (children.Count == 0)
         {
-            lines.Add($"{indent}public sealed partial record {field.NestedTypeName};");
+            lines.Add($"{indent}internal sealed partial record {field.NestedTypeName};");
             return;
         }
 
         var hasNested = children.Any(child => child.NestedFields is not null);
         var taken = new HashSet<string>(StringComparer.Ordinal);
 
-        lines.Add($"{indent}public sealed partial record {field.NestedTypeName}(");
+        lines.Add($"{indent}internal sealed partial record {field.NestedTypeName}(");
 
         for (var index = 0; index < children.Count; index++)
         {

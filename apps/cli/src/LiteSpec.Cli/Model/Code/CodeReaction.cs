@@ -14,4 +14,8 @@ sealed record CodeReaction(
     int DependencyCount = 0,
     IReadOnlyList<CodeCollaborator>? Collaborators = null,
     IReadOnlyList<CodeLoopRead>? LoopReads = null,
-    string EventType = "");
+    string EventType = "",
+    string QualifiedEventType = "",
+    string HandlerName = "",
+    bool IsAbstract = false,
+    bool IsInterfaceEvent = false);

@@ -83,7 +83,7 @@ static class ContractEventsRenderer
         lines.Add($"namespace {@namespace};");
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines(contractEvent.Summary.Length > 0 ? contractEvent.Summary : contractEvent.RecordId, ""));
-        lines.Add($"/// <implements>{SyncNaming.EscapeXml(contractEvent.RecordId)}</implements>");
+        lines.Add(SyncNaming.ImplementsLine(contractEvent.RecordId));
 
         var hasNested = contractEvent.Fields.Any(field => field.NestedFields is not null);
         var hasConstants = contractEvent.EventType is not null || contractEvent.Source is not null || contractEvent.Subject is not null;

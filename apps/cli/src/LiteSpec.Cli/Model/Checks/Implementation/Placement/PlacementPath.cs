@@ -62,27 +62,74 @@ internal readonly record struct PlacementPath(string? Module, string? Aggregate,
     /// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
     internal static (string Container, string Name, string? Aggregate)? TriggerHomeOf(ProjectModel model, Record record)
     {
+        var homes = TriggerHomesOf(model, record).ToList();
+
+        return homes.Count > 0 ? homes[0] : null;
+    }
+
+    /// <summary>
+    ///     Every container folder a reaction or job trigger's code lives in: a reaction with several
+    ///     triggers takes one On fact folder under Application Reactions per declared trigger, and a
+    ///     job takes its own folder under Application Jobs. Every event handler of the module shares
+    ///     the Reactions home, whatever effect it carries.
+    /// </summary>
+    /// <param name="model">The loaded project model, kept so trigger homes read the same shape everywhere.</param>
+    /// <param name="record">The reaction or job record whose triggers are read.</param>
+    /// <returns>Each container folder, the PascalCase folder name under it, and null for the aggregate, or none when the trigger names no home.</returns>
+    /// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
+    internal static IEnumerable<(string Container, string Name, string? Aggregate)> TriggerHomesOf(ProjectModel model, Record record)
+    {
         if (record.Type is RecordTypes.Reaction)
         {
-            var fact = FactFolderNameOf(record.EdgeIds(RecordFields.TriggeredBy))
+            var triggers = record.EdgeIds(RecordFields.TriggeredBy)
+                .Where(id => id.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            if (triggers.Count > 0)
+            {
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var trigger in triggers)
+                {
+                    var fact = FactFolderNameOf([trigger]);
+
+                    if (fact is null)
+                    {
+                        continue;
+                    }
+
+                    var name = "On" + Naming.Pascal(fact);
+
+                    if (seen.Add(name))
+                    {
+                        yield return new("Reactions", name, null);
+                    }
+                }
+
+                if (seen.Count > 0)
+                {
+                    yield break;
+                }
+            }
+
+            var factName = FactFolderNameOf(record.EdgeIds(RecordFields.TriggeredBy))
                 ?? FirstNameOf(record.EdgeIds(RecordFields.Runs))
                 ?? FirstNameOf(record.EdgeIds(RecordFields.Sends))
                 ?? FirstNameOf(record.EdgeIds(RecordFields.Calls));
 
-            if (fact is null)
+            if (factName is not null)
             {
-                return null;
+                yield return new("Reactions", "On" + Naming.Pascal(factName), null);
             }
 
-            return new("Reactions", "On" + Naming.Pascal(fact), null);
+            yield break;
         }
 
         if (record.Type is RecordTypes.Job)
         {
-            return new("Jobs", Naming.Pascal(NameOf(record)), null);
+            yield return new("Jobs", Naming.Pascal(NameOf(record)), null);
         }
-
-        return null;
     }
 
     /// <summary>The folder name a read model takes under its module ReadModels folder: the PascalCase plural of the read model name.</summary>

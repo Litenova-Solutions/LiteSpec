@@ -593,4 +593,38 @@ public sealed class TestPersistenceBypassAnalyzerTests
                 }
             }
             """, assemblyName: "Shop.Acceptance.Tests", path: "Shop.Acceptance.Tests/OrderPersistenceTests.cs");
+
+    /// <summary>LS4005 accepts a DbContext reference inside a Steps type, which is test support.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4005 accepts a DbContext reference inside a Steps type")]
+    public Task AcceptsADbContextReferenceInAStepsType() =>
+        Verify.AnalyzerAsync<TestPersistenceBypassAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class DbContext
+            {
+            }
+
+            public sealed class PlaceOrderSteps
+            {
+                public DbContext Open()
+                {
+                    return new DbContext();
+                }
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    _ = new PlaceOrderSteps().Open();
+                }
+            }
+            """, assemblyName: "Shop.Acceptance.Tests");
 }

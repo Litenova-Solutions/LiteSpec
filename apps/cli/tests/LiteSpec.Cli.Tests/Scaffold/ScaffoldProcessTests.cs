@@ -32,7 +32,7 @@ public sealed class ScaffoldProcessTests
         Assert.True(File.Exists(stateFile), $"scaffolded file {stateFile}");
 
         var state = File.ReadAllText(stateFile);
-        Assert.Contains("/// <implements>process/lending.loan-follow-up</implements>", state);
+        Assert.Contains("/// <implements>process/lending.loan-follow-up#state</implements>", state);
         Assert.Contains("internal sealed record LoanFollowUpProcessState(", state);
         Assert.Contains("using Library.Lending.Application.Holds.PlaceHold.Inputs;", orchestrator);
         Assert.Contains("using Library.Lending.Application.Loans.ExtendLoan.Inputs;", orchestrator);
@@ -43,7 +43,7 @@ public sealed class ScaffoldProcessTests
         Assert.Contains("CopyId CopyId,", state);
         Assert.Contains("LoanId LoanId,", state);
         Assert.Contains("int Days);", state);
-        Assert.Contains("public LoanFollowUpProcessState CreateInitialState(LoanLoanBorrowedDomainEvent trigger) => new(trigger.CopyId, trigger.LoanId, default);", orchestrator);
+        Assert.Contains("public LoanFollowUpProcessState CreateInitialState(LoanLoanBorrowedDomainEvent trigger) => new(trigger.CopyId, trigger.LoanId, throw new InvalidOperationException(\"Map the Days state input from the LoanLoanBorrowedDomainEvent trigger.\"));", orchestrator);
         Assert.Contains("public string CorrelationKey(LoanLoanBorrowedDomainEvent trigger) => $\"{trigger.LoanId}\";", orchestrator);
         Assert.Contains("\"place-hold\",", orchestrator);
         Assert.Contains("await commands.SendAsync(new PlaceHoldCommand(state.CopyId, default), cancellationToken);", orchestrator);

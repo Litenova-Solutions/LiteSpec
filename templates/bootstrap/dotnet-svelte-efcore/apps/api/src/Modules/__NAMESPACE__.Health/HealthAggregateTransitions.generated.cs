@@ -4,7 +4,6 @@
 
 using System;
 using System.Collections.Generic;
-using Xunit;
 
 namespace __NAMESPACE__.Health;
 
@@ -27,50 +26,20 @@ public static class HealthAggregateTransitions
         /// <summary>Every state and trigger combination no declared health-check transition allows.</summary>
         private static readonly (string From, string To, string MovedBy)[] DisallowedTable = [];
 
-        /// <summary>Gets the declared health-check transitions as test rows: one row per transition, each with its source state, target state, and trigger.</summary>
-        /// <returns>The transition rows as theory data.</returns>
-        public static TheoryData<string, string, string> AllowedTransitions()
-        {
-            var data = new TheoryData<string, string, string>();
+        /// <summary>Gets the declared health-check transitions: one row per transition, each with its source state, target state, and trigger.</summary>
+        /// <returns>The transition rows.</returns>
+        public static IReadOnlyList<(string From, string To, string MovedBy)> AllowedTransitions() => TransitionsTable;
 
-            foreach (var transition in TransitionsTable)
-            {
-                data.Add(transition.From, transition.To, transition.MovedBy);
-            }
-
-            return data;
-        }
-
-        /// <summary>Gets the disallowed health-check state and trigger combinations as test rows: one row per transition, each with its source state, target state, and trigger.</summary>
-        /// <returns>The transition rows as theory data.</returns>
-        public static TheoryData<string, string, string> DisallowedTransitions()
-        {
-            var data = new TheoryData<string, string, string>();
-
-            foreach (var transition in DisallowedTable)
-            {
-                data.Add(transition.From, transition.To, transition.MovedBy);
-            }
-
-            return data;
-        }
+        /// <summary>Gets the disallowed health-check state and trigger combinations: one row per transition, each with its source state, target state, and trigger.</summary>
+        /// <returns>The transition rows.</returns>
+        public static IReadOnlyList<(string From, string To, string MovedBy)> DisallowedTransitions() => DisallowedTable;
 
         /// <summary>Every disallowed health-check transition with the exact refusal code it raises.</summary>
         private static readonly (string From, string To, string MovedBy, string RefusalCode)[] DisallowedRefusalsTable = [];
 
         /// <summary>Gets the disallowed health-check transitions with the exact refusal code each one raises: its source state, target state, trigger, and refusal code.</summary>
-        /// <returns>The disallowed rows with refusal codes as theory data; the code is empty when no record maps one.</returns>
-        public static TheoryData<string, string, string, string> DisallowedTransitionRefusals()
-        {
-            var data = new TheoryData<string, string, string, string>();
-
-            foreach (var transition in DisallowedRefusalsTable)
-            {
-                data.Add(transition.From, transition.To, transition.MovedBy, transition.RefusalCode);
-            }
-
-            return data;
-        }
+        /// <returns>The disallowed rows with refusal codes; the code is empty when no record maps one.</returns>
+        public static IReadOnlyList<(string From, string To, string MovedBy, string RefusalCode)> DisallowedTransitionRefusals() => DisallowedRefusalsTable;
 
         /// <summary>The exact refusal code one disallowed health-check movement raises, or empty when no record maps a code to it.</summary>
         /// <param name="fromState">The source state code.</param>

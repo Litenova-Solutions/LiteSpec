@@ -121,6 +121,8 @@ LS2066 | LiteSpec.Layers | Error | Descriptors
 LS2067 | LiteSpec.Layers | Error | Descriptors
 LS2068 | LiteSpec.Layers | Error | Descriptors
 LS2069 | LiteSpec.Layers | Error | Descriptors
+LS2070 | LiteSpec.Layers | Error | Descriptors
+LS2071 | LiteSpec.Layers | Error | Descriptors
 LS3002 | LiteSpec.Style | Error | Descriptors
 LS3003 | LiteSpec.Style | Error | Descriptors
 LS3005 | LiteSpec.Style | Info | Descriptors
@@ -139,6 +141,7 @@ LS4010 | LiteSpec.Tests | Error | Descriptors
 LS5013 | LiteSpec.Traceability | Error | GeneratorDiagnostics
 LS5014 | LiteSpec.Traceability | Error | Descriptors
 LS5015 | LiteSpec.Traceability | Error | Descriptors
+LS5016 | LiteSpec.Traceability | Error | Descriptors
 
 ### Removed Rules
 

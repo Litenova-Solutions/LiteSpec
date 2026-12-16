@@ -21,13 +21,16 @@ static class DomainExceptionsRenderer
     /// <param name="Code">The refusal code the rule names.</param>
     /// <param name="Meaning">What the refusal says to the caller.</param>
     /// <param name="ClassName">The exception class name: the root and the refusal name with the DomainException suffix.</param>
-    public sealed record DomainExceptionShell(string RuleId, string Code, string Meaning, string ClassName);
+    /// <param name="RefusalCodesClass">The module refusal codes class the base call cites, or null to derive it from the namespace.</param>
+    /// <param name="RefusalCodeConst">The refusal code constant the base call cites, or null to derive it from the code.</param>
+    public sealed record DomainExceptionShell(string RuleId, string Code, string Meaning, string ClassName, string? RefusalCodesClass = null, string? RefusalCodeConst = null);
 
     /// <summary>
-    ///     Renders one exception shell as C#: a public sealed partial class deriving from the
+    ///     Renders one exception shell as C#: an internal sealed partial class deriving from the
     ///     kernel DomainException the Kernel.Domain using imports, marked with the rule it
-    ///     implements, whose constructor passes the refusal meaning to the base. No Code member
-    ///     is declared, so the generator part that adds the Code override stays compatible.
+    ///     implements, whose constructor passes the refusal code constant and the refusal
+    ///     meaning to the base. No Code member is declared, so the generator part that adds
+    ///     the Code override stays compatible.
     /// </summary>
     /// <param name="shell">The shell to render.</param>
     /// <param name="namespace">The C# namespace of the synced class.</param>
@@ -49,11 +52,14 @@ static class DomainExceptionsRenderer
 
         lines.AddRange(SyncNaming.XmlDocLines(shell.Meaning, ""));
         lines.Add($"/// <implements>{SyncNaming.EscapeXml(shell.RuleId)}</implements>");
-        lines.Add($"public sealed partial class {shell.ClassName} : DomainException");
+        var codesClass = shell.RefusalCodesClass ?? RefusalCodesClassOf(@namespace, shell.Code);
+        var codeConst = shell.RefusalCodeConst ?? SyncNaming.ConstName(KeyOf(shell.Code));
+
+        lines.Add($"internal sealed partial class {shell.ClassName} : DomainException");
         lines.Add("{");
         lines.Add($"    /// <summary>Creates the rejection for {SyncNaming.EscapeXml(shell.Code)}.</summary>");
         lines.Add($"    public {shell.ClassName}()");
-        lines.Add($"        : base(\"{SyncNaming.EscapeLiteral(shell.Meaning)}\")");
+        lines.Add($"        : base({codesClass}.{codeConst}, \"{SyncNaming.EscapeLiteral(shell.Meaning)}\")");
         lines.Add("    {");
         lines.Add("    }");
         lines.Add("}");
@@ -81,6 +87,35 @@ static class DomainExceptionsRenderer
             : prefix + refusal;
 
         return named + "DomainException";
+    }
+
+    /// <summary>The refusal key of one refusal code: the part after its module home, or the code itself when it names none.</summary>
+    /// <param name="code">The refusal code, such as lending.loan-not-active.</param>
+    /// <returns>The refusal key, such as loan-not-active.</returns>
+    private static string KeyOf(string code) =>
+        code.Contains('.', StringComparison.Ordinal)
+            ? code[(code.IndexOf('.', StringComparison.Ordinal) + 1)..]
+            : code;
+
+    /// <summary>The module refusal codes class name of one exception namespace: the module segment before its Domain segment with the RefusalCodes suffix, or the PascalCase module home of the code when the namespace names no Domain segment.</summary>
+    /// <param name="namespace">The C# namespace of the synced exception class.</param>
+    /// <param name="code">The refusal code the exception carries.</param>
+    /// <returns>The refusal codes class name, such as LendingRefusalCodes.</returns>
+    private static string RefusalCodesClassOf(string @namespace, string code)
+    {
+        var segments = @namespace.Split('.');
+        var domain = Array.IndexOf(segments, "Domain");
+
+        if (domain > 0)
+        {
+            return segments[domain - 1] + "RefusalCodes";
+        }
+
+        var home = code.Contains('.', StringComparison.Ordinal)
+            ? code[..code.IndexOf('.', StringComparison.Ordinal)]
+            : code;
+
+        return SyncNaming.ModulePascal(home) + "RefusalCodes";
     }
 
     /// <summary>The singular kebab-case form of an aggregate name in either number: loans reads loan, people reads person, policies reads policy, and charts-of-accounts reads chart-of-accounts.</summary>
@@ -141,6 +176,67 @@ static class DomainExceptionsRenderer
         return word;
     }
 
+    /// <summary>Whether a hand-written non-generated exception class with the shell name already stands in the Exceptions folder, in the code the model read or in a file beside the generated shell.</summary>
+    /// <param name="model">The built project model holding the code read.</param>
+    /// <param name="exceptionsFolder">The Exceptions folder the generated shell belongs in.</param>
+    /// <param name="className">The exception class name.</param>
+    /// <returns>True when a hand-written exception of that name exists, so the shell writes no file beside it.</returns>
+    private static bool HasHandWrittenException(ProjectModel model, string exceptionsFolder, string className)
+    {
+        if (model.Code.DomainTypes.Any(type =>
+            string.Equals(type.Name, className, StringComparison.Ordinal)
+            && !Path.GetFileName(type.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+            && IsUnderFolder(type.File, exceptionsFolder)))
+        {
+            return true;
+        }
+
+        if (!Directory.Exists(exceptionsFolder))
+        {
+            return false;
+        }
+
+        foreach (var file in Directory.GetFiles(exceptionsFolder, "*.cs"))
+        {
+            if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if (text.Contains("class " + className, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether a file sits under a folder.</summary>
+    /// <param name="file">The file path under test.</param>
+    /// <param name="folder">The folder path.</param>
+    /// <returns>True when the file path lies under the folder path.</returns>
+    private static bool IsUnderFolder(string file, string folder)
+    {
+        var root = Path.GetFullPath(folder);
+        var prefix = root.EndsWith(Path.DirectorySeparatorChar)
+            ? root
+            : root + Path.DirectorySeparatorChar;
+
+        return Path.GetFullPath(file).StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>
     ///     Collects one shell file for each rule that names a refusal its aggregate declares:
     ///     one shell per refusal code, in the declaring aggregate's Exceptions folder under the
@@ -158,6 +254,13 @@ static class DomainExceptionsRenderer
         {
             refusals.TryAdd(entry.Code, entry);
         }
+
+        var constNamesByModule = model.RefusalSets
+            .GroupBy(entry => entry.Module, StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group => RefusalCodesRenderer.ConstNamesOf([.. group]),
+                StringComparer.Ordinal);
 
         var seenCodes = new HashSet<string>(StringComparer.Ordinal);
         var shells = new List<(string Module, string Plural, DomainExceptionShell Shell)>();
@@ -184,8 +287,14 @@ static class DomainExceptionsRenderer
                 ? code[(code.IndexOf('.', StringComparison.Ordinal) + 1)..]
                 : code;
 
+            var codesClass = SyncNaming.ModulePascal(entry.Module) + "RefusalCodes";
+            var codeConst = constNamesByModule.TryGetValue(entry.Module, out var names)
+                && names.TryGetValue(code, out var named)
+                    ? named
+                    : SyncNaming.ConstName(refusalName);
+
             shells.Add((entry.Module, Naming.PluralPascal(singular), new DomainExceptionShell(
-                record.Id, code, entry.Meaning, NameOf(root, refusalName))));
+                record.Id, code, entry.Meaning, NameOf(root, refusalName), codesClass, codeConst)));
         }
 
         foreach (var (module, plural, shell) in shells
@@ -200,6 +309,11 @@ static class DomainExceptionsRenderer
                 "Exceptions");
             var @namespace = SyncNaming.ResolveModule(target.Namespace, module)
                 + ".Domain." + plural + ".Exceptions";
+
+            if (HasHandWrittenException(model, folder, shell.ClassName))
+            {
+                continue;
+            }
 
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(folder, $"{shell.ClassName}.generated.cs"),

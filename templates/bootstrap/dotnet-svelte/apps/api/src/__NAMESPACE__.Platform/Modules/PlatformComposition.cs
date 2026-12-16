@@ -116,7 +116,7 @@ public static class PlatformComposition
             module.AddServices(services);
         }
 
-        AddMarten(services, platform, modules);
+        AddMarten(services, platform, modules, MappedElsewhereOf(modules));
         AddRefusals(services, modules);
         AddLiteBus(services, platform, modules);
         return services;
@@ -135,12 +135,12 @@ public static class PlatformComposition
             .Where(candidate => !candidate.IsAbstract && typeof(IEndpoint).IsAssignableFrom(candidate))
             .OrderBy(candidate => candidate.FullName, StringComparer.Ordinal))
         {
-            var endpoint = (IEndpoint)Activator.CreateInstance(type)!;
+            var endpoint = (IEndpoint)Activator.CreateInstance(type, nonPublic: true)!;
             endpoint.Map(endpoints);
         }
     }
 
-    private static void AddMarten(IServiceCollection services, PlatformBuilder platform, IReadOnlyList<IModule> modules)
+    private static void AddMarten(IServiceCollection services, PlatformBuilder platform, IReadOnlyList<IModule> modules, IReadOnlySet<Type> mappedElsewhereClosedSets)
     {
         services.AddMarten(options =>
         {
@@ -149,7 +149,7 @@ public static class PlatformComposition
             options.Schema.For<MartenIdempotencyRecord>().DatabaseSchemaName(PlatformSchemaName);
             if (options.Serializer() is SystemTextJsonSerializer json)
             {
-                json.Configure(StoreJson.Configure);
+                json.Configure(jsonOptions => StoreJson.Configure(jsonOptions, mappedElsewhereClosedSets));
             }
 
             foreach (var module in modules)
@@ -157,6 +157,21 @@ public static class PlatformComposition
                 module.ConfigureStore(options);
             }
         });
+    }
+
+    /// <summary>Collects the closed sets the modules store under their own mapping.</summary>
+    /// <param name="modules">The modules of this host.</param>
+    /// <returns>The closed-set types the shared converters skip.</returns>
+    private static IReadOnlySet<Type> MappedElsewhereOf(IReadOnlyList<IModule> modules)
+    {
+        var mappedElsewhere = new HashSet<Type>();
+
+        foreach (var module in modules)
+        {
+            mappedElsewhere.UnionWith(module.MappedElsewhereClosedSets);
+        }
+
+        return mappedElsewhere;
     }
 
     private static void AddRefusals(IServiceCollection services, IReadOnlyList<IModule> modules)
@@ -184,13 +199,21 @@ public static class PlatformComposition
                 {
                     policies.Add(AccessPolicies.SignedIn, MessagePolicy.SignedIn()
                         .WithRefusal(AccessPolicies.SignInRequiredCode, "Sign-in is required."));
+                    policies.Add(AccessPolicies.System, MessagePolicy.System());
+                    policies.Add(
+                        AccessPolicies.RecentSignIn(AccessPolicies.RecentSignInWindow),
+                        MessagePolicy.RecentSignIn(AccessPolicies.RecentSignInWindow));
+                    policies.Add(
+                        AccessPolicies.SystemOr(AccessPolicies.SignedIn),
+                        MessagePolicy.Any(MessagePolicy.System(), MessagePolicy.SignedIn()));
+                    policies.UsePermissionLookup<ClaimsPermissionLookup>();
                 });
                 messaging.UseTenancy(tenancy => tenancy.ValidateTenant(tenantId => Guid.TryParse(tenantId, out _)));
                 messaging.UseRefusalExceptionTranslator<DomainExceptionTranslator>();
                 var messageJson = new JsonSerializerOptions(JsonSerializerDefaults.Web);
                 messageJson.Converters.Add(new MoneyJsonConverter());
                 messageJson.Converters.Add(new TypedIdJsonConverterFactory());
-                messageJson.Converters.Add(new CodedClosedSetJsonConverterFactory(new HashSet<Type>()));
+                messageJson.Converters.Add(new CodedClosedSetJsonConverterFactory(MappedElsewhereOf(modules)));
                 messaging.UseSerializerOptions(messageJson);
                 messaging.UseTimeProvider(TimeProvider.System);
                 messaging.UseFaultRefusalClassifierInstance(new PostgreSqlConstraintRefusalClassifier(new Dictionary<string, string>()));

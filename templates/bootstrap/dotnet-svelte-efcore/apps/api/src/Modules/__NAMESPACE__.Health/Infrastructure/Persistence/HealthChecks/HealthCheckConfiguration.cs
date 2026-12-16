@@ -18,7 +18,7 @@ internal sealed partial class HealthCheckConfiguration
 {
     /// <summary>Applies the amount converter.</summary>
     /// <param name="builder">The entity builder of the check-in aggregate.</param>
-    internal static void ConfigureDetails(EntityTypeBuilder<HealthCheck> builder)
+    partial void ConfigureDetails(EntityTypeBuilder<HealthCheck> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
         builder.Property(checkIn => checkIn.Amount)

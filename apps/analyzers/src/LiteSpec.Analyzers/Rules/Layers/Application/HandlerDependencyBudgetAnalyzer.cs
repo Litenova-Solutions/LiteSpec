@@ -161,6 +161,7 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
             foreach (var mark in MarkReader.Read(member))
             {
                 if (mark.Verb != MarkVerb.Implements
+                    || !mark.ProvesImplementation
                     || !mark.RecordId.StartsWith(RecordTypes.UseCase + "/", StringComparison.Ordinal))
                 {
                     continue;

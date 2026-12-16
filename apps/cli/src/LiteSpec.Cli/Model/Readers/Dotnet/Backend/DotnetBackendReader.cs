@@ -138,6 +138,7 @@ sealed class DotnetBackendReader : IBackendReader
                     merged.Jobs.AddRange(local.Jobs);
                     merged.Events.AddRange(local.Events);
                     merged.OutboxDecisions.AddRange(local.OutboxDecisions);
+                    merged.EventProducers.AddRange(local.EventProducers);
                     merged.StageSubscribedDomainEvents |= local.StageSubscribedDomainEvents;
                     merged.Elements.AddRange(local.Elements);
                     merged.StrayMarks.AddRange(local.StrayMarks);
@@ -160,7 +161,7 @@ sealed class DotnetBackendReader : IBackendReader
                 .ThenBy(element => element.Line)
                 .ThenBy(element => element.Class, StringComparer.Ordinal)
                 .ThenBy(element => element.Member ?? "", StringComparer.Ordinal)
-                .ToList(), config)));
+                .ToList(), config), config));
         model.StrayMarks.AddRange(merged.StrayMarks
             .OrderBy(stray => stray.File, StringComparer.Ordinal)
             .ThenBy(stray => stray.Line)
@@ -183,6 +184,10 @@ sealed class DotnetBackendReader : IBackendReader
             .ThenBy(decision => decision.Line)
             .ThenBy(decision => decision.EventType, StringComparer.Ordinal));
         model.StageSubscribedDomainEvents = merged.StageSubscribedDomainEvents;
+        model.EventProducers.AddRange(merged.EventProducers
+            .OrderBy(producer => producer.File, StringComparer.Ordinal)
+            .ThenBy(producer => producer.Line)
+            .ThenBy(producer => producer.QualifiedEventType, StringComparer.Ordinal));
         model.Literals.AddRange(merged.Literals
             .OrderBy(literal => literal.File, StringComparer.Ordinal)
             .ThenBy(literal => literal.Line)
@@ -285,6 +290,7 @@ sealed class DotnetBackendReader : IBackendReader
 
         ElementReader.ReadElements(file, tree, elements, types, methods, model, helpers, aggregateRoots, holders, qualified, constants, semantics);
         OutboxDecisionReader.ReadOutboxDecisions(file, tree, model);
+        EventProducerReader.ReadEventProducers(file, tree, model);
         AggregateMethodReader.ReadAggregateMethods(file, tree, elements, types, model);
         AuditActionReader.ReadAuditActions(file, tree, classes, model);
         DomainTypeReader.ReadDomainTypes(config, file, tree, model);

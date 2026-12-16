@@ -10,7 +10,7 @@ namespace __NAMESPACE__.Kernel.Domain;
 public abstract class AggregateRoot<TId> : IAggregateRootEvents
     where TId : struct, ITypedId
 {
-    private readonly List<IDomainEvent> _domainEvents = [];
+    private List<IDomainEvent>? _domainEvents;
 
     /// <summary>Creates a root with its identifier.</summary>
     protected AggregateRoot(TId id)
@@ -25,7 +25,7 @@ public abstract class AggregateRoot<TId> : IAggregateRootEvents
     public uint Version { get; private set; }
 
     /// <summary>The domain events the last domain call raised, not yet translated.</summary>
-    public IReadOnlyCollection<IDomainEvent> StagedDomainEvents => _domainEvents.AsReadOnly();
+    public IReadOnlyCollection<IDomainEvent> StagedDomainEvents => (_domainEvents ??= []).AsReadOnly();
 
     /// <summary>
     /// Removes and returns every staged domain event. Called by the outbox harvester,
@@ -33,6 +33,11 @@ public abstract class AggregateRoot<TId> : IAggregateRootEvents
     /// </summary>
     public IReadOnlyList<IDomainEvent> DrainDomainEvents()
     {
+        if (_domainEvents is null)
+        {
+            return [];
+        }
+
         var drained = _domainEvents.ToList();
         _domainEvents.Clear();
         return drained;
@@ -42,6 +47,6 @@ public abstract class AggregateRoot<TId> : IAggregateRootEvents
     protected void RaiseDomainEvent(IDomainEvent domainEvent)
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
-        _domainEvents.Add(domainEvent);
+        (_domainEvents ??= []).Add(domainEvent);
     }
 }

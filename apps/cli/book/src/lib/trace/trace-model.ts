@@ -34,6 +34,30 @@ const KIND_WORD: Record<string, string> = {
   result: "Result code",
   "domain-service": "Domain service",
   route: "Route",
+  "pipeline-definition": "Pipeline definition",
+  validator: "Validator",
+  parser: "Parser",
+  mappings: "Mappings",
+  "input-part": "Input part",
+  "output-part": "Output part",
+  "transport-part": "Transport part",
+  "mcp-tool": "MCP tool",
+  "contract-event": "Contract event",
+  "read-model-document": "Read-model document",
+  "read-model-part": "Read-model part",
+  "process-orchestrator": "Process orchestrator",
+  "process-part": "Process part",
+  "job-part": "Job part",
+  "typed-identifier": "Typed identifier",
+  "aggregate-state": "Aggregate state",
+  "aggregate-part": "Aggregate part",
+  repository: "Repository",
+  "persistence-part": "Persistence part",
+  "port-part": "Port part",
+  "rule-table": "Rule table",
+  "rule-table-row": "Rule-table row",
+  "module-entry": "Module entry",
+  "pipeline-handler": "Pipeline handler",
 } satisfies Record<ImplKind, string>;
 
 /** The words for an implementation kind. Forward tolerance: a kind the lexicon does not name yet reads capitalized. */
@@ -66,9 +90,9 @@ export function breaksIntentChain(book: Book, id: string, childCount: number): b
   return false;
 }
 
-/** The stable key for an implementation entry: its path, kind and line. */
+/** The stable key for an implementation entry: its path, kind, line and facet. */
 export function implKey(entry: NonNullable<BookRecord["impl"]>[number]): string {
-  return (entry.path ?? "") + "|" + (entry.kind ?? "") + "|" + (entry.line ?? "");
+  return (entry.path ?? "") + "|" + (entry.kind ?? "") + "|" + (entry.line ?? "") + "|" + (entry.facet ?? "");
 }
 
 /** The stable key for a proof test: its name and path. */

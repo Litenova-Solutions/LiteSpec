@@ -132,6 +132,9 @@ public static class RecordFields
     /// <summary>Gets the name of the `compatibility` field.</summary>
     public const string Compatibility = "compatibility";
 
+    /// <summary>Gets the name of the `compensation` field.</summary>
+    public const string Compensation = "compensation";
+
     /// <summary>Gets the name of the `completesWith` field.</summary>
     public const string CompletesWith = "completesWith";
 

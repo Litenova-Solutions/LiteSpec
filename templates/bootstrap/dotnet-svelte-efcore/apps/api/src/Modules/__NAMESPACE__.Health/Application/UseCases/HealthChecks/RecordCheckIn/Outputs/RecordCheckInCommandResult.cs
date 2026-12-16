@@ -5,6 +5,7 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.O
 /// <summary>
 /// The recorded check-in: its identifier with the state the record call left it in.
 /// </summary>
+/// <implements>use-case/health.record-check-in#outputs</implements>
 /// <param name="CheckInId">The recorded check-in.</param>
 /// <param name="State">The state code the record call left the check-in in.</param>
 internal sealed record RecordCheckInCommandResult(HealthCheckId CheckInId, string State);

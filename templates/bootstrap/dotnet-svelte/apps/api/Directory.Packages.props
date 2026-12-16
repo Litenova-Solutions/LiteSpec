@@ -19,28 +19,29 @@
     <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.19.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.19.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.19.1" />
-    <PackageVersion Include="LiteBus.Analyzers" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Auditing" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Auditing.Abstractions" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Auditing.Storage.Marten" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Commands" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Commands.Abstractions" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Commands.Recurring" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Commands.Storage.Marten" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Events" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Events.Abstractions" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Extensions.AspNetCore" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Extensions.Microsoft.DependencyInjection" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Messaging" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Messaging.Abstractions" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Outbox" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Outbox.Abstractions" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Outbox.Dispatch.InProcess" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Outbox.Storage.Marten" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Outbox.Storage.PostgreSql" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Queries" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Queries.Abstractions" Version="8.0.0" />
-    <PackageVersion Include="LiteBus.Storage.PostgreSql" Version="8.0.0" />
+    <PackageVersion Include="LiteBus.Analyzers" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Auditing" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Auditing.Abstractions" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Auditing.Storage.Marten" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Commands" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Commands.Abstractions" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Commands.Recurring" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Commands.Storage.Marten" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Events" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Events.Abstractions" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Extensions.AspNetCore" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Extensions.Microsoft.DependencyInjection" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Messaging" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Messaging.Abstractions" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Outbox" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Outbox.Abstractions" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Outbox.Dispatch.InProcess" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Outbox.Storage.Marten" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Outbox.Storage.PostgreSql" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Queries" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Queries.Abstractions" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Storage.PostgreSql" Version="8.2.0" />
+    <PackageVersion Include="LiteBus.Testing.Hosting" Version="8.2.0" />
     <PackageVersion Include="Microsoft.Testing.Platform" Version="2.5.2" />
     <PackageVersion Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.1" />
     <PackageVersion Include="xunit.v3" Version="4.0.3" />

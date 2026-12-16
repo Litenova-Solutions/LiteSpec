@@ -96,6 +96,8 @@ static class HandlerReader
         IReadOnlyDictionary<string, string> constants,
         BackendSemantics? semantics)
     {
+        var eventType = EventTypeOf(declared, tree, semantics);
+
         model.Reactions.Add(new CodeReaction(
             declared.Identifier.ValueText,
             file,
@@ -109,7 +111,70 @@ static class HandlerReader
             ClassDetailsReader.DependencyCountOf(declared),
             ClassActivityReader.CollaboratorsOf(declared, tree, file, holders),
             ClassActivityReader.LoopReadsOf(declared, tree, file),
-            EventTypeOf(declared, tree, semantics)));
+            eventType,
+            QualifiedEventTypeOf(declared, tree, semantics, eventType),
+            DotnetNames.QualifiedNameOf(declared),
+            declared.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.AbstractKeyword)),
+            IsInterfaceEventName(eventType)));
+    }
+
+    /// <summary>Whether an event type name is an open interface event, such as <c>IIntegrationEvent</c> or <c>IModuleEvent</c>.</summary>
+    /// <param name="eventType">The simple subscribed event type name.</param>
+    /// <returns>True when the name opens with <c>I</c> before a capital letter and closes with <c>Event</c>.</returns>
+    static bool IsInterfaceEventName(string eventType) =>
+        eventType.Length > 2
+        && eventType[0] == 'I'
+        && char.IsUpper(eventType[1])
+        && eventType.EndsWith("Event", StringComparison.Ordinal);
+
+    /// <summary>
+    ///     The subscribed event type qualified through the file's usings and aliases: the semantic
+    ///     type's fully qualified name when the semantic read resolves it, else the base list's type
+    ///     argument resolved as written, else the simple name in the declaring namespace.
+    /// </summary>
+    /// <param name="declared">The event handler declaration.</param>
+    /// <param name="tree">The parsed syntax tree.</param>
+    /// <param name="semantics">The read semantics, or null when the syntax-only path runs.</param>
+    /// <param name="eventType">The simple subscribed event type name.</param>
+    /// <returns>The qualified subscribed event type name, or the simple name when nothing qualifies it.</returns>
+    private static string QualifiedEventTypeOf(TypeDeclarationSyntax declared, SyntaxTree tree, BackendSemantics? semantics, string eventType)
+    {
+        if ((declared.BaseList is not null
+                || declared.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+            && semantics?.ModelFor(tree) is { } model
+            && model.GetDeclaredSymbol(declared) is INamedTypeSymbol symbol)
+        {
+            foreach (var face in symbol.AllInterfaces)
+            {
+                if (face.Name is "IEventHandler" or "IDomainEventReaction"
+                    && face.TypeArguments.Length > 0
+                    && face.TypeArguments[0] is not IErrorTypeSymbol)
+                {
+                    var shown = face.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+                    return shown.StartsWith("global::", StringComparison.Ordinal) ? shown["global::".Length..] : shown;
+                }
+            }
+        }
+
+        if (declared.BaseList is not null)
+        {
+            foreach (var baseType in declared.BaseList.Types)
+            {
+                var name = baseType.Type is QualifiedNameSyntax qualified ? qualified.Right : baseType.Type;
+
+                if (name is GenericNameSyntax generic
+                    && generic.Identifier.ValueText is "IEventHandler" or "IDomainEventReaction"
+                    && generic.TypeArgumentList.Arguments.FirstOrDefault() is { } argument)
+                {
+                    return EventProducers.QualifiedNameOf(argument, declared);
+                }
+            }
+        }
+
+        var space = DotnetNames.NamespaceOf(declared);
+
+        return space.Length == 0 || eventType.Length == 0 ? eventType : space + "." + eventType;
     }
 
     /// <summary>The event a handler subscribes to: the first event-handler interface's type argument, or its Handle method's first parameter.</summary>

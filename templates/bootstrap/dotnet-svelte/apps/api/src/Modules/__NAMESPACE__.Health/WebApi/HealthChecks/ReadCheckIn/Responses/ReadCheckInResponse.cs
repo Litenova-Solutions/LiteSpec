@@ -9,4 +9,5 @@ namespace __NAMESPACE__.Health.WebApi.HealthChecks.ReadCheckIn.Responses;
 /// <param name="RecordedAt">The moment the check-in was recorded.</param>
 /// <param name="Note">The note recorded with the check-in, if any.</param>
 /// <param name="State">The state code the check-in is in.</param>
+/// <implements>use-case/health.read-check-in#response</implements>
 internal sealed record ReadCheckInResponse(HealthCheckId CheckInId, DateTimeOffset RecordedAt, string? Note, string State);

@@ -73,9 +73,16 @@ internal static class DuplicateLogicChecks
                 var first = places[0];
                 var listed = string.Join(", ", places.Select(entry => PlaceOf(model.Config.Root, entry)));
 
+                var isInfrastructure = places.All(entry =>
+                    entry.File.Replace('\\', '/').Contains("/Infrastructure/Persistence/", StringComparison.OrdinalIgnoreCase));
+
+                var suggestion = isInfrastructure
+                    ? "extract a shared helper in Platform/ and call it from each site."
+                    : "move the logic to its one home (the aggregate, a domain service, or the rulebook model) and call it from each slice.";
+
                 findings.Add(new Finding(
                     "logic-duplicate",
-                    $"The same method body appears in {places.Count} folders ({listed}); move the logic to its one home (the aggregate, a domain service, or the rulebook model) and call it from each slice.",
+                    $"The same method body appears in {places.Count} folders ({listed}); {suggestion}",
                     first.File,
                     first.Line,
                     null));

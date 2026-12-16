@@ -213,6 +213,134 @@ public sealed class RefusalDeclarationCheckTests
         Assert.Empty(Run(model));
     }
 
+    /// <summary>A Kernel value object factory the handler calls stays an opaque leaf and reports nothing.</summary>
+    /// <proves>litespec/core/backend-application#return-only-declared-results-and-refusals</proves>
+    [Fact]
+    public void KernelFactoryStaysOpaqueLeaf()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var kernelFolder = Path.Combine(temp.Path, "apps", "api", "src", "Library.Kernel");
+        Directory.CreateDirectory(kernelFolder);
+        Directory.CreateDirectory(Path.Combine(temp.Path, ".litespec"));
+        File.WriteAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """{"stackConfig": {"dotnet": {"kernel": "apps/api/src/Library.Kernel"}}}""");
+        var model = RefusalModel(temp.Path, folder, """{"kind": "command"}""");
+        WriteSource(folder, "BorrowCopyCommandHandler.cs", """
+            internal sealed class BorrowCopyCommandHandler : ICommandHandler<BorrowCopyCommand, BorrowCopyCommandResult>
+            {
+                public Task<BorrowCopyCommandResult> HandleAsync(BorrowCopyCommand command, CancellationToken cancellationToken)
+                {
+                    var email = EmailAddress.Create(command.Email);
+                    throw new InvalidOperationException();
+                }
+            }
+            """);
+        model.Code.Handlers.Add(new CodeHandler(
+            "use-case/lending.borrow-copy", "lending", "borrow-copy", "BorrowCopy", "command",
+            Path.Combine(folder, "BorrowCopyCommandHandler.cs"),
+            "BorrowCopyCommandHandler",
+            MessageType: "AbsentCommand"));
+        WriteSource(kernelFolder, "EmailAddress.cs", """
+            internal sealed class EmailAddress
+            {
+                public static EmailAddress Create(string value)
+                {
+                    throw new InvalidEmailException();
+                }
+            }
+            """);
+        model.Code.Literals.Add(new CodeLiteral("kernel.invalid-email", Path.Combine(kernelFolder, "InvalidEmailException.cs"), 7, "InvalidEmailException", true));
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>Two modules with an identically named exception type keep their own refusal codes.</summary>
+    /// <proves>litespec/core/backend-application#return-only-declared-results-and-refusals</proves>
+    [Fact]
+    public void SameNamedExceptionsInTwoModulesKeepOwnCodes()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var spendingFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Spending", "Domain", "Books");
+        Directory.CreateDirectory(spendingFolder);
+        var model = RefusalModel(temp.Path, folder, """{"kind": "command"}""");
+        var handlerFile = Path.Combine(folder, "BorrowCopyCommandHandler.cs");
+        model.Code.Handlers.Add(new CodeHandler(
+            "use-case/lending.borrow-copy", "lending", "borrow-copy", "BorrowCopy", "command",
+            handlerFile,
+            Refusals: [],
+            Thrown: [new CodeThrown("BookNotAvailableException", handlerFile, 11)]));
+        WriteSource(folder, "BookNotAvailableException.cs", """
+            namespace Library.Lending.Domain;
+
+            internal sealed class BookNotAvailableException : Exception
+            {
+                public string Code => "lending.not-available";
+            }
+            """);
+        WriteSource(spendingFolder, "BookNotAvailableException.cs", """
+            namespace Library.Spending.Domain;
+
+            internal sealed class BookNotAvailableException : Exception
+            {
+                public string Code => "spending.gone";
+            }
+            """);
+        model.Code.Literals.Add(new CodeLiteral("lending.not-available", Path.Combine(folder, "BookNotAvailableException.cs"), 5, "BookNotAvailableException", true));
+        model.Code.Literals.Add(new CodeLiteral("spending.gone", Path.Combine(spendingFolder, "BookNotAvailableException.cs"), 5, "BookNotAvailableException", true));
+        model.Records.Add(TestModel.Record(
+            RecordTypes.Result, "result/borrow-copy.not-available", Path.Combine(temp.Path, ".litespec", "borrow-copy.yaml"),
+            """{"outcome": "refusal", "refusal": "refusal/lending.not-available"}"""));
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>The configured project-global not-found code covers a handler naming a missing aggregate.</summary>
+    /// <proves>litespec/core/backend-application#return-only-declared-results-and-refusals</proves>
+    [Fact]
+    public void ConfiguredNotFoundCodeCoversMissingAggregate()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        Directory.CreateDirectory(Path.Combine(temp.Path, ".litespec"));
+        File.WriteAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """{"refusals": {"notFound": "request.not-found"}}""");
+        var model = RefusalModel(temp.Path, folder, """{"kind": "command", "inputs": [{"name": "copy-id", "type": "id", "identifies": "aggregate/lending.copy"}]}""");
+        model.Code.Handlers.Add(new CodeHandler(
+            "use-case/lending.borrow-copy", "lending", "borrow-copy", "BorrowCopy", "command",
+            Path.Combine(folder, "BorrowCopyCommandHandler.cs"),
+            Refusals: [new CodeRefusal("request.not-found", Path.Combine(folder, "BorrowCopyCommandHandler.cs"), 9)]));
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A refusal-undeclared at a site the result check already reported is not reported twice.</summary>
+    /// <proves>litespec/core/backend-application#return-only-declared-results-and-refusals</proves>
+    [Fact]
+    public void SameSiteResultUndeclaredIsNotReportedTwice()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = RefusalModel(temp.Path, folder, """{"kind": "command"}""");
+        var handlerFile = Path.Combine(folder, "BorrowCopyCommandHandler.cs");
+        model.Code.Handlers.Add(new CodeHandler(
+            "use-case/lending.borrow-copy", "lending", "borrow-copy", "BorrowCopy", "command",
+            handlerFile,
+            Refusals: [new CodeRefusal("lending.overdue", handlerFile, 9)]));
+        var findings = new List<Finding>
+        {
+            new("result-undeclared", "Use case 'use-case/lending.borrow-copy' produces 'lending.overdue', which no result of the use case declares.", handlerFile, 9, "use-case/lending.borrow-copy"),
+        };
+
+        RefusalDeclarationChecks.Run(model, findings);
+
+        Assert.DoesNotContain(findings, finding => finding.Code == "refusal-undeclared");
+        Assert.Single(findings, finding => finding.Code == "result-undeclared");
+    }
+
     /// <summary>Runs the refusal declaration check and keeps its findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The refusal-undeclared findings.</returns>

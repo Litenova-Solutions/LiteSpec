@@ -8,6 +8,7 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.D
 /// Declares the tenancy of recording a check-in: the health sample runs with
 /// no tenant split, so the command carries none.
 /// </summary>
+/// <implements>use-case/health.record-check-in#tenancy</implements>
 internal sealed class RecordCheckInCommandTenancyDefinition : ITenancyDefinition<RecordCheckInCommand>
 {
     /// <inheritdoc />

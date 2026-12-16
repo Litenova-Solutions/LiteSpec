@@ -138,6 +138,8 @@ static partial class Checker
         Implementation(IdempotencyReplayChecks.Run),
         Implementation(MarkChecks.Run),
         Implementation(ReactionSubscriptionChecks.Run),
+        Implementation(EventProducerChecks.Run),
+        Implementation(ReactionDuplicateChecks.Run),
         Implementation(OutboxDecisionChecks.Run),
         Implementation(SyncFileChecks.Run),
         Any(ScreenChecks.Run),

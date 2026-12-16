@@ -224,7 +224,7 @@ static class ScreenScaffoldRender
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders the slice view: the screen mark, its display states, and its starting view.</summary>
+    /// <summary>Renders the slice view: its display states and its starting view.</summary>
     /// <param name="context">The route inputs.</param>
     /// <returns>The view file text with LF line endings.</returns>
     internal static string RenderView(RouteContext context)
@@ -245,10 +245,6 @@ static class ScreenScaffoldRender
         var union = string.Join(" | ", states.Select(state => TemplateRoute.Str(state)));
         var lines = new List<string>
         {
-            "import type { LiteSpecMark } from \"#lib/app/litespec-records.ts\";",
-            "",
-            $"export const litespec = {{ implements: {TemplateRoute.Str(context.Screen.Id)} }} as const satisfies LiteSpecMark;",
-            "",
             $"export type {pascal}State = {union};",
             "",
             $"export interface {pascal}View {{",

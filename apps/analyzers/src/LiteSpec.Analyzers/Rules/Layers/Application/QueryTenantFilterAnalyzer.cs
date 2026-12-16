@@ -34,7 +34,7 @@ public sealed class QueryTenantFilterAnalyzer : LayerAnalyzer
     private protected override void Register(CompilationStartAnalysisContext context)
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
-        var reach = TenancyReach.For(context.Compilation);
+        var reach = TenancyReach.For(context.Compilation, context.Options, context.CancellationToken);
         context.RegisterOperationAction(c => Analyze(c, scope, reach), OperationKind.Invocation);
     }
 
@@ -89,19 +89,23 @@ public sealed class QueryTenantFilterAnalyzer : LayerAnalyzer
     /// <summary>Returns true when the handler is tenant-scoped; otherwise false.</summary>
     /// <param name="holder">The query handler type holding the query call.</param>
     /// <param name="document">The queried document type.</param>
-    /// <param name="reach">The tenancy reach each tenancy definition declares for its message.</param>
-    /// <returns>True when a required tenancy definition, a tenant identifier on the message or document, or a held tenant value scopes the handler.</returns>
+    /// <param name="reach">The tenancy reach the message tenancy definitions and records declare.</param>
+    /// <returns>True when a required tenancy, a tenant identifier on the message or document, or a held tenant value scopes the handler.</returns>
     private static bool IsTenantScoped(INamedTypeSymbol holder, INamedTypeSymbol document, TenancyReach reach)
     {
         var message = MessageTypeOf(holder);
-        if (message is not null && reach.TryGetReach(message, out var required))
+        if (message is not null)
         {
-            if (!required)
+            var requirement = reach.Resolve(message, holder);
+            if (requirement == TenancyReach.Requirement.Required)
+            {
+                return true;
+            }
+
+            if (requirement == TenancyReach.Requirement.CrossTenant || requirement == TenancyReach.Requirement.NoTenant)
             {
                 return false;
             }
-
-            return true;
         }
 
         if (message is not null && HasTenantIdentifier(message))
@@ -548,117 +552,5 @@ public sealed class QueryTenantFilterAnalyzer : LayerAnalyzer
         }
 
         return invocation.Syntax.GetLocation();
-    }
-
-    /// <summary>The tenancy reach each tenancy definition in the compilation declares for its message.</summary>
-    private sealed class TenancyReach
-    {
-        /// <summary>The required flag each tenancy definition declares for its message.</summary>
-        private readonly Dictionary<INamedTypeSymbol, bool> _requiredByMessage;
-
-        /// <summary>Initializes a new instance of the <see cref="TenancyReach"/> class.</summary>
-        /// <param name="requiredByMessage">The required flag each tenancy definition declares for its message.</param>
-        private TenancyReach(Dictionary<INamedTypeSymbol, bool> requiredByMessage) =>
-            _requiredByMessage = requiredByMessage;
-
-        /// <summary>Returns true when a definition declares the message tenant reach; otherwise false.</summary>
-        /// <param name="message">The query message type under inspection.</param>
-        /// <param name="required">True when the definition requires tenant scope; false for a cross, none, or public reach.</param>
-        /// <returns>True when a tenancy definition names the message.</returns>
-        public bool TryGetReach(INamedTypeSymbol message, out bool required) =>
-            _requiredByMessage.TryGetValue(message, out required);
-
-        /// <summary>Builds the reach map from the tenancy definitions the compilation declares.</summary>
-        /// <param name="compilation">The compilation under inspection.</param>
-        /// <returns>The reach map.</returns>
-        public static TenancyReach For(Compilation compilation)
-        {
-            var requiredByMessage = new Dictionary<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default);
-            WalkNamespace(compilation.Assembly.GlobalNamespace, requiredByMessage);
-            return new TenancyReach(requiredByMessage);
-        }
-
-        /// <summary>Walks a namespace and its nested namespaces collecting tenancy definitions.</summary>
-        /// <param name="namespaceSymbol">The namespace under inspection.</param>
-        /// <param name="requiredByMessage">The reach map being built.</param>
-        private static void WalkNamespace(INamespaceSymbol namespaceSymbol, Dictionary<INamedTypeSymbol, bool> requiredByMessage)
-        {
-            foreach (var member in namespaceSymbol.GetMembers())
-            {
-                if (member is INamespaceSymbol nested)
-                {
-                    WalkNamespace(nested, requiredByMessage);
-                }
-                else if (member is INamedTypeSymbol type)
-                {
-                    WalkType(type, requiredByMessage);
-                }
-            }
-        }
-
-        /// <summary>Walks a type and its nested types collecting tenancy definitions.</summary>
-        /// <param name="type">The type under inspection.</param>
-        /// <param name="requiredByMessage">The reach map being built.</param>
-        private static void WalkType(INamedTypeSymbol type, Dictionary<INamedTypeSymbol, bool> requiredByMessage)
-        {
-            Collect(type, requiredByMessage);
-            foreach (var nested in type.GetTypeMembers())
-            {
-                WalkType(nested, requiredByMessage);
-            }
-        }
-
-        /// <summary>Records the reach a tenancy definition declares for its message.</summary>
-        /// <param name="type">The type under inspection.</param>
-        /// <param name="requiredByMessage">The reach map being built.</param>
-        private static void Collect(INamedTypeSymbol type, Dictionary<INamedTypeSymbol, bool> requiredByMessage)
-        {
-            if (!type.Name.EndsWith("TenancyDefinition", StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            foreach (var contract in type.AllInterfaces)
-            {
-                if (contract.OriginalDefinition.Name.Equals("ITenancyDefinition", StringComparison.Ordinal)
-                    && contract.TypeArguments.Length == 1
-                    && contract.TypeArguments[0] is INamedTypeSymbol message)
-                {
-                    var required = DeclaresRequired(type);
-                    requiredByMessage[message] =
-                        required || (requiredByMessage.TryGetValue(message, out var existing) && existing);
-                }
-            }
-        }
-
-        /// <summary>Returns true when the definition declares a required tenant reach; otherwise false.</summary>
-        /// <param name="type">The tenancy definition type under inspection.</param>
-        /// <returns>True when the Tenancy property declares Required, or when no reach marker is readable.</returns>
-        private static bool DeclaresRequired(INamedTypeSymbol type)
-        {
-            foreach (var member in type.GetMembers())
-            {
-                if (member is not IPropertySymbol property
-                    || !property.Name.EndsWith("Tenancy", StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                foreach (var reference in property.DeclaringSyntaxReferences)
-                {
-                    var text = reference.GetSyntax().ToString();
-                    if (text.Contains("CrossTenant", StringComparison.Ordinal)
-                        || text.Contains("Public", StringComparison.Ordinal)
-                        || text.Contains("None", StringComparison.Ordinal))
-                    {
-                        return false;
-                    }
-
-                    return true;
-                }
-            }
-
-            return true;
-        }
     }
 }

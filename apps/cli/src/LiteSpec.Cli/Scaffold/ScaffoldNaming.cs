@@ -28,6 +28,15 @@ static class ScaffoldNaming
     /// <returns>The property name in PascalCase.</returns>
     public static string PropertyName(string fieldName) => Naming.Pascal(fieldName);
 
+    /// <summary>Formats a documentation implements mark line, with an optional facet suffix.</summary>
+    /// <param name="recordId">The bare record identifier.</param>
+    /// <param name="facet">The optional facet name without leading hash.</param>
+    /// <returns>The formatted XML documentation implements tag.</returns>
+    internal static string ImplementsLine(string recordId, string? facet = null) =>
+        facet is { Length: > 0 }
+            ? $"/// <implements>{recordId}#{facet}</implements>"
+            : $"/// <implements>{recordId}</implements>";
+
     /// <summary>The singular of a list field name, so the row reads LoanRow for loans.</summary>
     /// <param name="fieldName">The field name as written.</param>
     /// <returns>The singular name in kebab case.</returns>

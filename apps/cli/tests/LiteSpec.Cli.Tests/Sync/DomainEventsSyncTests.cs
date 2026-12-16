@@ -39,8 +39,9 @@ public sealed class DomainEventsSyncTests
         Assert.Contains("namespace Claimwick.Spending.Domain.Expenses.Events;", text);
         Assert.Contains("/// <summary>An expense was reimbursed.</summary>", text);
         Assert.Contains("/// <implements>domain-event/expense.reimbursed</implements>", text);
+        Assert.DoesNotContain("public sealed partial record", text, StringComparison.Ordinal);
         Assert.Contains(
-            "public sealed partial record ExpenseReimbursedDomainEvent(\n"
+            "internal sealed partial record ExpenseReimbursedDomainEvent(\n"
             + "    ExpenseId ExpenseId,\n"
             + "    Guid EmployeeId,\n"
             + "    decimal Amount,\n"
@@ -62,7 +63,7 @@ public sealed class DomainEventsSyncTests
             [new("expenseId", "ExpenseId", "aggregate/spending.expense")],
             "Claimwick.Spending.Domain.Expenses.Events");
 
-        Assert.Contains("public sealed partial record ExpenseSubmittedDomainEvent(", text);
+        Assert.Contains("internal sealed partial record ExpenseSubmittedDomainEvent(", text);
         Assert.DoesNotContain("Classification", text);
         Assert.DoesNotContain("public const string", text);
     }
@@ -80,7 +81,7 @@ public sealed class DomainEventsSyncTests
             [],
             "Claimwick.Spending.Domain.Expenses.Events");
 
-        Assert.Contains("public sealed partial record ExpensePersonalDataErasedDomainEvent : IDomainEvent;", text);
+        Assert.Contains("internal sealed partial record ExpensePersonalDataErasedDomainEvent : IDomainEvent;", text);
         Assert.DoesNotContain("using System;", text);
     }
 
@@ -205,20 +206,20 @@ public sealed class DomainEventsSyncTests
             file.Content);
         Assert.Contains(
             "    /// <summary>The borrower who took the copy.</summary>\n"
-            + "    public sealed partial record Borrower(\n"
+            + "    internal sealed partial record Borrower(\n"
             + "        ReaderId ReaderId,\n"
             + "        DateOnly JoinedOn);\n",
             file.Content);
         Assert.Contains(
             "    /// <summary>The lines of the loan.</summary>\n"
-            + "    public sealed partial record LineRow(\n"
+            + "    internal sealed partial record LineRow(\n"
             + "        CopyId CopyId,\n"
             + "        string Note,\n"
             + "        Money Price);\n",
             file.Content);
         Assert.Contains(
             "    /// <summary>The receipt of the loan.</summary>\n"
-            + "    public sealed partial record Receipt;\n",
+            + "    internal sealed partial record Receipt;\n",
             file.Content);
         Assert.DoesNotContain("string Borrower", file.Content);
         Assert.DoesNotContain("IReadOnlyList<string>", file.Content);

@@ -828,4 +828,40 @@ public sealed class TestBoundaryLeakAnalyzerTests
                 }
             }
             """, assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4004 accepts a handler constructed inside a Steps type, which is test support.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4004 accepts a handler constructed inside a Steps type")]
+    public Task AcceptsAHandlerConstructedInAStepsType() =>
+        Verify.AnalyzerAsync<TestBoundaryLeakAnalyzer>("""
+            using System;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class PlaceOrderHandler
+            {
+                public void Handle() { }
+            }
+
+            public sealed class PlaceOrderSteps
+            {
+                public void Run()
+                {
+                    var handler = new PlaceOrderHandler();
+                    handler.Handle();
+                }
+            }
+
+            public sealed class OrderTests
+            {
+                [Fact]
+                public void PlaceWhenDraftMarksPlaced()
+                {
+                    new PlaceOrderSteps().Run();
+                }
+            }
+            """, assemblyName: "Shop.Domain.Tests");
 }

@@ -99,6 +99,10 @@ internal static class ClaimwickJson
 }
 ```
 
+### Closed Sets, Typed Identifiers, and JSON Converters
+
+A closed set stores its code as a record hierarchy, not an enum. The closed-set converter maps the flattened `States/` records of a closed set, and `CodedClosedSetJsonConverterFactory` preserves the payload of each case through JSON. The `persistence-registry` sync target writes the registry entries the store reads. A typed identifier round-trips through `TypedIdJsonConverterFactory`, whose `From(Guid)` factory and non-public constructor keep the identifier's validating constructor. An EF Core SQLite mapping marks the aggregate `Version` with `ValueGeneratedNever()`, so the store never overwrites a supplied version. `dotnet build` reports `LS2070` when a repository calls `LoadAsync<T>`, `Load<T>`, `Delete<T>`, or `CheckExistsAsync<T>` with a typed identifier that does not match its declared identifier type.
+
 ### Binary File and Blob Lifecycle
 
 A file upload travels two paths: bytes to blob storage, facts to the aggregate. The endpoint streams the upload to a staging blob through an infrastructure port, which returns a blob key. The command carries that key, and the aggregate stores the key, not the bytes. Blob bytes stay outside the document, so the stored aggregate keeps its small JSON shape while the port owns content types, size bounds, and storage calls.

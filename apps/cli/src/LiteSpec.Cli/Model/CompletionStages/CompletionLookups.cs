@@ -90,7 +90,10 @@ sealed class CompletionLookups
             .Where(link => link.Confirmed && link.Passing == true)
             .Select(link => link.Claim)
             .ToHashSet(StringComparer.Ordinal);
-        Implemented = model.Implements.Select(link => link.To).ToHashSet(StringComparer.Ordinal);
+        Implemented = model.Implements
+            .Where(link => link.ProvesImplementation)
+            .Select(link => link.To)
+            .ToHashSet(StringComparer.Ordinal);
         Followed = model.Follows.Select(link => link.To).ToHashSet(StringComparer.Ordinal);
         ParkedBy = ParkingWaivers(model);
     }
@@ -185,7 +188,10 @@ sealed class CompletionLookups
         {
             foreach (var mark in element.Marks)
             {
-                implemented.Add(mark.RecordId);
+                if (mark.ProvesImplementation)
+                {
+                    implemented.Add(mark.RecordId);
+                }
             }
         }
 

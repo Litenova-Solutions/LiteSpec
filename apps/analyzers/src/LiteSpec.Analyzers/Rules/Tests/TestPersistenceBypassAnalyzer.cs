@@ -190,11 +190,16 @@ public sealed class TestPersistenceBypassAnalyzer : LayerAnalyzer
     /// <returns>True when the name sits in exempt plumbing; otherwise false.</returns>
     private static bool IsExempt(SyntaxNode node)
     {
-        var segments = (node.SyntaxTree.FilePath ?? string.Empty).Replace('\\', '/').Split('/');
-        foreach (var segment in segments)
+        var filePath = node.SyntaxTree.FilePath;
+
+        if (TestSupportNames.IsSupportPath(filePath))
         {
-            if (segment.Equals("Support", StringComparison.Ordinal)
-                || segment.Equals("Plumbing", StringComparison.Ordinal))
+            return true;
+        }
+
+        foreach (var segment in (filePath ?? string.Empty).Replace('\\', '/').Split('/'))
+        {
+            if (segment.Equals("Plumbing", StringComparison.Ordinal))
             {
                 return true;
             }
@@ -202,7 +207,7 @@ public sealed class TestPersistenceBypassAnalyzer : LayerAnalyzer
 
         foreach (var type in node.Ancestors().OfType<TypeDeclarationSyntax>())
         {
-            if (IsExemptTypeName(type.Identifier.ValueText))
+            if (TestSupportNames.IsExemptTestTypeName(type.Identifier.ValueText))
             {
                 return true;
             }
@@ -210,19 +215,6 @@ public sealed class TestPersistenceBypassAnalyzer : LayerAnalyzer
 
         return false;
     }
-
-    /// <summary>Returns true when the type name marks test harness plumbing this rule exempts; otherwise false.</summary>
-    /// <param name="name">The type name under inspection.</param>
-    /// <returns>True when the type is exempt plumbing; otherwise false.</returns>
-    private static bool IsExemptTypeName(string name) =>
-        name.EndsWith("Fixture", StringComparison.Ordinal)
-        || name.EndsWith("Harness", StringComparison.Ordinal)
-        || name.EndsWith("WorldBuilder", StringComparison.Ordinal)
-        || name.EndsWith("Factory", StringComparison.Ordinal)
-        || name.EndsWith("PlumbingTests", StringComparison.Ordinal)
-        || name.EndsWith("ParityTests", StringComparison.Ordinal)
-        || name.EndsWith("ConcurrencyTests", StringComparison.Ordinal)
-        || name.EndsWith("AuditAppendOnlyTriggerTests", StringComparison.Ordinal);
 
     /// <summary>Returns the name of the test or member the name sits in, or the enclosing type name when it sits in no member.</summary>
     /// <param name="node">The name under inspection.</param>

@@ -185,6 +185,8 @@ The resolver reads each file: the nearest layer folder (`Domain/`, `Application/
 | `LS2067` | `SingleCommitPostHandlerAnalyzer` | Application, Infrastructure |
 | `LS2068` | `HttpClientResilienceAnalyzer` | Every production layer |
 | `LS2069` | `DevelopmentSeedGuardAnalyzer` | Production, Test |
+| `LS2070` | `TypedIdentifierLoadMismatchAnalyzer` | Application, Infrastructure, Worker |
+| `LS2071` | `SystemIdentityTenancyAnalyzer` | Application, Infrastructure, Worker |
 | `LS3001`, `LS3002` | `AsyncMethodAnalyzer` | Every production layer |
 | `LS3003` | `FileTypeNameAnalyzer` | Every production layer |
 | `LS3004` | `SealedClassAnalyzer` | Every production layer |
@@ -212,6 +214,7 @@ The resolver reads each file: the nearest layer folder (`Domain/`, `Application/
 | `LS5013` | `LiteSpecGenerator` | Domain |
 | `LS5014` | `DevelopmentShortcutAnalyzer` | Every layer |
 | `LS5015` | `UnclassifiedCodeFileAnalyzer` | Every layer |
+| `LS5016` | `MarkFacetAnalyzer` | Every layer |
 
 Each analyzer registers the narrowest action its rule can use. Declarations such as enums and exceptions get a symbol action, using directives and repository interfaces get a syntax-node action, throws and invocations get an operation action, and file names get a syntax-tree action.
 

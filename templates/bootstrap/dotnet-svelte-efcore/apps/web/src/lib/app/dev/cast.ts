@@ -63,7 +63,7 @@ export const castPeople = [
     actor: "actor/health-visitor",
     partyId: null,
     email: "ava@example.com",
-    does: "Opens the Health sample to look over her recorded check-ins.",
+    does: "Opens the Health workspace to look over her recorded check-ins.",
   },
 ] as const satisfies readonly CastPerson[];
 

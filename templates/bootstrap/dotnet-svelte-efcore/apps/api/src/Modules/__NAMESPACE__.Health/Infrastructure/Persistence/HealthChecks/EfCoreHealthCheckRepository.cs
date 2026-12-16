@@ -11,7 +11,7 @@ namespace __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 /// only tracks the aggregate in the context; the platform commit post-handler
 /// saves the context once per command.
 /// </summary>
-/// <implements>aggregate/health.health-check</implements>
+/// <implements>aggregate/health.health-check#repository</implements>
 /// <follows>litespec/core/backend-persistence#stage-aggregate-writes-through-domain-repositories</follows>
 internal sealed class EfCoreHealthCheckRepository : IHealthCheckRepository
 {

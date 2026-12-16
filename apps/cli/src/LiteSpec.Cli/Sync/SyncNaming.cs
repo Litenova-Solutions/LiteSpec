@@ -62,6 +62,15 @@ static class SyncNaming
     /// <returns>The portion before any fragment suffix.</returns>
     public static string StripFragment(string value) => Naming.StripFragment(value);
 
+    /// <summary>Formats a documentation implements mark line, with an optional facet suffix.</summary>
+    /// <param name="recordId">The bare record identifier.</param>
+    /// <param name="facet">The optional facet name without leading hash.</param>
+    /// <returns>The formatted XML documentation implements tag.</returns>
+    internal static string ImplementsLine(string recordId, string? facet = null) =>
+        facet is { Length: > 0 }
+            ? $"/// <implements>{recordId}#{facet}</implements>"
+            : $"/// <implements>{recordId}</implements>";
+
     /// <summary>The full kebab-case stem of a record identifier, delegated to the shared naming rules.</summary>
     /// <param name="recordId">The record identifier, such as use-case/health.record-check-in.</param>
     /// <returns>The kebab-case stem, such as record-check-in.</returns>

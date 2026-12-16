@@ -48,7 +48,7 @@ const FRAMES = [
 const THEMES = ["light", "dark"];
 
 // The routes route-health.spec.ts visits, rendered when none are named.
-const DEFAULT_ROUTES = ["/", "/check-ins", "/check-ins/missing-check-in-1"];
+const DEFAULT_ROUTES = ["/", "/check-ins", "/check-ins/01900000-0000-7000-8000-000000000099"];
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 

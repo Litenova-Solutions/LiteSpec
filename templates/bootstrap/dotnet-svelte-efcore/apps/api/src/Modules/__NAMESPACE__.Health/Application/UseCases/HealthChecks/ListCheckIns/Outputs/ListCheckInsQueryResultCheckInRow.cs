@@ -5,6 +5,7 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.Ou
 /// <summary>
 /// One listed check-in: its identifier, the moment it was recorded, its note and its state.
 /// </summary>
+/// <implements>use-case/health.list-check-ins#outputs</implements>
 /// <param name="CheckInId">The check-in identifier.</param>
 /// <param name="RecordedAt">The moment it was recorded.</param>
 /// <param name="Note">The note recorded with the check-in, if any.</param>

@@ -34,7 +34,7 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Contains("using Microsoft.EntityFrameworkCore;", text);
         Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", text);
         Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.Copies;", text);
-        Assert.DoesNotContain("<implements>", text);
+        Assert.Contains("/// <implements>aggregate/lending.copy#persistence</implements>", text);
         Assert.Contains("internal sealed partial class CopyConfiguration : IEntityTypeConfiguration<Copy>", text);
         Assert.Contains("builder.ToTable(\"copies\");", text);
         Assert.Contains("builder.HasKey(entity => entity.Id);", text);
@@ -43,6 +43,9 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Contains("code => CopyState.FromCode(code),", text);
         Assert.Contains("builder.Property(entity => entity.Version)", text);
         Assert.Contains(".IsConcurrencyToken()", text);
+        Assert.Contains(".ValueGeneratedNever()", text);
+        Assert.DoesNotContain("ValueGeneratedOnAddOrUpdate", text, StringComparison.Ordinal);
+        Assert.Contains("partial void ConfigureDetails(EntityTypeBuilder<Copy> builder);", text);
         Assert.Contains("builder.HasIndex(entity => entity.ShelfLabel)", text);
         Assert.Contains(".IsUnique()", text);
         Assert.Contains(".HasDatabaseName(\"uq_shelf_label\");", text);
@@ -99,7 +102,7 @@ public sealed class EfCoreConfigurationsSyncTests
             Path.Combine("Infrastructure", "Persistence", "Copies", "CopyConfiguration.generated.cs"),
             file.AbsolutePath);
         Assert.Contains("internal sealed partial class CopyConfiguration : IEntityTypeConfiguration<Copy>", file.Content);
-        Assert.DoesNotContain("<implements>", file.Content);
+        Assert.Contains("/// <implements>aggregate/lending.copy#persistence</implements>", file.Content);
     }
 
     /// <summary>One aggregate record with the given identifier and module folder.</summary>

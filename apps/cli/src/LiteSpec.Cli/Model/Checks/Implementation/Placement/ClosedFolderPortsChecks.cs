@@ -74,11 +74,32 @@ internal static partial class ClosedFolderChecks
             return;
         }
 
+        var allowedSuffixes = new[] { "Reader", "Writer", "Client", "Gateway", "Sender", "Publisher", "Consumer" };
+
         foreach (var id in marked)
         {
-            if (externalNames.TryGetValue(id, out var record) && SameName(name, record))
+            if (!externalNames.TryGetValue(id, out var record))
+            {
+                continue;
+            }
+
+            if (SameName(name, record))
             {
                 return;
+            }
+
+            foreach (var suffix in allowedSuffixes)
+            {
+                if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
+                    && name.Length > suffix.Length)
+                {
+                    var stripped = name[..^suffix.Length];
+
+                    if (SameName(stripped, record))
+                    {
+                        return;
+                    }
+                }
             }
         }
 

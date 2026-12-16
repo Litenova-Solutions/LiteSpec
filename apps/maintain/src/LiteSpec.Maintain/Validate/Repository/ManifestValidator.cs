@@ -566,6 +566,64 @@ internal sealed partial class ManifestValidator
 
     // A schema id is the URL a consumer's editor fetches, so it names the release that
     // ships the schema: a pinned consumer keeps resolving the shape it reviewed.
+    /// <summary>
+    ///     Whether a resolved version satisfies a manifest pin: an exact pin needs
+    ///     ordinal equality, a major pin (N.x) needs the same major, a minor-floor
+    ///     pin (N.M+) needs the pinned major with at least the pinned minor, and a
+    ///     minor-wildcard pin (N.M.x) needs the pinned major and minor. Range pins
+    ///     need a stable version with no prerelease suffix.
+    /// </summary>
+    /// <param name="pin">The manifest pin.</param>
+    /// <param name="version">The resolved package version text.</param>
+    /// <returns>True when the version is inside the pin; otherwise false.</returns>
+    internal static bool SatisfiesPin(string pin, string version)
+    {
+        var isFloor = pin.EndsWith('+');
+        var isWildcard = !isFloor && pin.EndsWith(".x", StringComparison.Ordinal);
+
+        if (!isFloor && !isWildcard)
+        {
+            return pin.Equals(version, StringComparison.Ordinal);
+        }
+
+        var headParts = (isFloor ? pin[..^1] : pin[..^2]).Split('.');
+        var pinnedMinor = 0;
+
+        if (headParts.Length > 2
+            || !int.TryParse(headParts[0], out var pinnedMajor)
+            || (isFloor && headParts.Length != 2)
+            || (headParts.Length == 2 && !int.TryParse(headParts[1], out pinnedMinor)))
+        {
+            return pin.Equals(version, StringComparison.Ordinal);
+        }
+
+        if (version.Length == 0 || version.Contains('-'))
+        {
+            return false;
+        }
+
+        var parts = version.Split('.');
+
+        if (!int.TryParse(parts[0], out var major) || major != pinnedMajor)
+        {
+            return false;
+        }
+
+        if (headParts.Length == 1)
+        {
+            return true;
+        }
+
+        var minor = 0;
+
+        if (parts.Length > 1 && !int.TryParse(parts[1], out minor))
+        {
+            return false;
+        }
+
+        return isFloor ? minor >= pinnedMinor : minor == pinnedMinor;
+    }
+
     /// <summary>Checks that every schema id names its published home and release.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "CheckSchemaIds reports a schema or manifest that cannot be read or parsed as a diagnostic, or skips it, instead of crashing the validation run on malformed repository input.")]
     internal void CheckSchemaIds()

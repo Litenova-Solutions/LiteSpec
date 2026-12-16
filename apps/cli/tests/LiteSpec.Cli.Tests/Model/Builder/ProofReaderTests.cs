@@ -51,6 +51,22 @@ public sealed class ProofReaderTests
         Assert.False(Confirmed(Return, InlineScenarios("ListLoansSteps")));
     }
 
+    /// <summary>LightBDD delegate steps declared on the test class partial confirm through the step they call.</summary>
+    /// <proves>litespec/core/model#name-the-lowest-record-each-test-proves</proves>
+    [Fact]
+    public void LightBddDelegateStepsOnTheTestClassConfirm()
+    {
+        Assert.True(Confirmed(Return, LightBddScenarios, ("Harness/HarnessScenarios.Steps.cs", LightBddSteps("ReturnCopyAsync"))));
+    }
+
+    /// <summary>LightBDD delegate steps driving another use case confirm nothing for the claimed one.</summary>
+    /// <proves>litespec/core/model#name-the-lowest-record-each-test-proves</proves>
+    [Fact]
+    public void LightBddDelegateStepsDrivingAnotherUseCaseDoNotConfirm()
+    {
+        Assert.False(Confirmed(Return, LightBddScenarios, ("Harness/HarnessScenarios.Steps.cs", LightBddSteps("BorrowCopyAsync"))));
+    }
+
     /// <summary>A step that requests the use case's endpoint route itself confirms.</summary>
     /// <proves>litespec/core/model#name-the-lowest-record-each-test-proves</proves>
     [Fact]
@@ -216,6 +232,32 @@ public sealed class ProofReaderTests
                 given => new BorrowCopySteps().BorrowACopy("reader-1", "copy-1"),
                 when => Steps<{{steps}}>().ReturnTheCopy("loan-1"),
                 then => new LoanSteps().TheLoanIsClosed());
+        }
+        """;
+
+    const string LightBddScenarios = """
+        namespace Library.Acceptance.Tests.Harness;
+
+        public partial class HarnessScenarios
+        {
+            /// <proves>scenario/return-copy.returning-a-borrowed-copy-succeeds</proves>
+            public Task Returning_a_borrowed_copy_succeeds() => Runner.RunScenarioAsync(
+                _ => Given_the_copy_is_borrowed(),
+                _ => When_the_reader_returns_the_copy(),
+                _ => Then_the_copy_is_available());
+        }
+        """;
+
+    static string LightBddSteps(string operation) => $$"""
+        namespace Library.Acceptance.Tests.Harness;
+
+        public partial class HarnessScenarios
+        {
+            private Task Given_the_copy_is_borrowed() => Task.CompletedTask;
+
+            private Task When_the_reader_returns_the_copy() => api.{{operation}}("loan-1");
+
+            private Task Then_the_copy_is_available() => Task.CompletedTask;
         }
         """;
 

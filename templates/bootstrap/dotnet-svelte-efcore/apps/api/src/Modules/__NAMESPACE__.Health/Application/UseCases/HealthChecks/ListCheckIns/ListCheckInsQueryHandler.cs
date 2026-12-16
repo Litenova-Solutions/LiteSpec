@@ -9,7 +9,9 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns;
 
 /// <summary>
 /// Lists the stored check-ins through the read context, newest first, bounded
-/// to the latest hundred. Takes no repository and stages nothing.
+/// to the latest hundred. Takes no repository and stages nothing. The order
+/// applies after projection, by UTC ticks: SQLite cannot order a query by a
+/// DateTimeOffset column, so the rows order in memory instead.
 /// </summary>
 /// <implements>use-case/health.list-check-ins</implements>
 internal sealed class ListCheckInsQueryHandler : IQueryHandler<ListCheckInsQuery, ListCheckInsQueryResult>
@@ -32,12 +34,12 @@ internal sealed class ListCheckInsQueryHandler : IQueryHandler<ListCheckInsQuery
         ArgumentNullException.ThrowIfNull(query);
         var stored = await _readContext
             .Set<HealthCheck>()
-            .OrderByDescending(checkIn => checkIn.RecordedAt)
-            .Take(MaxCheckIns)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var rows = stored
             .Select(checkIn => new ListCheckInsQueryResultCheckInRow(checkIn.Id, checkIn.RecordedAt, checkIn.Note, checkIn.State.Code))
+            .OrderByDescending(row => row.RecordedAt.UtcTicks)
+            .Take(MaxCheckIns)
             .ToList();
         return new ListCheckInsQueryResult(rows);
     }

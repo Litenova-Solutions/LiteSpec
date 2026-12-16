@@ -48,7 +48,7 @@ static class ProcessScaffoldRender
         lines.Add($"namespace {plan.NamespaceBase}.Application.Processes.{plan.Stem};");
         lines.Add(string.Empty);
         lines.Add($"/// <summary>{plan.Title}.</summary>");
-        lines.Add($"/// <implements>{plan.ProcessId}</implements>");
+        lines.Add(ScaffoldNaming.ImplementsLine(plan.ProcessId));
         lines.Add($"internal sealed class {plan.Stem}ProcessOrchestrator : ISagaOrchestrator<{plan.Stem}ProcessState, {plan.TriggerType}>");
         lines.Add("{");
         lines.Add("    /// <summary>The saga definition id: the process record this orchestrator drives.</summary>");
@@ -80,10 +80,22 @@ static class ProcessScaffoldRender
         lines.Add("    /// <param name=\"commands\">The mediator sending the completion command.</param>");
         lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
         lines.Add("    /// <returns>A task.</returns>");
-        lines.Add($"    public async Task CompleteAsync({plan.Stem}ProcessState state, ICommandMediator commands, CancellationToken cancellationToken)");
-        lines.Add("    {");
-        lines.Add($"        await commands.SendAsync({Construction(plan, plan.CompletesWith)}, cancellationToken);");
-        lines.Add("    }");
+        var unmatched = UnmatchedRequired(plan, plan.CompletesWith);
+
+        if (unmatched.Count == 0)
+        {
+            lines.Add($"    public async Task CompleteAsync({plan.Stem}ProcessState state, ICommandMediator commands, CancellationToken cancellationToken)");
+            lines.Add("    {");
+            lines.Add($"        await commands.SendAsync({Construction(plan, plan.CompletesWith)}, cancellationToken);");
+            lines.Add("    }");
+        }
+        else
+        {
+            lines.Add($"    public Task CompleteAsync({plan.Stem}ProcessState state, ICommandMediator commands, CancellationToken cancellationToken)");
+            lines.Add("    {");
+            lines.Add($"        throw new InvalidOperationException(\"Map the {ScaffoldNaming.Escape(unmatched[0])} input of {ScaffoldNaming.Escape(plan.CompletesWith.Message)} from the process state before completing {ScaffoldNaming.Escape(plan.ProcessId)}.\");");
+            lines.Add("    }");
+        }
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
@@ -106,7 +118,7 @@ static class ProcessScaffoldRender
             lines.Add($"/// <param name=\"{ScaffoldNaming.PropertyName(input.Name)}\">{input.Meaning}</param>");
         }
 
-        lines.Add($"/// <implements>{plan.ProcessId}</implements>");
+        lines.Add(ScaffoldNaming.ImplementsLine(plan.ProcessId, "state"));
 
         if (plan.StateInputs.Count == 0)
         {
@@ -138,6 +150,18 @@ static class ProcessScaffoldRender
         var command = ById(plan, step.Runs);
         var after = step.After.Count == 0 ? "[]" : $"[{string.Join(", ", step.After.Select(key => $"\"{ScaffoldNaming.Escape(key)}\""))}]";
         var comma = last ? string.Empty : ",";
+        var unmatched = UnmatchedRequired(plan, command);
+
+        if (unmatched.Count > 0)
+        {
+            return
+            [
+                $"        new SagaStep<{plan.Stem}ProcessState>(",
+                $"            \"{ScaffoldNaming.Escape(step.Id)}\",",
+                $"            (state, commands, cancellationToken) => throw new InvalidOperationException(\"Map the {ScaffoldNaming.Escape(unmatched[0])} input of {ScaffoldNaming.Escape(command.Message)} from the process state.\"),",
+                $"            {after}){comma}",
+            ];
+        }
 
         return
         [
@@ -150,6 +174,20 @@ static class ProcessScaffoldRender
             "            },",
             $"            {after}){comma}",
         ];
+    }
+
+    /// <summary>The names of the required inputs of one participant command no process state input names, in command order.</summary>
+    /// <param name="plan">The resolved process scaffold.</param>
+    /// <param name="command">The participant command to check.</param>
+    /// <returns>The unmatched required input names.</returns>
+    private static List<string> UnmatchedRequired(ScaffoldedProcess plan, ProcessCommand command)
+    {
+        var state = plan.StateInputs.Select(input => ScaffoldNaming.PropertyName(input.Name)).ToHashSet(StringComparer.Ordinal);
+
+        return command.Inputs
+            .Where(input => input.Required && !state.Contains(ScaffoldNaming.PropertyName(input.Name)))
+            .Select(input => input.Name)
+            .ToList();
     }
 
     /// <summary>The construction of one participant command from the saga state.</summary>
@@ -166,14 +204,14 @@ static class ProcessScaffoldRender
         return $"new {command.Message}({string.Join(", ", args)})";
     }
 
-    /// <summary>The initial state arguments: each state value from its trigger field, or the default.</summary>
+    /// <summary>The initial state arguments: each state value from its trigger field, or a throw naming the state input no trigger field maps.</summary>
     /// <param name="plan">The resolved process scaffold.</param>
     /// <returns>The argument list.</returns>
     private static string InitialArguments(ScaffoldedProcess plan) =>
         string.Join(", ", plan.StateInputs.Select(input =>
             plan.TriggerFields.Any(field => string.Equals(field, input.Name, StringComparison.OrdinalIgnoreCase))
                 ? $"trigger.{ScaffoldNaming.PropertyName(plan.TriggerFields.Single(field => string.Equals(field, input.Name, StringComparison.OrdinalIgnoreCase)))}"
-                : "default"));
+                : $"throw new InvalidOperationException(\"Map the {ScaffoldNaming.Escape(ScaffoldNaming.PropertyName(input.Name))} state input from the {ScaffoldNaming.Escape(plan.TriggerType)} trigger.\")"));
 
     /// <summary>The participant command holding the state input, by first-seen order.</summary>
     /// <param name="plan">The resolved process scaffold.</param>

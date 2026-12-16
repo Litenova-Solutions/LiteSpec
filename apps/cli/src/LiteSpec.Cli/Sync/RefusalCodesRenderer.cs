@@ -33,19 +33,48 @@ static class RefusalCodesRenderer
             "{",
         };
 
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+
         foreach (var entry in entries.OrderBy(entry => entry.Code, StringComparer.Ordinal))
         {
             var key = entry.Code.Contains('.', StringComparison.Ordinal)
                 ? entry.Code[(entry.Code.IndexOf('.', StringComparison.Ordinal) + 1)..]
                 : entry.Code;
 
+            var constName = SyncNaming.UniqueName(SyncNaming.ConstName(key), taken);
+
             lines.AddRange(SyncNaming.XmlDocLines(entry.Meaning, "    "));
-            lines.Add($"    public const string {SyncNaming.ConstName(key)} = \"{SyncNaming.EscapeLiteral(entry.Code)}\";");
+            lines.Add($"    public const string {constName} = \"{SyncNaming.EscapeLiteral(entry.Code)}\";");
         }
 
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     The constant name of every declared refusal code, by code: the PascalCase
+    ///     key of the code, deduplicated in code order with a numeric suffix, so two
+    ///     codes that map to one identifier never share a constant name. This is the
+    ///     one naming every other renderer that cites a refusal code constant reads.
+    /// </summary>
+    /// <param name="entries">The declared refusals of one module.</param>
+    /// <returns>The constant name of each refusal code, keyed by the code.</returns>
+    public static IReadOnlyDictionary<string, string> ConstNamesOf(IReadOnlyList<RefusalEntry> entries)
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var entry in entries.OrderBy(entry => entry.Code, StringComparer.Ordinal))
+        {
+            var key = entry.Code.Contains('.', StringComparison.Ordinal)
+                ? entry.Code[(entry.Code.IndexOf('.', StringComparison.Ordinal) + 1)..]
+                : entry.Code;
+
+            names[entry.Code] = SyncNaming.UniqueName(SyncNaming.ConstName(key), taken);
+        }
+
+        return names;
     }
 
     /// <summary>

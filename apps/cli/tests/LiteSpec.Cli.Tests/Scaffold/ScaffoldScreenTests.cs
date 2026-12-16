@@ -34,6 +34,8 @@ public sealed class ScaffoldScreenTests
             Assert.True(File.Exists(Path.Combine(slice, sliceFile)), $"screen slice file {sliceFile}");
         }
 
+        Assert.DoesNotContain("implements", File.ReadAllText(Path.Combine(slice, "view.ts")), StringComparison.Ordinal);
+
         Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "catalog", "tests", "routes", "loan-list.spec.ts")), "route test file");
     }
 

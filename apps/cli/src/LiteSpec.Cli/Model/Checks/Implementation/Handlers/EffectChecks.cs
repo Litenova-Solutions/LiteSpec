@@ -123,7 +123,7 @@ internal static class EffectChecks
                     continue;
                 }
 
-                var compensated = entry.TryGetProperty("compensation", out var compensation)
+                var compensated = entry.TryGetProperty(RecordFields.Compensation, out var compensation)
                     && compensation.ValueKind == JsonValueKind.String
                     && !string.IsNullOrWhiteSpace(compensation.GetString());
 

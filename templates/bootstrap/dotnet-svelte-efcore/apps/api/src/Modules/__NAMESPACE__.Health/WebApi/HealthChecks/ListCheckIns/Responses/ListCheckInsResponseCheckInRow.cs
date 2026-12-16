@@ -5,6 +5,7 @@ namespace __NAMESPACE__.Health.WebApi.HealthChecks.ListCheckIns.Responses;
 /// <summary>
 /// One listed check-in: its identifier, the moment it was recorded, its note and its state.
 /// </summary>
+/// <implements>use-case/health.list-check-ins#response</implements>
 /// <param name="CheckInId">The check-in identifier.</param>
 /// <param name="RecordedAt">The moment the check-in was recorded.</param>
 /// <param name="Note">The note recorded with the check-in, if any.</param>

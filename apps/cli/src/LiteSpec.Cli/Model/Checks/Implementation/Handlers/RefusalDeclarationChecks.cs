@@ -1,11 +1,14 @@
+using System.Collections.Concurrent;
 using LiteSpec.Cli.Model.Checks.RecordShape.Schema;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Proof;
 using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Model;
 using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation.Handlers;
@@ -20,7 +23,8 @@ internal static class RefusalDeclarationChecks
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
         var source = new MessageFieldChecks.MessageSource(model);
-        var declaring = DeclaringCodes(model);
+        var qualifiedCache = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        var declaring = DeclaringCodes(model, source, qualifiedCache);
         var roots = AggregateRoots(model);
 
         var literalsByFile = new Dictionary<string, List<CodeLiteral>>(StringComparer.Ordinal);
@@ -55,13 +59,28 @@ internal static class RefusalDeclarationChecks
         Parallel.For(0, handlers.Count, index =>
         {
             var own = new List<Finding>();
-            CheckHandler(model, source, handlers[index], declaring, roots, literalsByFile, aggregateFiles, own);
+            CheckHandler(model, source, handlers[index], declaring, qualifiedCache, roots, literalsByFile, aggregateFiles, own);
             slots[index] = own;
         });
 
+        // The result check already reported each code its handler directly produces at its site, so a
+        // refusal-undeclared at the same site would report one defect twice.
+        var priorResultSites = new HashSet<(string Subject, string File, int Line)>(
+            findings.Where(finding => finding.Code == "result-undeclared")
+                .Select(finding => (finding.Subject ?? string.Empty, finding.Path, finding.Line)));
+
         foreach (var slot in slots)
         {
-            findings.AddRange(slot);
+            foreach (var finding in slot)
+            {
+                if (finding.Code == "refusal-undeclared"
+                    && priorResultSites.Contains((finding.Subject ?? string.Empty, finding.Path, finding.Line)))
+                {
+                    continue;
+                }
+
+                findings.Add(finding);
+            }
         }
 
         CheckCatalogDrift(model, findings);
@@ -71,7 +90,8 @@ internal static class RefusalDeclarationChecks
     /// <param name="model">The loaded project model that holds every record and the scanned code.</param>
     /// <param name="source">The backend source each called method is read from.</param>
     /// <param name="handler">The handler being judged.</param>
-    /// <param name="declaring">The refusal codes each declaring class carries, by class name.</param>
+    /// <param name="declaring">The refusal codes each declaring class carries, by qualified class name.</param>
+    /// <param name="qualifiedCache">The qualified type name cache shared by the parallel handler walks.</param>
     /// <param name="roots">The simple names of the known aggregate roots.</param>
     /// <param name="literalsByFile">Every refusal code literal by the file that holds it.</param>
     /// <param name="aggregateFiles">The file each aggregate method was read from, by aggregate and method name.</param>
@@ -81,6 +101,7 @@ internal static class RefusalDeclarationChecks
         MessageFieldChecks.MessageSource source,
         CodeHandler handler,
         Dictionary<string, HashSet<string>> declaring,
+        ConcurrentDictionary<string, string> qualifiedCache,
         HashSet<string> roots,
         Dictionary<string, List<CodeLiteral>> literalsByFile,
         Dictionary<(string Aggregate, string Method), string> aggregateFiles,
@@ -94,12 +115,12 @@ internal static class RefusalDeclarationChecks
         var declared = DeclaredCodes(model, useCase);
         var produced = new Dictionary<(string Code, string File, int Line), string?>();
 
-        foreach (var (code, file, line) in ProducedCodes(handler.Refusals, handler.Thrown, declaring))
+        foreach (var (code, file, line) in ProducedCodes(handler.Refusals, handler.Thrown, declaring, model, source, qualifiedCache))
         {
             produced.TryAdd((code, file, line), null);
         }
 
-        foreach (var (code, file, line, place) in CalledCodes(source, handler, declaring, roots, literalsByFile, aggregateFiles))
+        foreach (var (code, file, line, place) in CalledCodes(model, source, handler, declaring, qualifiedCache, roots, literalsByFile, aggregateFiles))
         {
             produced.TryAdd((code, file, line), place);
         }
@@ -269,6 +290,14 @@ internal static class RefusalDeclarationChecks
             }
         }
 
+        // The configured project-global not-found code stands in for the derived not-found result
+        // wherever that result is derived, naming an aggregate the input identifies.
+        if (model.Config.RefusalsNotFound is { Length: > 0 } notFound
+            && RefusalSetReader.DeriveFor(useCase, model.ById).Contains("not-found", StringComparer.Ordinal))
+        {
+            declared.Add(notFound);
+        }
+
         return declared;
     }
 
@@ -300,17 +329,21 @@ internal static class RefusalDeclarationChecks
     ///     refusal type mapped through its declaring codes, with the declaring literals the called
     ///     method bodies carry. A root method reads as from its place, a helper as via its place.
     /// </summary>
+    /// <param name="model">The loaded project model that names the Kernel and Platform roots.</param>
     /// <param name="source">The backend source each called method is read from.</param>
     /// <param name="handler">The handler whose calls are followed one hop.</param>
-    /// <param name="declaring">The refusal codes each declaring class carries, by class name.</param>
+    /// <param name="declaring">The refusal codes each declaring class carries, by qualified class name.</param>
+    /// <param name="qualifiedCache">The qualified type name cache shared by the parallel handler walks.</param>
     /// <param name="roots">The simple names of the known aggregate roots.</param>
     /// <param name="literalsByFile">Every refusal code literal by the file that holds it.</param>
     /// <param name="aggregateFiles">The file each aggregate method was read from, by aggregate and method name.</param>
     /// <returns>Each thrown code with its site and its place.</returns>
     static List<(string Code, string File, int Line, string Place)> CalledCodes(
+        ProjectModel model,
         MessageFieldChecks.MessageSource source,
         CodeHandler handler,
         Dictionary<string, HashSet<string>> declaring,
+        ConcurrentDictionary<string, string> qualifiedCache,
         HashSet<string> roots,
         Dictionary<string, List<CodeLiteral>> literalsByFile,
         Dictionary<(string Aggregate, string Method), string> aggregateFiles)
@@ -344,29 +377,33 @@ internal static class RefusalDeclarationChecks
                     ? $"from '{call.Type}.{call.Method}'"
                     : $"via '{call.Type}.{call.Method}'";
 
-                produced.AddRange(MethodCodes(source, handler.File, call.Type, call.Method, declaring, place, literalsByFile, aggregateFiles));
+                produced.AddRange(MethodCodes(model, source, handler.File, call.Type, call.Method, declaring, qualifiedCache, place, literalsByFile, aggregateFiles));
             }
         }
 
         return produced;
     }
 
-    /// <summary>Every refusal code the named method throws, across its overloads: its constructed refusal types with its declaring literals.</summary>
+    /// <summary>Every refusal code the named method throws, across its overloads: its constructed refusal types with its declaring literals. A method of a Kernel or Platform value object is an opaque leaf: its validation refusals never expand into the caller.</summary>
+    /// <param name="model">The loaded project model that names the Kernel and Platform roots.</param>
     /// <param name="source">The backend source the method is read from.</param>
     /// <param name="hintFile">The handler file the called type is searched beside.</param>
     /// <param name="type">The simple name of the called type.</param>
     /// <param name="method">The called method name.</param>
-    /// <param name="declaring">The refusal codes each declaring class carries, by class name.</param>
+    /// <param name="declaring">The refusal codes each declaring class carries, by qualified class name.</param>
+    /// <param name="qualifiedCache">The qualified type name cache shared by the parallel handler walks.</param>
     /// <param name="place">The place the message names for the call.</param>
     /// <param name="literalsByFile">Every refusal code literal by the file that holds it.</param>
     /// <param name="aggregateFiles">The file each aggregate method was read from, by aggregate and method name.</param>
     /// <returns>Each thrown code with its site and its place.</returns>
     static List<(string Code, string File, int Line, string Place)> MethodCodes(
+        ProjectModel model,
         MessageFieldChecks.MessageSource source,
         string hintFile,
         string type,
         string method,
         Dictionary<string, HashSet<string>> declaring,
+        ConcurrentDictionary<string, string> qualifiedCache,
         string place,
         Dictionary<string, List<CodeLiteral>> literalsByFile,
         Dictionary<(string Aggregate, string Method), string> aggregateFiles)
@@ -375,7 +412,7 @@ internal static class RefusalDeclarationChecks
         var file = (aggregateFiles.TryGetValue((type, method), out var aggregateFile) ? aggregateFile : null)
             ?? source.FileOf(type, hintFile);
 
-        if (file is null)
+        if (file is null || SourceRoots.IsUnderKernelOrPlatform(model.Config, file))
         {
             return produced;
         }
@@ -393,7 +430,7 @@ internal static class RefusalDeclarationChecks
 
                 foreach (var thrown in ThrownRefusals.OfMethod(candidate, tree))
                 {
-                    if (!declaring.TryGetValue(thrown.Name, out var codes))
+                    if (!declaring.TryGetValue(QualifiedKey(model, source, thrown.Name, file, cache: qualifiedCache), out var codes))
                     {
                         continue;
                     }
@@ -422,10 +459,13 @@ internal static class RefusalDeclarationChecks
         return produced;
     }
 
-    /// <summary>Refusal codes by the class whose declaring literal carries them.</summary>
+    /// <summary>Refusal codes by the class whose declaring literal carries them, keyed by qualified class name so identically named exception types in two modules keep their own codes.</summary>
     /// <param name="model">The loaded project model that holds each declaring code literal.</param>
-    /// <returns>The refusal codes each declaring class carries, by class name.</returns>
-    static Dictionary<string, HashSet<string>> DeclaringCodes(ProjectModel model)
+    /// <param name="source">The backend source each declaring type is located in.</param>
+    /// <param name="qualifiedCache">The qualified type name cache shared by the parallel handler walks.</param>
+    /// <returns>The refusal codes each declaring class carries, by qualified class name.</returns>
+    static Dictionary<string, HashSet<string>> DeclaringCodes(
+        ProjectModel model, MessageFieldChecks.MessageSource source, ConcurrentDictionary<string, string> qualifiedCache)
     {
         var declaring = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
@@ -436,10 +476,12 @@ internal static class RefusalDeclarationChecks
                 continue;
             }
 
-            if (!declaring.TryGetValue(literal.Class, out var codes))
+            var key = QualifiedKey(model, source, literal.Class, literal.File, cache: qualifiedCache);
+
+            if (!declaring.TryGetValue(key, out var codes))
             {
                 codes = new HashSet<string>(StringComparer.Ordinal);
-                declaring[literal.Class] = codes;
+                declaring[key] = codes;
             }
 
             codes.Add(literal.Value);
@@ -448,18 +490,150 @@ internal static class RefusalDeclarationChecks
         return declaring;
     }
 
+    /// <summary>The qualified key of one exception type as constructed at one site: its module and namespace scope with its simple name, resolved through the file that declares it.</summary>
+    /// <param name="model">The loaded project model that names the module roots and parsed trees.</param>
+    /// <param name="source">The backend source the declaring file is located in.</param>
+    /// <param name="simpleName">The simple type name as constructed or declared.</param>
+    /// <param name="contextFile">The file the type is constructed or declared in.</param>
+    /// <param name="cache">The qualified type name cache shared by the parallel handler walks.</param>
+    /// <returns>The qualified key, module and namespace scope first.</returns>
+    private static string QualifiedKey(
+        ProjectModel model,
+        MessageFieldChecks.MessageSource source,
+        string simpleName,
+        string contextFile,
+        ConcurrentDictionary<string, string> cache)
+    {
+        var declaringFile = source.FileOf(simpleName, contextFile) ?? ModuleFileOf(model, simpleName, contextFile, cache);
+        var keyFile = declaringFile ?? contextFile;
+        var module = SourceRoots.ModulePath(model.Config, keyFile)?[0]
+            ?? SourceRoots.ModulePath(model.Config, contextFile)?[0]
+            ?? string.Empty;
+
+        return module + "|" + NamespaceScopeOf(model, keyFile, simpleName, cache) + "|" + simpleName;
+    }
+
+    /// <summary>The file declaring one type within the context file's module, when exactly one backend file with the type's name sits in that module.</summary>
+    /// <param name="model">The loaded project model that names the backend roots.</param>
+    /// <param name="simpleName">The simple type name to locate.</param>
+    /// <param name="contextFile">The file the type is constructed in.</param>
+    /// <param name="cache">The qualified type name cache shared by the parallel handler walks.</param>
+    /// <returns>The declaring file in the same module, or null when none or several sit there.</returns>
+    private static string? ModuleFileOf(
+        ProjectModel model, string simpleName, string contextFile, ConcurrentDictionary<string, string> cache)
+    {
+        var contextModule = SourceRoots.ModulePath(model.Config, contextFile)?[0] ?? string.Empty;
+        var resolved = cache.GetOrAdd(
+            "resolve|" + contextModule + "|" + simpleName,
+            _ => ResolveModuleFile(model, simpleName, contextModule));
+
+        return resolved.Length > 0 ? resolved : null;
+    }
+
+    /// <summary>The one backend file with one type's name inside one module, or an empty string when none or several sit there.</summary>
+    /// <param name="model">The loaded project model that names the backend roots.</param>
+    /// <param name="simpleName">The simple type name to locate.</param>
+    /// <param name="module">The module name the file must sit in, or an empty string for no module.</param>
+    /// <returns>The declaring file, or an empty string.</returns>
+    private static string ResolveModuleFile(ProjectModel model, string simpleName, string module)
+    {
+        var found = new List<string>();
+
+        try
+        {
+            foreach (var root in SourceRoots.BackendRoots(model.Config))
+            {
+                if (root.Length > 0 && Directory.Exists(root))
+                {
+                    found.AddRange(Directory.EnumerateFiles(root, simpleName + ".cs", SearchOption.AllDirectories)
+                        .Where(file => (SourceRoots.ModulePath(model.Config, file)?[0] ?? string.Empty) == module));
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return string.Empty;
+        }
+
+        return found.Count == 1 ? found[0] : string.Empty;
+    }
+
+    /// <summary>The namespace and containing types scope one type declaration sits in, or an empty string when its file declares none under that name.</summary>
+    /// <param name="model">The loaded project model that holds the parsed source trees.</param>
+    /// <param name="file">The file declaring the type.</param>
+    /// <param name="simpleName">The simple type name to locate.</param>
+    /// <param name="cache">The qualified type name cache shared by the parallel handler walks.</param>
+    /// <returns>The dotted namespace and containing type scope, or an empty string.</returns>
+    private static string NamespaceScopeOf(
+        ProjectModel model, string file, string simpleName, ConcurrentDictionary<string, string> cache)
+    {
+        return cache.GetOrAdd(file + "|" + simpleName, _ => NamespaceScopeInFile(model, file, simpleName));
+    }
+
+    /// <summary>The namespace and containing types scope one type declaration sits in inside one file, read from the parsed tree of that file.</summary>
+    /// <param name="model">The loaded project model that holds the parsed source trees.</param>
+    /// <param name="file">The file declaring the type.</param>
+    /// <param name="simpleName">The simple type name to locate.</param>
+    /// <returns>The dotted namespace and containing type scope, or an empty string.</returns>
+    private static string NamespaceScopeInFile(ProjectModel model, string file, string simpleName)
+    {
+        SyntaxTree? tree = null;
+
+        if (model.SourceTrees.TryGetValue(file, out var cached))
+        {
+            tree = cached;
+        }
+        else
+        {
+            try
+            {
+                tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return string.Empty;
+            }
+        }
+
+        var declaration = tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>()
+            .FirstOrDefault(candidate => candidate.Identifier.ValueText == simpleName);
+
+        if (declaration is null)
+        {
+            return string.Empty;
+        }
+
+        var parts = new List<string>();
+        var space = declaration.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault();
+
+        if (space is not null)
+        {
+            parts.Add(space.Name.ToString());
+        }
+
+        parts.AddRange(declaration.Ancestors().OfType<TypeDeclarationSyntax>().Reverse().Select(type => type.Identifier.ValueText));
+
+        return string.Join(".", parts);
+    }
+
     /// <summary>
     ///     Every refusal code a class produces: its declaring literals plus the codes of the
     ///     exception and failure types it constructs, earliest site first.
     /// </summary>
     /// <param name="refusals">The refusal literals the class produces, or null when it produces none directly.</param>
     /// <param name="thrown">The exception and failure constructions of the class, or null when it constructs none.</param>
-    /// <param name="declaring">The refusal codes each declaring class carries, by class name.</param>
+    /// <param name="declaring">The refusal codes each declaring class carries, by qualified class name.</param>
+    /// <param name="model">The loaded project model that names the module roots and parsed trees.</param>
+    /// <param name="source">The backend source each constructed type is located in.</param>
+    /// <param name="qualifiedCache">The qualified type name cache shared by the parallel handler walks.</param>
     /// <returns>Each produced code with its earliest site, in line order.</returns>
     static List<(string Code, string File, int Line)> ProducedCodes(
         IReadOnlyList<CodeRefusal>? refusals,
         IReadOnlyList<CodeThrown>? thrown,
-        Dictionary<string, HashSet<string>> declaring)
+        Dictionary<string, HashSet<string>> declaring,
+        ProjectModel model,
+        MessageFieldChecks.MessageSource source,
+        ConcurrentDictionary<string, string> qualifiedCache)
     {
         var produced = new Dictionary<string, (string File, int Line)>(StringComparer.Ordinal);
 
@@ -475,7 +649,7 @@ internal static class RefusalDeclarationChecks
         {
             foreach (var construction in thrown)
             {
-                if (!declaring.TryGetValue(construction.Type, out var codes))
+                if (!declaring.TryGetValue(QualifiedKey(model, source, construction.Type, construction.File, cache: qualifiedCache), out var codes))
                 {
                     continue;
                 }

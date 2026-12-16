@@ -109,8 +109,23 @@ internal static class MarkChecks
                 continue;
             }
 
+            // Test support plumbing (a Support folder, a Steps, Fixture or Harness
+            // name) is never a production kind, so it carries no mark obligation.
+            if (TestSupportNames.IsExemptTestSupport(element.File, element.Class))
+            {
+                continue;
+            }
+
             if (!element.Marks.Any(mark => MarkRules.TakesVerb(element.Kind, mark.Verb)) && !IsGenericRefusalFollowing(element, genericRefusals))
             {
+                // An optional supporting kind is present only when the record calls
+                // for that part, so an unmarked one needs no mark; a marked one is
+                // held to its facet by the link check.
+                if (IsOptionalSupportingKind(element.Kind))
+                {
+                    continue;
+                }
+
                 findings.Add(new Finding("mark-missing", $"{KindName(element.Kind)} '{DisplayName(element)}' carries no mark.", element.File, element.Line, null));
             }
         }
@@ -255,6 +270,12 @@ internal static class MarkChecks
                 {
                     findings.Add(new Finding("mark-folder-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folder}', but marks '{mark.RecordId}'.", mark.File, mark.Line, mark.RecordId));
                 }
+
+                if (mark.Facet is { Length: > 0 } facet
+                    && FacetFolderMismatch(segments, facet) is { } wrongFolder)
+                {
+                    findings.Add(new Finding("mark-folder-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{wrongFolder}', but marks '{mark.RawId}'.", mark.File, mark.Line, mark.RecordId));
+                }
             }
         }
     }
@@ -333,9 +354,22 @@ internal static class MarkChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckServesMark(ProjectModel model, MarkedElement element, CodeMark mark, IReadOnlySet<string> conventions, List<Finding> findings)
     {
+        // The readers hand over the bare identifier and the facet apart. A mark
+        // assembled by hand may still carry the facet in its identifier text, so
+        // it is split here before every record lookup.
+        if (Identifiers.TrySplitFacet(mark.RawId, mark.Verb, out var bareId, out var splitFacet)
+            && (bareId != mark.RecordId || (mark.Facet is null && splitFacet is not null)))
+        {
+            mark = mark with { RecordId = bareId, Facet = mark.Facet ?? splitFacet };
+        }
+
         var subject = mark.RecordId.Length > 0 ? mark.RecordId : null;
 
-        if (element.Kind == CodeKind.Test && mark.RecordId.StartsWith("litespec/", StringComparison.Ordinal))
+        if (mark.HasMalformedFacet)
+        {
+            findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which carries a malformed facet.", mark.File, mark.Line, subject));
+        }
+        else if (element.Kind == CodeKind.Test && mark.RecordId.StartsWith("litespec/", StringComparison.Ordinal))
         {
             CheckProvisionMark(model, element, mark, "marks", findings);
         }
@@ -343,13 +377,30 @@ internal static class MarkChecks
         {
             CheckConventionMark(element, mark, "marks", conventions, findings);
         }
+        else if (IsExternalOperationAnchor(element, mark))
+        {
+            // A method of a port or adapter anchors one operation of its system:
+            // the facet names the operation, not a type-level facet.
+            if (!ExternalOperationValid(model, mark))
+            {
+                findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which names no operation its external system declares.", mark.File, mark.Line, subject));
+            }
+        }
         else if (!model.ById.TryGetValue(mark.RecordId, out var record))
         {
-            findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RecordId}', which matches no record.", mark.File, mark.Line, subject));
+            findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which matches no record.", mark.File, mark.Line, subject));
         }
-        else if (!MarkRules.Accepts(element.Kind, mark.RecordId) && !IsViewMarkInViewsFolder(model, element, mark))
+        else if (!MarkRules.AcceptsFacet(element.Kind, mark.RecordId, null) && !IsViewMarkInViewsFolder(model, element, mark))
         {
-            findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RecordId}', which is a {record.Type} record, not a {ExpectedTypes(element.Kind)} record.", mark.File, mark.Line, subject));
+            findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which is a {record.Type} record, not a {ExpectedTypes(element.Kind)} record.", mark.File, mark.Line, subject));
+        }
+        else if (mark.Facet is not null && !MarkRules.AcceptsFacet(element.Kind, mark.RecordId, mark.Facet))
+        {
+            findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which carries facet '#{mark.Facet}', not a facet its kind takes.", mark.File, mark.Line, subject));
+        }
+        else if (mark.Facet is null && RequiresFacetOnMark(element.Kind))
+        {
+            findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which carries no facet, but its kind takes a facet mark.", mark.File, mark.Line, subject));
         }
         else if (element.Kind == CodeKind.Test && record.Type == RecordTypes.Requirement && record.Field(RecordFields.Kind) != "quality")
         {
@@ -509,9 +560,16 @@ internal static class MarkChecks
                     continue;
                 }
 
+                // A method of a port or adapter anchors one operation of its
+                // external system: the facet names the operation it declares.
+                if (IsStrayExternalOperationAnchor(model, stray, mark) && ExternalOperationValid(model, mark))
+                {
+                    continue;
+                }
+
                 var subject = mark.RecordId.Length > 0 ? mark.RecordId : null;
 
-                findings.Add(new Finding("mark-unknown", $"{StrayName(stray)} takes no mark, but marks '{mark.RecordId}'.", mark.File, mark.Line, subject));
+                findings.Add(new Finding("mark-unknown", $"{StrayName(stray)} takes no mark, but marks '{mark.RawId}'.", mark.File, mark.Line, subject));
             }
         }
     }
@@ -810,7 +868,7 @@ internal static class MarkChecks
         {
             foreach (var mark in element.Marks)
             {
-                if (mark.Verb != MarkVerb.Follows)
+                if (mark.ProvesImplementation && MarkRules.ProvesImplementation(element.Kind))
                 {
                     marked.Add((element.Kind, mark.RecordId));
                 }
@@ -888,7 +946,7 @@ internal static class MarkChecks
 
             foreach (var mark in element.Marks)
             {
-                if (mark.Verb != MarkVerb.Follows)
+                if (mark.ProvesImplementation)
                 {
                     exposed.Add(mark.RecordId);
                 }
@@ -1076,7 +1134,7 @@ internal static class MarkChecks
 
             foreach (var mark in element.Marks)
             {
-                if (mark.Verb != MarkVerb.Follows)
+                if (mark.ProvesImplementation)
                 {
                     pipelineMarked.Add(mark.RecordId);
                 }
@@ -1221,4 +1279,121 @@ internal static class MarkChecks
     /// <returns>The record types a mark on the kind may name, joined as alternatives.</returns>
     private static string ExpectedTypes(CodeKind kind) =>
         string.Join(" or ", MarkRules.RecordTypes(kind));
+
+    /// <summary>
+    ///     Whether the kind is an optional supporting kind: present only when the
+    ///     record calls for that part, so an unmarked element of the kind needs no
+    ///     mark. A marked one must carry a valid facet, which the link check holds.
+    /// </summary>
+    /// <param name="kind">The scanned code element kind.</param>
+    /// <returns>True when the kind is an optional supporting kind.</returns>
+    private static bool IsOptionalSupportingKind(CodeKind kind) =>
+        kind is CodeKind.Parser or CodeKind.Mappings or CodeKind.InputPart or CodeKind.OutputPart
+            or CodeKind.TransportPart or CodeKind.AggregateState or CodeKind.AggregatePart
+            or CodeKind.TypedIdentifier or CodeKind.Repository or CodeKind.PersistencePart
+            or CodeKind.ReadModelPart or CodeKind.RuleTableRow or CodeKind.PortPart;
+
+    /// <summary>
+    ///     Whether a mark on the kind must carry a facet: every facet-bearing kind
+    ///     but the technical class, whose bare marks name whole Behavior records.
+    /// </summary>
+    /// <param name="kind">The scanned code element kind.</param>
+    /// <returns>True when a bare mark on the kind is not enough.</returns>
+    private static bool RequiresFacetOnMark(CodeKind kind) =>
+        kind != CodeKind.Technical && MarkRules.FacetsOf(kind).Count > 0;
+
+    /// <summary>
+    ///     Whether the mark is a method-level external-operation anchor: an
+    ///     <c>implements external-system/&lt;id&gt;#&lt;operation&gt;</c> mark on a
+    ///     method of a port or adapter. The facet names the operation the method
+    ///     serves, judged against the system's declared operations rather than
+    ///     any type-level facet vocabulary.
+    /// </summary>
+    /// <param name="element">The marked code element carrying the mark.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <returns>True when the mark anchors an external operation.</returns>
+    private static bool IsExternalOperationAnchor(MarkedElement element, CodeMark mark) =>
+        mark.Verb == MarkVerb.Implements
+        && mark.Facet is not null
+        && element.Member is { Length: > 0 }
+        && element.Kind is CodeKind.Port or CodeKind.Adapter;
+
+    /// <summary>
+    ///     Whether a stray method mark anchors an external operation: its facet is
+    ///     present and the type holding the method is a port or adapter element.
+    /// </summary>
+    /// <param name="model">The loaded project model holding every record and port element.</param>
+    /// <param name="stray">The stray mark holder read from a method or a type.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <returns>True when the stray mark anchors an external operation.</returns>
+    private static bool IsStrayExternalOperationAnchor(ProjectModel model, StrayMark stray, CodeMark mark) =>
+        mark.Verb == MarkVerb.Implements
+        && mark.Facet is not null
+        && stray.Member is { Length: > 0 }
+        && model.Code.Elements.Any(element =>
+            element.Kind is CodeKind.Port or CodeKind.Adapter
+            && string.Equals(element.Class, stray.Class, StringComparison.Ordinal));
+
+    /// <summary>
+    ///     Whether the mark's facet names an operation the external system record
+    ///     the bare identifier names declares in its operations.
+    /// </summary>
+    /// <param name="model">The loaded project model that resolves the marked record.</param>
+    /// <param name="mark">The anchor mark under test.</param>
+    /// <returns>True when the facet is one of the system's declared operations.</returns>
+    private static bool ExternalOperationValid(ProjectModel model, CodeMark mark) =>
+        mark.Facet is { } operation
+        && model.ById.TryGetValue(mark.RecordId, out var system)
+        && system.Type == RecordTypes.ExternalSystem
+        && SchemaLinkResolution.OperationNames(system).Contains(operation, StringComparer.Ordinal);
+
+    /// <summary>
+    ///     The facet folder the file sits in when that folder is the wrong sibling
+    ///     for the facet: the folder directly above the file is a known facet
+    ///     folder (Inputs, Outputs, Requests, Responses, Definitions, Contracts,
+    ///     Validators, Parsers, Mappings) that the facet does not belong in. A file
+    ///     directly in its use-case folder names no sibling, so it never mismatches.
+    /// </summary>
+    /// <param name="segments">The file path segments with the module folder first and the file name last.</param>
+    /// <param name="facet">The facet the mark carries.</param>
+    /// <returns>The wrong sibling folder, or null when the placement is gentle enough.</returns>
+    private static string? FacetFolderMismatch(string[] segments, string facet)
+    {
+        if (segments.Length < 2 || FacetFolders(facet) is not { } allowed)
+        {
+            return null;
+        }
+
+        var parent = segments[^2];
+
+        if (!IsFacetFolder(parent) || allowed.Any(folder => SameName(folder, parent)))
+        {
+            return null;
+        }
+
+        return parent;
+    }
+
+    /// <summary>Whether a folder name is one of the known facet subfolders.</summary>
+    /// <param name="folder">The folder name as written on disk.</param>
+    /// <returns>True when the folder is a known facet subfolder.</returns>
+    private static bool IsFacetFolder(string folder) =>
+        folder is "Inputs" or "Outputs" or "Contracts" or "Requests" or "Responses"
+            or "Definitions" or "Validators" or "Parsers" or "Mappings";
+
+    /// <summary>The subfolders a facet belongs in, or null when the facet names no subfolder rule.</summary>
+    /// <param name="facet">The facet the mark carries.</param>
+    /// <returns>The allowed subfolder names, or null for a facet with no folder rule.</returns>
+    private static string[]? FacetFolders(string facet) => facet switch
+    {
+        "inputs" => ["Inputs", "Contracts"],
+        "outputs" => ["Outputs", "Contracts"],
+        "request" or "route" or "query-string" => ["Requests"],
+        "response" => ["Responses"],
+        "authorization" or "audit" or "tenancy" or "idempotency" or "hold" => ["Definitions"],
+        "validation" => ["Validators"],
+        "parser" => ["Parsers"],
+        "mappings" => ["Mappings"],
+        _ => null,
+    };
 }

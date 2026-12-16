@@ -74,12 +74,20 @@ public sealed class BookContractTests
         Assert.Contains(BookOutlineKinds.Group, seen);
     }
 
-    /// <summary>Implementation kinds are the closed fourteen, and every impl entry reads one of them.</summary>
+    /// <summary>Implementation kinds are the closed thirty-eight, and every impl entry reads one of them.</summary>
     /// <proves>litespec/core/model#show-only-computed-judgments-in-the-book</proves>
     [Fact]
-    public void ImplKindsAreTheClosedFourteen()
+    public void ImplKindsAreTheClosedThirtyEight()
     {
-        string[] expected = ["adapter", "aggregate-method", "aggregate-root", "automation", "domain-service", "endpoint", "event", "handler", "job", "port", "reaction", "result", "route", "rule-exception"];
+        string[] expected =
+        [
+            "adapter", "aggregate-method", "aggregate-part", "aggregate-root", "aggregate-state", "automation",
+            "contract-event", "domain-service", "endpoint", "event", "handler", "input-part", "job", "job-part",
+            "mappings", "mcp-tool", "module-entry", "output-part", "parser", "persistence-part",
+            "pipeline-definition", "pipeline-handler", "port", "port-part", "process-orchestrator", "process-part",
+            "reaction", "read-model-document", "read-model-part", "repository", "result", "route",
+            "rule-exception", "rule-table", "rule-table-row", "transport-part", "typed-identifier", "validator",
+        ];
         Assert.Equal(expected, BookImplKinds.All.OrderBy(kind => kind, StringComparer.Ordinal).ToList());
         var useCase = Record("use-case", "use-case/lending.borrow-copy", "Borrow Copy", "approved", "approved", """{"via": ["entry-point/library-app"]}""");
         var model = NewModel(useCase);

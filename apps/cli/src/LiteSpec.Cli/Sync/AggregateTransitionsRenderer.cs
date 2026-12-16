@@ -8,11 +8,11 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the aggregate transition matrices the records declare: for every stateful
-///     aggregate, the strongly typed xUnit <c>TheoryData</c> rows of its allowed and
-///     disallowed transitions, the declared state codes, the exact refusal code every
-///     disallowed row raises when a record maps one to its trigger, and an
-///     <c>IsAllowed</c> check, so model based transition tests stay locked to the
-///     aggregate record and assert the exact refusal instead of catching any exception.
+///     aggregate, the plain row lists of its allowed and disallowed transitions, the
+///     declared state codes, the exact refusal code every disallowed row raises when a
+///     record maps one to its trigger, and an <c>IsAllowed</c> check, so model based
+///     transition tests stay locked to the aggregate record and assert the exact
+///     refusal instead of catching any exception.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class AggregateTransitionsRenderer
@@ -242,9 +242,9 @@ static class AggregateTransitionsRenderer
     /// <summary>
     ///     Renders one module's transition matrices as C#: a public static class holding
     ///     one nested public static class per aggregate, each with its declared state
-    ///     codes, its allowed and disallowed <c>TheoryData</c> rows, the refusal code
-    ///     each disallowed movement raises, and an <c>IsAllowed</c> check over the same
-    ///     rows. Every generated member carries a
+    ///     codes, its allowed and disallowed row lists, the refusal code each disallowed
+    ///     movement raises, and an <c>IsAllowed</c> check over the same rows. Every
+    ///     generated member carries a
     ///     documentation comment, so a consumer with documentation generation and
     ///     warnings as errors compiles the file without warnings.
     /// </summary>
@@ -263,7 +263,6 @@ static class AggregateTransitionsRenderer
             "",
             "using System;",
             "using System.Collections.Generic;",
-            "using Xunit;",
             "",
             $"namespace {@namespace};",
             "",
@@ -359,7 +358,7 @@ static class AggregateTransitionsRenderer
         return lines;
     }
 
-    /// <summary>Builds the lines of one TheoryData method of a nested matrix class.</summary>
+    /// <summary>Builds the lines of one row list method of a nested matrix class.</summary>
     /// <param name="method">The method name.</param>
     /// <param name="what">What the rows are, in kebab-case words for the documentation.</param>
     /// <returns>The lines of the method.</returns>
@@ -370,19 +369,9 @@ static class AggregateTransitionsRenderer
         return
         [
             "",
-            $"        /// <summary>Gets {what} as test rows: one row per transition, each with its source state, target state, and trigger.</summary>",
-            "        /// <returns>The transition rows as theory data.</returns>",
-            $"        public static TheoryData<string, string, string> {method}()",
-            "        {",
-            "            var data = new TheoryData<string, string, string>();",
-            "",
-            $"            foreach (var transition in {table})",
-            "            {",
-            "                data.Add(transition.From, transition.To, transition.MovedBy);",
-            "            }",
-            "",
-            "            return data;",
-            "        }",
+            $"        /// <summary>Gets {what}: one row per transition, each with its source state, target state, and trigger.</summary>",
+            "        /// <returns>The transition rows.</returns>",
+            $"        public static IReadOnlyList<(string From, string To, string MovedBy)> {method}() => {table};",
         ];
     }
 
@@ -421,18 +410,8 @@ static class AggregateTransitionsRenderer
     [
         "",
         $"        /// <summary>Gets the disallowed {SyncNaming.EscapeXml(kebab)} transitions with the exact refusal code each one raises: its source state, target state, trigger, and refusal code.</summary>",
-        "        /// <returns>The disallowed rows with refusal codes as theory data; the code is empty when no record maps one.</returns>",
-        "        public static TheoryData<string, string, string, string> DisallowedTransitionRefusals()",
-        "        {",
-        "            var data = new TheoryData<string, string, string, string>();",
-        "",
-        "            foreach (var transition in DisallowedRefusalsTable)",
-        "            {",
-        "                data.Add(transition.From, transition.To, transition.MovedBy, transition.RefusalCode);",
-        "            }",
-        "",
-        "            return data;",
-        "        }",
+        "        /// <returns>The disallowed rows with refusal codes; the code is empty when no record maps one.</returns>",
+        "        public static IReadOnlyList<(string From, string To, string MovedBy, string RefusalCode)> DisallowedTransitionRefusals() => DisallowedRefusalsTable;",
     ];
 
     /// <summary>Builds the lines of the RefusalCodeFor check of a nested matrix class.</summary>

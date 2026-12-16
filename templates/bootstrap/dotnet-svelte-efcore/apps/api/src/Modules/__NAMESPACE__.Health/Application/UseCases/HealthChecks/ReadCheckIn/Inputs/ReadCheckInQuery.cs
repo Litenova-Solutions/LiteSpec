@@ -7,5 +7,6 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.ReadCheckIn.Inp
 /// <summary>
 /// Reads one check-in by its identifier.
 /// </summary>
+/// <implements>use-case/health.read-check-in#inputs</implements>
 /// <param name="CheckInId">The check-in identifier.</param>
 internal sealed record ReadCheckInQuery(HealthCheckId CheckInId) : IQuery<ReadCheckInQueryResult?>;

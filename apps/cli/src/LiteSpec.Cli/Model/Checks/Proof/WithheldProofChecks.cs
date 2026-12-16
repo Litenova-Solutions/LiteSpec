@@ -54,6 +54,22 @@ internal static class WithheldProofChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
+        var citations = CitedRules(model);
+        var cited = new HashSet<string>(citations.Select(citation => citation.RuleId), StringComparer.Ordinal);
+
+        foreach (var citation in citations.Distinct())
+        {
+            if (!model.ById.TryGetValue(citation.RuleId, out var target) || target.Type != RecordTypes.Rule)
+            {
+                findings.Add(new Finding(
+                    "reference-unknown",
+                    $"Withheld proof cites '{citation.RuleId}', which is not a rule record.",
+                    citation.File,
+                    citation.Line,
+                    citation.RuleId));
+            }
+        }
+
         var moneyUseCases = MoneyUseCases(model);
 
         var aggregateByUseCase = model.RecordsOfType(RecordTypes.UseCase)
@@ -75,8 +91,6 @@ internal static class WithheldProofChecks
         {
             return;
         }
-
-        var cited = CitedRuleIds(model);
 
         foreach (var rule in rules)
         {
@@ -216,12 +230,12 @@ internal static class WithheldProofChecks
         _ => false,
     };
 
-    /// <summary>Every rule identifier a structured held-back proof case cites under .litespec/proof/withheld/.</summary>
+    /// <summary>Every rule identifier a structured held-back proof case cites under .litespec/proof/withheld/, with the file and line of each citation.</summary>
     /// <param name="model">The loaded project model that holds the project configuration.</param>
-    /// <returns>The cited rule identifiers, or an empty set when the withheld folder holds none.</returns>
-    private static HashSet<string> CitedRuleIds(ProjectModel model)
+    /// <returns>The cited rule identifiers with their sites, or an empty list when the withheld folder holds none.</returns>
+    private static List<(string RuleId, string File, int Line)> CitedRules(ProjectModel model)
     {
-        var cited = new HashSet<string>(StringComparer.Ordinal);
+        var cited = new List<(string RuleId, string File, int Line)>();
         var docsRoot = model.Config.RecordRoots.Count > 0
             ? model.Config.RecordRoots[0]
             : Path.Combine(model.Config.Root, ".litespec");
@@ -252,7 +266,8 @@ internal static class WithheldProofChecks
 
             foreach (Match match in RuleCitation.Matches(text))
             {
-                cited.Add(match.Value);
+                var line = text[..match.Index].Count(character => character == '\n') + 1;
+                cited.Add((match.Value, file, line));
             }
         }
 

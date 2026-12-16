@@ -7,20 +7,20 @@ import type { RecordCheckInData } from "./generated/types.gen.ts";
 
 export const listCheckInsQueryKey = () => ["@__SCOPE__/api", "listCheckIns"] as const;
 
-export const listCheckInsOptions = () => ({
+export const listCheckInsOptions = (fetchFn?: typeof fetch) => ({
   queryKey: listCheckInsQueryKey(),
-  queryFn: () => listCheckIns({ throwOnError: true }),
+  queryFn: () => listCheckIns({ throwOnError: true, fetchFn }),
 });
 
 export const readCheckInQueryKey = (checkInId: string) =>
   ["@__SCOPE__/api", "readCheckIn", checkInId] as const;
 
-export const readCheckInOptions = (checkInId: string) => ({
+export const readCheckInOptions = (checkInId: string, fetchFn?: typeof fetch) => ({
   queryKey: readCheckInQueryKey(checkInId),
-  queryFn: () => readCheckIn({ path: { checkInId }, throwOnError: true }),
+  queryFn: () => readCheckIn({ path: { checkInId }, throwOnError: true, fetchFn }),
 });
 
-export const recordCheckInOptions = () => ({
+export const recordCheckInOptions = (fetchFn?: typeof fetch) => ({
   mutationFn: (body: RecordCheckInData["body"]) =>
-    recordCheckIn({ body, throwOnError: true }),
+    recordCheckIn({ body, throwOnError: true, fetchFn }),
 });

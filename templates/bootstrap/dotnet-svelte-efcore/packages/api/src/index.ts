@@ -11,7 +11,7 @@ export {
   recordCheckInOptions,
 } from "./query.ts";
 export type {
-  CheckInRow,
+  ListCheckInsResponseCheckInRow,
   ListCheckInsResponse,
   ReadCheckInData,
   ReadCheckInResponse,

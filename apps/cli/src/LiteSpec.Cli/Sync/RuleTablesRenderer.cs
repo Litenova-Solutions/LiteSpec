@@ -78,7 +78,7 @@ static class RuleTablesRenderer
         };
 
         lines.AddRange(SyncNaming.XmlDocLines(table.Summary.Length > 0 ? table.Summary : table.RecordId, ""));
-        lines.Add($"/// <implements>{SyncNaming.EscapeXml(table.RecordId)}</implements>");
+        lines.Add(SyncNaming.ImplementsLine(table.RecordId, "row"));
         lines.Add($"{table.Visibility} sealed partial record {pascal}TableRow(");
         lines.Add("    string? Key,");
         lines.Add("    string? Role,");
@@ -89,6 +89,7 @@ static class RuleTablesRenderer
         lines.Add("    string? RefersTo);");
         lines.Add("");
         lines.Add($"/// <summary>The dated rows of the {SyncNaming.EscapeXml(Naming.Kebab(table.Name))} rule table ({SyncNaming.EscapeXml(table.RecordId)}).</summary>");
+        lines.Add(SyncNaming.ImplementsLine(table.RecordId));
         lines.Add($"{table.Visibility} static partial class {pascal}Table");
         lines.Add("{");
 

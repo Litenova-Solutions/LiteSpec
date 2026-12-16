@@ -472,9 +472,9 @@ static partial class ServeTools
 
         lines.Add("Code:");
 
-        foreach (var path in model.Implements.Where(link => link.To == recordId).Select(link => link.Path).Distinct(StringComparer.Ordinal).OrderBy(path => path, StringComparer.Ordinal))
+        foreach (var link in model.Implements.Where(link => link.To == recordId).DistinctBy(link => link.Path + "\0" + (link.Facet ?? ""), StringComparer.Ordinal).OrderBy(link => link.Path, StringComparer.Ordinal).ThenBy(link => link.Facet ?? "", StringComparer.Ordinal))
         {
-            lines.Add($"- {path}");
+            lines.Add(link.Facet is null ? $"- {link.Path}" : $"- {link.Path} #{link.Facet}");
         }
 
         foreach (var follow in model.Follows.Where(link => link.To == recordId).OrderBy(link => link.Path, StringComparer.Ordinal))
@@ -562,9 +562,9 @@ static partial class ServeTools
 
         lines.Add("Code files:");
 
-        foreach (var path in model.Implements.Where(link => link.To == useCaseId).Select(link => link.Path).Distinct(StringComparer.Ordinal).OrderBy(path => path, StringComparer.Ordinal))
+        foreach (var link in model.Implements.Where(link => link.To == useCaseId).DistinctBy(link => link.Path + "\0" + (link.Facet ?? ""), StringComparer.Ordinal).OrderBy(link => link.Path, StringComparer.Ordinal).ThenBy(link => link.Facet ?? "", StringComparer.Ordinal))
         {
-            lines.Add($"- {path}");
+            lines.Add(link.Facet is null ? $"- {link.Path}" : $"- {link.Path} #{link.Facet}");
         }
 
         lines.Add("Test files:");

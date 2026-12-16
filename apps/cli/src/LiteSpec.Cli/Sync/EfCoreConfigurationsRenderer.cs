@@ -72,6 +72,7 @@ static class EfCoreConfigurationsRenderer
         lines.Add($"namespace {@namespace}.Infrastructure.Persistence.{Naming.PluralPascal(kebab)};");
         lines.Add("");
         lines.Add($"/// <summary>The generated EF Core configuration of the {SyncNaming.EscapeXml(kebab)} ({SyncNaming.EscapeXml(configuration.RecordId)}).</summary>");
+        lines.Add(SyncNaming.ImplementsLine(configuration.RecordId, "persistence"));
         lines.Add($"internal sealed partial class {configuration.EntityType}Configuration : IEntityTypeConfiguration<{configuration.EntityType}>");
         lines.Add("{");
 
@@ -125,7 +126,12 @@ static class EfCoreConfigurationsRenderer
         AddPropertiesOf(lines, configuration);
         AddStateAndVersionOf(lines, configuration);
         AddIndexesOf(lines, configuration);
+        lines.Add("        ConfigureDetails(builder);");
         lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <summary>Maps the remaining declared properties the records determine no converter for; a hand-written partial part implements it.</summary>");
+        lines.Add("    /// <param name=\"builder\">The entity type builder.</param>");
+        lines.Add($"    partial void ConfigureDetails(EntityTypeBuilder<{configuration.EntityType}> builder);");
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
@@ -185,7 +191,7 @@ static class EfCoreConfigurationsRenderer
         {
             lines.Add("        builder.Property(entity => entity.Version)");
             lines.Add("            .IsConcurrencyToken()");
-            lines.Add("            .ValueGeneratedOnAddOrUpdate();");
+            lines.Add("            .ValueGeneratedNever();");
         }
     }
 

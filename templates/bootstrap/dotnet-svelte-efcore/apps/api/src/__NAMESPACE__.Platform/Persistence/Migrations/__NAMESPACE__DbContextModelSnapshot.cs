@@ -51,7 +51,7 @@ public partial class __NAMESPACE__DbContextModelSnapshot : ModelSnapshot
 
             b.Property<uint>("Version")
                 .IsConcurrencyToken()
-                .ValueGeneratedOnAddOrUpdate()
+                .ValueGeneratedNever()
                 .HasColumnType("INTEGER")
                 .HasColumnName("version");
 

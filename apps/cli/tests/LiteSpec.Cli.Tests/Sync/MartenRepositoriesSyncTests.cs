@@ -33,6 +33,7 @@ public sealed class MartenRepositoriesSyncTests
         Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", text);
         Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.Copies;", text);
         Assert.Contains("/// <summary>The generated Marten repository of the copy aggregate (aggregate/lending.copy).</summary>", text);
+        Assert.Contains("/// <implements>aggregate/lending.copy#repository</implements>", text);
         Assert.Contains("internal sealed partial class MartenCopyRepository : ICopyRepository", text);
         Assert.Contains("private readonly IDocumentSession _session;", text);
         Assert.Contains("public MartenCopyRepository(IDocumentSession session)", text);

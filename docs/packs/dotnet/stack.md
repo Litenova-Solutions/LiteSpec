@@ -14,6 +14,8 @@ A mark is the link between a code element and the record it implements, proves, 
 
 Claimwick's reimburse-expense handler carries `/// <implements>use-case/spending.reimburse-expense</implements>`. Its approver-reminder event handler carries `/// <implements>reaction/spending.send-approver-reminder-on-expense-submitted</implements>`.
 
+Decision 0139 supersedes the earlier rule that definitions and supporting artifacts carry no mark. A primary implementation mark stays bare and asserts proof. A supporting artifact now names the facet it implements with a closed facet vocabulary, so reverse traceability reaches definitions, validators, message parts, persistence parts, and module entries without tripping `use-case-unimplemented`: `#authorization`, `#audit`, `#tenancy`, `#idempotency`, `#hold`, `#validation`, and the rest of the closed facet set. An `IModule` entry class carries a bare `module/<id>` mark as `ModuleEntry`. `litespec upgrade --apply` migrates existing supporting files to the facet-qualified grammar, and `dotnet build` reports `LS5016` for a mark that uses an invalid or missing facet.
+
 ### Results the Reader Proves
 
 Injected repositories prove `writes`: a repository serves the aggregate its implementing class names in an `implements` mark, or, with no such mark, the aggregate its interface names. Returned codes prove declared results and refusals, dispatch calls prove declared effects, and test marks with the latest test run prove each scenario. The builder computes verified status from TRX or JUnit XML written under `paths.testResults`: a JUnit `testcase` proves a Behavior scenario by carrying the scenario id in a `litespec.proves` property, one property per scenario or several ids separated by commas in one value.

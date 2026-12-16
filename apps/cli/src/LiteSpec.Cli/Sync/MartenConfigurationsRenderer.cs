@@ -69,6 +69,7 @@ static class MartenConfigurationsRenderer
         lines.Add($"namespace {@namespace}.Infrastructure.Persistence.{Naming.PluralPascal(kebab)};");
         lines.Add("");
         lines.Add($"/// <summary>The generated Marten store configuration of the {SyncNaming.EscapeXml(kebab)} ({SyncNaming.EscapeXml(configuration.RecordId)}).</summary>");
+        lines.Add(SyncNaming.ImplementsLine(configuration.RecordId, "persistence"));
         lines.Add($"internal sealed partial class {configuration.EntityType}StoreConfiguration");
         lines.Add("{");
 

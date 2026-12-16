@@ -2,6 +2,8 @@ using System.Text.Json;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -188,10 +190,81 @@ static partial class SyncPlan
             var statesNamespace =
                 SyncNaming.ResolveModule(target.Namespace, module) + ".Domain." + plural + ".States";
 
+            if (CollidesWithHandWritten(folder, pascal, states))
+            {
+                continue;
+            }
+
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{pascal}State.generated.cs"),
                 AggregateStatesRenderer.RenderDotnet(name, states, statesNamespace)));
         }
+    }
+
+    /// <summary>Whether a hand-written non-partial type collides with a generated state type: a top-level non-generated type in the States folder or the aggregate folder carries the generated base or case name without <c>partial</c>, so the generated partial declarations would not compile beside it and the file is left to the hand-written type.</summary>
+    /// <param name="statesFolder">The States folder the generated file lands in.</param>
+    /// <param name="pascal">The aggregate name in PascalCase.</param>
+    /// <param name="states">The aggregate's declared states.</param>
+    /// <returns>True when a hand-written non-partial type collides with a generated state type.</returns>
+    private static bool CollidesWithHandWritten(string statesFolder, string pascal, IReadOnlyList<AggregateStatesRenderer.State> states)
+    {
+        var generated = new HashSet<string>(StringComparer.Ordinal) { pascal + "State" };
+
+        foreach (var state in states)
+        {
+            generated.Add(pascal + SyncNaming.SanitizeConstName(state.Name) + "State");
+        }
+
+        var aggregateFolder = Path.GetDirectoryName(statesFolder);
+        var folders = new[] { statesFolder, aggregateFolder };
+
+        foreach (var folder in folders)
+        {
+            if (folder is null || !Directory.Exists(folder))
+            {
+                continue;
+            }
+
+            try
+            {
+                foreach (var file in Directory.GetFiles(folder, "*.cs"))
+                {
+                    if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    string text;
+
+                    try
+                    {
+                        text = File.ReadAllText(file);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        continue;
+                    }
+
+                    foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                    {
+                        if (declaration.Parent is TypeDeclarationSyntax
+                            || !generated.Contains(declaration.Identifier.ValueText)
+                            || declaration.Modifiers.Any(modifier => modifier.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.PartialKeyword))
+                        {
+                            continue;
+                        }
+
+                        return true;
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Reads one string member of a state entry, or null when it is missing or not a string.</summary>

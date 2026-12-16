@@ -122,7 +122,7 @@ public static class PlatformComposition
             .Where(candidate => !candidate.IsAbstract && typeof(IEndpoint).IsAssignableFrom(candidate))
             .OrderBy(candidate => candidate.FullName, StringComparer.Ordinal))
         {
-            var endpoint = (IEndpoint)Activator.CreateInstance(type)!;
+            var endpoint = (IEndpoint)Activator.CreateInstance(type, nonPublic: true)!;
             endpoint.Map(endpoints);
         }
     }
@@ -161,6 +161,11 @@ public static class PlatformComposition
                 {
                     policies.Add(AccessPolicies.SignedIn, MessagePolicy.SignedIn()
                         .WithRefusal(AccessPolicies.SignInRequiredCode, "Sign-in is required."));
+                    policies.Add(AccessPolicies.System, MessagePolicy.System()
+                        .WithRefusal(AccessPolicies.SignInRequiredCode, "Sign-in is required."));
+                    policies.Add(AccessPolicies.RecentSignIn, MessagePolicy.RecentSignIn(AccessPolicies.RecentSignInWindow)
+                        .WithRefusal(AccessPolicies.SignInRequiredCode, "Sign-in is required."));
+                    policies.UsePermissionLookup<ClaimPermissionLookup>();
                 });
                 messaging.UseTenancy(tenancy => tenancy.ValidateTenant(tenantId => Guid.TryParse(tenantId, out _)));
                 messaging.UseRefusalExceptionTranslator<DomainExceptionTranslator>();

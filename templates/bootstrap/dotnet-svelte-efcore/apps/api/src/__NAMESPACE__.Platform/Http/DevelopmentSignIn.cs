@@ -28,11 +28,11 @@ public static class DevelopmentSignIn
     public const string CookieName = "__SCOPE__.dev";
 
     /// <summary>
-    /// The cast person slugs the development sign-in accepts. These mirror the
-    /// person keys of the cast record; a slug outside this set is refused, so
-    /// the route mints a session only for a declared cast person.
+    /// The cast person slugs the development sign-in accepts, read from the
+    /// synced cast data. A slug outside this set is refused, so the route
+    /// mints a session only for a declared cast person.
     /// </summary>
-    private static readonly string[] CastPersonSlugs = ["ava"];
+    private static readonly string[] CastPersonSlugs = CastData.People.All.Select(person => person.Key).ToArray();
 
     /// <summary>Registers the development cookie session.</summary>
     /// <param name="services">The service collection.</param>

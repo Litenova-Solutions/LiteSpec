@@ -36,13 +36,16 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.Contains("internal sealed class SubmitExpenseCommandAuthorizationDefinition : IAuthorizationDefinition<SubmitExpenseCommand>", text);
         Assert.Contains("public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"request-expense\"));", text);
         Assert.Contains("internal sealed class SubmitExpenseCommandAuditDefinition : IAuditDefinition<SubmitExpenseCommand>", text);
-        Assert.Contains("public AuditDeclaration Audit => AuditDeclaration.Audited(\"use-case/spending.submit-expense\").WithTargetFrom<SubmitExpenseCommand>(static command => command.ExpenseId.ToString());", text);
+        Assert.Contains("public AuditDeclaration Audit => AuditDeclaration.Audited(\"use-case/spending.submit-expense\", \"monetary-action\").WithTargetFrom<SubmitExpenseCommand>(static command => command.ExpenseId.ToString());", text);
         Assert.Contains("/// <summary>Audits Submit Expense under monetary-action.</summary>", text);
         Assert.Contains("internal sealed class SubmitExpenseCommandTenancyDefinition : ITenancyDefinition<SubmitExpenseCommand>", text);
         Assert.Contains("public TenancyDeclaration Tenancy => TenancyDeclaration.Required();", text);
         Assert.Contains("internal sealed class SubmitExpenseCommandIdempotencyDefinition : IIdempotencyDefinition<SubmitExpenseCommand>", text);
-        Assert.Contains("public IdempotencyDeclaration Idempotency => IdempotencyDeclaration.KeyedBy<SubmitExpenseCommand>(static command => command.ExpenseId.ToString());", text);
-        Assert.Contains("<implements>use-case/spending.submit-expense</implements>", text);
+        Assert.Contains("public IdempotencyDeclaration Idempotency => IdempotencyDeclaration.KeyedBy<SubmitExpenseCommand>(static command => command.ExpenseId.ToString()) with { ReplayResult = true, Scope = \"account\" };", text);
+        Assert.Contains("<implements>use-case/spending.submit-expense#authorization</implements>", text);
+        Assert.Contains("<implements>use-case/spending.submit-expense#audit</implements>", text);
+        Assert.Contains("<implements>use-case/spending.submit-expense#tenancy</implements>", text);
+        Assert.Contains("<implements>use-case/spending.submit-expense#idempotency</implements>", text);
         Assert.True(
             text.IndexOf("AuthorizationDefinition", StringComparison.Ordinal)
             < text.IndexOf("AuditDefinition", StringComparison.Ordinal)
@@ -97,10 +100,7 @@ public sealed class PipelineDefinitionsSyncTests
 
         var borrowCopy = Render(signedIn, "BorrowCopyCommand");
         Assert.Contains(
-            "public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.SignedIn);",
-            borrowCopy);
-        Assert.Contains(
-            "// Requires RecentSignIn window \"setting/authentication.recent-sign-in\"; bind via MessagePolicy.RecentSignIn in Platform AccessPolicies.",
+            "public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.SignedIn, AccessPolicies.RecentSignIn(\"setting/authentication.recent-sign-in\"));",
             borrowCopy);
         Assert.DoesNotContain("WithRecentSignIn", borrowCopy);
         Assert.Contains(
@@ -487,6 +487,130 @@ public sealed class PipelineDefinitionsSyncTests
 
         Assert.Empty(plan.Errors);
         Assert.Empty(plan.Files);
+    }
+
+    /// <summary>An acts-again replay releases the claim and replays the result, a refuses replay on an output-less command replays nothing, and a refuses replay on a result-producing command keeps the error note with the replay the LiteBus API requires.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ActsAgainAndRefusesRenderTheirReplayPositions()
+    {
+        using var temp = TestCli.Temp("sync");
+        var actsAgain = UseCase(
+            "use-case/lending.borrow-copy",
+            Path.Combine(temp.Path, "acts-again.yaml"),
+            """{"title": "Borrow Copy", "kind": "command", "access": {"grant": "permission/borrow-copy", "tenant": "own"}, "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id"}], "idempotency": {"mode": "key", "key": "{copyId}", "scope": "global", "replay": "acts-again"}}""");
+        var refusesVoid = UseCase(
+            "use-case/lending.expire-loans",
+            Path.Combine(temp.Path, "refuses-void.yaml"),
+            """{"title": "Expire Loans", "kind": "command", "access": {"grant": "permission/borrow-copy", "tenant": "own"}, "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id"}], "idempotency": {"mode": "key", "key": "{copyId}", "scope": "tenant", "replay": "refuses"}}""");
+        var refusesResult = UseCase(
+            "use-case/spending.submit-expense",
+            Path.Combine(temp.Path, "refuses-result.yaml"),
+            """{"title": "Submit Expense", "kind": "command", "access": {"grant": "permission/borrow-copy", "tenant": "own"}, "inputs": [{"name": "expenseId", "meaning": "The expense.", "type": "id"}], "outputs": [{"name": "expenseId", "meaning": "The expense.", "type": "id"}], "idempotency": {"mode": "key", "key": "{expenseId}", "scope": "tenant", "replay": "refuses"}}""");
+
+        var actsAgainText = Render(actsAgain, "BorrowCopyCommand");
+        Assert.Contains(
+            "IdempotencyDeclaration.KeyedBy<BorrowCopyCommand>(static command => command.CopyId.ToString()).ReleaseClaimWhen<BorrowCopyCommandResult>(static _ => true) with { ReplayResult = true }",
+            actsAgainText);
+        Assert.DoesNotContain("Scope = ", actsAgainText);
+        Assert.Contains(
+            "IdempotencyDeclaration.KeyedBy<ExpireLoansCommand>(static command => command.CopyId.ToString()) with { ReplayResult = false, Scope = \"tenant\" }",
+            Render(refusesVoid, "ExpireLoansCommand"));
+        var refusesText = Render(refusesResult, "SubmitExpenseCommand");
+        Assert.Contains("ERROR: replay refuses cannot be declared ReplayResult = false", refusesText);
+        Assert.Contains("with { ReplayResult = true, Scope = \"tenant\" }", refusesText);
+    }
+
+    /// <summary>A runsAs system grant wraps the person policy with the system policy, and a duration recent sign-in window binds a TimeSpan policy with its usings.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RunsAsSystemAndDurationWindowRenderRealPolicies()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = UseCase(
+            "use-case/lending.borrow-copy",
+            Path.Combine(temp.Path, "borrow-copy.yaml"),
+            """{"title": "Borrow Copy", "kind": "command", "access": {"grant": "permission/borrow-copy", "tenant": "own", "runsAs": "system", "recentSignInWindow": "PT15M"}}""");
+
+        var text = PipelineDefinitionsRenderer.RenderConcernDotnet(
+            record,
+            "BorrowCopyCommand",
+            "Authorization",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs");
+
+        Assert.NotNull(text);
+        Assert.Contains("AccessPolicies.SystemOr(AccessPolicies.Permission(\"borrow-copy\"))", text);
+        Assert.Contains("AccessPolicies.RecentSignIn(TimeSpan.FromMinutes(15))", text);
+        Assert.Contains("using System;", text);
+        Assert.Contains("using Library.Platform.Access;", text);
+        Assert.Contains("using LiteBus.Messaging.Abstractions;", text);
+        Assert.Contains("<implements>use-case/lending.borrow-copy#authorization</implements>", text);
+    }
+
+    /// <summary>A hand-written tenancy definition under a non-default class name suppresses the generated tenancy definition; the other concerns still render.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenNonDefaultTenancyDefinitionSuppressesTenancyConcern()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendPipelineSyncTarget(temp.Path);
+        var record = BorrowCopyRecord(temp.Path);
+        var definitions = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions");
+        if (Directory.Exists(definitions))
+        {
+            Directory.Delete(definitions, true);
+        }
+
+        Directory.CreateDirectory(definitions);
+        File.WriteAllText(
+            Path.Combine(definitions, "BorrowCopyTenancyPolicy.cs"),
+            """
+            namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions;
+
+            internal sealed class BorrowCopyTenancyPolicy : ITenancyDefinition<BorrowCopyCommand>
+            {
+            }
+            """);
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.Equal(3, plan.Files.Count);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandTenancyDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.Content.Contains("class BorrowCopyCommandTenancyDefinition", StringComparison.Ordinal));
+        Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>An orphan generated file in a synced folder is reported for deletion, and a generated file outside every synced folder is left alone.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void OrphanGeneratedFileIsReportedForDeletion()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendPipelineSyncTarget(temp.Path);
+        var record = BorrowCopyRecord(temp.Path);
+        var definitions = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions");
+        if (Directory.Exists(definitions))
+        {
+            Directory.Delete(definitions, true);
+        }
+
+        Directory.CreateDirectory(definitions);
+        var orphan = Path.Combine(definitions, "StaleDefinition.generated.cs");
+        File.WriteAllText(orphan, "// stale generated file\n");
+        var elsewhere = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Notes.generated.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(elsewhere)!);
+        File.WriteAllText(elsewhere, "// not a synced folder\n");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var deletion = Assert.Single(plan.Deletions);
+        Assert.Equal(orphan, deletion.AbsolutePath);
+        Assert.DoesNotContain(plan.Deletions, deleted => deleted.AbsolutePath == elsewhere);
     }
 
     /// <summary>Appends the pipeline-definitions sync target to the fixture project file.</summary>

@@ -88,12 +88,13 @@ static class ModelLinks
                     continue;
                 }
 
-                if (mark.RecordId.StartsWith("process/", StringComparison.Ordinal))
+                if (mark.RecordId.StartsWith("process/", StringComparison.Ordinal)
+                    && element.Kind is not (CodeKind.ProcessOrchestrator or CodeKind.ProcessPart))
                 {
                     if (element.Kind == CodeKind.Technical)
                     {
                         model.Implements.Add(new ImplementsLink(
-                            PathText.Relative(model.Config.Root, mark.File), mark.RecordId, "process"));
+                            PathText.Relative(model.Config.Root, mark.File), mark.RecordId, "process", mark.Facet));
                     }
 
                     continue;
@@ -105,7 +106,7 @@ static class ModelLinks
                 }
 
                 model.Implements.Add(new ImplementsLink(
-                    PathText.Relative(model.Config.Root, mark.File), mark.RecordId, kind));
+                    PathText.Relative(model.Config.Root, mark.File), mark.RecordId, kind, mark.Facet));
             }
         }
 
@@ -160,6 +161,30 @@ static class ModelLinks
         CodeKind.DomainService => "domain-service",
         CodeKind.Port => "port",
         CodeKind.Adapter => "adapter",
+        CodeKind.PipelineDefinition => "pipeline-definition",
+        CodeKind.Validator => "validator",
+        CodeKind.Parser => "parser",
+        CodeKind.Mappings => "mappings",
+        CodeKind.InputPart => "input-part",
+        CodeKind.OutputPart => "output-part",
+        CodeKind.TransportPart => "transport-part",
+        CodeKind.McpTool => "mcp-tool",
+        CodeKind.ContractEvent => "contract-event",
+        CodeKind.ReadModelDocument => "read-model-document",
+        CodeKind.ReadModelPart => "read-model-part",
+        CodeKind.ProcessOrchestrator => "process-orchestrator",
+        CodeKind.ProcessPart => "process-part",
+        CodeKind.JobPart => "job-part",
+        CodeKind.TypedIdentifier => "typed-identifier",
+        CodeKind.AggregateState => "aggregate-state",
+        CodeKind.AggregatePart => "aggregate-part",
+        CodeKind.Repository => "repository",
+        CodeKind.PersistencePart => "persistence-part",
+        CodeKind.PortPart => "port-part",
+        CodeKind.RuleTable => "rule-table",
+        CodeKind.RuleTableRow => "rule-table-row",
+        CodeKind.ModuleEntry => "module-entry",
+        CodeKind.PipelineHandler => "pipeline-handler",
         _ => null,
     };
 

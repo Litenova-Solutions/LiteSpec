@@ -14,6 +14,9 @@ namespace __NAMESPACE__.Platform.Modules;
 /// </summary>
 public interface IModule
 {
+    /// <summary>The closed sets this module stores under a discriminator or its own converter, so the shared converters skip them.</summary>
+    IReadOnlySet<Type> MappedElsewhereClosedSets => new HashSet<Type>();
+
     /// <summary>Registers the module services beyond the handlers and endpoints the platform scans.</summary>
     /// <param name="services">The service collection.</param>
     void AddServices(IServiceCollection services);

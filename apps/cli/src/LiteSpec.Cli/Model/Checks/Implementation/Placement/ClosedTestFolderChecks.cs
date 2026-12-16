@@ -128,7 +128,7 @@ internal static class ClosedTestFolderChecks
 
                 if (record.Type is RecordTypes.Reaction or RecordTypes.Job)
                 {
-                    if (TriggerHomeOf(model, record) is { } home)
+                    foreach (var home in PlacementPath.TriggerHomesOf(model, record))
                     {
                         homes.Add((path.Module, home.Container, home.Name));
                     }
@@ -233,7 +233,12 @@ internal static class ClosedTestFolderChecks
                     return ("PerModuleDomain", module, null);
                 }
 
-                return ("RulebookDomain", null, parts[1]);
+                if (IsRulebookSegment(context, parts[1]))
+                {
+                    return ("RulebookDomain", null, parts[1]);
+                }
+
+                return null;
             }
 
             return null;
@@ -281,6 +286,32 @@ internal static class ClosedTestFolderChecks
     /// <returns>The declared module name, or null when the folder names no declared module.</returns>
     private static string? DeclaredModuleOf(Context context, string name) =>
         context.Modules.FirstOrDefault(module => SameName(name, module));
+
+    /// <summary>Whether the segment names a rulebook the Rulebooks root holds: a folder under that root whose second dot segment matches it.</summary>
+    /// <param name="context">The declared records of the run.</param>
+    /// <param name="rulebook">The candidate rulebook segment.</param>
+    /// <returns>True when a rulebook folder matches the segment; otherwise false.</returns>
+    private static bool IsRulebookSegment(Context context, string rulebook)
+    {
+        var root = SourceRoots.RulebookRoot(context.Config);
+
+        if (root.Length == 0 || !Directory.Exists(root))
+        {
+            return false;
+        }
+
+        foreach (var child in ChildFolders(root))
+        {
+            var childParts = Path.GetFileName(child).Split('.');
+
+            if (childParts.Length >= 2 && SameName(childParts[1], rulebook))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Reports every hand-written C# file directly at one test project root, outside the framework files the project root may hold.</summary>
     /// <param name="context">The declared records and findings of the run.</param>

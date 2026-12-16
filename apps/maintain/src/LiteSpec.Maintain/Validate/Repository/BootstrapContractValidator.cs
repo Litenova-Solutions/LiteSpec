@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using LiteSpec.Standards;
 using static LiteSpec.Maintain.Validate.RepositoryWalk;
@@ -98,6 +99,12 @@ internal sealed class BootstrapContractValidator
     /// <summary>The pattern that accepts a PascalCase operation name.</summary>
     private static readonly Regex PascalCasePattern = new(@"^[A-Z][A-Za-z0-9]*$", RegexOptions.Compiled);
 
+    /// <summary>The pattern that captures a package include identifier.</summary>
+    private static readonly Regex PackageIncludePattern = new(@"Include\s*=\s*""([^""]+)""", RegexOptions.Compiled);
+
+    /// <summary>The pattern that captures a package version.</summary>
+    private static readonly Regex PackageVersionPattern = new(@"Version\s*=\s*""([^""]+)""", RegexOptions.Compiled);
+
     /// <summary>Initializes a new instance of the <see cref="BootstrapContractValidator"/> class.</summary>
     /// <param name="context">The shared validation context.</param>
     public BootstrapContractValidator(ValidationContext context)
@@ -107,6 +114,15 @@ internal sealed class BootstrapContractValidator
 
     /// <summary>Gets the shared validation context.</summary>
     private ValidationContext Context { get; }
+
+    /// <summary>
+    ///     Whether a resolved version satisfies a manifest pin, using the same
+    ///     major, minor-floor, and minor-wildcard rules as the manifest.
+    /// </summary>
+    /// <param name="pin">The manifest pin.</param>
+    /// <param name="version">The resolved package version text.</param>
+    /// <returns>True when the version is inside the pin; otherwise false.</returns>
+    internal static bool SatisfiesPin(string pin, string version) => ManifestValidator.SatisfiesPin(pin, version);
 
     /// <summary>Checks every bootstrap template the repository holds.</summary>
     internal void CheckBootstrapContracts()
@@ -124,6 +140,8 @@ internal sealed class BootstrapContractValidator
             CheckPlaceholderTokens(relative, folder);
             CheckDuplicateIdentifiers(relative, folder);
         }
+
+        CheckBootstrapPackageVersions();
     }
 
     /// <summary>Checks that one template declares every sync target its provider requires.</summary>
@@ -325,6 +343,78 @@ internal sealed class BootstrapContractValidator
             if (duplicate)
             {
                 Context.Add(file, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"typed identifier '{Path.GetFileName(file)}' duplicates the identifier under Identifiers/");
+            }
+        }
+    }
+
+    /// <summary>Checks that every bootstrap template package version satisfies the manifest pin.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "CheckBootstrapPackageVersions skips the package-version check when the manifest cannot be read or parsed instead of crashing the validation run on malformed repository input.")]
+    internal void CheckBootstrapPackageVersions()
+    {
+        var root = Context.Root;
+        var add = Context.Add;
+
+        JsonObject manifest;
+        try
+        {
+            manifest = LiteSpecHome.ReadManifest(root);
+        }
+        catch (Exception)
+        {
+            return;
+        }
+
+        var packages = (manifest["packages"] as JsonObject)?["nuget"] as JsonObject;
+        if (packages is null)
+        {
+            return;
+        }
+
+        var pins = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (id, node) in packages)
+        {
+            if (node is JsonValue value && value.TryGetValue<string>(out var pin) && pin is not null)
+            {
+                pins[id] = pin;
+            }
+        }
+
+        foreach (var (relative, _) in Templates)
+        {
+            var propsRelative = relative + "/apps/api/Directory.Packages.props";
+            var propsFile = JoinRoot(root, propsRelative);
+            if (!File.Exists(propsFile))
+            {
+                continue;
+            }
+
+            var lines = PageText.SplitLines(FileText.ReadText(propsFile));
+            for (var index = 0; index < lines.Length; index++)
+            {
+                var line = lines[index];
+                var includeMatch = PackageIncludePattern.Match(line);
+                var versionMatch = PackageVersionPattern.Match(line);
+                if (!includeMatch.Success || !versionMatch.Success)
+                {
+                    continue;
+                }
+
+                var packageId = includeMatch.Groups[1].Value;
+                var version = versionMatch.Groups[1].Value;
+                if (!pins.TryGetValue(packageId, out var pin))
+                {
+                    continue;
+                }
+
+                if (version.Contains("__", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (!SatisfiesPin(pin, version))
+                {
+                    add(propsRelative, index + 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"package '{packageId}' version '{version}' does not satisfy manifest pin '{pin}'");
+                }
             }
         }
     }

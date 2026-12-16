@@ -58,8 +58,11 @@ static class ElementReader
                 continue;
             }
 
+            var generatedFile = GeneratedCode.IsGeneratedFileName(file);
             var marks = element.Marks
-                .Select(mark => new CodeMark(mark.RecordId, mark.Style, mark.Verb, file, mark.Line))
+                .Select(mark => new CodeMark(
+                    mark.RecordId, mark.Style, mark.Verb, file, mark.Line,
+                    mark.Facet, generatedFile, mark.HasMalformedFacet))
                 .ToList();
 
             if (element.IsType)
@@ -69,9 +72,15 @@ static class ElementReader
                     continue;
                 }
 
+                if (!generatedFile && GeneratedCode.HasGeneratedCodeAttribute(declared))
+                {
+                    marks = marks.Select(mark => mark with { IsGenerated = true }).ToList();
+                }
+
                 model.Elements.Add(new MarkedElement(
                     kind, element.Name, null, file, element.Line, marks, false,
-                    RuntimeValueOf(declared, kind, constants, tree, semantics)));
+                    RuntimeValueOf(declared, kind, constants, tree, semantics),
+                    DotnetNames.QualifiedNameOf(declared)));
 
                 switch (kind)
                 {
@@ -105,9 +114,15 @@ static class ElementReader
 
                 var containing = method.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault();
 
+                if (!generatedFile && containing is not null && GeneratedCode.HasGeneratedCodeAttribute(containing))
+                {
+                    marks = marks.Select(mark => mark with { IsGenerated = true }).ToList();
+                }
+
                 model.Elements.Add(new MarkedElement(
                     kind, containing?.Identifier.ValueText ?? "", element.Name,
-                    file, element.Line, marks, false));
+                    file, element.Line, marks, false, null,
+                    containing is null ? null : DotnetNames.QualifiedNameOf(containing)));
             }
         }
     }
@@ -127,7 +142,9 @@ static class ElementReader
         CodeFacts model)
     {
         var marks = element.Marks
-            .Select(mark => new CodeMark(mark.RecordId, mark.Style, mark.Verb, file, mark.Line))
+            .Select(mark => new CodeMark(
+                mark.RecordId, mark.Style, mark.Verb, file, mark.Line,
+                mark.Facet, GeneratedCode.IsGeneratedFileName(file), mark.HasMalformedFacet))
             .ToList();
 
         if (element.IsType)
@@ -164,17 +181,21 @@ static class ElementReader
     public static bool HasJobName(string name) =>
         name.EndsWith("Job", StringComparison.Ordinal) || name.EndsWith("Worker", StringComparison.Ordinal);
 
-    /// <summary>The one mark naming the prefix, or null when the element carries none or several.</summary>
+    /// <summary>
+    ///     The one bare primary implements mark naming the prefix, or null when the
+    ///     element carries none or several. A faceted or malformed mark never counts:
+    ///     supporting parts keep their facets and prove nothing on their own.
+    /// </summary>
     /// <param name="marks">The marks the element carries.</param>
     /// <param name="prefix">The mark prefix.</param>
-    /// <returns>The record id of that single mark, or null when none or more than one matches the prefix.</returns>
+    /// <returns>The bare record id of that single mark, or null when none or more than one matches the prefix.</returns>
     public static string? SingleMark(IReadOnlyList<CodeMark> marks, string prefix)
     {
         string? found = null;
 
         foreach (var mark in marks)
         {
-            if (mark.RecordId.StartsWith(prefix, StringComparison.Ordinal))
+            if (mark.ProvesImplementation && mark.RecordId.StartsWith(prefix, StringComparison.Ordinal))
             {
                 if (found is not null)
                 {

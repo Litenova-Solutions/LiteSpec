@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Model;
 using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Rules;
@@ -255,6 +256,7 @@ internal sealed record PathContext(
     /// <returns>The derived context, or null when the target names no record type.</returns>
     static PathContext? FromRecord(ConsumerConfig config, string target)
     {
+        target = Identifiers.BaseId(target);
         var segments = target.Split('/', StringSplitOptions.RemoveEmptyEntries);
 
         for (var index = 0; index + 1 < segments.Length; index++)
@@ -657,9 +659,17 @@ internal sealed record PathContext(
     {
         var marked = new List<string>();
 
-        void Add(string id)
+        void Add(string id, string verb)
         {
             var trimmed = id.Trim();
+
+            // An implements facet names a supporting part of the record: rules
+            // look provisions up by the bare record, so the facet is stripped.
+            if (string.Equals(verb, "implements", StringComparison.OrdinalIgnoreCase)
+                && Identifiers.TrySplitFacet(trimmed, MarkVerb.Implements, out var bare, out _))
+            {
+                trimmed = bare;
+            }
 
             if (trimmed.Length > 0 && !marked.Contains(trimmed, StringComparer.Ordinal))
             {
@@ -669,22 +679,22 @@ internal sealed record PathContext(
 
         foreach (Match match in XmlMark.Matches(text))
         {
-            Add(match.Groups[2].Value);
+            Add(match.Groups[2].Value, match.Groups[1].Value);
         }
 
         foreach (Match match in AttributeMark.Matches(text))
         {
-            Add(match.Groups[2].Value);
+            Add(match.Groups[2].Value, match.Groups[1].Value);
         }
 
         foreach (Match match in ConstMark.Matches(text))
         {
-            Add(match.Groups[2].Value);
+            Add(match.Groups[2].Value, match.Groups[1].Value);
         }
 
         foreach (Match match in ProvesCall.Matches(text))
         {
-            Add(match.Groups[1].Value);
+            Add(match.Groups[1].Value, "proves");
         }
 
         return marked;

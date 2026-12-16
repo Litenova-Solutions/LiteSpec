@@ -100,6 +100,19 @@ public sealed class IdempotencyReplayCheckTests
         Assert.Equal("use-case/lending.borrow-copy", finding.Subject);
     }
 
+    /// <summary>An acts-again declaration releasing the claim on a repeat reports nothing when it also sets ReplayResult.</summary>
+    /// <proves>litespec/core/use-cases#state-what-a-replay-does</proves>
+    [Fact]
+    public void ActAgainWithReleaseClaimReportsNothing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = ReplayModel(temp.Path, folder, """{"access": {"grant": "permission/borrow-copy", "tenant": "own"}, "idempotency": {"mode": "key", "key": "copy-id", "scope": "tenant", "replay": "acts-again"}}""");
+        WriteDefinition(folder, "IdempotencyDeclaration.KeyedBy<BorrowCopyCommand>(static message => \"copy-id\").ReleaseClaimWhen<BorrowCopyCommand>(static _ => true) with { ReplayResult = true }");
+
+        Assert.Empty(Run(model));
+    }
+
     /// <summary>A keyed declaration without the replay flag replays nothing, so a record stating returns-first-result reports drift.</summary>
     /// <proves>litespec/core/use-cases#state-what-a-replay-does</proves>
     [Fact]

@@ -47,7 +47,31 @@ export type ImplKind =
   | "rule-exception"
   | "result"
   | "domain-service"
-  | "route";
+  | "route"
+  | "pipeline-definition"
+  | "validator"
+  | "parser"
+  | "mappings"
+  | "input-part"
+  | "output-part"
+  | "transport-part"
+  | "mcp-tool"
+  | "contract-event"
+  | "read-model-document"
+  | "read-model-part"
+  | "process-orchestrator"
+  | "process-part"
+  | "job-part"
+  | "typed-identifier"
+  | "aggregate-state"
+  | "aggregate-part"
+  | "repository"
+  | "persistence-part"
+  | "port-part"
+  | "rule-table"
+  | "rule-table-row"
+  | "module-entry"
+  | "pipeline-handler";
 
 /** An outline node kind: a record, a group, or the code, test or finding under its subject. */
 export type OutlineKind = "record" | "group" | "code" | "test" | "finding";
@@ -96,7 +120,7 @@ export interface BookRecord {
   /** The record layer, or root for the product above every layer. */
   layer?: LayerKey | "root" | null;
   src?: SourceRef | null;
-  impl?: { path?: string; line?: number | null; kind?: string }[];
+  impl?: { path?: string; line?: number | null; kind?: string; facet?: string }[];
   tests?: BookTest[];
   expect?: { impl?: boolean; proof?: boolean };
   /** What the record still lacks in the layers the project claims, always an array. */

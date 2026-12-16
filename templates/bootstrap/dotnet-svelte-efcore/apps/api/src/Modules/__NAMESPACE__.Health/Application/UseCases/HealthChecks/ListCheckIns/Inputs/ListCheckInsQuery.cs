@@ -6,4 +6,5 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.In
 /// <summary>
 /// Lists the stored check-ins, newest first, bounded to the latest hundred.
 /// </summary>
+/// <implements>use-case/health.list-check-ins#inputs</implements>
 internal sealed record ListCheckInsQuery : IQuery<ListCheckInsQueryResult>;

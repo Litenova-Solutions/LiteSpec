@@ -36,7 +36,8 @@ static class UpgradeCommand
         and with --format json. With --apply the command applies the deterministic
         mechanical changes instead: schema field renames and removals in the record
         files, renamed finding codes in waivers, renamed analyzer IDs and removed
-        analyzer lines in .editorconfig files, and the updated reviewedLiteSpecVersion.
+        analyzer lines in .editorconfig files, retagged code marks in consumer C#
+        files, and the updated reviewedLiteSpecVersion.
         It then runs litespec model format, litespec sync and litespec agent sync, and
         prints every remaining non-mechanical breaking change as a manual checklist.
 
@@ -183,13 +184,15 @@ static class UpgradeCommand
             return ApplyUpgrade(config, reviewed, carried, applies, json);
         }
 
+        var retagPreview = RetagMarks.Run(config, write: false);
+
         if (json)
         {
-            CliHost.Out.WriteLine(CliJson.Serialize(JsonOf(reviewed, carried, applies)));
+            CliHost.Out.WriteLine(CliJson.Serialize(JsonOf(reviewed, carried, applies, retagPreview)));
         }
         else
         {
-            Print(reviewed, carried, applies);
+            Print(reviewed, carried, applies, retagPreview);
         }
 
         return 1;
@@ -253,6 +256,11 @@ static class UpgradeCommand
                 ["findingRenames"] = result.FindingRenames,
                 ["analyzerRenames"] = result.AnalyzerRenames,
                 ["analyzerRemovedLines"] = result.AnalyzerRemovedLines,
+                ["retaggedMarks"] = result.RetaggedCount,
+                ["populatedMarks"] = result.PopulatedCount,
+                ["moduleMarkedCount"] = result.ModuleMarkedCount,
+                ["legacyPrefixCount"] = result.LegacyPrefixCount,
+                ["ambiguousCount"] = result.AmbiguousCount,
                 ["changedFiles"] = CliJson.Strings(result.ChangedFiles),
                 ["reviewedLiteSpecVersion"] = carried,
                 ["reviewedLiteSpecVersionWas"] = result.ReviewedVersionUpdated,
@@ -272,6 +280,8 @@ static class UpgradeCommand
 
         CliHost.Out.WriteLine(
             $"Upgraded from {reviewed} to {carried}: applied {result.FieldRenames} field renames or removals across {result.FilesChanged} files, {result.FindingRenames} waiver finding renames, {result.AnalyzerRenames} analyzer renames and {result.AnalyzerRemovedLines} removed analyzer lines. reviewedLiteSpecVersion now names {carried} ({result.ReviewedVersionUpdated}).");
+        CliHost.Out.WriteLine(
+            $"Mark retagging: retagged {result.RetaggedCount} marks to facets, populated {result.PopulatedCount} missing marks, marked {result.ModuleMarkedCount} module entries, fixed {result.LegacyPrefixCount} legacy prefixes; {result.AmbiguousCount} ambiguous or skipped, listed in the checklist when present.");
         CliHost.Out.WriteLine();
 
         if (result.Manual.Count > 0)
@@ -363,7 +373,8 @@ static class UpgradeCommand
     /// <param name="reviewed">The reviewed version.</param>
     /// <param name="carried">The carried release version.</param>
     /// <param name="applies">The applying migrations in version order.</param>
-    static void Print(string reviewed, string carried, List<UpgradeManifest.Migration> applies)
+    /// <param name="retag">The pending mark retagging a dry run found, or null when none was scanned.</param>
+    static void Print(string reviewed, string carried, List<UpgradeManifest.Migration> applies, RetagMarks.Result? retag = null)
     {
         CliHost.Out.WriteLine($"Upgrade from {reviewed} to {carried}: {applies.Count} {(applies.Count == 1 ? "release applies" : "releases apply")}.");
         CliHost.Out.WriteLine();
@@ -469,6 +480,22 @@ static class UpgradeCommand
             }
         }
 
+        if (retag is not null && (retag.TotalChanges > 0 || retag.AmbiguousCount > 0))
+        {
+            CliHost.Out.WriteLine();
+            CliHost.Out.WriteLine("Mark retagging pending:");
+            CliHost.Out.WriteLine($"  - retagged to facets: {retag.RetaggedCount}");
+            CliHost.Out.WriteLine($"  - populated missing marks: {retag.PopulatedCount}");
+            CliHost.Out.WriteLine($"  - module entries marked: {retag.ModuleMarkedCount}");
+            CliHost.Out.WriteLine($"  - legacy prefixes fixed: {retag.LegacyPrefixCount}");
+            CliHost.Out.WriteLine($"  - ambiguous or skipped: {retag.AmbiguousCount}");
+
+            foreach (var item in retag.AmbiguousItems)
+            {
+                CliHost.Out.WriteLine($"  - {item}");
+            }
+        }
+
         CliHost.Out.WriteLine();
         CliHost.Out.WriteLine($"Project reviews {reviewed}; {applies.Count} {(applies.Count == 1 ? "release applies" : "releases apply")}. Reread the contract and record {carried}.");
     }
@@ -477,8 +504,9 @@ static class UpgradeCommand
     /// <param name="reviewed">The reviewed version.</param>
     /// <param name="carried">The carried release version.</param>
     /// <param name="applies">The applying migrations in version order.</param>
+    /// <param name="retag">The pending mark retagging a dry run found, or null when none was scanned.</param>
     /// <returns>The JSON object the command prints.</returns>
-    static JsonObject JsonOf(string reviewed, string carried, List<UpgradeManifest.Migration> applies)
+    static JsonObject JsonOf(string reviewed, string carried, List<UpgradeManifest.Migration> applies, RetagMarks.Result? retag = null)
     {
         var migrations = new JsonArray([.. applies.Select(migration => (JsonNode?)new JsonObject
         {
@@ -507,12 +535,28 @@ static class UpgradeCommand
             ["packChanges"] = CliJson.Strings(migration.PackChanges),
         })]);
 
-        return new JsonObject
+        var report = new JsonObject
         {
             ["reviewed"] = reviewed,
             ["carried"] = carried,
             ["migrations"] = migrations,
         };
+
+        if (retag is not null)
+        {
+            report["retag"] = new JsonObject
+            {
+                ["retaggedMarks"] = retag.RetaggedCount,
+                ["populatedMarks"] = retag.PopulatedCount,
+                ["moduleMarkedCount"] = retag.ModuleMarkedCount,
+                ["legacyPrefixCount"] = retag.LegacyPrefixCount,
+                ["ambiguousCount"] = retag.AmbiguousCount,
+                ["ambiguous"] = CliJson.Strings(retag.AmbiguousItems),
+                ["changedFiles"] = CliJson.Strings(retag.ChangedFiles),
+            };
+        }
+
+        return report;
     }
 
     /// <summary>The JSON object of one schema field rename, holding its replacement only when one exists.</summary>

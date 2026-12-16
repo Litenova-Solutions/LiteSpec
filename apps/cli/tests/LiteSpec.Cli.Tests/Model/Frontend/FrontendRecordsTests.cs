@@ -105,6 +105,8 @@ public sealed class FrontendRecordsTests
         export type ScreenId = never;
         export type ProofTargetId = never;
         export interface LiteSpecMark { readonly implements: UseCaseId | ScreenId }
+        export type LiteSpecFacet = "inputs" | "outputs" | "request" | "response" | "route" | "query-string" | "validation" | "authorization" | "audit" | "tenancy" | "idempotency" | "hold" | "parser" | "mappings" | "state" | "entity" | "value" | "closed-set" | "identifier" | "repository" | "snapshot" | "persistence" | "model" | "key" | "reader" | "projection" | "schedule" | "selection" | "options" | "exception" | "row";
+        export interface LiteSpecFacetedMark extends LiteSpecMark { readonly facet: LiteSpecFacet }
         export function proves(id: ProofTargetId): { annotation: [{ type: "proves"; description: ProofTargetId }] } {
           return { annotation: [{ type: "proves", description: id }] };
         }

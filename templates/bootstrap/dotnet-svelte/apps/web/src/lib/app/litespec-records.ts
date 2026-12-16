@@ -107,6 +107,8 @@ export type ProofTargetId =
   | "scenario/read-check-in.reading-unknown-check-in-refused"
   | "scenario/record-check-in.recording-a-check-in-succeeds";
 export interface LiteSpecMark { readonly implements: UseCaseId | ScreenId }
+export type LiteSpecFacet = "inputs" | "outputs" | "request" | "response" | "route" | "query-string" | "validation" | "authorization" | "audit" | "tenancy" | "idempotency" | "hold" | "parser" | "mappings" | "state" | "entity" | "value" | "closed-set" | "identifier" | "repository" | "snapshot" | "persistence" | "model" | "key" | "reader" | "projection" | "schedule" | "selection" | "options" | "exception" | "row";
+export interface LiteSpecFacetedMark extends LiteSpecMark { readonly facet: LiteSpecFacet }
 export function proves(id: ProofTargetId): { annotation: [{ type: "proves"; description: ProofTargetId }] } {
   return { annotation: [{ type: "proves", description: id }] };
 }

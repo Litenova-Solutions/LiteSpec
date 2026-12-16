@@ -95,7 +95,7 @@ static class ReadModelsRenderer
 
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines(model.Summary.Length > 0 ? model.Summary : model.RecordId, ""));
-        lines.Add($"/// <implements>{SyncNaming.EscapeXml(model.RecordId)}</implements>");
+        lines.Add(SyncNaming.ImplementsLine(model.RecordId));
 
         var parameters = ParametersOf(model);
 

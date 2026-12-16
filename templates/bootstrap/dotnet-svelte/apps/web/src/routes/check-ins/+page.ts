@@ -3,8 +3,8 @@
 import { prefetchCheckInList } from "#lib/screens/check-in-list/prefetch.ts";
 import type { PageLoad } from "./$types";
 
-export const load: PageLoad = async ({ parent }) => {
+export const load: PageLoad = async ({ parent, fetch }) => {
   const { queryClient } = await parent();
-  await prefetchCheckInList(queryClient);
+  await prefetchCheckInList(queryClient, fetch);
   return {};
 };

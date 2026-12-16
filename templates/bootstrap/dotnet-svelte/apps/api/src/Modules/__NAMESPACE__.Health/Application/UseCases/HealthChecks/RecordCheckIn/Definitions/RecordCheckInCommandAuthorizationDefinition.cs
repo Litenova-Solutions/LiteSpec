@@ -8,6 +8,7 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.D
 /// <summary>
 /// Declares who may record a check-in: the signed-in person.
 /// </summary>
+/// <implements>use-case/health.record-check-in#authorization</implements>
 internal sealed class RecordCheckInCommandAuthorizationDefinition : IAuthorizationDefinition<RecordCheckInCommand>
 {
     /// <inheritdoc />

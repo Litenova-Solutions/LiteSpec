@@ -2,6 +2,7 @@ using System.Text.Json;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation.Handlers;
@@ -126,6 +127,14 @@ internal static class ResultChecks
         if (ModelBuilder.HasValidatedInput(useCase))
         {
             declared.Add(refusals.InvalidInput);
+        }
+
+        // The configured project-global not-found code stands in for the derived not-found result
+        // wherever that result is derived, naming an aggregate the input identifies.
+        if (model.Config.RefusalsNotFound is { Length: > 0 } notFound
+            && RefusalSetReader.DeriveFor(useCase, model.ById).Contains("not-found", StringComparer.Ordinal))
+        {
+            declared.Add(notFound);
         }
 
         return declared;

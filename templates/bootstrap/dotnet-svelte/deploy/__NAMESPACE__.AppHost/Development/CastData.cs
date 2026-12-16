@@ -76,7 +76,7 @@ internal static class CastData
             "actor/health-visitor",
             null,
             "ava@example.com",
-            "Opens the Health sample to look over her recorded check-ins.");
+            "Opens the Health workspace to look over her recorded check-ins.");
         public static readonly IReadOnlyList<CastPerson> All = [Ava];
     }
 

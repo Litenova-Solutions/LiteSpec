@@ -1,4 +1,5 @@
 using LiteSpec.Cli.Model.Checks.Implementation.Placement;
+using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Proof;
 using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Cli.Model.Records;
@@ -269,7 +270,7 @@ internal static class ProofChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void RunStepUnimplemented(ProjectModel model, List<Finding> findings)
     {
-        var implemented = model.Implements.Select(link => link.To).ToHashSet(StringComparer.Ordinal);
+        var implemented = model.Implements.Where(link => link.ProvesImplementation).Select(link => link.To).ToHashSet(StringComparer.Ordinal);
         var serversByStep = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
         foreach (var record in model.Records)
@@ -303,11 +304,13 @@ internal static class ProofChecks
         }
     }
 
-    /// <summary>Reports a use case holding scenarios with no passing proof.</summary>
+    /// <summary>Reports a use case holding scenarios with no passing proof. When no test run was read at all, one summary finding names the missing results instead of one finding per use case.</summary>
     /// <param name="model">The loaded project model that holds every record and each computed proof status.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void RunUnverified(ProjectModel model, List<Finding> findings)
     {
+        var unverified = new List<Record>();
+
         foreach (var useCase in model.RecordsOfType(RecordTypes.UseCase))
         {
             if (!Identifiers.TrySplit(useCase.Id, out _, out _, out var name) || name is null)
@@ -322,8 +325,28 @@ internal static class ProofChecks
 
             if (model.Completion.TryGetValue(useCase.Id, out var completion) && completion.Stage != "verified")
             {
-                findings.Add(new Finding("use-case-unverified", $"Use case '{useCase.Id}' has scenarios with no passing proof.", useCase.File, useCase.Line, SubjectOf(useCase)));
+                unverified.Add(useCase);
             }
+        }
+
+        if (model.TestRun is null)
+        {
+            if (unverified.Count > 0)
+            {
+                findings.Add(new Finding(
+                    "test-results-missing",
+                    $"No test results were found in '{model.Config.TestResultsDir}', so {unverified.Count} use case(s) holding scenarios cannot be shown verified.",
+                    ConsumerRoot.ProjectFile(model.Config.Root),
+                    1,
+                    null));
+            }
+
+            return;
+        }
+
+        foreach (var useCase in unverified)
+        {
+            findings.Add(new Finding("use-case-unverified", $"Use case '{useCase.Id}' has scenarios with no passing proof.", useCase.File, useCase.Line, SubjectOf(useCase)));
         }
     }
 

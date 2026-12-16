@@ -418,10 +418,10 @@ public sealed class KindReaderSymbolTests
         Assert.Null(KindReader.KindOf(symbol, KindContext.Empty));
     }
 
-    /// <summary>A symbol message definition class takes no kind: definitions take no mark.</summary>
+    /// <summary>A symbol message definition class is a pipeline definition.</summary>
     /// <proves>litespec/packs/dotnet/application#bind-the-pipeline-to-the-pinned-litebus-apis</proves>
-    [Fact(DisplayName = "A symbol message definition class takes no kind")]
-    public void SymbolMessageDefinitionClassTakesNoKind()
+    [Fact(DisplayName = "A symbol message definition class is a pipeline definition")]
+    public void SymbolMessageDefinitionClassIsPipelineDefinition()
     {
         const string code = """
             public interface IAuthorizationDefinition<TMessage>;
@@ -437,7 +437,7 @@ public sealed class KindReaderSymbolTests
             """;
         var symbol = SymbolOf(code, "SubmitExpenseCommandAuthorizationDefinition");
 
-        Assert.Null(KindReader.KindOf(symbol, KindContext.Empty, "Shop.Application"));
+        Assert.Equal(CodeKind.PipelineDefinition, KindReader.KindOf(symbol, KindContext.Empty, "Shop.Application"));
     }
 
     /// <summary>A symbol record, nested class, or constructor-only class is not technical.</summary>

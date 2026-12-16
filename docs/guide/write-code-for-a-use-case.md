@@ -16,7 +16,7 @@ Start with:
 
 ## Procedure
 
-1. Scaffold the files. Run `litespec scaffold <use-case-id>` from the consumer root with the identifier of the use case record, such as `litespec scaffold use-case/spending.submit-expense`. The command writes the message, the handler, the validator, the result, the authorization, audit, tenancy, and idempotency definitions, and the endpoint with its request and response models, and it never overwrites an existing file. The [Scaffold](../tools/scaffold.md) page states what the command writes.
+1. Scaffold the files. Run `litespec scaffold <use-case-id>` from the consumer root with the identifier of the use case record, such as `litespec scaffold use-case/spending.submit-expense`. The command writes the message, the handler, the validator, the result, the authorization, audit, tenancy, and idempotency definitions, and the endpoint with its request and response models, and it never overwrites an existing file. The [Scaffold](../tools/scaffold.md) page states what the command writes. Supporting definitions carry facet-qualified marks: pipeline definitions carry `#authorization`, `#audit`, `#tenancy`, `#idempotency`, and `#hold`; validators carry `#validation`. A keyed idempotency command includes `with { ReplayResult = true }` (LiteBus `8.2.0`).
 2. Place each element in its folder. `Application/` and `WebApi/` each hold one plural aggregate folder with one folder per use case inside it: `Application/{Aggregates}/{UseCase}/` always, and `WebApi/{Aggregates}/{UseCase}/` when the use case has an endpoint. A module-level read drops the aggregate segment in each. Every port of the module lives in its own `Ports/{Port}/` folder with its adapter in `Infrastructure/{Port}/`. Put each file of the use case in the folder the table names, with the mark the table names. A row with no mark is placed by its folder alone. For example, the submit handler, its command message, its validator, and its result all sit in `Application/Expenses/SubmitExpense/`, while the endpoint with its request and response models sits in `WebApi/Expenses/SubmitExpense/`.
 
    Place the handler and its message, validator, and result together:
@@ -24,9 +24,9 @@ Start with:
    | Element | Goes In | Mark | Checked By |
    |:---|:---|:---|:---|
    | Command or query handler | The `Application/{Aggregates}/{UseCase}/` folder | `implements` naming `use-case/<module>.<name>` | See the [finding table](../tools/model.md) |
-   | Command or query message | The `Application/{Aggregates}/{UseCase}/` folder beside its handler | None; the handler folder places it | Review the message name beside the use case name |
-   | Validator | The `Application/{Aggregates}/{UseCase}/` folder beside its message | `implements` naming `use-case/<module>.<name>` | Review the validator body |
-   | Result type | The `Application/{Aggregates}/{UseCase}/` folder beside its handler | None; the handler folder places it | See the [finding table](../tools/model.md) |
+   | Command or query message | The `Application/{Aggregates}/{UseCase}/` folder beside its handler | `implements` naming `use-case/<module>.<name>#inputs` | Review the message name beside the use case name |
+   | Validator | The `Application/{Aggregates}/{UseCase}/` folder beside its message | `implements` naming `use-case/<module>.<name>#validation` | Review the validator body |
+   | Result type | The `Application/{Aggregates}/{UseCase}/` folder beside its handler | `implements` naming `use-case/<module>.<name>#outputs` | See the [finding table](../tools/model.md) |
 
    Place the aggregate, its state-changing method, and its events beside it:
 
@@ -41,15 +41,15 @@ Start with:
    | Element | Goes In | Mark | Checked By |
    |:---|:---|:---|:---|
    | Refusal type | The `Exceptions/` folder of the module `Domain/{Aggregates}/` folder | `implements` naming `rule/<home>.<name>` | See the [finding table](../tools/model.md) |
-   | Repository interface | The module `Domain/{Aggregates}/` folder | None; the module `Domain/{Aggregates}/` folder places it | See the [finding table](../tools/model.md) |
-   | Repository implementation | The module `Infrastructure/Persistence/{Aggregates}/` folder | `implements` naming `aggregate/<module>.<name>`, or derived from the interface | See the [finding table](../tools/model.md) |
+   | Repository interface | The module `Domain/{Aggregates}/` folder | `implements` naming `aggregate/<module>.<name>#repository` | See the [finding table](../tools/model.md) |
+   | Repository implementation | The module `Infrastructure/Persistence/{Aggregates}/` folder | `implements` naming `aggregate/<module>.<name>#repository`, or derived from the interface | See the [finding table](../tools/model.md) |
 
    Place the endpoint and the contracts the module publishes:
 
    | Element | Goes In | Mark | Checked By |
    |:---|:---|:---|:---|
    | Endpoint | The `WebApi/{Aggregates}/{UseCase}/` folder, or the host for a host-only endpoint | `implements` naming `use-case/<module>.<name>` | See the [finding table](../tools/model.md) |
-   | Request and response models | The `WebApi/{Aggregates}/{UseCase}/` folder beside the endpoint | None; the folder places them | Review the transport models |
+   | Request and response models | The `WebApi/{Aggregates}/{UseCase}/` folder beside the endpoint | `implements` naming `use-case/<module>.<name>#request` or `#response`; the route pattern and query string carry `#route` and `#query-string` | Review the transport models |
    | Integration event | The `Contracts/{Aggregates}/On{Fact}/` folder of the owning module's Contracts project | `implements` naming `integration-event/<name>` | See the [finding table](../tools/model.md) |
    | Module event | The `Contracts/{Aggregates}/On{Fact}/` folder of the owning module's Contracts project | `implements` naming `module-event/<module>.<name>` | See the [finding table](../tools/model.md) |
 
@@ -75,7 +75,7 @@ Start with:
    |:---|:---|:---|:---|
    | Public query sent to another module | The handler, reaction, or job that sends it | None; the `queries` edge on the sending record places it | See the [finding table](../tools/model.md) |
    | Public command sent to another module | The reaction or job that sends it | None; the `commands` edge on the sending record places it | See the [finding table](../tools/model.md) |
-   | Read-model reader or projection | The top-level `ReadModels/<ReadModelPlural>/` folder | `implements` naming `read-model/<module>.<name>` | See the [finding table](../tools/model.md) |
+   | Read-model reader or projection | The top-level `ReadModels/<ReadModelPlural>/` folder | `implements` naming `read-model/<module>.<name>` bare on the document; its reader, projection, key, and persistence parts carry `#reader`, `#projection`, `#key`, and `#persistence` | See the [finding table](../tools/model.md) |
    | Test | The test suite for its boundary, mirroring the module tree | `proves` naming `scenario/<use-case>.<name>` | See the [finding table](../tools/model.md) |
 
    The table lists no screens: whether a browser reaches a use case depends on the deployment.

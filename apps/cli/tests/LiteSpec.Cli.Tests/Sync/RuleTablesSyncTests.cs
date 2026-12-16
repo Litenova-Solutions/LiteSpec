@@ -30,6 +30,7 @@ public sealed class RuleTablesSyncTests
         Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", text);
         Assert.Contains("namespace Library.Lending.Domain.Rulebooks;", text);
         Assert.Contains("/// <implements>rule-table/lending.loan-period</implements>", text);
+        Assert.Contains("/// <implements>rule-table/lending.loan-period#row</implements>", text);
         Assert.Contains("internal sealed partial record LoanPeriodTableRow(", text);
         Assert.Contains("    decimal Value,", text);
         Assert.Contains("internal static partial class LoanPeriodTable", text);

@@ -144,7 +144,7 @@ litespec rules --root ../consumer apps/api/src/Modules/Claimwick.Spending/Infras
 
 ## Underneath
 
-The command reads the provisions, with each provision's layer, trace and verification mark, from the generated `docs/reference/provisions.json` in the carried release when it exists, and parses the standards pages themselves otherwise, so it works with or without the generated file.
+Rules join on the bare record id while grouping supporting files by their `#facet`. The command reads the provisions, with each provision's layer, trace and verification mark, from the generated `docs/reference/provisions.json` in the carried release when it exists, and parses the standards pages themselves otherwise, so it works with or without the generated file.
 
 The claimed layers come from `.litespec/project.yaml` through the consumer configuration the model builder reads. The applied pages and provisions resolve through the manifest's stack folders, shape pages, and selected extensions, the same selection `litespec model check` enforces.
 

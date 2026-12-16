@@ -130,7 +130,7 @@ static class OptionsClassReader
             }
 
             var settings = MarkReader.Read(type)
-                .Where(mark => mark.Verb == MarkVerb.Implements
+                .Where(mark => mark.Verb == MarkVerb.Implements && mark.ProvesImplementation
                     && mark.RecordId.StartsWith("setting/", StringComparison.Ordinal)
                     && mark.RecordId.Length > "setting/".Length)
                 .Select(mark => mark.RecordId)

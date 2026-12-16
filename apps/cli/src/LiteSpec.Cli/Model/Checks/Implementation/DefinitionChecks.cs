@@ -1,5 +1,7 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using LiteSpec.Cli.Model.Code;
+using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -19,6 +21,9 @@ internal static class DefinitionChecks
 {
     /// <summary>The field name holding the batch selector input in a batch audit target object.</summary>
     private const string TargetByField = "by";
+
+    /// <summary>The one-hop static helper index each model resolves, built once per model from its parsed source trees.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, Dictionary<string, List<HelperFact>>> HelperFactsByModel = new();
 
     /// <summary>
     ///     Reports every message without its definitions, every definition that disagrees with its use case
@@ -112,7 +117,7 @@ internal static class DefinitionChecks
                 && authorizedArguments.Any(argument => NamesOf(argument).Contains("Anonymous")
                     || StringsOf(argument).Contains("anonymous"));
 
-            if (!DeclaresExemption(parsed, "AuthorizationDeclaration") && !authorizesAnonymous)
+            if (!DeclaresExemption(model, parsed, "AuthorizationDeclaration") && !authorizesAnonymous)
             {
                 findings.Add(new Finding(
                     "definition-drift",
@@ -128,8 +133,7 @@ internal static class DefinitionChecks
         if (grant == "system")
         {
             if (authorized is null
-                || !authorizedArguments.Any(argument => NamesOf(argument).Contains("System")
-                    || StringsOf(argument).Contains("System")))
+                || !authorizedArguments.Any(argument => IsSystemPolicy(argument)))
             {
                 findings.Add(new Finding(
                     "definition-drift",
@@ -144,7 +148,7 @@ internal static class DefinitionChecks
 
         if (grant == "signed-in")
         {
-            if (DeclaresExemption(parsed, "AuthorizationDeclaration"))
+            if (DeclaresExemption(model, parsed, "AuthorizationDeclaration"))
             {
                 findings.Add(new Finding(
                     "definition-drift",
@@ -168,7 +172,7 @@ internal static class DefinitionChecks
             var permission = grant["self(permission/".Length..^1];
 
             if (authorized is null
-                || !authorizedArguments.Any(argument => NamesOf(argument).Contains("Self"))
+                || !authorizedArguments.Any(argument => IsSelfPolicy(argument))
                 || !authorizedArguments.Any(argument => ReferencesPermission(argument, permission)))
             {
                 findings.Add(new Finding(
@@ -250,8 +254,8 @@ internal static class DefinitionChecks
             return;
         }
 
-        var exempt = DeclaresExemption(parsed, "AuditDeclaration")
-            || FirstInvocation(parsed, "NotAudited") is not null;
+        var exempt = DeclaresExemption(model, parsed, "AuditDeclaration")
+            || FirstEffectiveInvocation(model, parsed, "NotAudited") is not null;
 
         if (AuditExemptOf(record))
         {
@@ -285,7 +289,7 @@ internal static class DefinitionChecks
             return;
         }
 
-        var audited = FirstInvocation(parsed, "Audited");
+        var audited = FirstEffectiveInvocation(model, parsed, "Audited");
 
         if (audited is null)
         {
@@ -300,8 +304,13 @@ internal static class DefinitionChecks
 
         // The handler adds the target it learns while running through the audit
         // scope, so a definition without a target extraction reads beside it.
-        var withTarget = FirstInvocation(parsed, "WithTargetFrom");
-        var withTargets = FirstInvocation(parsed, "WithTargetsFrom");
+        var withTarget = FirstEffectiveInvocation(model, parsed, "WithTargetFrom");
+        var withTargets = FirstEffectiveInvocation(model, parsed, "WithTargetsFrom");
+
+        // A helper that wraps the audited declaration carries its target selector inside the
+        // helper, so the call site states no selector of its own to judge.
+        var selectorViaHelper = (withTarget is not null && InvocationName(withTarget) != "WithTargetFrom")
+            || (withTargets is not null && InvocationName(withTargets) != "WithTargetsFrom");
 
         if (withTarget is null && withTargets is null && !HandlerAddsTarget(model, handler))
         {
@@ -327,7 +336,8 @@ internal static class DefinitionChecks
 
         var selector = withTarget ?? withTargets;
 
-        if (selector is not null
+        if (!selectorViaHelper
+            && selector is not null
             && AuditTargetMembersOf(record) is { } targetMembers
             && !targetMembers.All(member => ArgumentsOf(selector).Any(argument => NamesOf(argument).Contains(member))))
         {
@@ -345,7 +355,8 @@ internal static class DefinitionChecks
         // beside a single-target record drifts; a shape literal is judged against
         // the record target shape, and any other literal against the record's own
         // entity targetKind.
-        if (AuditTargetKindOf(record) == "single"
+        if (!selectorViaHelper
+            && AuditTargetKindOf(record) == "single"
             && withTarget is null
             && withTargets is not null)
         {
@@ -399,7 +410,8 @@ internal static class DefinitionChecks
     private static bool CoveredBySiblingAudit(ProjectModel model, string folder, string file, DefinitionSyntax parsed, Record record)
     {
         var namesUseCase = parsed.Invocations
-            .Where(invocation => InvocationName(invocation) == "Exempt")
+            .Where(invocation => InvocationName(invocation) == "Exempt"
+                || HelperFactsOf(model, invocation).Any(fact => fact.InnerName == "Exempt"))
             .Any(invocation => ArgumentsOf(invocation)
                 .Any(argument => StringsOf(argument).Any(value => value.Contains(record.Id, StringComparison.Ordinal))));
 
@@ -428,12 +440,17 @@ internal static class DefinitionChecks
 
             var siblingName = Path.GetFileNameWithoutExtension(sibling);
 
+            if (siblingName.EndsWith(".generated", StringComparison.Ordinal))
+            {
+                siblingName = siblingName[..^".generated".Length];
+            }
+
             if (ParseDefinition(model, sibling, siblingName) is not { } siblingParsed)
             {
                 continue;
             }
 
-            if (FirstInvocation(siblingParsed, "Audited") is { } audited
+            if (FirstEffectiveInvocation(model, siblingParsed, "Audited") is { } audited
                 && ArgumentsOf(audited).Any(argument => StringsOf(argument).Contains(record.Id)))
             {
                 return true;
@@ -944,7 +961,7 @@ internal static class DefinitionChecks
             return;
         }
 
-        var exempt = DeclaresExemption(parsed, "IdempotencyDeclaration");
+        var exempt = DeclaresExemption(model, parsed, "IdempotencyDeclaration");
 
         // Mode state recognizes a repeat by the aggregate's state, so the pipeline keys nothing: a stored key would
         // outlive the state it mirrors and replay a stale result after an undo, such as a grant, a revoke and a grant again.
@@ -1000,7 +1017,7 @@ internal static class DefinitionChecks
         }
     }
 
-    /// <summary>The syntax nodes that declare a keyed idempotency: an Idempotent, KeyedBy, or KeyedByContext invocation, or an IdempotencyDeclaration creation.</summary>
+    /// <summary>The syntax nodes that declare a keyed idempotency: an Idempotent, KeyedBy, or KeyedByContext invocation, an IdempotencyDeclaration.KeyedBy or KeyedByContext invocation, or an IdempotencyDeclaration or KeyedIdempotencyDeclaration creation.</summary>
     /// <param name="parsed">The idempotency definition syntax.</param>
     /// <returns>The keyed declaration nodes.</returns>
     private static List<SyntaxNode> KeyedDeclarationsOf(DefinitionSyntax parsed)
@@ -1017,7 +1034,7 @@ internal static class DefinitionChecks
 
         foreach (var creation in parsed.Creations)
         {
-            if (TypeNameOf(creation.Type) == "IdempotencyDeclaration")
+            if (TypeNameOf(creation.Type) is "IdempotencyDeclaration" or "KeyedIdempotencyDeclaration")
             {
                 keyed.Add(creation);
             }
@@ -1428,12 +1445,53 @@ internal static class DefinitionChecks
         return names;
     }
 
-    /// <summary>Whether one syntax node references one permission: by its literal name or by the Pascal spelling of that name, as a constant carries it.</summary>
+    /// <summary>Whether one syntax node references one permission: by its literal name or by the Pascal spelling of that name, as a constant carries it, including a name built by constant string concatenation or interpolation.</summary>
     /// <param name="node">The syntax node to read.</param>
     /// <param name="permission">The permission name the record grants.</param>
     /// <returns>True when the node references the permission; otherwise false.</returns>
     private static bool ReferencesPermission(SyntaxNode node, string permission) =>
-        StringsOf(node).Contains(permission) || NamesOf(node).Contains(Naming.Pascal(permission));
+        StringsOf(node).Contains(permission)
+        || NamesOf(node).Contains(Naming.Pascal(permission))
+        || CombinedStringsOf(node).Contains(permission, StringComparison.Ordinal);
+
+    /// <summary>The constant string text one syntax node holds: its string literals and interpolated text joined in document order, so a concatenated or interpolated prefix and name read as the value they build.</summary>
+    /// <param name="node">The syntax node to read.</param>
+    /// <returns>The joined constant string text.</returns>
+    private static string CombinedStringsOf(SyntaxNode node)
+    {
+        var builder = new System.Text.StringBuilder();
+
+        foreach (var part in node.DescendantNodesAndSelf())
+        {
+            switch (part)
+            {
+                case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.StringLiteralExpression)
+                    && literal.Token.Value is string value:
+                    builder.Append(value);
+                    break;
+                case InterpolatedStringTextSyntax text:
+                    builder.Append(text.TextToken.ValueText);
+                    break;
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>Whether one syntax node names the system policy: a System or SystemOr member, or the System literal, on any receiver such as AccessPolicies.System, AccessPolicies.SystemOr or MessagePolicy.System.</summary>
+    /// <param name="node">The syntax node to read.</param>
+    /// <returns>True when the node names the system policy; otherwise false.</returns>
+    private static bool IsSystemPolicy(SyntaxNode node) =>
+        NamesOf(node).Any(name => name is "System" or "SystemOr" || name.StartsWith("SystemOr", StringComparison.Ordinal))
+        || StringsOf(node).Any(value => value is "System" || value.StartsWith("System.", StringComparison.Ordinal) || value.StartsWith("System/", StringComparison.Ordinal));
+
+    /// <summary>Whether one syntax node names the self policy: a Self member or self prefix constant, or constant string text beginning with the self prefix, as a SelfPrefix concatenation or a self: literal builds it.</summary>
+    /// <param name="node">The syntax node to read.</param>
+    /// <returns>True when the node names the self policy; otherwise false.</returns>
+    private static bool IsSelfPolicy(SyntaxNode node) =>
+        NamesOf(node).Any(name => name == "Self" || name.StartsWith("Self", StringComparison.Ordinal))
+        || CombinedStringsOf(node).StartsWith("self", StringComparison.OrdinalIgnoreCase)
+        || StringsOf(node).Any(value => value.StartsWith("self:", StringComparison.OrdinalIgnoreCase) || value.StartsWith("self/", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Whether a definition declares the exemption of one declaration type: an Exempt invocation on that declaration or over that declaration, an Exempt creation over it, or a bare Exempt call.</summary>
     /// <param name="parsed">The definition syntax.</param>
@@ -1471,6 +1529,257 @@ internal static class DefinitionChecks
 
         return false;
     }
+
+    /// <summary>Whether a definition declares the exemption of one declaration type, directly or through a one-hop static helper that returns that declaration's exemption, such as a platform audit helper.</summary>
+    /// <param name="model">The loaded project model that holds the parsed source trees the helper is read from.</param>
+    /// <param name="parsed">The definition syntax.</param>
+    /// <param name="declarationName">The declaration type the exemption exempts, such as AuditDeclaration.</param>
+    /// <returns>True when the definition exempts the declaration; otherwise false.</returns>
+    private static bool DeclaresExemption(ProjectModel model, DefinitionSyntax parsed, string declarationName)
+    {
+        if (DeclaresExemption(parsed, declarationName))
+        {
+            return true;
+        }
+
+        foreach (var invocation in parsed.Invocations)
+        {
+            foreach (var fact in HelperFactsOf(model, invocation))
+            {
+                if (fact.CreationType == "Exempt" && fact.TypeArguments.Contains(declarationName))
+                {
+                    return true;
+                }
+
+                if (fact.CreationType is null
+                    && fact.InnerName == "Exempt"
+                    && (fact.Receiver == declarationName
+                        || fact.TypeArguments.Contains(declarationName)
+                        || (fact.Receiver.Length == 0 && fact.TypeArguments.Count == 0)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The first invocation of one of the given names in a definition, counting a one-hop static helper call whose method returns that named declaration, or null when it calls none.</summary>
+    /// <param name="model">The loaded project model that holds the parsed source trees the helper is read from.</param>
+    /// <param name="parsed">The definition syntax.</param>
+    /// <param name="names">The method names to find.</param>
+    /// <returns>The first matching invocation, or null.</returns>
+    private static InvocationExpressionSyntax? FirstEffectiveInvocation(ProjectModel model, DefinitionSyntax parsed, params string[] names)
+    {
+        if (FirstInvocation(parsed, names) is { } direct)
+        {
+            return direct;
+        }
+
+        foreach (var invocation in parsed.Invocations)
+        {
+            if (HelperFactsOf(model, invocation).Any(fact => fact.CreationType is null && names.Contains(fact.InnerName)))
+            {
+                return invocation;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The declaration facts the one-hop static helper an invocation calls returns, or an empty list when the invocation calls no such helper.</summary>
+    /// <param name="model">The loaded project model that holds the parsed source trees and backend roots the helper is read from.</param>
+    /// <param name="invocation">The invocation to resolve.</param>
+    /// <returns>The declaration facts of the helper method, or an empty list.</returns>
+    private static List<HelperFact> HelperFactsOf(ProjectModel model, InvocationExpressionSyntax invocation)
+    {
+        var receiver = ReceiverRootName(invocation);
+
+        if (receiver.Length == 0)
+        {
+            return [];
+        }
+
+        var key = receiver + "." + InvocationName(invocation);
+        var index = HelperIndexOf(model);
+
+        if (index.TryGetValue(key, out var facts) && facts.Count > 0)
+        {
+            return facts;
+        }
+
+        return BuildHelperFactsOnDemand(model, invocation.SyntaxTree.FilePath, receiver, InvocationName(invocation), index);
+    }
+
+    /// <summary>The one-hop static helper index of a model, built once from its parsed source trees.</summary>
+    /// <param name="model">The loaded project model that holds the parsed source trees.</param>
+    /// <returns>The helper facts by declaring type and method name.</returns>
+    private static Dictionary<string, List<HelperFact>> HelperIndexOf(ProjectModel model) =>
+        HelperFactsByModel.GetValue(model, static candidate => BuildHelperIndex(candidate));
+
+    /// <summary>Reads the declaration facts of one static helper method from every parsed source tree.</summary>
+    /// <param name="model">The loaded project model that holds the parsed source trees.</param>
+    /// <returns>The helper facts by declaring type and method name.</returns>
+    private static Dictionary<string, List<HelperFact>> BuildHelperIndex(ProjectModel model)
+    {
+        var index = new Dictionary<string, List<HelperFact>>(StringComparer.Ordinal);
+
+        foreach (var tree in model.SourceTrees.Values)
+        {
+            CollectHelperFacts(tree.GetRoot(), index, typeName: null, methodName: null);
+        }
+
+        return index;
+    }
+
+    /// <summary>Reads one static helper method's declaration facts from the backend roots when the parsed trees hold none, caching the answer including a miss.</summary>
+    /// <param name="model">The loaded project model that names the backend roots.</param>
+    /// <param name="hintFile">The definition file the invocation sits in, searched first.</param>
+    /// <param name="receiver">The simple name of the helper type the invocation is called on.</param>
+    /// <param name="methodName">The helper method name the invocation calls.</param>
+    /// <param name="index">The helper index the resolved facts are cached in.</param>
+    /// <returns>The declaration facts of the helper method, or an empty list.</returns>
+    private static List<HelperFact> BuildHelperFactsOnDemand(
+        ProjectModel model, string hintFile, string receiver, string methodName, Dictionary<string, List<HelperFact>> index)
+    {
+        var key = receiver + "." + methodName;
+        List<string> candidates = [];
+
+        if (!string.IsNullOrEmpty(hintFile) && Path.GetDirectoryName(hintFile) is { } hintFolder)
+        {
+            var beside = Path.Combine(hintFolder, receiver + ".cs");
+
+            if (File.Exists(beside))
+            {
+                candidates.Add(beside);
+            }
+        }
+
+        try
+        {
+            foreach (var root in SourceRoots.BackendRoots(model.Config))
+            {
+                if (root.Length > 0 && Directory.Exists(root))
+                {
+                    candidates.AddRange(Directory.EnumerateFiles(root, receiver + ".cs", SearchOption.AllDirectories));
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // An unreadable root keeps no helper rule; the direct declaration reading still judges the definition.
+        }
+
+        foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(candidate);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            CollectHelperFacts(CSharpSyntaxTree.ParseText(text).GetRoot(), index, receiver, methodName);
+
+            if (index.TryGetValue(key, out var found) && found.Count > 0)
+            {
+                return found;
+            }
+        }
+
+        index.TryAdd(key, []);
+        return [];
+    }
+
+    /// <summary>Collects the declaration facts of the static helper methods in one syntax tree into the index, optionally for one type and method only.</summary>
+    /// <param name="root">The syntax root to read, or a root parsed on demand from one file.</param>
+    /// <param name="index">The helper index collected so far, added to in place.</param>
+    /// <param name="typeName">The simple helper type name to collect, or null for every type.</param>
+    /// <param name="methodName">The helper method name to collect, or null for every method of the type.</param>
+    private static void CollectHelperFacts(SyntaxNode root, Dictionary<string, List<HelperFact>> index, string? typeName, string? methodName)
+    {
+        foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (typeName is not null && type.Identifier.ValueText != typeName)
+            {
+                continue;
+            }
+
+            foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
+            {
+                if (methodName is not null && method.Identifier.ValueText != methodName)
+                {
+                    continue;
+                }
+
+                var isStatic = method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword));
+                var returnsDeclaration = TypeNameOf(method.ReturnType).EndsWith("Declaration", StringComparison.Ordinal);
+
+                if (!isStatic && !returnsDeclaration)
+                {
+                    continue;
+                }
+
+                var facts = new List<HelperFact>();
+
+                foreach (var inner in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                {
+                    var innerName = InvocationName(inner);
+                    var innerReceiver = ReceiverRootName(inner);
+                    var innerArguments = InvocationTypeArguments(inner);
+
+                    if (IsDeclarationFact(innerName, innerReceiver, innerArguments))
+                    {
+                        facts.Add(new HelperFact(innerName, innerReceiver, innerArguments, null));
+                    }
+                }
+
+                foreach (var creation in method.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
+                {
+                    var creationType = TypeNameOf(creation.Type);
+                    var creationArguments = creation.Type is GenericNameSyntax generic
+                        ? generic.TypeArgumentList.Arguments.Select(TypeNameOf).ToList()
+                        : new List<string>();
+
+                    if (creationType == "Exempt" || creationType.EndsWith("Declaration", StringComparison.Ordinal))
+                    {
+                        facts.Add(new HelperFact(string.Empty, string.Empty, creationArguments, creationType));
+                    }
+                }
+
+                if (facts.Count == 0)
+                {
+                    continue;
+                }
+
+                var key = type.Identifier.ValueText + "." + method.Identifier.ValueText;
+
+                if (!index.TryGetValue(key, out var held))
+                {
+                    held = [];
+                    index[key] = held;
+                }
+
+                held.AddRange(facts);
+            }
+        }
+    }
+
+    /// <summary>Whether one inner invocation reads as a pipeline declaration: a headed declaration method, a call on a declaration type, or a call over a declaration type.</summary>
+    /// <param name="innerName">The inner method name.</param>
+    /// <param name="innerReceiver">The receiver root name the inner call is made on.</param>
+    /// <param name="innerArguments">The type argument names of the inner call.</param>
+    /// <returns>True when the inner call reads as a declaration; otherwise false.</returns>
+    private static bool IsDeclarationFact(string innerName, string innerReceiver, List<string> innerArguments) =>
+        innerName is "Exempt" or "Audited" or "NotAudited" or "WithTargetFrom" or "WithTargetsFrom"
+            or "Authorized" or "NotIdempotent" or "Idempotent" or "KeyedBy" or "KeyedByContext"
+        || innerReceiver.EndsWith("Declaration", StringComparison.Ordinal)
+        || innerArguments.Any(argument => argument.EndsWith("Declaration", StringComparison.Ordinal));
 
     /// <summary>Whether a definition declares RecentSignIn for the record's exact window setting: a RecentSignIn invocation naming the full setting identifier or its Pascal constant, or the window constant among the Authorized arguments.</summary>
     /// <param name="parsed">The authorization definition syntax.</param>
@@ -1538,22 +1847,37 @@ internal static class DefinitionChecks
     /// <returns>The 1-based line number.</returns>
     private static int LineOf(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 
-    /// <summary>The grant the use case record states in access.grant, or null when it states none.</summary>
+    /// <summary>The grant the use case record states in access.grant, or the system identity when it states access.runsAs system with no grant, or null when it states neither.</summary>
     /// <param name="record">The use case record.</param>
     /// <returns>The grant string, or null.</returns>
     private static string? GrantOf(Record record)
     {
         if (record.Raw.ValueKind != JsonValueKind.Object
             || !record.Raw.TryGetProperty(RecordFields.Access, out var access)
-            || access.ValueKind != JsonValueKind.Object
-            || !access.TryGetProperty(RecordFields.Grant, out var grant)
-            || grant.ValueKind != JsonValueKind.String)
+            || access.ValueKind != JsonValueKind.Object)
         {
             return null;
         }
 
-        return grant.GetString();
+        if (access.TryGetProperty(RecordFields.Grant, out var grant)
+            && grant.ValueKind == JsonValueKind.String)
+        {
+            return grant.GetString();
+        }
+
+        return RunsAsSystem(record) ? "system" : null;
     }
+
+    /// <summary>Whether the use case record states access.runsAs system beside its person grant.</summary>
+    /// <param name="record">The use case record.</param>
+    /// <returns>True when access.runsAs is system; otherwise false.</returns>
+    private static bool RunsAsSystem(Record record) =>
+        record.Raw.ValueKind == JsonValueKind.Object
+        && record.Raw.TryGetProperty(RecordFields.Access, out var access)
+        && access.ValueKind == JsonValueKind.Object
+        && access.TryGetProperty("runsAs", out var runsAs)
+        && runsAs.ValueKind == JsonValueKind.String
+        && runsAs.GetString() == "system";
 
     /// <summary>The recent sign-in window the use case record states, or null when it states none.</summary>
     /// <param name="record">The use case record.</param>
@@ -1641,4 +1965,11 @@ internal static class DefinitionChecks
     /// <param name="Name">The simple base type name, such as IAuditDefinition.</param>
     /// <param name="Arguments">The simple type argument names, in order.</param>
     private sealed record BaseFact(string Name, List<string> Arguments);
+
+    /// <summary>One declaration fact inside a static helper method: the inner declaration call it returns, or the declaration creation it returns.</summary>
+    /// <param name="InnerName">The inner invocation name, such as Exempt or Audited; empty for a creation.</param>
+    /// <param name="Receiver">The receiver root name of the inner call, such as AuditDeclaration; empty for a bare call or a creation.</param>
+    /// <param name="TypeArguments">The type argument names of the inner call or creation.</param>
+    /// <param name="CreationType">The simple creation type name when the fact is a creation; otherwise null.</param>
+    private sealed record HelperFact(string InnerName, string Receiver, List<string> TypeArguments, string? CreationType);
 }

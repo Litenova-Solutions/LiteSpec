@@ -10,7 +10,7 @@ namespace __NAMESPACE__.Kernel.Domain;
 public abstract class AggregateRoot<TId> : IAggregateRootEvents
     where TId : struct, ITypedId
 {
-    private readonly List<IDomainEvent> _domainEvents = [];
+    private List<IDomainEvent>? _domainEvents;
 
     /// <summary>Creates a root with its identifier.</summary>
     protected AggregateRoot(TId id)
@@ -18,11 +18,23 @@ public abstract class AggregateRoot<TId> : IAggregateRootEvents
         Id = id;
     }
 
+    /// <summary>Creates a root the store materializes without a constructor call.</summary>
+    protected AggregateRoot()
+    {
+    }
+
     /// <summary>The aggregate identifier.</summary>
-    public TId Id { get; private set; }
+    public TId Id { get; protected set; }
 
     /// <summary>The domain events the last domain call raised, not yet translated.</summary>
-    public IReadOnlyCollection<IDomainEvent> StagedDomainEvents => _domainEvents.AsReadOnly();
+    public IReadOnlyCollection<IDomainEvent> StagedDomainEvents => Events;
+
+    /// <summary>
+    /// The staged events, created on first use: a store that materializes the
+    /// root without running a constructor leaves the backing field unset, and
+    /// the first read or raise initializes it instead of failing.
+    /// </summary>
+    private List<IDomainEvent> Events => _domainEvents ??= [];
 
     /// <summary>
     /// Removes and returns every staged domain event. Called by the outbox harvester,
@@ -30,8 +42,8 @@ public abstract class AggregateRoot<TId> : IAggregateRootEvents
     /// </summary>
     public IReadOnlyList<IDomainEvent> DrainDomainEvents()
     {
-        var drained = _domainEvents.ToList();
-        _domainEvents.Clear();
+        var drained = Events.ToList();
+        Events.Clear();
         return drained;
     }
 
@@ -39,6 +51,6 @@ public abstract class AggregateRoot<TId> : IAggregateRootEvents
     protected void RaiseDomainEvent(IDomainEvent domainEvent)
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
-        _domainEvents.Add(domainEvent);
+        Events.Add(domainEvent);
     }
 }

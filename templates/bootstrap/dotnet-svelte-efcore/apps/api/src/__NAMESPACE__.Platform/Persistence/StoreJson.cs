@@ -35,21 +35,10 @@ public static class StoreJson
 
     private static DefaultJsonTypeInfoResolver StoredResolver(JsonSerializerOptions options)
     {
-        if (options.TypeInfoResolver is DefaultJsonTypeInfoResolver shared)
-        {
-            return shared;
-        }
-
         var created = new DefaultJsonTypeInfoResolver();
-        if (options.TypeInfoResolver is null)
-        {
-            options.TypeInfoResolver = created;
-        }
-        else
-        {
-            options.TypeInfoResolver = JsonTypeInfoResolver.Combine(
-                new StoreTypeInfoResolver(created), options.TypeInfoResolver);
-        }
+        options.TypeInfoResolver = JsonTypeInfoResolver.Combine(
+            new StoreTypeInfoResolver(created),
+            options.TypeInfoResolver ?? new DefaultJsonTypeInfoResolver());
 
         return created;
     }

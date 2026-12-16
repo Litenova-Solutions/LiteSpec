@@ -263,6 +263,121 @@ public sealed class DefinitionChecksTests
         Assert.Empty(Run(model));
     }
 
+    /// <summary>A synced generated authorization definition satisfies the authorization position.</summary>
+    /// <proves>litespec/packs/dotnet/application#declare-each-pipeline-position-beside-its-message</proves>
+    [Fact]
+    public void GeneratedAuthorizationDefinitionReportsNothing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "permission/approve-expense", "tenant": "own"}}""");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        File.WriteAllText(
+            Path.Combine(folder, "BorrowCopyCommandAuthorizationDefinition.generated.cs"),
+            "internal sealed class BorrowCopyCommandAuthorizationDefinition : IAuthorizationDefinition<BorrowCopyCommand>\n{\n    public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"approve-expense\"));\n}\n");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A KeyedIdempotencyDeclaration creation satisfies the idempotency key.</summary>
+    /// <proves>litespec/packs/dotnet/application#bind-the-pipeline-to-the-pinned-litebus-apis</proves>
+    [Fact]
+    public void KeyedIdempotencyDeclarationCreationReportsNothing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "permission/approve-expense", "tenant": "own"}, "idempotency": {"mode": "key", "key": "copy-id", "scope": "tenant"}}""");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "IAuthorizationDefinition<BorrowCopyCommand>", "AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"approve-expense\"))");
+        File.WriteAllText(
+            Path.Combine(folder, "BorrowCopyCommandIdempotencyDefinition.cs"),
+            "internal sealed class BorrowCopyCommandIdempotencyDefinition : IIdempotencyDefinition<BorrowCopyCommand>\n{\n    public IdempotencyDeclaration Idempotency => new KeyedIdempotencyDeclaration(static message => \"copy-id\");\n}\n");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A system grant declared through AccessPolicies.SystemOr reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/application#declare-each-pipeline-position-beside-its-message</proves>
+    [Fact]
+    public void SystemOrPolicyReportsNothing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "system", "tenant": "own"}}""");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "IAuthorizationDefinition<BorrowCopyCommand>", "AuthorizationDeclaration.Authorized(AccessPolicies.SystemOr(\"borrow\"))");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A self grant declared through a SelfPrefix concatenation reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/application#declare-each-pipeline-position-beside-its-message</proves>
+    [Fact]
+    public void SelfPrefixConcatenationReportsNothing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "self(permission/approve-expense)", "tenant": "own"}}""");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "IAuthorizationDefinition<BorrowCopyCommand>", "AuthorizationDeclaration.Authorized(AccessPolicies.SelfPrefix + BooksPermissions.ApproveExpense)");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A self grant declared through a self literal concatenation reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/application#declare-each-pipeline-position-beside-its-message</proves>
+    [Fact]
+    public void SelfLiteralConcatenationReportsNothing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "self(permission/approve-expense)", "tenant": "own"}}""");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "IAuthorizationDefinition<BorrowCopyCommand>", "AuthorizationDeclaration.Authorized(\"self:\" + BooksPermissions.ApproveExpense)");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>An audit exemption declared through a one-hop static helper reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/application#declare-each-pipeline-position-beside-its-message</proves>
+    [Fact]
+    public void AuditHelperExemptionReportsNothing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "permission/approve-expense", "tenant": "own"}, "audit": {"level": "none"}}""");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "IAuthorizationDefinition<BorrowCopyCommand>", "AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"approve-expense\"))");
+        File.WriteAllText(
+            Path.Combine(folder, "PlatformAudit.cs"),
+            "internal static class PlatformAudit\n{\n    public static AuditDeclaration Exempt(string reason) => AuditDeclaration.Exempt(reason);\n}\n");
+        File.WriteAllText(
+            Path.Combine(folder, "BorrowCopyCommandAuditDefinition.cs"),
+            "internal sealed class BorrowCopyCommandAuditDefinition : IAuditDefinition<BorrowCopyCommand>\n{\n    public AuditDeclaration Audit => PlatformAudit.Exempt(\"no audit for this command\");\n}\n");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>An audited declaration through a one-hop static helper reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/application#declare-each-pipeline-position-beside-its-message</proves>
+    [Fact]
+    public void AuditHelperAuditedReportsNothing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "permission/approve-expense", "tenant": "own"}, "audit": {"level": "required", "category": "monetary-action", "targetKind": "expense", "target": "copyId"}}""");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "IAuthorizationDefinition<BorrowCopyCommand>", "AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"approve-expense\"))");
+        File.WriteAllText(
+            Path.Combine(folder, "PlatformAudit.cs"),
+            "internal static class PlatformAudit\n{\n    public static AuditDeclaration Audited(string action, System.Func<BorrowCopyCommand, string> selector) => AuditDeclaration.Audited(action).WithTargetFrom(selector);\n}\n");
+        File.WriteAllText(
+            Path.Combine(folder, "BorrowCopyCommandAuditDefinition.cs"),
+            "internal sealed class BorrowCopyCommandAuditDefinition : IAuditDefinition<BorrowCopyCommand>\n{\n    public AuditDeclaration Audit => PlatformAudit.Audited(\"use-case/lending.borrow-copy\", static command => command.CopyId.ToString());\n}\n");
+
+        Assert.Empty(Run(model));
+    }
+
     /// <summary>Runs the definition check and keeps its findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The definition findings.</returns>

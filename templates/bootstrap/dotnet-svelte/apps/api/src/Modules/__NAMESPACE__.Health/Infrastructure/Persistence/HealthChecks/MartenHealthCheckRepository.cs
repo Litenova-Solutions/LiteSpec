@@ -9,7 +9,7 @@ namespace __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 /// Loads and stages check-ins through the scoped session. The aggregate itself
 /// is the stored document; there is no mapping.
 /// </summary>
-/// <implements>aggregate/health.health-check</implements>
+/// <implements>aggregate/health.health-check#repository</implements>
 internal sealed class MartenHealthCheckRepository : IHealthCheckRepository
 {
     private readonly IDocumentSession _sessions;

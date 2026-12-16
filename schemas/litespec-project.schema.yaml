@@ -173,7 +173,7 @@ properties:
       - path
       properties:
         kind:
-          description: 'The record facts the target writes: refusal codes, permission ids, domain event decisions, closed value sets, module wiring, cast values, typed ids, aggregate states, domain events, domain exceptions, marten repositories, efcore repositories, pipeline definitions, use-case messages, webapi transport, svelte use-case hooks, calculation examples, aggregate transitions, or scenario harness.'
+          description: 'The record facts the target writes: refusal codes, permission ids, domain event decisions, closed value sets, module wiring, cast values, typed ids, aggregate states, domain events, domain exceptions, marten repositories, efcore repositories, pipeline definitions, use-case messages, webapi transport, svelte use-case hooks, calculation examples, aggregate transitions, scenario harness, or persistence registry.'
           type: string
           enum:
           - refusal-codes
@@ -200,6 +200,7 @@ properties:
           - read-models
           - contract-events
           - rule-tables
+          - persistence-registry
         stack:
           description: 'The stack the target writes for: dotnet writes C#, svelte writes TypeScript. Cast targets support dotnet and svelte; svelte-use-case-hooks supports svelte; event decisions, closed sets, and .NET code generators need a .NET stack.'
           type: string

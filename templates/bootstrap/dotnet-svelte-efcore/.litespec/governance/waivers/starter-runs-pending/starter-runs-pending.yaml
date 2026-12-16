@@ -5,6 +5,7 @@ summary: A freshly initialized starter has executed no test, audit, or route sui
 kind: gap
 waives:
 - use-case-unverified
+- test-results-missing
 - requirement-measure-missing
 - ui-route-suite-missing
 appliesTo:
@@ -17,6 +18,8 @@ appliesTo:
 - screen/__SCOPE__-app.home
 - screen/__SCOPE__-app.check-in-list
 - screen/__SCOPE__-app.check-in-record
+paths:
+- .litespec/project.yaml
 reason: A freshly initialized starter has executed no test, audit, or route suite, so its scenarios have no passing proof, its measured requirements have no passing run, and its screens have no route-suite.json.
 exitWhen: The gap closes when the project runs its gates and records the passing proofs, measures, and route suite the checks read.
 expiresOn: __GAP_EXPIRES_ON__

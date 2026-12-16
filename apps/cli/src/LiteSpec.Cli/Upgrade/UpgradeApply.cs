@@ -11,7 +11,8 @@ namespace LiteSpec.Cli.Upgrade;
 /// <summary>
 ///     The mechanical half of <c>litespec upgrade --apply</c>: schema field renames and
 ///     removals in the record files, renamed finding codes in waiver <c>waives</c> lists,
-///     renamed and removed analyzer IDs in <c>.editorconfig</c> files, and the updated
+///     renamed and removed analyzer IDs in <c>.editorconfig</c> files, the mark retagging of
+///     <see cref="RetagMarks" /> in the consumer C# files, and the updated
 ///     <c>reviewedLiteSpecVersion</c> in the project file. Every change a manifest states
 ///     deterministically is applied; everything else is reported as a manual checklist item
 ///     instead of being guessed at.
@@ -29,6 +30,11 @@ static class UpgradeApply
     /// <param name="Manual">The non-mechanical changes left for a person, in report order.</param>
     /// <param name="ChangedFiles">The consumer-relative paths the apply rewrote, in path order.</param>
     /// <param name="ReviewedVersionUpdated">The text stating whether the project file now records the carried release.</param>
+    /// <param name="RetaggedCount">The bare code marks rewritten to carry their facet.</param>
+    /// <param name="PopulatedCount">The missing marks inserted on unmarked definitions and validators.</param>
+    /// <param name="ModuleMarkedCount">The <c>module/&lt;id&gt;</c> marks inserted on module entry types.</param>
+    /// <param name="LegacyPrefixCount">The legacy <c>event/</c> and <c>refusal/</c> prefixes rewritten in code marks.</param>
+    /// <param name="AmbiguousCount">The types left untouched because their mark could not be resolved.</param>
     public sealed record Result(
         int FieldRenames,
         int FilesChanged,
@@ -37,7 +43,12 @@ static class UpgradeApply
         int AnalyzerRemovedLines,
         IReadOnlyList<string> Manual,
         IReadOnlyList<string> ChangedFiles,
-        string ReviewedVersionUpdated);
+        string ReviewedVersionUpdated,
+        int RetaggedCount,
+        int PopulatedCount,
+        int ModuleMarkedCount,
+        int LegacyPrefixCount,
+        int AmbiguousCount);
 
     /// <summary>Applies every deterministic change the applying migrations state to one consumer.</summary>
     /// <param name="config">The consumer configuration holding the record roots.</param>
@@ -74,6 +85,10 @@ static class UpgradeApply
         manual.AddRange(editorManual);
         changedFiles.UnionWith(editorChanged);
 
+        var retag = RetagMarks.Run(config, write: true);
+        changedFiles.UnionWith(retag.ChangedFiles);
+        manual.AddRange(retag.AmbiguousItems);
+
         foreach (var (_, (count, rename)) in removals.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             var types = rename.RecordTypes.Count > 0 ? $" ({string.Join(", ", rename.RecordTypes)})" : "";
@@ -107,7 +122,12 @@ static class UpgradeApply
             removedLines,
             manual,
             [.. changedFiles],
-            versionNote);
+            versionNote,
+            retag.RetaggedCount,
+            retag.PopulatedCount,
+            retag.ModuleMarkedCount,
+            retag.LegacyPrefixCount,
+            retag.AmbiguousCount);
     }
 
     /// <summary>The manual checklist items the manifests themselves state, in version order.</summary>

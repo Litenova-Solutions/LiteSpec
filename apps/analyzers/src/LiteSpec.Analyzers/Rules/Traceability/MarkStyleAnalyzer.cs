@@ -115,7 +115,7 @@ public sealed class MarkStyleAnalyzer : TraceabilityAnalyzer
                 mark.HasRecordId ? mark.RecordId : null,
                 MarkLocation(member, mark),
                 symbol.Name,
-                mark.RecordId,
+                mark.RawId,
                 mark.Style.ToProjectValue(),
                 state.Records.Settings.Marks.ToProjectValue());
         }

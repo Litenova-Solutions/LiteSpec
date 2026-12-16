@@ -31,7 +31,7 @@ public sealed class ScaffoldCommandTests
         foreach (var file in actual)
         {
             Assert.True(File.Exists(file), $"scaffolded file {file}");
-            Assert.Contains("/// <implements>use-case/lending.borrow-copy</implements>", File.ReadAllText(file));
+            Assert.Contains(ExpectedMark(file, "use-case/lending.borrow-copy"), File.ReadAllText(file));
         }
 
         var message = Read(temp.Path, expected, "BorrowCopyCommand.cs");
@@ -137,7 +137,7 @@ public sealed class ScaffoldCommandTests
         {
             var file = Path.Combine(temp.Path, relative);
             Assert.True(File.Exists(file), $"scaffolded file {file}");
-            Assert.Contains("/// <implements>use-case/lending.list-loans</implements>", File.ReadAllText(file));
+            Assert.Contains(ExpectedMark(file, "use-case/lending.list-loans"), File.ReadAllText(file));
         }
 
         var query = Read(temp.Path, expected, "ListLoansQuery.cs");
@@ -431,9 +431,33 @@ public sealed class ScaffoldCommandTests
 
         var folder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions");
         var idempotency = File.ReadAllText(Path.Combine(temp.Path, folder, "BorrowCopyCommandIdempotencyDefinition.cs"));
-        Assert.Contains("IdempotencyDeclaration.KeyedBy<BorrowCopyCommand>(static command => command.CopyId.ToString())", idempotency);
+        Assert.Contains("IdempotencyDeclaration.KeyedBy<BorrowCopyCommand>(static command => command.CopyId.ToString()) with { ReplayResult = true, Scope = \"tenant\" }", idempotency);
         Assert.DoesNotContain("new Exempt<IdempotencyDeclaration>", idempotency);
         Assert.DoesNotContain("new Keyed<IdempotencyDeclaration>", idempotency);
+    }
+
+    /// <summary>Scaffold emits a release-claim keyed idempotency for an acts-again replay, with the facet mark on the definition file.</summary>
+    [Fact]
+    public void ScaffoldWritesActsAgainIdempotencyWithReleaseClaim()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        RemoveStaleScaffoldOutputs(temp.Path);
+        var record = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml");
+        var none = "  mode: none\n  reason: Each call lends its own copy, and lending an unavailable copy is refused.\n";
+        var actsAgain = "  mode: key\n  key: \"{copyId}\"\n  scope: global\n  replay: acts-again\n";
+        var text = File.ReadAllText(record);
+
+        Assert.Contains(none, text);
+        File.WriteAllText(record, text.Replace(none, actsAgain, StringComparison.Ordinal));
+
+        var result = Run("use-case/lending.borrow-copy", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+
+        var folder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions");
+        var idempotency = File.ReadAllText(Path.Combine(temp.Path, folder, "BorrowCopyCommandIdempotencyDefinition.cs"));
+        Assert.Contains("IdempotencyDeclaration.KeyedBy<BorrowCopyCommand>(static command => command.CopyId.ToString()).ReleaseClaimWhen<BorrowCopyCommandResult>(static _ => true) with { ReplayResult = true }", idempotency);
+        Assert.Contains("/// <implements>use-case/lending.borrow-copy#idempotency</implements>", idempotency);
     }
 
     /// <summary>A second run skips every file and writes nothing.</summary>
@@ -611,8 +635,7 @@ public sealed class ScaffoldCommandTests
 
         var definitions = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions");
         var authorization = File.ReadAllText(Path.Combine(definitions, "BorrowCopyCommandAuthorizationDefinition.cs"));
-        Assert.Contains("public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.SignedIn);", authorization);
-        Assert.Contains("// Requires RecentSignIn window \"setting/authentication.recent-sign-in\"; bind via MessagePolicy.RecentSignIn in Platform AccessPolicies.", authorization);
+        Assert.Contains("public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.SignedIn, AccessPolicies.RecentSignIn(\"setting/authentication.recent-sign-in\"));", authorization);
         Assert.DoesNotContain("WithRecentSignIn", authorization);
 
         var audit = File.ReadAllText(Path.Combine(definitions, "BorrowCopyCommandAuditDefinition.cs"));
@@ -757,6 +780,55 @@ public sealed class ScaffoldCommandTests
     /// <returns>The file text.</returns>
     private static string Read(string root, List<string> expected, string file) =>
         File.ReadAllText(Path.Combine(root, expected.Single(path => path.EndsWith(file, StringComparison.Ordinal))));
+
+    /// <summary>The implements mark line one scaffolded file carries: bare on the handler and endpoint, faceted on every supporting file.</summary>
+    /// <param name="file">The scaffolded file path.</param>
+    /// <param name="useCaseId">The use case identifier the file serves.</param>
+    /// <returns>The expected mark line.</returns>
+    private static string ExpectedMark(string file, string useCaseId)
+    {
+        var name = Path.GetFileName(file);
+        var segments = file.Split(Path.DirectorySeparatorChar);
+
+        if (segments.Contains("Definitions"))
+        {
+            var facet = name.Contains("AuthorizationDefinition", StringComparison.Ordinal) ? "authorization"
+                : name.Contains("AuditDefinition", StringComparison.Ordinal) ? "audit"
+                : name.Contains("TenancyDefinition", StringComparison.Ordinal) ? "tenancy"
+                : "idempotency";
+
+            return $"/// <implements>{useCaseId}#{facet}</implements>";
+        }
+
+        if (segments.Contains("Inputs"))
+        {
+            return $"/// <implements>{useCaseId}#inputs</implements>";
+        }
+
+        if (segments.Contains("Outputs"))
+        {
+            return $"/// <implements>{useCaseId}#outputs</implements>";
+        }
+
+        if (segments.Contains("Requests"))
+        {
+            return name.Contains("QueryString", StringComparison.Ordinal)
+                ? $"/// <implements>{useCaseId}#query-string</implements>"
+                : $"/// <implements>{useCaseId}#request</implements>";
+        }
+
+        if (segments.Contains("Responses"))
+        {
+            return $"/// <implements>{useCaseId}#response</implements>";
+        }
+
+        if (name.EndsWith("Validator.cs", StringComparison.Ordinal))
+        {
+            return $"/// <implements>{useCaseId}#validation</implements>";
+        }
+
+        return $"/// <implements>{useCaseId}</implements>";
+    }
 
     /// <summary>Removes the pre-scaffold consumer code the fixture ships, so each case scaffolds into a clean tree.</summary>
     /// <param name="root">The prepared fixture folder.</param>

@@ -77,7 +77,7 @@ internal static class GeneratedSourceWriter
             if (type.Kind == CodeKind.DomainEvent
                 && type.IsPartial
                 && !type.HasClassification
-                && FirstWithPrefix(type.MarkIds, "domain-event/") is string eventId
+                && type.FirstBareWithPrefix("domain-event/") is string eventId
                 && events.Contains(eventId))
             {
                 context.AddSource(HintName("LiteSpecEvent", type), EventText(type, eventId));
@@ -85,13 +85,13 @@ internal static class GeneratedSourceWriter
             else if (type.Kind == CodeKind.RuleException
                 && type.IsPartial
                 && !type.HasCode
-                && FirstWithPrefix(type.MarkIds, "rule/") is string ruleId
+                && type.FirstBareWithPrefix("rule/") is string ruleId
                 && codes.TryGetValue(ruleId, out var code))
             {
                 if (type.BaseHasNonVirtualCode)
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
-                        GeneratorDiagnostics.NonVirtualBaseCode, Location.None, type.Name, type.BaseCodeOwner));
+                        GeneratorDiagnostics.NonVirtualBaseCode, type.MarkLocation() ?? Location.None, type.Name, type.BaseCodeOwner));
                 }
                 else
                 {
@@ -139,23 +139,6 @@ internal static class GeneratedSourceWriter
         ordered.Sort(static (left, right) => string.Compare(left.FullName, right.FullName, StringComparison.Ordinal));
 
         return ordered;
-    }
-
-    /// <summary>Returns the with prefix.</summary>
-    /// <param name="ids">The identifiers collected so far, without duplicates.</param>
-    /// <param name="prefix">The text written before each generated entry.</param>
-    /// <returns>The with prefix as text, or null when none applies.</returns>
-    internal static string? FirstWithPrefix(ImmutableArray<string> ids, string prefix)
-    {
-        foreach (var id in ids)
-        {
-            if (id.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                return id;
-            }
-        }
-
-        return null;
     }
 
     /// <summary>Returns the name.</summary>

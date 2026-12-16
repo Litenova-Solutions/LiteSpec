@@ -118,7 +118,7 @@ static class UseCaseMessagesRenderer
         var heading = title.Length > 0 ? title : useCaseId;
         var summary = heading.EndsWith('.') ? heading : heading + ".";
         AddDocs(lines, summary, fields, ParameterNamesOf(fields), "");
-        lines.Add($"/// <implements>{SyncNaming.EscapeXml(useCaseId)}</implements>");
+        lines.Add(SyncNaming.ImplementsLine(useCaseId, "inputs"));
         var contract = kind == "command" ? $"ICommand<{resultName}>" : $"IQuery<{resultName}>";
 
         if (fields.Count == 0)
@@ -176,7 +176,7 @@ static class UseCaseMessagesRenderer
         lines.Add($"namespace {@namespace};");
         lines.Add("");
         AddDocs(lines, summary, fields, ParameterNamesOf(fields), "");
-        lines.Add($"/// <implements>{SyncNaming.EscapeXml(useCaseId)}</implements>");
+        lines.Add(SyncNaming.ImplementsLine(useCaseId, "outputs"));
 
         if (fields.Count == 0)
         {
@@ -218,7 +218,7 @@ static class UseCaseMessagesRenderer
         IReadOnlyList<MessageField> fields,
         string @namespace,
         string targetNamespace) =>
-        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace);
+        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "inputs");
 
     /// <summary>
     ///     Renders one top-level part record of a result as C#: its own file in the
@@ -239,7 +239,7 @@ static class UseCaseMessagesRenderer
         IReadOnlyList<MessageField> fields,
         string @namespace,
         string targetNamespace) =>
-        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace);
+        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "outputs");
 
     /// <summary>Renders one top-level part record as C#: the header, the usings its direct fields need, and one public sealed partial record with one positional parameter per field.</summary>
     /// <param name="useCaseId">The use case identifier the part implements.</param>
@@ -248,6 +248,7 @@ static class UseCaseMessagesRenderer
     /// <param name="fields">The typed fields of the part record, in record order.</param>
     /// <param name="namespace">The C# namespace of the synced part record.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="facet">The facet the part mark carries: inputs or outputs.</param>
     /// <returns>The file text with LF line endings.</returns>
     private static string RenderPartDotnet(
         string useCaseId,
@@ -255,7 +256,8 @@ static class UseCaseMessagesRenderer
         string meaning,
         IReadOnlyList<MessageField> fields,
         string @namespace,
-        string targetNamespace)
+        string targetNamespace,
+        string facet)
     {
         var usings = UsingsOf(fields, @namespace, targetNamespace);
         var lines = new List<string>
@@ -280,7 +282,7 @@ static class UseCaseMessagesRenderer
         lines.Add("");
         var summary = meaning.Length > 0 ? meaning : partTypeName + ".";
         AddDocs(lines, summary, fields, ParameterNamesOf(fields), "");
-        lines.Add($"/// <implements>{SyncNaming.EscapeXml(useCaseId)}</implements>");
+        lines.Add(SyncNaming.ImplementsLine(useCaseId, facet));
 
         if (fields.Count == 0)
         {

@@ -55,6 +55,10 @@ sync:
   path: deploy/__NAMESPACE__.AppHost/Development
   namespace: __NAMESPACE__.AppHost.Development
 - kind: cast
+  stack: dotnet
+  path: apps/api/src/__NAMESPACE__.Platform/Http
+  namespace: __NAMESPACE__.Platform.Http
+- kind: cast
   stack: svelte
   path: apps/web/src/lib/app/dev
 - kind: typed-ids

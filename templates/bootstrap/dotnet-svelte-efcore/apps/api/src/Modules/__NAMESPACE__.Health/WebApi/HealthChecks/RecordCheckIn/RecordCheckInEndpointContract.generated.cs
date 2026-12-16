@@ -14,5 +14,5 @@ internal static partial class RecordCheckInEndpointContract
     public const string Pattern = "/api/health/check-ins";
 
     /// <summary>Gets the HTTP status the endpoint returns on success.</summary>
-    public const int SuccessStatus = 200;
+    public const int SuccessStatus = 201;
 }

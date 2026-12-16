@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Modules\__NAMESPACE__.Health\__NAMESPACE__.Health.csproj" />
+    <ProjectReference Include="..\..\src\__NAMESPACE__.Platform\__NAMESPACE__.Platform.csproj" />
   </ItemGroup>
 
   <ItemGroup>

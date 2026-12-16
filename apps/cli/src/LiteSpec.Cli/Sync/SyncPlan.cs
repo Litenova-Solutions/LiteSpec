@@ -83,9 +83,10 @@ static partial class SyncPlan
             or "typed-ids" or "aggregate-states" or "domain-events" or "domain-exceptions" or "marten-repositories"
             or "efcore-repositories" or "pipeline-definitions" or "use-case-messages" or "webapi-transport"
             or "svelte-use-case-hooks" or "calculation-examples" or "aggregate-transitions" or "scenario-harness"
-            or "efcore-configurations" or "marten-configurations" or "read-models" or "contract-events" or "rule-tables"))
+            or "efcore-configurations" or "marten-configurations" or "read-models" or "contract-events" or "rule-tables"
+            or "persistence-registry"))
         {
-            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport, svelte-use-case-hooks, calculation-examples, aggregate-transitions, scenario-harness, efcore-configurations, marten-configurations, read-models, contract-events or rule-tables.";
+            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport, svelte-use-case-hooks, calculation-examples, aggregate-transitions, scenario-harness, efcore-configurations, marten-configurations, read-models, contract-events, rule-tables or persistence-registry.";
             return false;
         }
 
@@ -275,6 +276,12 @@ static partial class SyncPlan
                 CollectRuleTables(model, target, files);
                 return files;
             }
+            case "persistence-registry":
+            {
+                var files = new List<SyncedFile>();
+                CollectPersistenceRegistry(model, target, files);
+                return files;
+            }
             default:
                 return RenderClosedSets(model, target);
         }
@@ -394,6 +401,12 @@ static partial class SyncPlan
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectRuleTables(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated module persistence registry files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectPersistenceRegistry(ProjectModel model, SyncTarget target, List<SyncedFile> files);
 
     /// <summary>Renders the TypeScript files of every frontend that names a client.</summary>
     /// <param name="model">The built project model the files render from.</param>
@@ -1465,12 +1478,19 @@ static partial class SyncPlan
         return screens;
     }
 
-    /// <summary>The replaced generated files that exist on disk, one per rendered C# file.</summary>
+    /// <summary>
+    ///     The generated files that exist on disk and the current plan no longer produces: the old
+    ///     generated file beside each rendered C# file that replaces it, and every orphan
+    ///     <c>*.generated.cs</c> file in a folder a rendered file lands in that no rendered file
+    ///     produces any more, so <c>sync</c> removes it and <c>sync --check</c> reports it. A file
+    ///     both replaced and orphaned is deleted once, as the replaced file.
+    /// </summary>
     /// <param name="files">The rendered files.</param>
-    /// <returns>The old files that exist and the command deletes, in render order.</returns>
+    /// <returns>The old files that exist and the command deletes, in render order, then orphans in path order.</returns>
     private static List<DeletedFile> DeletionsOf(IReadOnlyList<SyncedFile> files)
     {
         var deletions = new List<DeletedFile>();
+        var deleted = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var file in files)
         {
@@ -1483,9 +1503,42 @@ static partial class SyncPlan
                 Path.GetDirectoryName(file.AbsolutePath) ?? "",
                 Path.GetFileNameWithoutExtension(file.AbsolutePath) + ".generated.cs");
 
-            if (File.Exists(old))
+            if (File.Exists(old) && deleted.Add(old))
             {
                 deletions.Add(new DeletedFile(old, file.AbsolutePath));
+            }
+        }
+
+        var produced = files
+            .Select(file => file.AbsolutePath)
+            .ToHashSet(StringComparer.Ordinal);
+        var folders = files
+            .Where(file => file.AbsolutePath.EndsWith(".cs", StringComparison.Ordinal))
+            .Select(file => Path.GetDirectoryName(file.AbsolutePath))
+            .Where(folder => folder is { Length: > 0 })
+            .Select(folder => folder!)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(folder => folder, StringComparer.Ordinal);
+
+        foreach (var folder in folders)
+        {
+            string[] orphans;
+
+            try
+            {
+                orphans = Directory.GetFiles(folder, "*.generated.cs");
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var orphan in orphans.OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (!produced.Contains(orphan) && deleted.Add(orphan))
+                {
+                    deletions.Add(new DeletedFile(orphan, orphan));
+                }
             }
         }
 

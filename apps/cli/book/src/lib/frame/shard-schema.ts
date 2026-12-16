@@ -360,6 +360,7 @@ export function parseBookRecord(id: string, raw: unknown): BookRecord {
         path: optString(item, "path", what),
         line: optNullableNumber(item, "line", what),
         kind: optString(item, "kind", what),
+        facet: optString(item, "facet", what),
       });
     }
   }

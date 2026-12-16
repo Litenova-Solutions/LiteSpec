@@ -78,7 +78,7 @@ static class EfCoreRepositoriesRenderer
         lines.Add($"namespace {repositoryNamespace};");
         lines.Add("");
         lines.Add($"/// <summary>The generated EF Core repository of the {SyncNaming.EscapeXml(kebab)} aggregate ({SyncNaming.EscapeXml(repository.AggregateId)}).</summary>");
-        lines.Add($"/// <implements>{SyncNaming.EscapeXml(repository.AggregateId)}</implements>");
+        lines.Add(SyncNaming.ImplementsLine(repository.AggregateId, "repository"));
         lines.Add($"internal sealed partial class EfCore{pascal}Repository({repository.DbContextType} dbContext) : I{pascal}Repository");
         lines.Add("{");
         lines.Add($"    /// <summary>Loads one {SyncNaming.EscapeXml(kebab)} by its identity, refusing an unknown one.</summary>");

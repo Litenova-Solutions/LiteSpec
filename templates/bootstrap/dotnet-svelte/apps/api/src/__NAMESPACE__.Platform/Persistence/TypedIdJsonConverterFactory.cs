@@ -34,10 +34,8 @@ public sealed class TypedIdJsonConverterFactory : JsonConverterFactory
     private sealed class TypedIdJsonConverter<TId> : JsonConverter<TId>
         where TId : struct, ITypedId
     {
-        /// <summary>The constructor that takes the GUID value.</summary>
-        private static readonly ConstructorInfo Constructor =
-            typeof(TId).GetConstructor([typeof(Guid)])
-            ?? throw new InvalidOperationException($"The typed identifier '{typeof(TId).Name}' has no constructor taking its GUID value.");
+        /// <summary>Builds the typed identifier from its GUID value.</summary>
+        private static readonly Func<Guid, TId> CreateId = CreateFactory();
 
         /// <inheritdoc />
         public override TId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -92,12 +90,55 @@ public sealed class TypedIdJsonConverterFactory : JsonConverterFactory
             writer.WritePropertyName(value.Value.ToString());
         }
 
-        /// <summary>Builds the typed identifier from its GUID value.</summary>
+        /// <summary>Builds the typed identifier from its GUID value, turning away the empty value.</summary>
         /// <param name="value">The GUID value.</param>
         /// <returns>The typed identifier.</returns>
         private static TId Create(Guid value)
         {
-            return (TId)Constructor.Invoke([value]);
+            if (value == Guid.Empty)
+            {
+                throw new JsonException($"A stored '{typeof(TId).Name}' holds the empty GUID.");
+            }
+
+            return CreateId(value);
+        }
+
+        /// <summary>
+        /// Finds how to build the typed identifier: its public static <c>From(Guid)</c>
+        /// factory when it declares one, otherwise its GUID constructor, public or not.
+        /// </summary>
+        /// <returns>The builder of the typed identifier.</returns>
+        private static Func<Guid, TId> CreateFactory()
+        {
+            var from = typeof(TId).GetMethod(
+                "From",
+                BindingFlags.Public | BindingFlags.Static,
+                [typeof(Guid)]);
+
+            if (from is not null && typeof(TId).IsAssignableFrom(from.ReturnType))
+            {
+                return value =>
+                {
+                    try
+                    {
+                        return (TId)from.Invoke(null, [value])!;
+                    }
+                    catch (TargetInvocationException exception) when (exception.InnerException is ArgumentException)
+                    {
+                        throw new JsonException(
+                            $"A stored '{typeof(TId).Name}' holds no usable GUID value.",
+                            exception.InnerException);
+                    }
+                };
+            }
+
+            var constructor = typeof(TId).GetConstructor(
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
+                [typeof(Guid)])
+                ?? throw new InvalidOperationException(
+                    $"The typed identifier '{typeof(TId).Name}' has no 'From(Guid)' factory and no constructor taking its GUID value.");
+
+            return value => (TId)constructor.Invoke([value]);
         }
     }
 }

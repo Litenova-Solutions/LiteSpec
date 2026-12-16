@@ -7,6 +7,7 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.I
 /// <summary>
 /// Records a check-in with the moment and note the caller gives.
 /// </summary>
+/// <implements>use-case/health.record-check-in#inputs</implements>
 /// <param name="CheckInId">The check-in identifier.</param>
 /// <param name="RecordedAt">The moment the check-in was recorded.</param>
 /// <param name="Note">The note recorded with the check-in, if any.</param>

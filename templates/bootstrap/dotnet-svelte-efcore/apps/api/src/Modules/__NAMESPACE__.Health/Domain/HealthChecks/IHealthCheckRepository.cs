@@ -6,6 +6,7 @@ namespace __NAMESPACE__.Health.Domain.HealthChecks;
 /// Loads and stages check-ins. Load and stage only, no queries beyond the load
 /// the record use case needs; reads project through the read session.
 /// </summary>
+/// <implements>aggregate/health.health-check#repository</implements>
 internal interface IHealthCheckRepository
 {
     /// <summary>Loads a check-in by its identifier, or throws when the check-in is unknown.</summary>

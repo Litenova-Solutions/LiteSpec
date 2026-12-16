@@ -9,4 +9,5 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.ReadCheckIn.Out
 /// <param name="RecordedAt">The moment the check-in was recorded.</param>
 /// <param name="Note">The note recorded with the check-in, if any.</param>
 /// <param name="State">The state code the check-in is in.</param>
+/// <implements>use-case/health.read-check-in#outputs</implements>
 internal sealed record ReadCheckInQueryResult(HealthCheckId CheckInId, DateTimeOffset RecordedAt, string? Note, string State);

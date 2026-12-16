@@ -107,7 +107,7 @@ static class WebApiTransportRenderer
                     RenderRequestDotnet(record, stem, webNamespace + ".Requests", target.Namespace)));
             }
 
-            AddPartFiles(record, requestFields, stem + "Request", requestsFolder, webNamespace + ".Requests", target.Namespace, files);
+            AddPartFiles(record, requestFields, stem + "Request", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "request");
             var responseFields = FieldsOf(OutputNodes(record), stem + "Response", defaultRequired: true);
 
             if (responseFields.Count > 0
@@ -118,7 +118,7 @@ static class WebApiTransportRenderer
                     RenderResponseDotnet(record, stem, webNamespace + ".Responses", target.Namespace)));
             }
 
-            AddPartFiles(record, responseFields, stem + "Response", responsesFolder, webNamespace + ".Responses", target.Namespace, files);
+            AddPartFiles(record, responseFields, stem + "Response", responsesFolder, webNamespace + ".Responses", target.Namespace, files, "response");
 
             if (!File.Exists(Path.Combine(webFolder, stem + "EndpointContract.cs")))
             {
@@ -163,7 +163,8 @@ static class WebApiTransportRenderer
             requestNamespace,
             targetNamespace,
             FieldsOf(HttpBoundInputs(useCase), typeName, defaultRequired: false),
-            title + " over HTTP.");
+            title + " over HTTP.",
+            "request");
     }
 
     /// <summary>Renders the response model of one HTTP-reachable use case from its outputs: the command output fields, or every query output group flattened in record order.</summary>
@@ -183,7 +184,8 @@ static class WebApiTransportRenderer
             responseNamespace,
             targetNamespace,
             FieldsOf(OutputNodes(useCase), typeName, defaultRequired: true),
-            title + " answer over HTTP.");
+            title + " answer over HTTP.",
+            "response");
     }
 
     /// <summary>
@@ -391,7 +393,7 @@ static class WebApiTransportRenderer
         lines.Add($"namespace {webNamespace};");
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines(title + " endpoint.", ""));
-        lines.Add($"/// <implements>{SyncNaming.EscapeXml(useCase.Id)}</implements>");
+        lines.Add(SyncNaming.ImplementsLine(useCase.Id));
         lines.Add($"internal sealed partial class {stem}Endpoint : IEndpoint");
         lines.Add("{");
         lines.Add("    /// <summary>Maps the route the use case answers on.</summary>");
@@ -637,8 +639,9 @@ static class WebApiTransportRenderer
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="fields">The typed fields in record order.</param>
     /// <param name="summary">The record summary text.</param>
+    /// <param name="facet">The facet the transport mark carries: request or response.</param>
     /// <returns>The file text with LF line endings.</returns>
-    private static string RenderRecordDotnet(Record useCase, string typeName, string @namespace, string targetNamespace, IReadOnlyList<TransportField> fields, string summary)
+    private static string RenderRecordDotnet(Record useCase, string typeName, string @namespace, string targetNamespace, IReadOnlyList<TransportField> fields, string summary, string facet)
     {
         var lines = new List<string>
         {
@@ -669,7 +672,7 @@ static class WebApiTransportRenderer
             lines.Add($"/// <param name=\"{ParamNameOf(field, taken)}\">{SyncNaming.EscapeXml(field.Meaning)}</param>");
         }
 
-        lines.Add($"/// <implements>{SyncNaming.EscapeXml(useCase.Id)}</implements>");
+        lines.Add(SyncNaming.ImplementsLine(useCase.Id, facet));
 
         if (fields.Count == 0)
         {
@@ -697,9 +700,10 @@ static class WebApiTransportRenderer
     /// <param name="namespace">The C# namespace of the Requests or Responses folder.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="summary">The part record summary text.</param>
+    /// <param name="facet">The facet the transport mark carries: request or response.</param>
     /// <returns>The file text with LF line endings.</returns>
-    internal static string RenderPartDotnet(Record useCase, string partTypeName, IReadOnlyList<TransportField> fields, string @namespace, string targetNamespace, string summary) =>
-        RenderRecordDotnet(useCase, partTypeName, @namespace, targetNamespace, fields, summary);
+    internal static string RenderPartDotnet(Record useCase, string partTypeName, IReadOnlyList<TransportField> fields, string @namespace, string targetNamespace, string summary, string facet) =>
+        RenderRecordDotnet(useCase, partTypeName, @namespace, targetNamespace, fields, summary, facet);
 
     /// <summary>Adds one generated file per top-level part record the fields carry, in traversal order, skipping a part a hand-written file already defines.</summary>
     /// <param name="useCase">The use case record the parts implement.</param>
@@ -709,7 +713,8 @@ static class WebApiTransportRenderer
     /// <param name="namespace">The C# namespace of the folder.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="files">The output list to append generated files to.</param>
-    private static void AddPartFiles(Record useCase, IReadOnlyList<TransportField> fields, string ownerTypeName, string folder, string @namespace, string targetNamespace, List<SyncPlan.SyncedFile> files)
+    /// <param name="facet">The facet the transport marks carry: request or response.</param>
+    private static void AddPartFiles(Record useCase, IReadOnlyList<TransportField> fields, string ownerTypeName, string folder, string @namespace, string targetNamespace, List<SyncPlan.SyncedFile> files, string facet)
     {
         foreach (var part in PartsOf(fields, ownerTypeName))
         {
@@ -720,7 +725,7 @@ static class WebApiTransportRenderer
 
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(folder, part.TypeName + ".generated.cs"),
-                RenderPartDotnet(useCase, part.TypeName, part.Fields, @namespace, targetNamespace, part.Summary)));
+                RenderPartDotnet(useCase, part.TypeName, part.Fields, @namespace, targetNamespace, part.Summary, facet)));
         }
     }
 
@@ -1087,6 +1092,11 @@ static class WebApiTransportRenderer
         if (OutputNodes(useCase).Count == 0)
         {
             return 204;
+        }
+
+        if (!string.IsNullOrWhiteSpace(TextOf(ObjectOf(useCase.Raw, RecordFields.Http), "created")))
+        {
+            return 201;
         }
 
         return kind == "command" && method == "POST" && !HasLoadInput(useCase) ? 201 : 200;

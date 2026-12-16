@@ -197,4 +197,65 @@ public sealed class MarkCountTests
                 """)],
             [ProjectFile(), Requirement()],
             assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS5003 accepts a parser carrying no mark, because a parser mark is optional.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5003 accepts a parser carrying no mark")]
+    public Task AcceptsAParserWithNoMark() =>
+        Verify.AnalyzerWithRecordsAsync<MarkCountAnalyzer>(
+            [("Shop.Spending/Application/Source.cs", """
+                using System;
+
+                namespace Claimwick.Spending;
+
+                public interface ICommandHandler<TCommand, TResult>;
+
+                public sealed class SubmitExpenseCommand;
+
+                public sealed class SubmitExpenseCommandResult;
+
+                /// <implements>use-case/spending.submit-expense</implements>
+                internal sealed class SubmitExpenseCommandHandler : ICommandHandler<SubmitExpenseCommand, SubmitExpenseCommandResult>
+                {
+                }
+
+                internal sealed class SubmitExpenseParser
+                {
+                }
+                """)],
+            [ProjectFile(), UseCase()]);
+
+    /// <summary>LS5003 accepts a parser carrying its one faceted mark.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5003 accepts a parser carrying one faceted mark")]
+    public Task AcceptsAParserWithOneFacetedMark() =>
+        Verify.AnalyzerWithRecordsAsync<MarkCountAnalyzer>(
+            [("Shop.Spending/Application/Source.cs", """
+                namespace Claimwick.Spending;
+
+                /// <implements>use-case/spending.submit-expense#parser</implements>
+                internal sealed class SubmitExpenseParser
+                {
+                }
+                """)],
+            [ProjectFile(), UseCase()]);
+
+    /// <summary>LS5003 reports a parser carrying two marks, because a parser takes exactly one.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5003 reports a parser carrying two marks")]
+    public Task ReportsAParserWithTwoMarks() =>
+        Verify.AnalyzerWithRecordsAsync<MarkCountAnalyzer>(
+            [("Shop.Spending/Application/Source.cs", """
+                namespace Claimwick.Spending;
+
+                /// <implements>use-case/spending.submit-expense#parser</implements>
+                /// <implements>use-case/spending.approve-expense#parser</implements>
+                internal sealed class {|LS5003:SubmitExpenseParser|}
+                {
+                }
+                """)],
+            [ProjectFile(), UseCase(), UseCase("use-case/spending.approve-expense", "Approve expense")]);
 }

@@ -30,35 +30,37 @@ static class ReactionScaffoldRender
     private static string Handler(ScaffoldedReaction plan)
     {
         var lines = new List<string>();
+        var unmatched = UnmatchedRequired(plan);
+        var sendCommand = plan.Command is not null && unmatched.Count == 0;
 
-        if (plan.Command is not null)
+        if (sendCommand)
         {
             lines.Add("using LiteBus.Commands.Abstractions;");
         }
 
         lines.Add("using LiteBus.Events.Abstractions;");
 
-        if (plan.Command is not null)
+        if (sendCommand)
         {
             lines.Add("using LiteBus.Mediation.Abstractions;");
         }
 
         lines.Add($"using {plan.EventNamespace};");
 
-        if (plan.Command is not null)
+        if (sendCommand)
         {
-            lines.Add($"using {plan.Command.Namespace};");
+            lines.Add($"using {plan.Command!.Namespace};");
         }
 
         lines.Add("");
         lines.Add($"namespace {plan.NamespaceBase}.Application.Reactions.{plan.FactFolder};");
         lines.Add("");
         lines.Add(plan.Title.Length > 0 ? $"/// <summary>{plan.Title}.</summary>" : $"/// <summary>Answers {plan.EventId}.</summary>");
-        lines.Add($"/// <implements>{plan.ReactionId}</implements>");
+        lines.Add(ScaffoldNaming.ImplementsLine(plan.ReactionId));
         lines.Add($"internal sealed class {plan.ClassName} : IEventHandler<{plan.EventType}>");
         lines.Add("{");
 
-        if (plan.Command is not null)
+        if (sendCommand)
         {
             lines.Add("    /// <summary>The mediator the handler sends its command through.</summary>");
             lines.Add("    private readonly ICommandMediator _commands;");
@@ -76,12 +78,25 @@ static class ReactionScaffoldRender
         lines.Add("    /// <param name=\"event\">The event the handler answers.</param>");
         lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
         lines.Add("    /// <returns>A task.</returns>");
-        lines.Add($"    public async Task HandleAsync({plan.EventType} @event, CancellationToken cancellationToken)");
+
+        if (sendCommand)
+        {
+            lines.Add($"    public async Task HandleAsync({plan.EventType} @event, CancellationToken cancellationToken)");
+        }
+        else
+        {
+            lines.Add($"    public Task HandleAsync({plan.EventType} @event, CancellationToken cancellationToken)");
+        }
+
         lines.Add("    {");
 
-        if (plan.Command is not null)
+        if (sendCommand)
         {
             lines.Add($"        await _commands.SendAsync({Construction(plan)}, MediationSettings.System, cancellationToken);");
+        }
+        else if (plan.Command is not null)
+        {
+            lines.Add($"        throw new InvalidOperationException(\"Map the {ScaffoldNaming.Escape(unmatched[0].Name)} input of {ScaffoldNaming.Escape(plan.Command.Message)} from the {ScaffoldNaming.Escape(plan.EventType)} event.\");");
         }
         else
         {
@@ -92,6 +107,22 @@ static class ReactionScaffoldRender
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The required inputs of the nested command no trigger event field names, in command order.</summary>
+    /// <param name="plan">The resolved reaction scaffold.</param>
+    /// <returns>The unmatched required inputs.</returns>
+    private static List<ScaffoldPlan.ScaffoldInput> UnmatchedRequired(ScaffoldedReaction plan)
+    {
+        if (plan.Command is null)
+        {
+            return [];
+        }
+
+        return plan.Command.Inputs
+            .Where(input => input.Required
+                && !plan.EventFields.Any(field => string.Equals(field, input.Name, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
     }
 
     /// <summary>The construction of the nested command from the trigger event fields.</summary>

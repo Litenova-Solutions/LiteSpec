@@ -193,7 +193,7 @@ internal static partial class ClosedFolderChecks
 
             if (record.Type is RecordTypes.Reaction or RecordTypes.Job)
             {
-                if (TriggerHomeOf(model, record) is { } home)
+                foreach (var home in TriggerHomesOf(model, record))
                 {
                     homes.Add((path.Module, home.Container, home.Name));
                 }

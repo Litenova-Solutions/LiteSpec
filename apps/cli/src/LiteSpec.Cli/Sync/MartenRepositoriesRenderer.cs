@@ -65,6 +65,7 @@ static class MartenRepositoriesRenderer
         lines.Add($"namespace {@namespace}.Infrastructure.Persistence.{Naming.PluralPascal(repository.Aggregate)};");
         lines.Add("");
         lines.Add($"/// <summary>The generated Marten repository of the {SyncNaming.EscapeXml(kebab)} aggregate ({SyncNaming.EscapeXml(repository.AggregateId)}).</summary>");
+        lines.Add(SyncNaming.ImplementsLine(repository.AggregateId, "repository"));
         lines.Add($"internal sealed partial class Marten{pascal}Repository : I{pascal}Repository");
         lines.Add("{");
         lines.Add("    /// <summary>The scoped document session the repository loads and stages through.</summary>");

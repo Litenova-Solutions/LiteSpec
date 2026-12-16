@@ -1,5 +1,4 @@
 using LiteBus.Messaging.Abstractions;
-using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Outputs;
 using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Inputs;
 
 namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Definitions;
@@ -9,6 +8,7 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.D
 /// check-in identifier, so a repeated send with the same identifier is
 /// recognized as the same command.
 /// </summary>
+/// <implements>use-case/health.record-check-in#idempotency</implements>
 internal sealed class RecordCheckInCommandIdempotencyDefinition : IIdempotencyDefinition<RecordCheckInCommand>
 {
     /// <inheritdoc />

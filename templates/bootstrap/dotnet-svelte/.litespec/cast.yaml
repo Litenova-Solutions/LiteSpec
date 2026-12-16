@@ -8,4 +8,4 @@ people:
   name: Ava
   actor: actor/health-visitor
   email: ava@example.com
-  does: Opens the Health sample to look over her recorded check-ins.
+  does: Opens the Health workspace to look over her recorded check-ins.

@@ -138,6 +138,45 @@ public sealed class WithheldProofChecksTests
         Assert.DoesNotContain(walked, path => path.Contains("withheld", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>A withheld case citing an unknown rule reports reference-unknown.</summary>
+    /// <proves>litespec/core/agent#protect-proofs-from-implementation-edits</proves>
+    [Fact]
+    public void UnknownCitedRuleReportsReferenceUnknown()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = ModelWith(temp.Path, Rule(temp.Path, "calculation"));
+        WriteWithheldCase(model, "rule/loan.bogus-rule");
+
+        var findings = Run(model);
+
+        Assert.Contains(findings, finding => finding.Code == "reference-unknown"
+            && finding.Subject == "rule/loan.bogus-rule");
+    }
+
+    /// <summary>A withheld case citing a record that is not a rule reports reference-unknown.</summary>
+    /// <proves>litespec/core/agent#protect-proofs-from-implementation-edits</proves>
+    [Fact]
+    public void NonRuleCitedRecordReportsReferenceUnknown()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            Permission(temp.Path, ["money"]),
+            MoneyUseCase(temp.Path),
+            Rule(temp.Path, "calculation"),
+            TestModel.Record(
+                "use-case",
+                "rule/loan.pay-invoice",
+                Path.Combine(temp.Path, "pay-invoice.yaml"),
+                """{"kind": "command"}"""));
+        WriteWithheldCase(model, "rule/loan.pay-invoice");
+
+        var findings = Run(model);
+
+        Assert.Contains(findings, finding => finding.Code == "reference-unknown"
+            && finding.Subject == "rule/loan.pay-invoice");
+    }
+
     /// <summary>Runs the withheld-proof check alone and returns its findings.</summary>
     /// <param name="model">The hand-built model under test.</param>
     /// <returns>The findings the check raises.</returns>

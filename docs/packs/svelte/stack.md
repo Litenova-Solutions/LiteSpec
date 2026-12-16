@@ -46,6 +46,10 @@ Tests replace only the network call, with the real query, Svelte, SvelteKit, and
 
 The `stack.node` key in `litespec.manifest.yaml` pins Node and `stack.pnpm` pins pnpm. The `packages.npm` keys pin each npm package version. The keys name what is pinned and the manifest holds the pinned values.
 
+### Facet-Stripping, Route Marks, and Lint
+
+A route mark carries only the screen facet it proves; facet-stripping removes any facet beyond the screen from a route mark. A `+layout.svelte` file is scoped in `screen-offers-drift` to the screen it serves, so a layout offers no commands of its own. One-hop tracing follows `lib/screens/<screen>/queries*.ts` to the screen's query without crossing further modules. The dead `view.ts` mark is removed, while `lib/modules/.../command.ts` and `query.ts` stay strict. `@litespec/eslint-plugin` supports glob and app-relative `allowFiles`, and exposes `createRecommendedConfig` and `recommendedWith` helpers.
+
 ## Standards
 
 ### Resolve Imports Through the Lib Alias

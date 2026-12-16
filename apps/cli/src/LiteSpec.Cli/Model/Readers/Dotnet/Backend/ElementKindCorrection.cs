@@ -317,10 +317,13 @@ static class ElementKindCorrection
     ///     Merges the partial parts of one technical class into one element: parts
     ///     count as one class and a mark on any part counts. The merged element
     ///     keeps the earliest part's file and line and carries every part's marks.
+    ///     Parts group by qualified type name and module project, so two classes
+    ///     sharing a simple name in different modules never merge.
     /// </summary>
     /// <param name="elements">The marked elements.</param>
+    /// <param name="config">The consumer configuration naming the module projects, or null to group by folder.</param>
     /// <returns>The elements with the partial parts of one technical class merged.</returns>
-    public static List<MarkedElement> MergeTechnicalPartials(List<MarkedElement> elements)
+    public static List<MarkedElement> MergeTechnicalPartials(List<MarkedElement> elements, ConsumerConfig? config = null)
     {
         if (elements.All(element => element.Kind != CodeKind.Technical))
         {
@@ -338,10 +341,15 @@ static class ElementKindCorrection
                 continue;
             }
 
-            if (!parts.TryGetValue(element.Class, out var group))
+            var key = (element.QualifiedName ?? element.Class) + "\0"
+                + (config is null
+                    ? Path.GetDirectoryName(element.File) ?? ""
+                    : SourceRoots.ModuleProjectOf(config, element.File) ?? Path.GetDirectoryName(element.File) ?? "");
+
+            if (!parts.TryGetValue(key, out var group))
             {
                 group = [];
-                parts[element.Class] = group;
+                parts[key] = group;
             }
 
             group.Add(element);

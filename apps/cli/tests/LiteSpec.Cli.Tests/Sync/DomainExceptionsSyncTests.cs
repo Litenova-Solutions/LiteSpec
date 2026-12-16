@@ -8,7 +8,7 @@ using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Proves <c>litespec sync</c> writes one sealed partial domain exception shell per recorded refusal rule.</summary>
+/// <summary>Proves <c>litespec sync</c> writes one internal sealed partial domain exception shell per recorded refusal rule.</summary>
 public sealed class DomainExceptionsSyncTests
 {
     /// <summary>One shell renders as a sealed partial class with the rule mark, the base wiring, and no Code member.</summary>
@@ -35,11 +35,11 @@ public sealed class DomainExceptionsSyncTests
             "",
             "/// <summary>The loan is already returned.</summary>",
             "/// <implements>rule/loan.returned-while-active</implements>",
-            "public sealed partial class LoanNotActiveDomainException : DomainException",
+            "internal sealed partial class LoanNotActiveDomainException : DomainException",
             "{",
             "    /// <summary>Creates the rejection for lending.loan-not-active.</summary>",
             "    public LoanNotActiveDomainException()",
-            "        : base(\"The loan is already returned.\")",
+            "        : base(LendingRefusalCodes.LoanNotActive, \"The loan is already returned.\")",
             "    {",
             "    }",
             "}") + "\n";
@@ -63,9 +63,9 @@ public sealed class DomainExceptionsSyncTests
         var text = DomainExceptionsRenderer.RenderDotnet(shell, "Claimwick.Spending.Domain.Expenses.Exceptions");
 
         Assert.Contains("using Claimwick.Kernel.Domain;", text);
-        Assert.Contains("public sealed partial class ExpenseReceiptMissingDomainException : DomainException", text);
+        Assert.Contains("internal sealed partial class ExpenseReceiptMissingDomainException : DomainException", text);
         Assert.Contains("/// <implements>rule/expense.receipt-required-above-threshold</implements>", text);
-        Assert.Contains("        : base(\"An expense above the receipt threshold carries no receipt.\")", text);
+        Assert.Contains("        : base(SpendingRefusalCodes.ReceiptMissing, \"An expense above the receipt threshold carries no receipt.\")", text);
 
         // The generator adds its Code override in a second partial declaration of this type:
         // the shell must be partial, must carry the mark, and must declare no Code of its own.
@@ -108,10 +108,10 @@ public sealed class DomainExceptionsSyncTests
 
         Assert.Contains("/// <summary>Say \"hi\" &lt;now&gt; \\ done &amp; dusted.</summary>", text);
         Assert.Contains("/// <implements>rule/loan.marked&lt;&amp;&gt;</implements>", text);
-        Assert.Contains("        : base(\"Say \\\"hi\\\" <now> \\\\ done & dusted.\")", text);
+        Assert.Contains("        : base(LendingRefusalCodes.Marked, \"Say \\\"hi\\\" <now> \\\\ done & dusted.\")", text);
     }
 
-    /// <summary>Sync writes one generated shell per rule naming a recorded refusal, in the aggregate Exceptions folder.</summary>
+    /// <summary>Sync writes one generated shell per rule naming a recorded refusal, in the aggregate Exceptions folder. A rule whose hand-written exception already exists keeps it and writes no shell.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncWritesOneShellPerRuleNamingARecordedRefusal()
@@ -125,13 +125,23 @@ public sealed class DomainExceptionsSyncTests
               namespace: Library.{Module}
             """);
 
+        var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain");
+        var handWritten = Path.Combine(moduleFolder, "Loans", "Exceptions", "LoanCopyNotAvailableDomainException.cs");
+        var handWrittenBefore = File.ReadAllText(handWritten);
+
+        foreach (var existing in Directory.GetFiles(moduleFolder, "*DomainException.cs", SearchOption.AllDirectories))
+        {
+            if (!string.Equals(existing, handWritten, StringComparison.OrdinalIgnoreCase))
+            {
+                File.Delete(existing);
+            }
+        }
+
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
-        var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain");
         var expected = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["Loans/Exceptions/LoanCopyNotAvailableDomainException.generated.cs"] = "rule/loan.has-one-borrower",
             ["Loans/Exceptions/LoanExtensionRefusedDomainException.generated.cs"] = "rule/loan.extended-before-due",
             ["Loans/Exceptions/LoanNotActiveDomainException.generated.cs"] = "rule/loan.returned-while-active",
             ["Holds/Exceptions/HoldAlreadyWaitingDomainException.generated.cs"] = "rule/hold.names-one-copy",
@@ -144,7 +154,7 @@ public sealed class DomainExceptionsSyncTests
             Assert.True(File.Exists(file), $"generated shell '{relative}'");
             var text = File.ReadAllText(file);
             Assert.Contains($"/// <implements>{ruleId}</implements>", text);
-            Assert.Contains("public sealed partial class", text);
+            Assert.Contains("internal sealed partial class", text);
             Assert.DoesNotContain("string Code", text, StringComparison.Ordinal);
         }
 
@@ -152,7 +162,12 @@ public sealed class DomainExceptionsSyncTests
             moduleFolder, "Loans", "Exceptions", "LoanNotActiveDomainException.generated.cs"));
         Assert.Contains("namespace Library.Lending.Domain.Loans.Exceptions;", loanNotActive);
         Assert.Contains("using Library.Kernel.Domain;", loanNotActive);
-        Assert.Contains("        : base(\"The loan is already returned.\")", loanNotActive);
+        Assert.Contains("        : base(LendingRefusalCodes.LoanNotActive, \"The loan is already returned.\")", loanNotActive);
+
+        Assert.False(
+            File.Exists(Path.Combine(moduleFolder, "Loans", "Exceptions", "LoanCopyNotAvailableDomainException.generated.cs")),
+            "a rule with a hand-written exception writes no shell");
+        Assert.Equal(handWrittenBefore, File.ReadAllText(handWritten));
 
         var generated = Directory.GetFiles(moduleFolder, "*.generated.cs", SearchOption.AllDirectories);
         Assert.Equal(expected.Count, generated.Length);
@@ -206,8 +221,8 @@ public sealed class DomainExceptionsSyncTests
         Assert.Contains("using Library.Kernel.Domain;", file.Content);
         Assert.Contains("namespace Library.Lending.Domain.Loans.Exceptions;", file.Content);
         Assert.Contains("/// <implements>rule/borrowed-copy-unavailable</implements>", file.Content);
-        Assert.Contains("public sealed partial class LoanCopyNotAvailableDomainException : DomainException", file.Content);
-        Assert.Contains("        : base(\"The copy is on loan.\")", file.Content);
+        Assert.Contains("internal sealed partial class LoanCopyNotAvailableDomainException : DomainException", file.Content);
+        Assert.Contains("        : base(LendingRefusalCodes.CopyNotAvailable, \"The copy is on loan.\")", file.Content);
 
         // Singular root only: the plural folder name never opens the class name.
         Assert.DoesNotContain("LoansCopyNotAvailable", file.Content, StringComparison.Ordinal);
@@ -217,6 +232,28 @@ public sealed class DomainExceptionsSyncTests
         Assert.DoesNotContain("override string Code", file.Content, StringComparison.Ordinal);
         Assert.DoesNotContain("string Code =>", file.Content, StringComparison.Ordinal);
         Assert.DoesNotContain("string Code", file.Content, StringComparison.Ordinal);
+    }
+
+    /// <summary>A hand-written non-generated exception of the shell name already in the Exceptions folder leaves the plan writing no shell beside it.</summary>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact]
+    public void CollectSkipsAShellAHandWrittenExceptionAlreadyDefines()
+    {
+        using var temp = TestCli.Temp("sync-exceptions");
+        WriteProject(temp.Path);
+        var exceptionsFolder = Path.Combine(temp.Path, "apps", "gen", "Lending", "Domain", "Loans", "Exceptions");
+        Directory.CreateDirectory(exceptionsFolder);
+        File.WriteAllText(
+            Path.Combine(exceptionsFolder, "LoanNotActiveDomainException.cs"),
+            "internal sealed partial class LoanNotActiveDomainException : DomainException\n{\n}\n");
+        var model = Model(temp.Path,
+            [RuleRecord(temp.Path, "rule/loan.returned-while-active", """{"refusal": "refusal/lending.loan-not-active"}""")],
+            [new RefusalEntry("lending", "lending.loan-not-active", "The loan is already returned.", "refusals.yaml", "loans")]);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.Empty(plan.Files);
     }
 
     /// <summary>The plan writes no shell for a rule with no refusal, an unrecorded refusal, or a module-level refusal.</summary>

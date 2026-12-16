@@ -353,24 +353,14 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
     /// <returns>True when the harness exemption holds; otherwise false.</returns>
     private static bool IsExempt(ISymbol? symbol, string? path)
     {
-        if (path != null)
-        {
-            foreach (var segment in path.Replace('\\', '/').Split('/'))
-            {
-                if (segment.Equals("Support", StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-        }
-
         var type = symbol == null ? null : InnermostType(symbol);
+
         if (type == null)
         {
-            return false;
+            return TestSupportNames.IsSupportPath(path);
         }
 
-        if (IsHarnessTypeName(type.Name))
+        if (TestSupportNames.IsExemptTestSupport(path, type.Name))
         {
             return true;
         }
@@ -391,19 +381,6 @@ public sealed class TestBoundaryLeakAnalyzer : LayerAnalyzer
 
         return false;
     }
-
-    /// <summary>Returns true when the name belongs to a harness type; otherwise false.</summary>
-    /// <param name="name">The type name under inspection.</param>
-    /// <returns>True when the name ends in a harness suffix; otherwise false.</returns>
-    private static bool IsHarnessTypeName(string name) =>
-        name.EndsWith("Fixture", StringComparison.Ordinal)
-        || name.EndsWith("Harness", StringComparison.Ordinal)
-        || name.EndsWith("WorldBuilder", StringComparison.Ordinal)
-        || name.EndsWith("Factory", StringComparison.Ordinal)
-        || name.EndsWith("PlumbingTests", StringComparison.Ordinal)
-        || name.EndsWith("ParityTests", StringComparison.Ordinal)
-        || name.EndsWith("ConcurrencyTests", StringComparison.Ordinal)
-        || name.EndsWith("AuditAppendOnlyTriggerTests", StringComparison.Ordinal);
 
     /// <summary>Returns the name of the method or type that contains the operation.</summary>
     /// <param name="symbol">The symbol declared by the element under inspection.</param>

@@ -127,7 +127,9 @@ Claude Code runs the server with the consumer root as its working directory, so 
 
 ## Underneath
 
-The warm model is the built project model from the model builder with the open findings `model check` collects, minus the JSON envelope. The task packet resolves its target the way `rules` resolves its own: a record id reads the record, a file path reads the records its implements marks name, and a screen id, a route address, or a route file reads the one screen record, which the packet prints with its archetype, route, and offered use cases. The judgment provisions come from the same retrieval `rules` prints, filtered to the provisions that need judgment. The neighbours are the files beside the packet records, at most 20 in path order.
+Task packets, impact, and rules join on the bare record id while grouping supporting files by their `#facet`. The warm model is the built project model from the model builder with the open findings `model check` collects, minus the JSON envelope.
+
+The task packet resolves its target the way `rules` resolves its own: a record id reads the record, a file path reads the records its implements marks name, and a screen id, a route address, or a route file reads the one screen record, which the packet prints with its archetype, route, and offered use cases. The judgment provisions come from the same retrieval `rules` prints, filtered to the provisions that need judgment. The neighbours are the files beside the packet records, at most 20 in path order.
 
 The IPC listener answers each `tool-call` request through the same tool dispatch the MCP session calls, against the warm snapshot. A clean read takes the snapshot without the rebuild path, so parallel callers do not serialize on the model; one caller reloads the consumer configuration and rebuilds after a watched change settles, swaps the snapshot, and refreshes the watched roots, and a failed rebuild keeps the last good snapshot while the next tool call reports the reload error.
 

@@ -30,7 +30,7 @@ public sealed class MartenConfigurationsSyncTests
         Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", text);
         Assert.Contains("using Marten;", text);
         Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.Copies;", text);
-        Assert.DoesNotContain("<implements>", text);
+        Assert.Contains("/// <implements>aggregate/lending.copy#persistence</implements>", text);
         Assert.Contains("internal sealed partial class CopyStoreConfiguration", text);
         Assert.Contains("internal static void Configure(StoreOptions options)", text);
         Assert.Contains("var mapping = options.Schema.For<Copy>();", text);
@@ -89,7 +89,7 @@ public sealed class MartenConfigurationsSyncTests
             Path.Combine("Infrastructure", "Persistence", "Copies", "CopyStoreConfiguration.generated.cs"),
             file.AbsolutePath);
         Assert.Contains("internal sealed partial class CopyStoreConfiguration", file.Content);
-        Assert.DoesNotContain("<implements>", file.Content);
+        Assert.Contains("/// <implements>aggregate/lending.copy#persistence</implements>", file.Content);
     }
 
     /// <summary>One aggregate record with the given identifier and module folder.</summary>

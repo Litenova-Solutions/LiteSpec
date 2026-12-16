@@ -88,8 +88,8 @@ public sealed class ConvertMarkStyleCodeFixProvider : CodeFixProvider
         }
 
         var changed = declared == MarkStyle.Xml
-            ? MarkEdits.ConvertToXml(text, root, member, span, mark.Verb, mark.RecordId)
-            : MarkEdits.ConvertToAttribute(text, member, span, mark.Verb, mark.RecordId);
+            ? MarkEdits.ConvertToXml(text, root, member, span, mark.Verb, mark.RawId)
+            : MarkEdits.ConvertToAttribute(text, member, span, mark.Verb, mark.RawId);
 
         return document.WithText(changed).Project.Solution;
     }

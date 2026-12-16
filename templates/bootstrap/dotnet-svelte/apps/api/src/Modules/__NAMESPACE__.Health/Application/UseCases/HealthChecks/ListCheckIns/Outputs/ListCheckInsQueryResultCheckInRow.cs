@@ -9,4 +9,5 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.Ou
 /// <param name="RecordedAt">The moment it was recorded.</param>
 /// <param name="Note">The note recorded with the check-in, if any.</param>
 /// <param name="State">The state code the check-in is in.</param>
+/// <implements>use-case/health.list-check-ins#outputs</implements>
 internal sealed record ListCheckInsQueryResultCheckInRow(HealthCheckId CheckInId, DateTimeOffset RecordedAt, string? Note, string State);

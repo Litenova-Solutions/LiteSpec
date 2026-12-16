@@ -56,7 +56,11 @@ static class FrontendModuleMirror
             return null;
         }
 
-        if (!model.ById.TryGetValue(mark.RecordId, out var record) || record.Type != RecordTypes.UseCase)
+        var bareId = Identifiers.TrySplitFacet(mark.RawId, MarkVerb.Implements, out var split, out _)
+            ? split
+            : mark.RecordId;
+
+        if (!model.ById.TryGetValue(bareId, out var record) || record.Type != RecordTypes.UseCase)
         {
             return null;
         }
@@ -65,7 +69,7 @@ static class FrontendModuleMirror
         {
             var folder = Directory.Exists(element.File) ? element.File : Path.GetDirectoryName(element.File) ?? element.File;
 
-            if (ExpectedUseCase(frontend, folder) is { } expected && expected != mark.RecordId)
+            if (ExpectedUseCase(frontend, folder) is { } expected && expected != bareId)
             {
                 return expected;
             }

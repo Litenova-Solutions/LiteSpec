@@ -5,6 +5,7 @@ using LiteSpec.Model;
 using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation;
 
@@ -115,7 +116,7 @@ internal static class IdempotencyReplayChecks
                 1,
                 record.Id));
         }
-        else if (replay != "returns-first-result" && replays)
+        else if (replay != "returns-first-result" && replays && !(replay == "acts-again" && HasReleaseClaimWhen(tree.GetRoot())))
         {
             findings.Add(new Finding(
                 "idempotency-replay-drift",
@@ -124,6 +125,24 @@ internal static class IdempotencyReplayChecks
                 1,
                 record.Id));
         }
+    }
+
+    /// <summary>Whether the syntax tree calls ReleaseClaimWhen: the acts-again pattern that releases a keyed claim on a repeat instead of replaying its first result.</summary>
+    /// <param name="root">The parsed definition file root.</param>
+    /// <returns>True when a ReleaseClaimWhen invocation stands in the tree.</returns>
+    private static bool HasReleaseClaimWhen(SyntaxNode root)
+    {
+        foreach (var node in root.DescendantNodes())
+        {
+            if (node is InvocationExpressionSyntax invocation
+                && invocation.Expression is MemberAccessExpressionSyntax member
+                && member.Name.Identifier.ValueText == "ReleaseClaimWhen")
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether the syntax tree holds a parse error, so its shape cannot be trusted.</summary>

@@ -3,8 +3,8 @@
 import { prefetchHome } from "#lib/screens/home/prefetch.ts";
 import type { PageLoad } from "./$types";
 
-export const load: PageLoad = async ({ parent }) => {
+export const load: PageLoad = async ({ parent, fetch }) => {
   const { queryClient } = await parent();
-  await prefetchHome(queryClient);
+  await prefetchHome(queryClient, fetch);
   return {};
 };

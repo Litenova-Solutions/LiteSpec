@@ -34,10 +34,13 @@ public sealed class TypedIdJsonConverterFactory : JsonConverterFactory
     private sealed class TypedIdJsonConverter<TId> : JsonConverter<TId>
         where TId : struct, ITypedId
     {
-        /// <summary>The constructor that takes the GUID value.</summary>
-        private static readonly ConstructorInfo Constructor =
-            typeof(TId).GetConstructor([typeof(Guid)])
-            ?? throw new InvalidOperationException($"The typed identifier '{typeof(TId).Name}' has no constructor taking its GUID value.");
+        /// <summary>The public static factory that builds the typed identifier from its GUID value, when the type declares one.</summary>
+        private static readonly MethodInfo? Factory =
+            typeof(TId).GetMethod("From", BindingFlags.Public | BindingFlags.Static, null, [typeof(Guid)], null);
+
+        /// <summary>The constructor that takes the GUID value, used when the type declares no factory.</summary>
+        private static readonly ConstructorInfo? Constructor =
+            typeof(TId).GetConstructor(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, [typeof(Guid)], null);
 
         /// <inheritdoc />
         public override TId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -97,7 +100,26 @@ public sealed class TypedIdJsonConverterFactory : JsonConverterFactory
         /// <returns>The typed identifier.</returns>
         private static TId Create(Guid value)
         {
-            return (TId)Constructor.Invoke([value]);
+            if (Factory is not null)
+            {
+                try
+                {
+                    return (TId)Factory.Invoke(null, [value])!;
+                }
+                catch (TargetInvocationException exception) when (exception.InnerException is ArgumentException)
+                {
+                    throw new JsonException($"A '{typeof(TId).Name}' holds no identifier value.", exception.InnerException);
+                }
+            }
+
+            if (value == Guid.Empty)
+            {
+                throw new JsonException($"A '{typeof(TId).Name}' holds no identifier value.");
+            }
+
+            return Constructor is not null
+                ? (TId)Constructor.Invoke([value])
+                : throw new InvalidOperationException($"The typed identifier '{typeof(TId).Name}' has no factory or constructor taking its GUID value.");
         }
     }
 }

@@ -236,12 +236,34 @@ internal static class TestPlacementChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckTriggerFolder(ProjectModel model, MarkedElement element, CodeMark mark, Record owner, TestPlacement? placement, Dictionary<string, string> namespaces, List<Finding> findings)
     {
-        if (TriggerHomeOf(model, owner) is not { } home || PathOf(owner).Module is not { } module)
+        var homes = TriggerHomesOf(model, owner).ToList();
+
+        if (homes.Count == 0 || PathOf(owner).Module is not { } module)
         {
             return;
         }
 
-        CheckHomePlacement(model, element, mark, placement, namespaces, findings, module, home.Container, home.Name);
+        if (placement is { } placed)
+        {
+            var matched = homes.FirstOrDefault(home =>
+            {
+                var segments = placed.Segments;
+
+                return segments.Length >= 3
+                    && SameName(segments[0], module)
+                    && SameName(segments[1], home.Container)
+                    && SameName(segments[2], home.Name);
+            });
+
+            if (matched != default)
+            {
+                CheckHomePlacement(model, element, mark, placement, namespaces, findings, module, matched.Container, matched.Name);
+                return;
+            }
+        }
+
+        var first = homes[0];
+        CheckHomePlacement(model, element, mark, placement, namespaces, findings, module, first.Container, first.Name);
     }
 
     /// <summary>Reports a process test outside its Processes folder under the module, with the process namespace.</summary>

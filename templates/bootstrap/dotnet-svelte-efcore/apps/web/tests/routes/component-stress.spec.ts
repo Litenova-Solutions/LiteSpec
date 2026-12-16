@@ -19,7 +19,7 @@ export interface StressTarget {
 export const stressTargets: readonly StressTarget[] = [
   { route: "/" },
   { route: "/check-ins" },
-  { route: "/check-ins/missing-check-in-1" },
+  { route: "/check-ins/01900000-0000-7000-8000-000000000099" },
 ] as const;
 
 export async function expectNoHorizontalOverflow(

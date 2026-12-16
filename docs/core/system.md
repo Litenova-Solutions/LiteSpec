@@ -66,6 +66,12 @@ Operating and security reference prose sits under `.litespec/implementation/oper
 
 Prose uses aggregate, command, query, reaction, job, repository, projection, outbox, idempotency, and transaction with their accepted technical meanings, and writes module, aggregate, use case, flow, rule, domain event, and decision as ordinary nouns outside names and identifiers. Exact record types and code types keep their declared capitalization. The contrast tells a reader whether a word names the concept or the artifact.
 
+### Marks and Facets
+
+A mark names the record a code element serves. Primary implementation kinds carry a bare record id, such as `use-case/spending.submit-expense`, and assert proof (`ProvesImplementation = true`). Supporting artifacts carry a facet-qualified mark, such as `use-case/spending.submit-expense#tenancy`, and assert no proof (`ProvesImplementation = false`).
+
+The closed facet vocabulary is `#inputs`, `#outputs`, `#validation`, `#parser`, `#mappings`, `#authorization`, `#audit`, `#tenancy`, `#idempotency`, `#hold`, `#request`, `#response`, `#route`, `#query-string`, `#state`, `#entity`, `#value`, `#closed-set`, `#identifier`, `#repository`, `#snapshot`, `#persistence`, `#model`, `#schedule`, `#selection`, `#key`, `#reader`, `#projection`, `#row`, `#options`, `#exception`. A module entry class carrying `IModule` carries a bare `module/<id>` mark, called `ModuleEntry`. Marks carrying `follows`, `proves`, or `seeds`, and method-level anchors of the form `external-system/<id>#<operation>`, are not type facets and never report as invalid facets. The mark rules keep their one home on the [model page](model.md).
+
 ## Standards
 
 ### Point Code and Tests up to Records
@@ -78,7 +84,7 @@ Prose uses aggregate, command, query, reaction, job, repository, projection, out
 
 **Statement:** Every code element the marks table on the [model page](model.md) assigns a mark MUST carry one naming the record it serves, with each handler marking exactly one record.
 
-**Rationale:** A folder or a type name resembles its record, and a resemblance drifts with the next rename. The mark is the link from Implementation to Behavior and from Proof to the scenario it proves, in the two kinds the [model page](model.md) states: `implements` names the record served and `follows` names the choice followed. The mark holds the identifier, so the checks, the analyzers, and the editor follow the same link without guessing. One record per handler keeps each file answerable to one use case. Nothing above Implementation is computed from code, so the link points up and the records stay the authority.
+**Rationale:** A folder or a type name resembles its record, and a resemblance drifts with the next rename. The mark is the link from Implementation to Behavior and from Proof to the scenario it proves, in the two kinds the [model page](model.md) states: `implements` names the record served and `follows` names the choice followed. The mark holds the identifier, so the checks, the analyzers, and the editor follow the same link without guessing. One record per handler keeps each file answerable to one use case. Decision `decision/0139-facet-qualified-marks` states the facet-qualified grammar for supporting artifacts. Nothing above Implementation is computed from code, so the link points up and the records stay the authority.
 
 **Example:** The reimburse-expense handler carries a mark naming `use-case/spending.reimburse-expense`, the `Reimburse` method on the expense root carries the same mark, and the reminder event handler carries a mark naming `reaction/spending.send-approver-reminder-on-expense-submitted`.
 
@@ -98,7 +104,7 @@ Prose uses aggregate, command, query, reaction, job, repository, projection, out
 
 The named target is the reason for the shape the class carries, so review judges a `follows` mark by whether its target requires that shape. A reader asking why the command pipeline commits once, or why the repository stores documents, follows the link instead of guessing, and a check finds the code still following a deleted decision. A class serves a record in a chosen way with both kinds.
 
-**Example:** The Claimwick submit-expense validator carries `/// <implements>use-case/spending.submit-expense</implements>`. The receipt PDF renderer carries `/// <follows>decision/0005-render-receipts-as-pdf</follows>`, and the command pipeline's commit step carries `/// <follows>litespec/core/backend-persistence#commit-each-command-pipeline-once</follows>`. The payout bank port carries `/// <follows>claimwick/conventions#confirm-large-payouts</follows>`.
+**Example:** The Claimwick submit-expense validator carries `/// <implements>use-case/spending.submit-expense#validation</implements>`. The receipt PDF renderer carries `/// <follows>decision/0005-render-receipts-as-pdf</follows>`, and the command pipeline's commit step carries `/// <follows>litespec/core/backend-persistence#commit-each-command-pipeline-once</follows>`. The payout bank port carries `/// <follows>claimwick/conventions#confirm-large-payouts</follows>`.
 
 **Checked by:** `litespec model check` reports `mark-missing` and `mark-unknown` (check level S) for a technical class with no mark, an `implements` mark naming no Behavior record, or a `follows` mark naming no provision of the carried release, no decision, waiver, or project convention, or a provision on a page the project's stacks do not apply.
 

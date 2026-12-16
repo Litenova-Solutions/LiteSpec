@@ -23,11 +23,20 @@ public static class StoreJson
     /// <param name="options">The serializer options.</param>
     public static void Configure(JsonSerializerOptions options)
     {
+        Configure(options, new HashSet<Type>());
+    }
+
+    /// <summary>Configures the store serializer, skipping the closed sets a module stores under another mapping.</summary>
+    /// <param name="options">The serializer options.</param>
+    /// <param name="mappedElsewhereClosedSets">The closed sets a module already stores under a discriminator or its own converter.</param>
+    public static void Configure(JsonSerializerOptions options, IReadOnlySet<Type> mappedElsewhereClosedSets)
+    {
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(mappedElsewhereClosedSets);
 
         options.Converters.Add(new MoneyJsonConverter());
         options.Converters.Add(new TypedIdJsonConverterFactory());
-        options.Converters.Add(new CodedClosedSetJsonConverterFactory(new HashSet<Type>()));
+        options.Converters.Add(new CodedClosedSetJsonConverterFactory(mappedElsewhereClosedSets));
 
         var resolver = StoredResolver(options);
         resolver.Modifiers.Add(ApplyStoredMembers);
@@ -35,21 +44,14 @@ public static class StoreJson
 
     private static DefaultJsonTypeInfoResolver StoredResolver(JsonSerializerOptions options)
     {
-        if (options.TypeInfoResolver is DefaultJsonTypeInfoResolver shared)
-        {
-            return shared;
-        }
-
         var created = new DefaultJsonTypeInfoResolver();
-        if (options.TypeInfoResolver is null)
-        {
-            options.TypeInfoResolver = created;
-        }
-        else
-        {
-            options.TypeInfoResolver = JsonTypeInfoResolver.Combine(
+
+        // The stored-member resolver answers only for stored product types; every
+        // other type keeps the host resolver behind it in the combined chain.
+        options.TypeInfoResolver = options.TypeInfoResolver is null
+            ? created
+            : JsonTypeInfoResolver.Combine(
                 new StoreTypeInfoResolver(created), options.TypeInfoResolver);
-        }
 
         return created;
     }
@@ -77,7 +79,12 @@ public static class StoreJson
                 // the stored members fill it through their setters or backing fields below,
                 // as a load restores state rather than creating it.
                 var type = typeInfo.Type;
-                typeInfo.CreateObject = () => System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
+                typeInfo.CreateObject = () =>
+                {
+                    var instance = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
+                    EnsureDomainEventsInitialized(instance, type);
+                    return instance;
+                };
             }
         }
 
@@ -112,6 +119,32 @@ public static class StoreJson
             {
                 property.Set = (obj, value) => field.SetValue(obj, value);
             }
+        }
+    }
+
+    /// <summary>
+    /// Initializes the staged domain events of an aggregate root materialized without
+    /// running a constructor, so the first raise or drain reads an empty list.
+    /// </summary>
+    /// <param name="instance">The materialized instance.</param>
+    /// <param name="type">The instance type.</param>
+    private static void EnsureDomainEventsInitialized(object instance, Type type)
+    {
+        for (var declaring = type; declaring is not null; declaring = declaring.BaseType)
+        {
+            if (!declaring.IsGenericType
+                || declaring.GetGenericTypeDefinition() != typeof(AggregateRoot<>))
+            {
+                continue;
+            }
+
+            var field = declaring.GetField("_domainEvents", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (field is not null && field.GetValue(instance) is null)
+            {
+                field.SetValue(instance, Activator.CreateInstance(field.FieldType));
+            }
+
+            return;
         }
     }
 

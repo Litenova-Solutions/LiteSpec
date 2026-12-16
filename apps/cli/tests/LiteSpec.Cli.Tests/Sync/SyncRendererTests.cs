@@ -37,6 +37,25 @@ public sealed class SyncRendererTests
             "Refusals order by code.");
     }
 
+    /// <summary>Two refusal codes that map to one PascalCase identifier render two differently named constants, never a duplicate member.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RefusalCodesDeduplicateCollidingConstantNames()
+    {
+        var entries = new List<RefusalEntry>
+        {
+            new("lending", "lending.loan_not_active", "The loan is not active.", "refusals.yaml", "loans"),
+            new("lending", "lending.loan-not-active", "The loan is already returned.", "refusals.yaml", "loans"),
+        };
+
+        var text = RefusalCodesRenderer.RenderDotnet("lending", entries, "Library.Lending");
+
+        Assert.Contains("public const string LoanNotActive = \"lending.loan-not-active\";", text);
+        Assert.Contains("public const string LoanNotActive2 = \"lending.loan_not_active\";", text);
+        Assert.Equal("LoanNotActive", RefusalCodesRenderer.ConstNamesOf(entries)["lending.loan-not-active"]);
+        Assert.Equal("LoanNotActive2", RefusalCodesRenderer.ConstNamesOf(entries)["lending.loan_not_active"]);
+    }
+
     /// <summary>Refusal codes render as TypeScript with a const array of codes and their union type.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

@@ -547,6 +547,12 @@ sealed partial class ProjectModel
                 writer.WriteStartObject();
                 writer.WriteString("path", link.Path);
                 writer.WriteString("to", link.To);
+
+                if (link.Facet is not null)
+                {
+                    writer.WriteString("facet", link.Facet);
+                }
+
                 writer.WriteString("kind", link.Kind);
                 writer.WriteEndObject();
             }

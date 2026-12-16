@@ -43,6 +43,9 @@ sealed class ConsumerConfig
     /// <summary>Gets the refusal code the derived invalid-input result carries.</summary>
     public string InvalidInputCode { get; private set; } = "request.validation-failed";
 
+    /// <summary>Gets the refusal code the derived not-found result carries, from <c>refusals.notFound</c>; null when the declaration names none.</summary>
+    public string? RefusalsNotFound { get; private set; }
+
     /// <summary>Gets the HTTP status each refusal code answers with, by refusal code.</summary>
     public IReadOnlyDictionary<string, int> RefusalStatuses { get; private set; } =
         new Dictionary<string, int>(StringComparer.Ordinal);
@@ -452,6 +455,11 @@ sealed class ConsumerConfig
             if (StringAt(refusals, "invalidInput") is { } invalidCode)
             {
                 config.InvalidInputCode = invalidCode;
+            }
+
+            if (StringAt(refusals, "notFound") is { } notFoundCode)
+            {
+                config.RefusalsNotFound = notFoundCode;
             }
 
             config.RefusalStatuses = ReadStatuses(refusals);
