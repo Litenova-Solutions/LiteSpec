@@ -254,4 +254,99 @@ public sealed class SyncKindAndWiringTests
         Assert.True(File.Exists(file), "the valid target file is written");
         Assert.Contains("public static class LendingRefusalCodes", File.ReadAllText(file));
     }
+
+    /// <summary>Every v7.0.0 dotnet sync kind validates with a namespace and rejects missing namespaces.</summary>
+    /// <param name="kind">The sync target kind under test.</param>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Theory]
+    [InlineData("validators")]
+    [InlineData("settings-accessors")]
+    [InlineData("aggregate-transition-guards")]
+    [InlineData("mcp-tools")]
+    [InlineData("scope-lookups")]
+    [InlineData("read-model-projectors")]
+    [InlineData("cross-module-readers")]
+    [InlineData("outbox-wiring")]
+    [InlineData("reaction-dispatch")]
+    [InlineData("telemetry-wiring")]
+    [InlineData("scenario-tests")]
+    public void NewDotnetSyncKindsValidateAndRejectMissingNamespace(string kind)
+    {
+        using var temp = ModelFixture.Prepare("small");
+        SyncCommandTests.AppendGenerate(temp.Path, $$"""
+            sync:
+            - kind: {{kind}}
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var valid = TestCli.Run("sync", "--root", temp.Path, "--check");
+        Assert.Equal(0, valid.Status);
+        Assert.DoesNotContain("is unknown", valid.Stderr, StringComparison.Ordinal);
+
+        using var bad = ModelFixture.Prepare("small");
+        SyncCommandTests.AppendGenerate(bad.Path, $$"""
+            sync:
+            - kind: {{kind}}
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+            """);
+
+        var invalid = TestCli.Run("sync", "--root", bad.Path, "--check");
+        Assert.Equal(1, invalid.Status);
+        Assert.Contains("names no namespace", invalid.Stderr, StringComparison.Ordinal);
+    }
+
+    /// <summary>The browser-scenario-harness kind accepts svelte without a namespace and rejects dotnet.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void BrowserScenarioHarnessValidatesStack()
+    {
+        using var validTemp = ModelFixture.Prepare("small");
+        SyncCommandTests.AppendGenerate(validTemp.Path, """
+            sync:
+            - kind: browser-scenario-harness
+              stack: svelte
+              path: apps/web/tests/generated
+            """);
+
+        var valid = TestCli.Run("sync", "--root", validTemp.Path, "--check");
+        Assert.Equal(0, valid.Status);
+
+        using var badTemp = ModelFixture.Prepare("small");
+        SyncCommandTests.AppendGenerate(badTemp.Path, """
+            sync:
+            - kind: browser-scenario-harness
+              stack: dotnet
+              path: apps/api/tests/Generated
+              namespace: Library.Tests
+            """);
+
+        var invalid = TestCli.Run("sync", "--root", badTemp.Path, "--check");
+        Assert.Equal(1, invalid.Status);
+        Assert.Contains("does not support stack 'dotnet'", invalid.Stderr, StringComparison.Ordinal);
+    }
+
+    /// <summary>FieldUsingsOf resolves cross-module typed IDs honoring contracts placement, fragments, nullable types, and namespace patterns.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FieldUsingsOfResolvesCrossModuleContractsPlacementAndNullableTypes()
+    {
+        var fields = new LiteSpec.Cli.Sync.DomainEventsRenderer.DomainEventField[]
+        {
+            new("ExpenseId", "ExpenseId?", "aggregate/spending.expense#line-item"),
+            new("DueOn", "DateOnly?"),
+            new("Amount", "Money?"),
+        };
+
+        var domainUsings = LiteSpec.Cli.Sync.SyncPlan.FieldUsingsOf(fields, "Claimwick.Billing", "domain", "Claimwick.{Module}");
+        Assert.Contains("System", domainUsings);
+        Assert.Contains("Claimwick.Kernel.Values", domainUsings);
+        Assert.Contains("Claimwick.Spending.Domain.Expenses.Identifiers", domainUsings);
+
+        var contractsUsings = LiteSpec.Cli.Sync.SyncPlan.FieldUsingsOf(fields, "Claimwick.Billing", "contracts", "Claimwick.Modules.{Module}.Contracts");
+        Assert.Contains("Claimwick.Modules.Spending.Contracts.Expenses.Identifiers", contractsUsings);
+        Assert.DoesNotContain("Claimwick.Spending.Domain.Expenses.Identifiers", contractsUsings);
+    }
 }

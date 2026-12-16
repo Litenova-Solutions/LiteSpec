@@ -50,7 +50,7 @@ static partial class SyncPlan
         foreach (var target in model.Config.Sync)
         {
             if (target.Stack is not "dotnet"
-                && !((target.Kind is "cast" or "svelte-use-case-hooks") && target.Stack == "svelte"))
+                && !((target.Kind is "cast" or "svelte-use-case-hooks" or "browser-scenario-harness") && target.Stack == "svelte"))
             {
                 continue;
             }
@@ -61,7 +61,7 @@ static partial class SyncPlan
                 continue;
             }
 
-            files.AddRange(RenderTarget(model, target));
+            files.AddRange(RenderTarget(model, target, errors));
         }
 
         files.AddRange(RenderFrontends(model));
@@ -84,24 +84,30 @@ static partial class SyncPlan
             or "efcore-repositories" or "pipeline-definitions" or "use-case-messages" or "webapi-transport"
             or "svelte-use-case-hooks" or "calculation-examples" or "aggregate-transitions" or "scenario-harness"
             or "efcore-configurations" or "marten-configurations" or "read-models" or "contract-events" or "rule-tables"
-            or "persistence-registry"))
+            or "persistence-registry" or "validators" or "settings-accessors" or "aggregate-transition-guards"
+            or "mcp-tools" or "scope-lookups" or "read-model-projectors" or "cross-module-readers"
+            or "outbox-wiring" or "reaction-dispatch" or "telemetry-wiring" or "scenario-tests"
+            or "browser-scenario-harness"))
         {
-            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport, svelte-use-case-hooks, calculation-examples, aggregate-transitions, scenario-harness, efcore-configurations, marten-configurations, read-models, contract-events, rule-tables or persistence-registry.";
+            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport, svelte-use-case-hooks, calculation-examples, aggregate-transitions, scenario-harness, efcore-configurations, marten-configurations, read-models, contract-events, rule-tables, persistence-registry, validators, settings-accessors, aggregate-transition-guards, mcp-tools, scope-lookups, read-model-projectors, cross-module-readers, outbox-wiring, reaction-dispatch, telemetry-wiring, scenario-tests or browser-scenario-harness.";
             return false;
         }
 
-        if (target.Kind == "svelte-use-case-hooks")
+        if (target.Kind is "svelte-use-case-hooks" or "browser-scenario-harness")
         {
             if (target.Stack != "svelte")
             {
-                error = $"Sync target 'svelte-use-case-hooks' does not support stack '{target.Stack}'; use svelte.";
+                error = $"Sync target '{target.Kind}' does not support stack '{target.Stack}'; use svelte.";
                 return false;
             }
 
             return true;
         }
 
-        if (target.Kind is "efcore-repositories" or "use-case-messages" or "webapi-transport" or "scenario-harness")
+        if (target.Kind is "efcore-repositories" or "use-case-messages" or "webapi-transport" or "scenario-harness"
+            or "validators" or "settings-accessors" or "aggregate-transition-guards" or "mcp-tools"
+            or "scope-lookups" or "read-model-projectors" or "cross-module-readers" or "outbox-wiring"
+            or "reaction-dispatch" or "telemetry-wiring" or "scenario-tests")
         {
             if (target.Stack != "dotnet")
             {
@@ -153,8 +159,27 @@ static partial class SyncPlan
     /// <summary>Renders one validated sync target.</summary>
     /// <param name="model">The built project model the files render from.</param>
     /// <param name="target">The validated target.</param>
+    /// <param name="errors">The target error list that receives sync-time contract errors.</param>
     /// <returns>The rendered files in module or target order.</returns>
-    private static List<SyncedFile> RenderTarget(ProjectModel model, SyncTarget target)
+    private static List<SyncedFile> RenderTarget(ProjectModel model, SyncTarget target, List<string> errors)
+    {
+        try
+        {
+            return RenderTargetCore(model, target, errors);
+        }
+        catch (InvalidOperationException exception)
+        {
+            errors.Add(exception.Message);
+            return [];
+        }
+    }
+
+    /// <summary>Dispatches one validated sync target to its renderer.</summary>
+    /// <param name="model">The built project model the files render from.</param>
+    /// <param name="target">The validated target.</param>
+    /// <param name="errors">The target error list that receives sync-time contract errors.</param>
+    /// <returns>The rendered files in module or target order.</returns>
+    private static List<SyncedFile> RenderTargetCore(ProjectModel model, SyncTarget target, List<string> errors)
     {
         switch (target.Kind)
         {
@@ -282,8 +307,82 @@ static partial class SyncPlan
                 CollectPersistenceRegistry(model, target, files);
                 return files;
             }
-            default:
+            case "validators":
+            {
+                var files = new List<SyncedFile>();
+                CollectValidators(model, target, files, errors);
+                return files;
+            }
+            case "settings-accessors":
+            {
+                var files = new List<SyncedFile>();
+                CollectSettingsAccessors(model, target, files, errors);
+                return files;
+            }
+            case "aggregate-transition-guards":
+            {
+                var files = new List<SyncedFile>();
+                CollectAggregateTransitionGuards(model, target, files, errors);
+                return files;
+            }
+            case "mcp-tools":
+            {
+                var files = new List<SyncedFile>();
+                CollectMcpTools(model, target, files, errors);
+                return files;
+            }
+            case "scope-lookups":
+            {
+                var files = new List<SyncedFile>();
+                CollectScopeLookups(model, target, files, errors);
+                return files;
+            }
+            case "read-model-projectors":
+            {
+                var files = new List<SyncedFile>();
+                CollectReadModelProjectors(model, target, files, errors);
+                return files;
+            }
+            case "cross-module-readers":
+            {
+                var files = new List<SyncedFile>();
+                CollectCrossModuleReaders(model, target, files, errors);
+                return files;
+            }
+            case "outbox-wiring":
+            {
+                var files = new List<SyncedFile>();
+                CollectOutboxWiring(model, target, files, errors);
+                return files;
+            }
+            case "reaction-dispatch":
+            {
+                var files = new List<SyncedFile>();
+                CollectReactionDispatch(model, target, files, errors);
+                return files;
+            }
+            case "telemetry-wiring":
+            {
+                var files = new List<SyncedFile>();
+                CollectTelemetryWiring(model, target, files, errors);
+                return files;
+            }
+            case "scenario-tests":
+            {
+                var files = new List<SyncedFile>();
+                CollectScenarioTests(model, target, files, errors);
+                return files;
+            }
+            case "browser-scenario-harness":
+            {
+                var files = new List<SyncedFile>();
+                CollectBrowserScenarioHarness(model, target, files, errors);
+                return files;
+            }
+            case "closed-sets":
                 return RenderClosedSets(model, target);
+            default:
+                return [];
         }
     }
 
@@ -407,6 +506,90 @@ static partial class SyncPlan
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectPersistenceRegistry(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated structural validator files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectValidators(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
+    /// <summary>Collects generated typed settings accessor files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectSettingsAccessors(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
+    /// <summary>Collects generated aggregate transition guard files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectAggregateTransitionGuards(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
+    /// <summary>Collects generated MCP tool files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectMcpTools(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
+    /// <summary>Collects generated projection-only scope lookup files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectScopeLookups(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
+    /// <summary>Collects generated read-model projector files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectReadModelProjectors(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
+    /// <summary>Collects generated cross-module read-model reader files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectCrossModuleReaders(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
+    /// <summary>Collects generated outbox wiring and event translator files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectOutboxWiring(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
+    /// <summary>Collects generated reaction, process, and job dispatch files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectReactionDispatch(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
+    /// <summary>Collects generated OpenTelemetry wiring files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectTelemetryWiring(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
+    /// <summary>Collects generated executable xUnit scenario test files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectScenarioTests(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
+    /// <summary>Collects generated Playwright browser scenario harness files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectBrowserScenarioHarness(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
 
     /// <summary>Renders the TypeScript files of every frontend that names a client.</summary>
     /// <param name="model">The built project model the files render from.</param>

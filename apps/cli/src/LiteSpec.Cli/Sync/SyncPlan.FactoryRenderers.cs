@@ -1,4 +1,6 @@
 using System.Text.Json;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
 
@@ -109,9 +111,43 @@ static partial class SyncPlan
     /// <param name="fields">The typed fields a generated record carries, with their nested fields.</param>
     /// <param name="moduleNamespace">The namespace of the module the generated record belongs to, whose root segment names the Kernel.</param>
     /// <returns>The using namespace names in sorted order.</returns>
-    internal static List<string> FieldUsingsOf(IReadOnlyList<DomainEventsRenderer.DomainEventField> fields, string moduleNamespace)
+    internal static List<string> FieldUsingsOf(IReadOnlyList<DomainEventsRenderer.DomainEventField> fields, string moduleNamespace) =>
+        FieldUsingsOf(fields, moduleNamespace, typedIdPlacement: null, targetNamespace: null, model: null);
+
+    /// <summary>The using namespaces a set of typed fields needs, resolving typed identifier placement and namespace patterns from the built model.</summary>
+    /// <param name="fields">The typed fields a generated record carries, with their nested fields.</param>
+    /// <param name="moduleNamespace">The namespace of the module the generated record belongs to, whose root segment names the Kernel.</param>
+    /// <param name="model">The built project model holding sync targets and aggregate records.</param>
+    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
+    /// <returns>The using namespace names in sorted order.</returns>
+    internal static List<string> FieldUsingsOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string moduleNamespace,
+        ProjectModel model,
+        SyncTarget? target = null) =>
+        FieldUsingsOf(
+            fields,
+            moduleNamespace,
+            TypedIdsPlacementOf(model, target),
+            TypedIdsNamespacePatternOf(model, target),
+            model);
+
+    /// <summary>The using namespaces a set of typed fields needs, honoring explicit typed-ID placement and namespace patterns.</summary>
+    /// <param name="fields">The typed fields a generated record carries, with their nested fields.</param>
+    /// <param name="moduleNamespace">The namespace of the module the generated record belongs to, whose root segment names the Kernel.</param>
+    /// <param name="typedIdPlacement">Optional typed-ID placement (<c>contracts</c> or <c>domain</c>).</param>
+    /// <param name="targetNamespace">Optional namespace pattern containing <c>{Module}</c> or <c>{module}</c>.</param>
+    /// <param name="model">Optional built project model for resolving module-less aggregate identifiers.</param>
+    /// <returns>The using namespace names in sorted order.</returns>
+    internal static List<string> FieldUsingsOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string moduleNamespace,
+        string? typedIdPlacement,
+        string? targetNamespace,
+        ProjectModel? model = null)
     {
         var root = moduleNamespace.Split('.')[0];
+        var segment = TypedIdSegmentOf(typedIdPlacement);
         var usings = new SortedSet<string>(StringComparer.Ordinal);
 
         foreach (var field in AllFieldsOf(fields))
@@ -134,18 +170,113 @@ static partial class SyncPlan
                 usings.Add(root + ".Kernel.Values");
             }
 
-            if (field.Identifies is { } identifies
-                && identifies.StartsWith("aggregate/", StringComparison.Ordinal)
-                && Identifiers.TrySplit(identifies, out _, out var home, out var name)
-                && home is { Length: > 0 }
-                && name.Length > 0
+            if (SyncNaming.TrySplitAggregateIdentifies(field.Identifies, out var home, out var name)
                 && HoldsFieldType(field.CSharpType, SyncNaming.ModulePascal(name) + "Id"))
             {
-                usings.Add(root + "." + SyncNaming.ModulePascal(home) + ".Domain." + Naming.PluralPascal(name) + ".Identifiers");
+                if (home is null && model is not null)
+                {
+                    var bare = SyncNaming.StripFragment(field.Identifies!);
+                    home = model.Records
+                        .FirstOrDefault(record => record.Type == RecordTypes.Aggregate
+                            && string.Equals(record.Id, bare, StringComparison.Ordinal))
+                        ?.Module;
+                }
+
+                if (home is { Length: > 0 })
+                {
+                    var ownerNamespace = ResolveTypedIdModuleNamespace(root, home, targetNamespace);
+                    usings.Add($"{ownerNamespace}.{segment}.{SyncNaming.PluralPascal(name)}.Identifiers");
+                }
             }
         }
 
         return [.. usings];
+    }
+
+    /// <summary>The effective typed-ID placement (<c>contracts</c> or <c>domain</c>) configured for the project.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="fallbackTarget">An optional fallback target when no <c>typed-ids</c> target is declared.</param>
+    /// <returns><c>contracts</c> when configured, otherwise <c>domain</c>.</returns>
+    internal static string TypedIdsPlacementOf(ProjectModel model, SyncTarget? fallbackTarget = null)
+    {
+        var typedIds = model.Config.Sync.FirstOrDefault(item => item.Kind == "typed-ids" && item.Stack == "dotnet");
+        var placement = typedIds?.Placement ?? fallbackTarget?.Placement;
+
+        return string.Equals(placement, "contracts", StringComparison.Ordinal) ? "contracts" : "domain";
+    }
+
+    /// <summary>The namespace segment (<c>Contracts</c> or <c>Domain</c>) corresponding to a typed-ID placement value.</summary>
+    /// <param name="placement">The placement option value.</param>
+    /// <returns><c>Contracts</c> for <c>contracts</c>; otherwise <c>Domain</c>.</returns>
+    internal static string TypedIdSegmentOf(string? placement) =>
+        string.Equals(placement, "contracts", StringComparison.Ordinal) ? "Contracts" : "Domain";
+
+    /// <summary>The configured namespace pattern of the <c>typed-ids</c> .NET target, or the fallback target's namespace.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="fallbackTarget">An optional fallback target.</param>
+    /// <returns>The namespace pattern, or an empty string.</returns>
+    internal static string TypedIdsNamespacePatternOf(ProjectModel model, SyncTarget? fallbackTarget = null)
+    {
+        var typedIds = model.Config.Sync.FirstOrDefault(item => item.Kind == "typed-ids" && item.Stack == "dotnet");
+
+        if (typedIds is { Namespace.Length: > 0 })
+        {
+            return typedIds.Namespace;
+        }
+
+        return fallbackTarget?.Namespace ?? "";
+    }
+
+    /// <summary>The full identifier namespace of an aggregate in the given module.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="currentTarget">The active sync target.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="aggregateName">The aggregate name.</param>
+    /// <returns>The identifier namespace.</returns>
+    internal static string TypedIdNamespaceOf(ProjectModel model, SyncTarget currentTarget, string module, string aggregateName)
+    {
+        var pattern = TypedIdsNamespacePatternOf(model, currentTarget);
+        var root = pattern.Length > 0 ? pattern.Split('.')[0] : currentTarget.Namespace.Split('.')[0];
+        var ownerNamespace = ResolveTypedIdModuleNamespace(root, module, pattern);
+        var segment = TypedIdSegmentOf(TypedIdsPlacementOf(model, currentTarget));
+
+        return $"{ownerNamespace}.{segment}.{SyncNaming.PluralPascal(aggregateName)}.Identifiers";
+    }
+
+    /// <summary>The configured <c>AccessPolicies</c> namespace for a pipeline-definitions target, defaulting to <c>&lt;Root&gt;.Platform.Access</c>.</summary>
+    /// <param name="target">The pipeline-definitions sync target.</param>
+    /// <param name="rootNamespace">The product root namespace segment.</param>
+    /// <returns>The resolved <c>AccessPolicies</c> namespace.</returns>
+    internal static string AccessPoliciesNamespaceOf(SyncTarget target, string rootNamespace) =>
+        target.AccessPoliciesNamespace is { Length: > 0 } configured
+            ? configured
+            : $"{rootNamespace}.Platform.Access";
+
+    /// <summary>Resolves the owning module namespace for a typed identifier from a target namespace pattern or product root.</summary>
+    /// <param name="root">The product root namespace segment.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="targetNamespace">The optional namespace pattern holding <c>{Module}</c> or <c>{module}</c>.</param>
+    /// <returns>The owning module namespace.</returns>
+    private static string ResolveTypedIdModuleNamespace(string root, string module, string? targetNamespace)
+    {
+        if (targetNamespace is { Length: > 0 } && SyncNaming.HasModulePlaceholder(targetNamespace))
+        {
+            var resolved = SyncNaming.ResolveModule(targetNamespace, module);
+
+            if (resolved.EndsWith(".Contracts", StringComparison.Ordinal))
+            {
+                return resolved[..^".Contracts".Length];
+            }
+
+            if (resolved.EndsWith(".Domain", StringComparison.Ordinal))
+            {
+                return resolved[..^".Domain".Length];
+            }
+
+            return resolved;
+        }
+
+        return root + "." + SyncNaming.ModulePascal(module);
     }
 
     /// <summary>Adds the nested record definition of every field that carries one, in field order, separated by one blank line.</summary>
@@ -254,7 +385,7 @@ static partial class SyncPlan
     /// <returns>True when the type text holds the name as one word.</returns>
     private static bool HoldsFieldType(string typeText, string simpleName)
     {
-        foreach (var part in typeText.Split(['<', '>', '[', ']', ' ', '.'], StringSplitOptions.RemoveEmptyEntries))
+        foreach (var part in typeText.Split(['<', '>', '[', ']', ' ', '.', '?'], StringSplitOptions.RemoveEmptyEntries))
         {
             if (part == simpleName)
             {

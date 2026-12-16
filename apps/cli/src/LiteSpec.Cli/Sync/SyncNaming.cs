@@ -57,10 +57,44 @@ static class SyncNaming
     /// <returns>The name in plural kebab-case.</returns>
     public static string Plural(string name) => Naming.Plural(name);
 
+    /// <summary>The plural PascalCase form of a name, delegated to the shared naming rules.</summary>
+    /// <param name="name">The singular name to convert.</param>
+    /// <returns>The name in plural PascalCase.</returns>
+    public static string PluralPascal(string name) => Naming.PluralPascal(name);
+
     /// <summary>The name with any trailing fragment suffix removed, delegated to the shared naming rules.</summary>
     /// <param name="value">The identifier or reference string.</param>
     /// <returns>The portion before any fragment suffix.</returns>
     public static string StripFragment(string value) => Naming.StripFragment(value);
+
+    /// <summary>Splits an <c>aggregate/&lt;module&gt;.&lt;name&gt;</c> (or fragment-suffixed) identifies value into its module and aggregate name.</summary>
+    /// <param name="identifies">The raw identifies target.</param>
+    /// <param name="module">The owning module name when present, or null.</param>
+    /// <param name="aggregateName">The bare aggregate name without any fragment suffix.</param>
+    /// <returns>True when the target names an aggregate with a non-empty aggregate name.</returns>
+    public static bool TrySplitAggregateIdentifies(string? identifies, out string? module, out string aggregateName)
+    {
+        module = null;
+        aggregateName = "";
+
+        if (string.IsNullOrWhiteSpace(identifies))
+        {
+            return false;
+        }
+
+        var bare = StripFragment(identifies);
+
+        if (!bare.StartsWith("aggregate/", StringComparison.Ordinal)
+            || !Identifiers.TrySplit(bare, out _, out var home, out var name)
+            || name.Length == 0)
+        {
+            return false;
+        }
+
+        module = home is { Length: > 0 } ? home : null;
+        aggregateName = name;
+        return true;
+    }
 
     /// <summary>Formats a documentation implements mark line, with an optional facet suffix.</summary>
     /// <param name="recordId">The bare record identifier.</param>
