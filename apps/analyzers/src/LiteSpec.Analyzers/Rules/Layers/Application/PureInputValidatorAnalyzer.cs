@@ -144,7 +144,7 @@ public sealed class PureInputValidatorAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (IsValidator(type) && type.TypeKind == TypeKind.Class && !DeclaresARule(type)
+        if (IsValidator(type) && type.TypeKind == TypeKind.Class && !DeclaresARule(type, context.Compilation)
             && TypeLocation(type) is Location validatorLocation)
         {
             context.ReportDiagnostic(Diagnostic.Create(
@@ -154,7 +154,7 @@ public sealed class PureInputValidatorAnalyzer : LayerAnalyzer
         if (IsQuery(type) && HasPagingOrFilterInput(type) && !IsContractsAssembly(scope.AssemblyName, type))
         {
             var expected = $"{type.Name}Validator";
-            if (!type.ContainingNamespace.GetMembers(expected).Any()
+            if (!HasQueryValidator(type.ContainingNamespace, expected)
                 && TypeLocation(type) is Location queryLocation)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
@@ -162,6 +162,33 @@ public sealed class PureInputValidatorAnalyzer : LayerAnalyzer
                     $"is missing for query '{type.Name}', which declares paging or filter inputs"));
             }
         }
+    }
+
+    /// <summary>Returns true when a validator named for the query exists in the query namespace or any namespace nested under it, such as a Validators sub-namespace; otherwise false.</summary>
+    /// <param name="space">The query namespace under inspection.</param>
+    /// <param name="expected">The validator type name the query requires.</param>
+    /// <returns>True when the namespace or a nested namespace declares the validator.</returns>
+    private static bool HasQueryValidator(INamespaceSymbol space, string expected)
+    {
+        if (space.GetMembers(expected).Any())
+        {
+            return true;
+        }
+
+        if (space.IsGlobalNamespace)
+        {
+            return false;
+        }
+
+        foreach (var nested in space.GetNamespaceMembers())
+        {
+            if (HasQueryValidator(nested, expected))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when the type lives in a Contracts assembly or Contracts folder, which publishes data only and holds no validators; otherwise false.</summary>
@@ -335,16 +362,49 @@ public sealed class PureInputValidatorAnalyzer : LayerAnalyzer
 
     /// <summary>Returns true when the validator declares at least one rule; otherwise false.</summary>
     /// <param name="type">The validator under inspection.</param>
-    /// <returns>True when a constructor declares a fluent rule, or a validation method branches, throws, declares a fluent rule, or returns a judged condition.</returns>
-    private static bool DeclaresARule(INamedTypeSymbol type)
+    /// <param name="compilation">The compilation whose semantic models resolve the validator bodies.</param>
+    /// <returns>True when a constructor declares a fluent rule, or a validation method on the type or a base type branches, throws, declares a fluent rule, records through an Add, Check, Require, or Ensure call, returns a judged condition, or calls a same-type helper that does.</returns>
+    private static bool DeclaresARule(INamedTypeSymbol type, Compilation compilation)
     {
-        foreach (var reference in type.DeclaringSyntaxReferences)
+        var chain = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var declarations = new List<(TypeDeclarationSyntax Declared, SemanticModel? Model)>();
+        var helpers = new Dictionary<string, List<(MethodDeclarationSyntax Method, SemanticModel? Model)>>(StringComparer.Ordinal);
+        for (var current = type; current is not null; current = current.BaseType)
         {
-            if (reference.GetSyntax() is not TypeDeclarationSyntax declared)
+            chain.Add(current);
+            foreach (var reference in current.DeclaringSyntaxReferences)
             {
-                continue;
-            }
+                if (reference.GetSyntax() is not TypeDeclarationSyntax declared)
+                {
+                    continue;
+                }
 
+                SemanticModel? model = null;
+                if (compilation.SyntaxTrees.Contains(declared.SyntaxTree))
+                {
+#pragma warning disable RS1030 // The declaration tree belongs to this compilation.
+                    model = compilation.GetSemanticModel(declared.SyntaxTree);
+#pragma warning restore RS1030
+                }
+
+                declarations.Add((declared, model));
+                foreach (var method in declared.Members.OfType<MethodDeclarationSyntax>())
+                {
+                    var name = method.Identifier.ValueText;
+                    if (!helpers.TryGetValue(name, out var targets))
+                    {
+                        targets = [];
+                        helpers[name] = targets;
+                    }
+
+                    targets.Add((method, model));
+                }
+            }
+        }
+
+        var visited = new HashSet<MethodDeclarationSyntax>();
+        foreach (var (declared, model) in declarations)
+        {
             foreach (var member in declared.Members.OfType<BaseMethodDeclarationSyntax>())
             {
                 var nodes = BodyNodes(member);
@@ -355,7 +415,7 @@ public sealed class PureInputValidatorAnalyzer : LayerAnalyzer
 
                 if (member is MethodDeclarationSyntax method
                     && IsValidationMethod(method.Identifier.ValueText)
-                    && nodes.SelectMany(static node => node.DescendantNodesAndSelf()).Any(IsRuleSignal))
+                    && BodyHasRuleSignal(method, model, helpers, chain, visited))
                 {
                     return true;
                 }
@@ -364,6 +424,76 @@ public sealed class PureInputValidatorAnalyzer : LayerAnalyzer
 
         return false;
     }
+
+    /// <summary>Returns true when a validation method body, or a same-type helper it calls transitively, carries a rule signal; otherwise false.</summary>
+    /// <param name="method">The validation or helper method under inspection.</param>
+    /// <param name="model">The semantic model of the method tree, or null when none reads there.</param>
+    /// <param name="helpers">The methods the type and its bases declare, by name.</param>
+    /// <param name="chain">The validator type and its base types.</param>
+    /// <param name="visited">The methods already scanned on this search.</param>
+    /// <returns>True when the method or a followed helper carries a rule signal.</returns>
+    private static bool BodyHasRuleSignal(
+        MethodDeclarationSyntax method,
+        SemanticModel? model,
+        Dictionary<string, List<(MethodDeclarationSyntax Method, SemanticModel? Model)>> helpers,
+        HashSet<INamedTypeSymbol> chain,
+        HashSet<MethodDeclarationSyntax> visited)
+    {
+        if (!visited.Add(method))
+        {
+            return false;
+        }
+
+        foreach (var node in BodyNodes(method).SelectMany(static body => body.DescendantNodesAndSelf()))
+        {
+            if (IsRuleSignal(node, model))
+            {
+                return true;
+            }
+
+            if (node is InvocationExpressionSyntax invocation
+                && InvocationName(invocation) is string callee
+                && helpers.TryGetValue(callee, out var targets)
+                && IsSameTypeCall(invocation, model, chain))
+            {
+                foreach (var (target, targetModel) in targets)
+                {
+                    if (BodyHasRuleSignal(target, targetModel, helpers, chain, visited))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when an invocation resolves to a method of the validator chain, or resolves to nothing the model can name; otherwise false.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <param name="model">The semantic model of the invocation tree, or null when none reads there.</param>
+    /// <param name="chain">The validator type and its base types.</param>
+    /// <returns>True for a same-type helper call or an unresolved call followed by name.</returns>
+    private static bool IsSameTypeCall(InvocationExpressionSyntax invocation, SemanticModel? model, HashSet<INamedTypeSymbol> chain)
+    {
+        if (model?.GetSymbolInfo(invocation).Symbol is IMethodSymbol resolved)
+        {
+            return resolved.ContainingType is not null && chain.Contains(resolved.ContainingType);
+        }
+
+        return true;
+    }
+
+    /// <summary>Returns the simple name an invocation calls, or null when it calls no simple member.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <returns>The called member name, or null.</returns>
+    private static string? InvocationName(InvocationExpressionSyntax invocation) => invocation.Expression switch
+    {
+        MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+        MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        _ => null,
+    };
 
     /// <summary>Returns the body nodes a member declares, or an empty list when it declares none.</summary>
     /// <param name="member">The method or constructor under inspection.</param>
@@ -402,8 +532,9 @@ public sealed class PureInputValidatorAnalyzer : LayerAnalyzer
 
     /// <summary>Returns true when the node can fail validation; otherwise false.</summary>
     /// <param name="node">The syntax node under inspection.</param>
-    /// <returns>True for a branch, a throw, a fluent rule declaration, or a judged return condition.</returns>
-    private static bool IsRuleSignal(SyntaxNode node)
+    /// <param name="model">The semantic model of the node tree, or null when none reads there.</param>
+    /// <returns>True for a branch, a throw, a fluent rule declaration, a judged return condition, or a resolved call whose name starts with Add, Check, Require, or Ensure.</returns>
+    private static bool IsRuleSignal(SyntaxNode node, SemanticModel? model)
     {
         if (node is IfStatementSyntax or ThrowStatementSyntax or ThrowExpressionSyntax)
         {
@@ -413,6 +544,21 @@ public sealed class PureInputValidatorAnalyzer : LayerAnalyzer
         if (node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "RuleFor" or "RuleForEach" } })
         {
             return true;
+        }
+
+        if (node is InvocationExpressionSyntax invocation)
+        {
+            var name = model?.GetSymbolInfo(invocation).Symbol is IMethodSymbol resolved
+                ? resolved.Name
+                : InvocationName(invocation);
+            if (name is not null
+                && (name.StartsWith("Add", StringComparison.Ordinal)
+                    || name.StartsWith("Check", StringComparison.Ordinal)
+                    || name.StartsWith("Require", StringComparison.Ordinal)
+                    || name.StartsWith("Ensure", StringComparison.Ordinal)))
+            {
+                return true;
+            }
         }
 
         return node is ReturnStatementSyntax { Expression: { } returned }

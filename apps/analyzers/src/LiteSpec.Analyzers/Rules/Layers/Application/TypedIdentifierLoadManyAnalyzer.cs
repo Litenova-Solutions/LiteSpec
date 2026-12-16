@@ -75,23 +75,10 @@ public sealed class TypedIdentifierLoadManyAnalyzer : LayerAnalyzer
     /// <summary>Returns true when the document identifies itself with a typed identifier; otherwise false.</summary>
     /// <param name="document">The loaded document type.</param>
     /// <returns>True when an instance Id member is typed as a typed identifier; otherwise false.</returns>
-    private static bool HasTypedIdentifierId(INamedTypeSymbol document)
-    {
-        foreach (var member in document.GetMembers("Id"))
-        {
-            if (member is IPropertySymbol { IsStatic: false } property && MartenQuerySurface.IsTypedIdentifier(property.Type))
-            {
-                return true;
-            }
-
-            if (member is IFieldSymbol { IsStatic: false } field && MartenQuerySurface.IsTypedIdentifier(field.Type))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    private static bool HasTypedIdentifierId(INamedTypeSymbol document) =>
+        MartenQuerySurface.TryGetDocumentIdType(document, out var idType)
+        && idType is not null
+        && MartenQuerySurface.IsTypedIdentifier(idType);
 
     /// <summary>Returns the location.</summary>
     /// <param name="invocation">The invocation operation whose target and arguments the check reads.</param>

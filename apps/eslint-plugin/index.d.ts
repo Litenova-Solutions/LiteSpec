@@ -8,7 +8,15 @@
 //
 // import litespec from "@litespec/eslint-plugin";
 // export default [...litespec.configs.recommended];
+// or with overrides: [...litespec.recommendedWith({ allowFiles: [...] })];
 import type { ESLint, Linter } from "eslint";
+
+export type LiteSpecConfigOverrides = {
+  allowFiles?: string[];
+  allow?: string[];
+  ignores?: string[];
+  rules?: Record<string, unknown>;
+} & Record<string, unknown>;
 
 /**
  * The plugin object: the lint rules with the recommended flat config array
@@ -17,7 +25,11 @@ import type { ESLint, Linter } from "eslint";
 declare const plugin: ESLint.Plugin & {
   configs: {
     recommended: Linter.Config[];
+    createRecommendedConfig?: (overrides?: LiteSpecConfigOverrides) => Linter.Config[];
+    recommendedWith?: (overrides?: LiteSpecConfigOverrides) => Linter.Config[];
   };
+  createRecommendedConfig?: (overrides?: LiteSpecConfigOverrides) => Linter.Config[];
+  recommendedWith?: (overrides?: LiteSpecConfigOverrides) => Linter.Config[];
 };
 
 export default plugin;

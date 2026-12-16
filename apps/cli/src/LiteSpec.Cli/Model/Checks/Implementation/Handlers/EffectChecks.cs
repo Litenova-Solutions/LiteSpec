@@ -99,7 +99,7 @@ internal static class EffectChecks
     private static string ViaText(CodeDispatch dispatch) =>
         dispatch.Via is { Length: > 0 } via ? $" via '{via}'" : "";
 
-    /// <summary>Reports each command use case that sends or calls inline, before its commit.</summary>
+    /// <summary>Reports each command use case that sends or calls inline with no compensation, before its commit.</summary>
     /// <param name="model">The loaded project model that holds every use case record.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckEffectBeforeCommit(ProjectModel model, List<Finding> findings)
@@ -123,15 +123,30 @@ internal static class EffectChecks
                     continue;
                 }
 
+                var compensated = entry.TryGetProperty("compensation", out var compensation)
+                    && compensation.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(compensation.GetString());
+
                 foreach (var verb in new[] { RecordFields.Sends, RecordFields.Calls })
                 {
                     if (entry.TryGetProperty(verb, out var effect)
                         && effect.ValueKind == JsonValueKind.String
                         && effect.GetString() is { Length: > 0 } target)
                     {
+                        if (compensated)
+                        {
+                            continue;
+                        }
+
                         findings.Add(new Finding(
                             "effect-timing-invalid",
                             $"Use case '{useCase.Id}' {verb} '{target}' inline.",
+                            useCase.File,
+                            useCase.Line,
+                            useCase.Id));
+                        findings.Add(new Finding(
+                            "effect-compensation-missing",
+                            $"Use case '{useCase.Id}' {verb} '{target}' inline with no compensation.",
                             useCase.File,
                             useCase.Line,
                             useCase.Id));

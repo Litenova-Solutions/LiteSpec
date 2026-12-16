@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -90,10 +91,43 @@ public sealed class DevelopmentSeedGuardAnalyzer : LayerAnalyzer
         }
     }
 
-    /// <summary>Returns true when one declaration carries a seeds mark in its documentation comment.</summary>
+    /// <summary>Returns true when one declaration carries a seeds mark, as a documentation tag the mark reader reads, a Seeds attribute, or a seeds tag in plain comment text; otherwise false.</summary>
+    /// <param name="part">One declaration of the type.</param>
+    /// <returns>True when a seeds mark stands on the declaration.</returns>
+    private static bool CarriesSeedsMark(TypeDeclarationSyntax part) =>
+        MarkReader.Read(part).Any(mark => mark.Verb == MarkVerb.Seeds)
+        || part.AttributeLists.SelectMany(list => list.Attributes).Any(attribute => IsSeedsAttribute(attribute.Name))
+        || CarriesSeedsTag(part);
+
+    /// <summary>Returns true when the attribute name is the generated Seeds mark name: unqualified, or qualified with LiteSpec or global::LiteSpec, with or without the Attribute suffix; otherwise false.</summary>
+    /// <param name="name">The attribute name as written.</param>
+    /// <returns>True when the attribute writes the Seeds mark.</returns>
+    private static bool IsSeedsAttribute(NameSyntax name)
+    {
+        string? simple;
+        switch (name)
+        {
+            case IdentifierNameSyntax identifier:
+                simple = identifier.Identifier.ValueText;
+                break;
+            case QualifiedNameSyntax qualified when qualified.Left.ToString() is "LiteSpec" or "global::LiteSpec":
+                simple = qualified.Right.Identifier.ValueText;
+                break;
+            default:
+                return false;
+        }
+
+        const string suffix = "Attribute";
+        var bare = simple.Length > suffix.Length && simple.EndsWith(suffix, StringComparison.Ordinal)
+            ? simple.Substring(0, simple.Length - suffix.Length)
+            : simple;
+        return bare.Equals("Seeds", StringComparison.Ordinal);
+    }
+
+    /// <summary>Returns true when one declaration carries a seeds tag in its documentation comment text.</summary>
     /// <param name="part">One declaration of the type.</param>
     /// <returns>True when a seeds tag stands on the declaration.</returns>
-    private static bool CarriesSeedsMark(TypeDeclarationSyntax part)
+    private static bool CarriesSeedsTag(TypeDeclarationSyntax part)
     {
         var documentation = new StringBuilder();
 

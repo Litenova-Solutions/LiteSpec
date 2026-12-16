@@ -1224,7 +1224,7 @@ static class AuditBrowser
     /// <summary>The sensor id the axe-core findings carry.</summary>
     internal const string AxeSensor = "axeCore";
 
-    /// <summary>Finds the axe-core script in the consumer's own node_modules, walking up from the start folder.</summary>
+    /// <summary>Finds the axe-core script in the consumer's own node_modules, walking up from the start folder without leaving the project, repository, or temp folder it starts in.</summary>
     /// <param name="startDir">The folder to start from, or null for the working directory.</param>
     /// <returns>The axe script path, or null when the consumer has no axe-core.</returns>
     internal static string? FindAxeSource(string? startDir)
@@ -1281,9 +1281,34 @@ static class AuditBrowser
                     return full;
                 }
             }
+
+            if (StopsAxeSearch(node.FullName, node.Parent))
+            {
+                break;
+            }
         }
 
         return null;
+    }
+
+    /// <summary>Whether the folder ends the axe-core ancestor search, so the walk never leaves the project, repository, or temp folder it started in.</summary>
+    /// <param name="folder">The folder just searched.</param>
+    /// <param name="parent">The folder above it, or null at the filesystem root.</param>
+    /// <returns>True when the search must not ascend from the folder to its parent.</returns>
+    static bool StopsAxeSearch(string folder, DirectoryInfo? parent)
+    {
+        if (parent is null
+            || Directory.Exists(Path.Combine(folder, ".litespec"))
+            || File.Exists(Path.Combine(folder, ".litespec"))
+            || Directory.Exists(Path.Combine(folder, ".git"))
+            || File.Exists(Path.Combine(folder, ".git")))
+        {
+            return true;
+        }
+
+        var tempRoot = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return string.Equals(parent.FullName, tempRoot, StringComparison.Ordinal)
+            || parent.Parent is null;
     }
 
     /// <summary>The final target a folder link points to, resolving a link in any path component, or null when no component is a link or the path cannot be read.</summary>

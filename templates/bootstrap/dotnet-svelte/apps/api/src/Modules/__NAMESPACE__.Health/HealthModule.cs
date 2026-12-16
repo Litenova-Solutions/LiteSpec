@@ -17,6 +17,7 @@ namespace __NAMESPACE__.Health;
 /// The Health module: one sample aggregate with one command and two queries,
 /// its stored types, its endpoints, its refusal codes and its outbox decisions.
 /// </summary>
+/// <follows>litespec/packs/dotnet/architecture#plug-modules-into-the-platform-through-contributions</follows>
 public sealed class HealthModule : IModule
 {
     /// <inheritdoc />

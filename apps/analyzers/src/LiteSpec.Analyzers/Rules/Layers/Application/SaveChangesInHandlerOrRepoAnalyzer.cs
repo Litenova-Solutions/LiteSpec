@@ -212,10 +212,11 @@ public sealed class SaveChangesInHandlerOrRepoAnalyzer : LayerAnalyzer
 
     /// <summary>Returns true when the name is a session, context, or unit-of-work name; otherwise false.</summary>
     /// <param name="name">The type name under inspection.</param>
-    /// <returns>True when the name is IDocumentSession, DbContext, or ends in UnitOfWork; otherwise false.</returns>
+    /// <returns>True when the name is IDocumentSession, ends in DbContext (IReadDbContext aside, as LS2011 reads it), or ends in UnitOfWork; otherwise false.</returns>
     private static bool IsCommitTargetName(string name) =>
         name == "IDocumentSession"
-        || name == "DbContext"
+        || (name.EndsWith("DbContext", StringComparison.Ordinal)
+            && !name.Equals("IReadDbContext", StringComparison.Ordinal))
         || name.EndsWith("UnitOfWork", StringComparison.Ordinal);
 
     /// <summary>Returns the i type symbol.</summary>

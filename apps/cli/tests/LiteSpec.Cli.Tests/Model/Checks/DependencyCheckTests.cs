@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using LiteSpec.Cli.Model.Checks.Implementation;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Standards;
 
@@ -213,4 +214,46 @@ public sealed class DependencyCheckTests
         Assert.DoesNotContain("dependency-license-unknown", check.Output);
     }
 
+    /// <summary>A minor-floor pin accepts its floor and later minors inside its major, and rejects earlier minors, its next major, and prereleases.</summary>
+    /// <proves>litespec/ext/delivery#match-every-shipped-package-to-its-pin</proves>
+    /// <param name="pin">The manifest pin under test.</param>
+    /// <param name="version">The resolved package version text.</param>
+    /// <param name="expected">Whether the version satisfies the pin.</param>
+    [Theory]
+    [InlineData("8.2+", "8.2.0", true)]
+    [InlineData("8.2+", "8.2.5", true)]
+    [InlineData("8.2+", "8.3.0", true)]
+    [InlineData("8.2+", "8.0.0", false)]
+    [InlineData("8.2+", "8.1.0", false)]
+    [InlineData("8.2+", "8.2.0-rc.1", false)]
+    [InlineData("8.2+", "9.0.0", false)]
+    public void MinorFloorPinMatching(string pin, string version, bool expected) =>
+        Assert.Equal(expected, DependencyChecks.SatisfiesPin(pin, version));
+
+    /// <summary>A minor-wildcard pin accepts patches inside its minor, and rejects later minors and prereleases.</summary>
+    /// <proves>litespec/ext/delivery#match-every-shipped-package-to-its-pin</proves>
+    /// <param name="pin">The manifest pin under test.</param>
+    /// <param name="version">The resolved package version text.</param>
+    /// <param name="expected">Whether the version satisfies the pin.</param>
+    [Theory]
+    [InlineData("8.2.x", "8.2.0", true)]
+    [InlineData("8.2.x", "8.2.9", true)]
+    [InlineData("8.2.x", "8.3.0", false)]
+    [InlineData("8.2.x", "8.2.0-rc.1", false)]
+    public void MinorWildcardPinMatching(string pin, string version, bool expected) =>
+        Assert.Equal(expected, DependencyChecks.SatisfiesPin(pin, version));
+
+    /// <summary>An exact pin and a major pin keep their matching.</summary>
+    /// <proves>litespec/ext/delivery#match-every-shipped-package-to-its-pin</proves>
+    /// <param name="pin">The manifest pin under test.</param>
+    /// <param name="version">The resolved package version text.</param>
+    /// <param name="expected">Whether the version satisfies the pin.</param>
+    [Theory]
+    [InlineData("8.2.0", "8.2.0", true)]
+    [InlineData("8.2.0", "8.2.1", false)]
+    [InlineData("8.x", "8.2.0", true)]
+    [InlineData("8.x", "9.0.0", false)]
+    [InlineData("8.x", "8.2.0-rc.1", false)]
+    public void ExactAndMajorPinMatching(string pin, string version, bool expected) =>
+        Assert.Equal(expected, DependencyChecks.SatisfiesPin(pin, version));
 }

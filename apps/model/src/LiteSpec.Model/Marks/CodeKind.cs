@@ -74,4 +74,98 @@ public enum CodeKind
 
     /// <summary>A browser test, marked with one or more proof targets in <c>proves</c> annotations.</summary>
     BrowserTest = 15,
+
+    /// <summary>
+    ///     A pipeline definition class beside a message, marked with one
+    ///     <c>use-case/</c> record under an authorization, audit, tenancy,
+    ///     idempotency, or hold facet.
+    /// </summary>
+    PipelineDefinition = 16,
+
+    /// <summary>A use-case validator, marked with one <c>use-case/</c> record under the <c>validation</c> facet.</summary>
+    Validator = 17,
+
+    /// <summary>A use-case parser, marked with one <c>use-case/</c> record under the <c>parser</c> facet.</summary>
+    Parser = 18,
+
+    /// <summary>A use-case mappings class, marked with one <c>use-case/</c> record under the <c>mappings</c> facet.</summary>
+    Mappings = 19,
+
+    /// <summary>A use-case message input part, marked with one <c>use-case/</c> record under the <c>inputs</c> facet.</summary>
+    InputPart = 20,
+
+    /// <summary>A use-case result output part, marked with one <c>use-case/</c> record under the <c>outputs</c> facet.</summary>
+    OutputPart = 21,
+
+    /// <summary>
+    ///     A transport request or response part, marked with one <c>use-case/</c>
+    ///     record under a request, response, route, or query-string facet.
+    /// </summary>
+    TransportPart = 22,
+
+    /// <summary>An MCP tool adapter, marked with one <c>use-case/</c> record.</summary>
+    McpTool = 23,
+
+    /// <summary>A contract event, marked with one <c>module-event/</c> or <c>integration-event/</c> record.</summary>
+    ContractEvent = 24,
+
+    /// <summary>A read-model document, marked with one bare <c>read-model/</c> record.</summary>
+    ReadModelDocument = 25,
+
+    /// <summary>
+    ///     A read-model part such as its key, reader, projection, or persistence
+    ///     mapping, marked with one <c>read-model/</c> record under that facet.
+    /// </summary>
+    ReadModelPart = 26,
+
+    /// <summary>A process orchestrator, marked with one bare <c>process/</c> record.</summary>
+    ProcessOrchestrator = 27,
+
+    /// <summary>A process part such as its state, marked with one <c>process/</c> record under the <c>state</c> facet.</summary>
+    ProcessPart = 28,
+
+    /// <summary>
+    ///     A job part such as its schedule or selection, marked with one
+    ///     <c>job/</c> record under that facet.
+    /// </summary>
+    JobPart = 29,
+
+    /// <summary>An aggregate typed identifier, marked with one <c>aggregate/</c> record under the <c>identifier</c> facet.</summary>
+    TypedIdentifier = 30,
+
+    /// <summary>An aggregate state type, marked with one <c>aggregate/</c> record under the <c>state</c> facet.</summary>
+    AggregateState = 31,
+
+    /// <summary>
+    ///     An aggregate part such as an entity, value, or closed set, marked with
+    ///     one <c>aggregate/</c> record under that facet.
+    /// </summary>
+    AggregatePart = 32,
+
+    /// <summary>An aggregate repository, marked with one <c>aggregate/</c> record under the <c>repository</c> facet.</summary>
+    Repository = 33,
+
+    /// <summary>
+    ///     An aggregate persistence part, marked with one <c>aggregate/</c> record
+    ///     under a persistence or snapshot facet.
+    /// </summary>
+    PersistencePart = 34,
+
+    /// <summary>
+    ///     A port part such as a model, options, or exception type, marked with
+    ///     one <c>external-system/</c> record under that facet.
+    /// </summary>
+    PortPart = 35,
+
+    /// <summary>A rule table or rulebook catalog, marked with one bare <c>rule-table/</c> or <c>rulebook/</c> record.</summary>
+    RuleTable = 36,
+
+    /// <summary>A rule table row, marked with one <c>rule-table/</c> or <c>rulebook/</c> record under the <c>row</c> facet.</summary>
+    RuleTableRow = 37,
+
+    /// <summary>A module entry type, marked with one bare <c>module/</c> record.</summary>
+    ModuleEntry = 38,
+
+    /// <summary>A pipeline handler serving one use case, marked with one <c>use-case/</c> record.</summary>
+    PipelineHandler = 39,
 }

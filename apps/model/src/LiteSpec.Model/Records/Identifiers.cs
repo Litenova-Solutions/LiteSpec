@@ -229,6 +229,87 @@ public static class Identifiers
     }
 
     /// <summary>
+    ///     Splits the facet of an <c>implements</c> mark identifier: the bare record
+    ///     identifier and the facet after the number sign, when the facet follows
+    ///     the kebab-case grammar. Only <see cref="MarkVerb.Implements" /> marks
+    ///     carry a facet, so a <c>follows</c>, <c>proves</c>, or <c>seeds</c>
+    ///     identifier keeps its whole text, number sign included, as the base.
+    /// </summary>
+    /// <param name="raw">The identifier as written in the mark.</param>
+    /// <param name="verb">The verb of the mark.</param>
+    /// <param name="baseId">The bare record identifier, or the raw text when the facet is malformed.</param>
+    /// <param name="facet">The facet after the number sign, or null when the mark carries none.</param>
+    /// <returns>
+    ///     True when the identifier splits cleanly; false when an
+    ///     <c>implements</c> facet is malformed.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">The raw identifier is null.</exception>
+    public static bool TrySplitFacet(string raw, MarkVerb verb, out string baseId, out string? facet)
+    {
+        if (raw is null)
+        {
+            throw new ArgumentNullException(nameof(raw));
+        }
+
+        baseId = raw;
+        facet = null;
+
+        if (verb != MarkVerb.Implements)
+        {
+            return true;
+        }
+
+        if (raw.StartsWith("litespec/", StringComparison.Ordinal) || ConventionIds.IsConventionId(raw))
+        {
+            return true;
+        }
+
+        var hash = raw.IndexOf('#');
+
+        if (hash < 0)
+        {
+            return true;
+        }
+
+        var suffix = raw.Substring(hash + 1);
+
+        if (hash == 0
+            || raw.IndexOf('#', hash + 1) >= 0
+            || !IsFacetWord(suffix))
+        {
+            return false;
+        }
+
+        baseId = raw.Substring(0, hash);
+        facet = suffix;
+
+        return true;
+    }
+
+    /// <summary>Whether the text is a facet word: one lowercase letter, then lowercase letters, digits, or hyphens.</summary>
+    /// <param name="text">The text to test.</param>
+    /// <returns>True when the text follows the facet grammar.</returns>
+    private static bool IsFacetWord(string text)
+    {
+        if (text.Length == 0 || text[0] < 'a' || text[0] > 'z')
+        {
+            return false;
+        }
+
+        foreach (var character in text)
+        {
+            if (!((character >= 'a' && character <= 'z')
+                || (character >= '0' && character <= '9')
+                || character == '-'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
     ///     Trims prose punctuation from a matched citation.
     /// </summary>
     /// <param name="match">The matched citation text.</param>

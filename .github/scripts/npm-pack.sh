@@ -39,7 +39,12 @@ stamp_version() {
 mkdir -p "$out"
 out_abs="$(cd "$out" && pwd)"
 
-stamp_version "$repository/apps/eslint-plugin/package.json" "$version"
+package_json="$repository/apps/eslint-plugin/package.json"
+snapshot="$(mktemp)"
+cp "$package_json" "$snapshot"
+trap 'cp "$snapshot" "$package_json"; rm -f "$snapshot"' EXIT
+
+stamp_version "$package_json" "$version"
 pnpm --dir "$repository/apps/eslint-plugin" pack --pack-destination "$out_abs"
 
 echo "Packed the npm package at $version:"

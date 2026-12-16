@@ -11,8 +11,8 @@ namespace LiteSpec.Analyzers.LayerMap;
 
 /// <summary>
 ///     Whether a rule runs for the record layers the project claims. The traceability rules
-///     (<c>LS5001</c> to <c>LS5015</c>) run when Implementation is claimed with either practice.
-///     The mark rule on tests (<c>LS4001</c>) runs when Proof is claimed with either practice.
+///     (<c>LS5001</c> and above) run when Implementation is claimed with either practice.
+///     The test rules (<c>LS4001</c> to <c>LS4010</c>) run when Proof is claimed with either practice.
 ///     Every other rule states LiteSpec's practice for Implementation and runs only when that
 ///     practice is <c>litespec</c>. A layer left out of the claim runs nothing for it.
 /// </summary>
@@ -31,8 +31,11 @@ internal static class ClaimGate
     /// <summary>The file classification rule, which runs when either Implementation or Proof follows LiteSpec's practice.</summary>
     private const string UnclassifiedFileRule = "LS5015";
 
-    /// <summary>The mark rule on tests, which governs the Proof layer.</summary>
-    private const string ScenarioMarkRule = "LS4001";
+    /// <summary>The first test rule number; test rules run from LS4001 through LS4010.</summary>
+    private const int FirstTestRule = 4001;
+
+    /// <summary>The last test rule number; test rules run from LS4001 through LS4010.</summary>
+    private const int LastTestRule = 4010;
 
     /// <summary>Reads each analyzer options' claim once, so the project file text reads at most once per compilation.</summary>
     private static readonly ConditionalWeakTable<AnalyzerOptions, LayerClaims> Cache = new ConditionalWeakTable<AnalyzerOptions, LayerClaims>();
@@ -166,7 +169,7 @@ internal static class ClaimGate
             return (RecordLayer.Implementation, true);
         }
 
-        return id == ScenarioMarkRule
+        return IsTestRule(id)
             ? (RecordLayer.Proof, true)
             : (RecordLayer.Implementation, false);
     }
@@ -196,13 +199,25 @@ internal static class ClaimGate
                 ? null
                 : LayerPractice.LiteSpec;
 
-    /// <summary>Whether the diagnostic is a traceability rule, LS5001 to LS5015.</summary>
+    /// <summary>Returns the numeric part of a diagnostic identifier such as LS5003, or null when it carries none.</summary>
     /// <param name="id">The diagnostic identifier, such as LS5003.</param>
-    /// <returns>True when the identifier names a traceability rule; otherwise false.</returns>
-    private static bool IsTraceability(string id) =>
+    /// <returns>The rule number, or null when the identifier names no numbered rule.</returns>
+    private static int? RuleNumber(string id) =>
         id.Length == 6
         && id.StartsWith("LS", StringComparison.Ordinal)
         && int.TryParse(id.Substring(2), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
-        && number >= 5001
-        && number <= 5015;
+            ? number
+            : null;
+
+    /// <summary>Whether the diagnostic is a test rule, LS4001 to LS4010.</summary>
+    /// <param name="id">The diagnostic identifier, such as LS4001.</param>
+    /// <returns>True when the identifier names a test rule; otherwise false.</returns>
+    private static bool IsTestRule(string id) =>
+        RuleNumber(id) is int number && number >= FirstTestRule && number <= LastTestRule;
+
+    /// <summary>Whether the diagnostic is a traceability rule, LS5001 and above.</summary>
+    /// <param name="id">The diagnostic identifier, such as LS5003.</param>
+    /// <returns>True when the identifier names a traceability rule; otherwise false.</returns>
+    private static bool IsTraceability(string id) =>
+        RuleNumber(id) is int number && number >= 5001;
 }

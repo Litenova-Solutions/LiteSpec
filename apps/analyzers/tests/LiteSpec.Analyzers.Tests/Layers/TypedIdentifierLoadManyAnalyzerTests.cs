@@ -308,6 +308,57 @@ public sealed class TypedIdentifierLoadManyAnalyzerTests
             ],
             assemblyName: "Claimwick.Spending");
 
+    /// <summary>LS2033 reports a LoadManyAsync on a document whose Id is inherited from AggregateRoot.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/persistence#load-documents-keyed-by-typed-identifiers-one-at-a-time</proves>
+    [Fact(DisplayName = "LS2033 reports a LoadManyAsync on a document whose Id comes from AggregateRoot")]
+    public Task ReportsALoadManyOnADocumentWhoseIdComesFromAggregateRoot() =>
+        Verify.AnalyzerAsync<TypedIdentifierLoadManyAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/MartenStubs.cs", MartenStubs),
+                ("Claimwick.Spending/Domain/DomainStubs.cs", """
+                    using System;
+
+                    namespace Claimwick.Spending.Domain.Expenses
+                    {
+                        public readonly record struct ExpenseId(Guid Value);
+
+                        public abstract class AggregateRoot<TId>
+                        {
+                            public TId Id { get; set; } = default!;
+                        }
+
+                        public sealed class Expense : AggregateRoot<ExpenseId>
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Application/ListExpenses/ListExpensesQueryHandler.cs", """
+                    using System;
+                    using System.Collections.Generic;
+                    using System.Threading;
+                    using System.Threading.Tasks;
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Marten;
+
+                    namespace Claimwick.Spending.Application.ListExpenses;
+
+                    internal sealed class ListExpensesQueryHandler
+                    {
+                        private readonly IDocumentSession _session;
+
+                        public ListExpensesQueryHandler(IDocumentSession session)
+                        {
+                            _session = session;
+                        }
+
+                        public Task<IReadOnlyList<Expense>> HandleAsync(Guid[] ids, CancellationToken cancellationToken) =>
+                            _session.{|LS2033:LoadManyAsync|}<Expense>(ids, cancellationToken);
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
     /// <summary>LS2033 stays quiet outside Application, Infrastructure and Worker.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/persistence#load-documents-keyed-by-typed-identifiers-one-at-a-time</proves>

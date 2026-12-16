@@ -41,6 +41,73 @@ public static class MarkRules
     ];
     /// <summary>The record types a follows mark names.</summary>
     private static readonly string[] FollowsTypes = ["litespec", "decision", "waiver"];
+    /// <summary>The record types a contract event mark names.</summary>
+    private static readonly string[] ContractEventTypes = ["module-event", "integration-event"];
+    /// <summary>The record types a read-model mark names.</summary>
+    private static readonly string[] ReadModelTypes = ["read-model"];
+    /// <summary>The record types a process mark names.</summary>
+    private static readonly string[] ProcessTypes = ["process"];
+    /// <summary>The record types a rule table mark names.</summary>
+    private static readonly string[] RuleTableTypes = ["rule-table", "rulebook"];
+    /// <summary>The record types a module entry mark names.</summary>
+    private static readonly string[] ModuleTypes = ["module"];
+    /// <summary>No facets: the kind takes bare marks only.</summary>
+    private static readonly string[] NoFacets = [];
+    /// <summary>The facets a pipeline definition mark carries on a use case.</summary>
+    private static readonly string[] PipelineDefinitionFacets = ["authorization", "audit", "tenancy", "idempotency", "hold"];
+    /// <summary>The facet a validator mark carries on a use case.</summary>
+    private static readonly string[] ValidationFacets = ["validation"];
+    /// <summary>The facet a parser mark carries on a use case.</summary>
+    private static readonly string[] ParserFacets = ["parser"];
+    /// <summary>The facet a mappings mark carries on a use case.</summary>
+    private static readonly string[] MappingsFacets = ["mappings"];
+    /// <summary>The facet an input part mark carries on a use case.</summary>
+    private static readonly string[] InputFacets = ["inputs"];
+    /// <summary>The facet an output part mark carries on a use case.</summary>
+    private static readonly string[] OutputFacets = ["outputs"];
+    /// <summary>The facets a transport part mark carries on a use case.</summary>
+    private static readonly string[] TransportFacets = ["request", "response", "route", "query-string"];
+    /// <summary>The facets an aggregate part mark carries on an aggregate.</summary>
+    private static readonly string[] AggregatePartFacets = ["entity", "value", "closed-set", "model"];
+    /// <summary>The facets a persistence part mark carries on an aggregate.</summary>
+    private static readonly string[] PersistenceFacets = ["persistence", "snapshot"];
+    /// <summary>The facets a port part mark carries on an external system.</summary>
+    private static readonly string[] PortPartFacets = ["model", "options", "exception"];
+    /// <summary>The facets a read-model part mark carries on a read model.</summary>
+    private static readonly string[] ReadModelPartFacets = ["key", "reader", "projection", "persistence"];
+    /// <summary>The facets a job part mark carries on a job.</summary>
+    private static readonly string[] JobPartFacets = ["schedule", "selection", "validation"];
+    /// <summary>The facets a rule table row mark carries on a rule table or rulebook.</summary>
+    private static readonly string[] RuleTableRowFacets = ["row", "closed-set"];
+    /// <summary>The facets a process part mark carries on a process.</summary>
+    private static readonly string[] ProcessPartFacets = ["state"];
+    /// <summary>The facet a typed identifier mark carries on an aggregate.</summary>
+    private static readonly string[] IdentifierFacets = ["identifier"];
+    /// <summary>The facet an aggregate state mark carries on an aggregate.</summary>
+    private static readonly string[] AggregateStateFacets = ["state"];
+    /// <summary>The facet a repository mark carries on an aggregate.</summary>
+    private static readonly string[] RepositoryFacets = ["repository"];
+    /// <summary>Every facet of every record type a technical class mark may name.</summary>
+    private static readonly string[] TechnicalFacets =
+    [
+        "inputs", "outputs", "request", "response", "route", "query-string", "validation",
+        "authorization", "audit", "tenancy", "idempotency", "hold", "parser", "mappings",
+        "state", "entity", "value", "closed-set", "identifier", "repository", "snapshot",
+        "persistence", "model", "key", "reader", "projection", "schedule", "selection",
+        "options", "exception",
+    ];
+    /// <summary>The closed facet vocabulary of a use-case record.</summary>
+    private static readonly string[] UseCaseRecordFacets =
+    [
+        "inputs", "outputs", "request", "response", "route", "query-string", "validation",
+        "authorization", "audit", "tenancy", "idempotency", "hold", "parser", "mappings",
+    ];
+    /// <summary>The closed facet vocabulary of an aggregate record.</summary>
+    private static readonly string[] AggregateRecordFacets =
+    [
+        "state", "entity", "value", "closed-set", "identifier", "repository", "snapshot",
+        "persistence", "model",
+    ];
 
     /// <summary>The finding codes of the mark findings, in rule id order.</summary>
     private static readonly string[] Codes =
@@ -113,33 +180,19 @@ public static class MarkRules
     /// <summary>
     ///     Whether a record identifier is of a type the kind's <c>implements</c> or
     ///     <c>proves</c> marks take: the identifier starts with one of the kind's
-    ///     record types followed by <c>/</c> and a non-empty name. For a technical
-    ///     class this tests the Behavior types its <c>implements</c> marks take;
-    ///     use <see cref="AcceptsFollows" /> for its <c>follows</c> marks.
+    ///     record types followed by <c>/</c> and a non-empty name. An
+    ///     <c>implements</c> identifier may carry a <c>#facet</c> suffix, which this
+    ///     method validates with the base record type; a malformed facet never
+    ///     accepts. For a technical class this tests the Behavior types its
+    ///     <c>implements</c> marks take; use <see cref="AcceptsFollows" /> for its
+    ///     <c>follows</c> marks.
     /// </summary>
     /// <param name="kind">The code kind.</param>
     /// <param name="recordId">The full record identifier from the mark.</param>
     /// <returns>True when the kind takes that record type.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The kind is not a known value.</exception>
     /// <exception cref="ArgumentNullException">The record identifier is null.</exception>
-    public static bool Accepts(CodeKind kind, string recordId)
-    {
-        if (recordId is null)
-        {
-            throw new ArgumentNullException(nameof(recordId));
-        }
-
-        foreach (var type in RecordTypes(kind))
-        {
-            var prefix = type + "/";
-            if (recordId.StartsWith(prefix, StringComparison.Ordinal) && recordId.Length > prefix.Length)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    public static bool Accepts(CodeKind kind, string recordId) => AcceptsFacet(kind, recordId, null);
 
     /// <summary>
     ///     Whether a record identifier is of a type a <c>follows</c> mark takes:
@@ -166,6 +219,143 @@ public static class MarkRules
         }
 
         return false;
+    }
+
+    /// <summary>
+    ///     Whether a bare or faceted identifier satisfies the kind: the base record
+    ///     identifier is of a type the kind takes, and the facet, when the caller or
+    ///     the identifier states one, is in the kind's closed facet vocabulary and in
+    ///     the named record type's vocabulary. Bare-only kinds accept no facet. The
+    ///     record identifier may carry the facet as a <c>#facet</c> suffix, in which
+    ///     case it must agree with the <paramref name="facet" /> argument; a malformed
+    ///     facet never accepts. A method-level <c>external-system/&lt;id&gt;#&lt;op&gt;</c>
+    ///     operation anchor is not a type facet and never accepts here.
+    /// </summary>
+    /// <param name="kind">The code kind.</param>
+    /// <param name="recordId">The bare record identifier, with or without a <c>#facet</c> suffix.</param>
+    /// <param name="facet">The facet to test, or null to read it from the identifier.</param>
+    /// <returns>True when the kind takes that record type under that facet.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The kind is not a known value.</exception>
+    /// <exception cref="ArgumentNullException">The record identifier is null.</exception>
+    public static bool AcceptsFacet(CodeKind kind, string recordId, string? facet)
+    {
+        if (recordId is null)
+        {
+            throw new ArgumentNullException(nameof(recordId));
+        }
+
+        var rule = RuleOf(kind);
+
+        if (!Identifiers.TrySplitFacet(recordId, rule.Verb, out var baseId, out var embeddedFacet))
+        {
+            return false;
+        }
+
+        if (facet is not null && embeddedFacet is not null
+            && !string.Equals(facet, embeddedFacet, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var effectiveFacet = facet ?? embeddedFacet;
+        string? recordType = null;
+
+        foreach (var type in rule.RecordTypes)
+        {
+            var prefix = type + "/";
+            if (baseId.StartsWith(prefix, StringComparison.Ordinal) && baseId.Length > prefix.Length)
+            {
+                recordType = type;
+                break;
+            }
+        }
+
+        if (recordType is null)
+        {
+            return false;
+        }
+
+        return effectiveFacet is null
+            || (ContainsFacet(rule.Facets, effectiveFacet)
+                && ContainsFacet(RecordTypeFacets(recordType), effectiveFacet));
+    }
+
+    /// <summary>
+    ///     The closed facet vocabulary of the kind: the facets its marks may carry
+    ///     after the record identifier's number sign. An empty list takes bare
+    ///     marks only.
+    /// </summary>
+    /// <param name="kind">The code kind.</param>
+    /// <returns>The facets the kind accepts.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The kind is not a known value.</exception>
+    public static IReadOnlyList<string> FacetsOf(CodeKind kind) => RuleOf(kind).Facets;
+
+    /// <summary>
+    ///     Whether a bare mark on the kind proves the implementation: primary kinds
+    ///     prove it, supporting kinds and technical classes do not, and neither do
+    ///     the test kinds, which prove records in the <c>proves</c> verb instead.
+    /// </summary>
+    /// <param name="kind">The code kind.</param>
+    /// <returns>True when a bare mark on the kind proves the implementation.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The kind is not a known value.</exception>
+    public static bool ProvesImplementation(CodeKind kind) => RuleOf(kind).ProvesImplementation;
+
+    /// <summary>
+    ///     Whether an element of the kind must carry a mark: primary kinds and the
+    ///     required supporting kinds do; the permitted supporting kinds, present
+    ///     only when the record calls for that part, need not.
+    /// </summary>
+    /// <param name="kind">The code kind.</param>
+    /// <returns>True when the kind requires a mark.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The kind is not a known value.</exception>
+    public static bool IsRequired(CodeKind kind) => RuleOf(kind).IsRequired;
+
+    /// <summary>Whether the facet list holds the facet.</summary>
+    /// <param name="facets">The facet vocabulary to read.</param>
+    /// <param name="facet">The facet to find.</param>
+    /// <returns>True when the facet is in the vocabulary.</returns>
+    private static bool ContainsFacet(IReadOnlyList<string> facets, string facet)
+    {
+        foreach (var candidate in facets)
+        {
+            if (string.Equals(candidate, facet, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     The closed facet vocabulary of one record type: <c>module</c> and every
+    ///     bare-only record type take no facet.
+    /// </summary>
+    /// <param name="recordType">The record type name before the slash.</param>
+    /// <returns>The facets that record type accepts.</returns>
+    private static string[] RecordTypeFacets(string recordType)
+    {
+        switch (recordType)
+        {
+            case "use-case":
+                return UseCaseRecordFacets;
+            case "aggregate":
+                return AggregateRecordFacets;
+            case "read-model":
+                return ReadModelPartFacets;
+            case "job":
+                return JobPartFacets;
+            case "process":
+                return ProcessPartFacets;
+            case "rule-table":
+                return ["row"];
+            case "rulebook":
+                return RuleTableRowFacets;
+            case "external-system":
+                return PortPartFacets;
+            default:
+                return NoFacets;
+        }
     }
 
     /// <summary>
@@ -215,54 +405,114 @@ public static class MarkRules
         switch (kind)
         {
             case CodeKind.AggregateRoot:
-                return new KindRule(AggregateTypes, true, MarkVerb.Implements);
+                return new KindRule(AggregateTypes, true, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.AggregateMethod:
-                return new KindRule(UseCaseTypes, true, MarkVerb.Implements);
+                return new KindRule(UseCaseTypes, true, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.DomainEvent:
-                return new KindRule(EventTypes, true, MarkVerb.Implements);
+                return new KindRule(EventTypes, true, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.RuleException:
-                return new KindRule(RuleTypes, true, MarkVerb.Implements);
+                return new KindRule(RuleTypes, true, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.Handler:
-                return new KindRule(UseCaseTypes, true, MarkVerb.Implements);
+                return new KindRule(UseCaseTypes, true, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.EventHandler:
-                return new KindRule(ReactionTypes, true, MarkVerb.Implements);
+                return new KindRule(ReactionTypes, true, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.Job:
-                return new KindRule(JobTypes, true, MarkVerb.Implements);
+                return new KindRule(JobTypes, true, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.Port:
-                return new KindRule(ExternalSystemTypes, false, MarkVerb.Implements);
+                return new KindRule(ExternalSystemTypes, false, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.Adapter:
-                return new KindRule(ExternalSystemTypes, false, MarkVerb.Implements);
+                return new KindRule(ExternalSystemTypes, false, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.Endpoint:
-                return new KindRule(UseCaseTypes, true, MarkVerb.Implements);
+                return new KindRule(UseCaseTypes, true, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.FrontendModule:
-                return new KindRule(UseCaseTypes, true, MarkVerb.Implements);
+                return new KindRule(UseCaseTypes, true, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.FrontendRoute:
-                return new KindRule(ScreenTypes, true, MarkVerb.Implements);
+                return new KindRule(ScreenTypes, true, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.BrowserTest:
-                return new KindRule(TestTypes, false, MarkVerb.Proves);
+                return new KindRule(TestTypes, false, MarkVerb.Proves, NoFacets, false, true);
             case CodeKind.DomainService:
-                return new KindRule(RuleTypes, true, MarkVerb.Implements);
+                return new KindRule(RuleTypes, true, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.Test:
-                return new KindRule(TestTypes, false, MarkVerb.Proves);
+                return new KindRule(TestTypes, false, MarkVerb.Proves, NoFacets, false, true);
             case CodeKind.Technical:
-                return new KindRule(TechnicalImplementsTypes, false, MarkVerb.Implements);
+                return new KindRule(TechnicalImplementsTypes, false, MarkVerb.Implements, TechnicalFacets, false, true);
+            case CodeKind.PipelineDefinition:
+                return new KindRule(UseCaseTypes, true, MarkVerb.Implements, PipelineDefinitionFacets, false, true);
+            case CodeKind.Validator:
+                return new KindRule(UseCaseTypes, true, MarkVerb.Implements, ValidationFacets, false, true);
+            case CodeKind.Parser:
+                return new KindRule(UseCaseTypes, true, MarkVerb.Implements, ParserFacets, false, false);
+            case CodeKind.Mappings:
+                return new KindRule(UseCaseTypes, true, MarkVerb.Implements, MappingsFacets, false, false);
+            case CodeKind.InputPart:
+                return new KindRule(UseCaseTypes, true, MarkVerb.Implements, InputFacets, false, false);
+            case CodeKind.OutputPart:
+                return new KindRule(UseCaseTypes, true, MarkVerb.Implements, OutputFacets, false, false);
+            case CodeKind.TransportPart:
+                return new KindRule(UseCaseTypes, true, MarkVerb.Implements, TransportFacets, false, false);
+            case CodeKind.McpTool:
+                return new KindRule(UseCaseTypes, true, MarkVerb.Implements, NoFacets, true, true);
+            case CodeKind.ContractEvent:
+                return new KindRule(ContractEventTypes, true, MarkVerb.Implements, NoFacets, true, true);
+            case CodeKind.ReadModelDocument:
+                return new KindRule(ReadModelTypes, true, MarkVerb.Implements, NoFacets, true, true);
+            case CodeKind.ReadModelPart:
+                return new KindRule(ReadModelTypes, true, MarkVerb.Implements, ReadModelPartFacets, false, false);
+            case CodeKind.ProcessOrchestrator:
+                return new KindRule(ProcessTypes, true, MarkVerb.Implements, NoFacets, true, true);
+            case CodeKind.ProcessPart:
+                return new KindRule(ProcessTypes, true, MarkVerb.Implements, ProcessPartFacets, false, true);
+            case CodeKind.JobPart:
+                return new KindRule(JobTypes, true, MarkVerb.Implements, JobPartFacets, false, true);
+            case CodeKind.TypedIdentifier:
+                return new KindRule(AggregateTypes, true, MarkVerb.Implements, IdentifierFacets, false, false);
+            case CodeKind.AggregateState:
+                return new KindRule(AggregateTypes, true, MarkVerb.Implements, AggregateStateFacets, false, false);
+            case CodeKind.AggregatePart:
+                return new KindRule(AggregateTypes, true, MarkVerb.Implements, AggregatePartFacets, false, false);
+            case CodeKind.Repository:
+                return new KindRule(AggregateTypes, true, MarkVerb.Implements, RepositoryFacets, false, false);
+            case CodeKind.PersistencePart:
+                return new KindRule(AggregateTypes, true, MarkVerb.Implements, PersistenceFacets, false, false);
+            case CodeKind.PortPart:
+                return new KindRule(ExternalSystemTypes, true, MarkVerb.Implements, PortPartFacets, false, false);
+            case CodeKind.RuleTable:
+                return new KindRule(RuleTableTypes, true, MarkVerb.Implements, NoFacets, true, true);
+            case CodeKind.RuleTableRow:
+                return new KindRule(RuleTableTypes, true, MarkVerb.Implements, RuleTableRowFacets, false, false);
+            case CodeKind.ModuleEntry:
+                return new KindRule(ModuleTypes, true, MarkVerb.Implements, NoFacets, true, true);
+            case CodeKind.PipelineHandler:
+                return new KindRule(UseCaseTypes, true, MarkVerb.Implements, NoFacets, true, true);
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown code kind.");
         }
     }
 
-    /// <summary>One kind's mark rule: its record types, count rule, and verb.</summary>
+    /// <summary>One kind's mark rule: its record types, count rule, verb, facets, and proof and presence verdicts.</summary>
     private sealed class KindRule
     {
         /// <summary>Initializes a new instance of the <see cref="KindRule"/> class.</summary>
         /// <param name="recordTypes">The record types the kind's marks name.</param>
         /// <param name="takesExactlyOne">Whether the kind takes exactly one mark.</param>
         /// <param name="verb">The verb the kind's marks use.</param>
-        public KindRule(string[] recordTypes, bool takesExactlyOne, MarkVerb verb)
+        /// <param name="facets">The facets the kind's marks may carry.</param>
+        /// <param name="provesImplementation">Whether a bare mark on the kind proves the implementation.</param>
+        /// <param name="isRequired">Whether an element of the kind must carry a mark.</param>
+        public KindRule(
+            string[] recordTypes,
+            bool takesExactlyOne,
+            MarkVerb verb,
+            string[] facets,
+            bool provesImplementation,
+            bool isRequired)
         {
             RecordTypes = recordTypes;
             TakesExactlyOne = takesExactlyOne;
             Verb = verb;
+            Facets = facets;
+            ProvesImplementation = provesImplementation;
+            IsRequired = isRequired;
         }
 
         /// <summary>Gets the record types the kind's marks name.</summary>
@@ -273,5 +523,14 @@ public static class MarkRules
 
         /// <summary>Gets the verb the kind's marks use.</summary>
         public MarkVerb Verb { get; }
+
+        /// <summary>Gets the facets the kind's marks may carry.</summary>
+        public IReadOnlyList<string> Facets { get; }
+
+        /// <summary>Gets a value indicating whether a bare mark on the kind proves the implementation.</summary>
+        public bool ProvesImplementation { get; }
+
+        /// <summary>Gets a value indicating whether an element of the kind must carry a mark.</summary>
+        public bool IsRequired { get; }
     }
 }

@@ -139,23 +139,27 @@ public sealed class AutomationNamingAnalyzer : LayerAnalyzer
             return false;
         }
 
-        var marker = name.IndexOf("On", StringComparison.Ordinal);
-        if (marker <= 0 || marker + "On".Length >= name.Length - suffix.Length)
-        {
-            return false;
-        }
-
-        var fact = name.Substring(marker + "On".Length, name.Length - suffix.Length - marker - "On".Length);
         var stems = HandledEventStems(type);
-        foreach (var stem in stems)
+        var foundCandidate = false;
+        for (var marker = name.IndexOf("On", StringComparison.Ordinal); marker > 0; marker = name.IndexOf("On", marker + 1, StringComparison.Ordinal))
         {
-            if (fact.Equals(stem, StringComparison.Ordinal))
+            if (marker + "On".Length >= name.Length - suffix.Length)
             {
-                return true;
+                continue;
+            }
+
+            foundCandidate = true;
+            var fact = name.Substring(marker + "On".Length, name.Length - suffix.Length - marker - "On".Length);
+            foreach (var stem in stems)
+            {
+                if (fact.Equals(stem, StringComparison.Ordinal))
+                {
+                    return true;
+                }
             }
         }
 
-        return stems.Count == 0;
+        return foundCandidate && stems.Count == 0;
     }
 
     /// <summary>Returns the stems of the events the type handles, with every event suffix removed, plus publishing-module-prefixed stems for cross-module events.</summary>
@@ -220,15 +224,30 @@ public sealed class AutomationNamingAnalyzer : LayerAnalyzer
     /// <returns>The event stem, such as OrderPlaced for OrderPlacedDomainEvent.</returns>
     private static string EventStemOf(string name)
     {
+        // An interface-style event name drops its leading I: IIntegrationEvent names the
+        // Integration kind, IDomainEvent the Domain kind, IEvent the plain Event kind.
+        var bare = name.Length > 1 && name[0] == 'I' && char.IsUpper(name[1])
+            ? name.Substring(1)
+            : name;
         foreach (var suffix in new[] { "IntegrationEvent", "DomainEvent", "ModuleEvent", "Event" })
         {
-            if (name.EndsWith(suffix, StringComparison.Ordinal))
+            if (!bare.EndsWith(suffix, StringComparison.Ordinal))
             {
-                return name.Substring(0, name.Length - suffix.Length);
+                continue;
             }
+
+            var stem = bare.Substring(0, bare.Length - suffix.Length);
+            if (stem.Length > 0)
+            {
+                return stem;
+            }
+
+            // The bare kind name alone (IntegrationEvent, DomainEvent) keeps the kind word
+            // as its stem, so OnIntegrationEventHandler and OnDomainEventHandler match.
+            return suffix == "Event" ? stem : bare.Substring(0, bare.Length - "Event".Length);
         }
 
-        return name;
+        return bare;
     }
 
     /// <summary>Returns true when the name has job name; otherwise false.</summary>

@@ -96,6 +96,28 @@ public sealed class DevelopmentSeedGuardAnalyzerTests
                 """)],
             assemblyName: "Claimwick.Spending");
 
+    /// <summary>LS2069 reports a seed type carrying a Seeds attribute without DEBUG.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</proves>
+    [Fact(DisplayName = "LS2069 reports a seed type carrying a Seeds attribute without DEBUG")]
+    public Task ReportsASeedTypeWithASeedsAttribute() =>
+        Verify.AnalyzerAsync<DevelopmentSeedGuardAnalyzer>(
+            [(SeedPath, """
+                using System;
+
+                namespace Claimwick.Spending.Infrastructure.Seeds;
+
+                public sealed class SeedsAttribute(string entry) : Attribute
+                {
+                }
+
+                [Seeds("person/ava")]
+                internal sealed class {|LS2069:ExpenseSeed|}
+                {
+                }
+                """)],
+            assemblyName: "Claimwick.Spending");
+
     /// <summary>LS2069 accepts a type without a seeds mark.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</proves>

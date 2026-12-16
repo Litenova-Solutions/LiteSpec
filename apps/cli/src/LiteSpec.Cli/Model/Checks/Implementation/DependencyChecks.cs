@@ -73,7 +73,7 @@ internal static class DependencyChecks
 
             if (pin is not null && !SatisfiesPin(pin, package.Version))
             {
-                var relation = pin.EndsWith(".x", StringComparison.Ordinal)
+                var relation = pin.EndsWith(".x", StringComparison.Ordinal) || pin.EndsWith('+')
                     ? "is outside its manifest pin"
                     : "differs from its manifest pin";
 
@@ -484,16 +484,32 @@ internal static class DependencyChecks
 
     /// <summary>
     ///     Whether a resolved version satisfies a manifest pin: an exact pin needs
-    ///     ordinal equality, and a major pin needs the same major with no prerelease
-    ///     suffix, because the baseline names stable releases.
+    ///     ordinal equality, a major pin (N.x) needs the same major, a minor-floor
+    ///     pin (N.M+) needs the pinned major with at least the pinned minor, and a
+    ///     minor-wildcard pin (N.M.x) needs the pinned major and minor. Range pins
+    ///     need a stable version with no prerelease suffix, because the baseline
+    ///     names stable releases.
     /// </summary>
-    /// <param name="pin">The manifest pin, either an exact version or a major stated as N.x.</param>
+    /// <param name="pin">The manifest pin: an exact version, a major stated as N.x, a minor floor stated as N.M+, or a minor wildcard stated as N.M.x.</param>
     /// <param name="version">The resolved package version text, empty when the bill of materials names none.</param>
     /// <returns>True when the version is inside the pin; otherwise false.</returns>
-    private static bool SatisfiesPin(string pin, string version)
+    internal static bool SatisfiesPin(string pin, string version)
     {
-        if (!pin.EndsWith(".x", StringComparison.Ordinal)
-            || !int.TryParse(pin[..^2], out var pinnedMajor))
+        var isFloor = pin.EndsWith('+');
+        var isWildcard = !isFloor && pin.EndsWith(".x", StringComparison.Ordinal);
+
+        if (!isFloor && !isWildcard)
+        {
+            return pin.Equals(version, StringComparison.Ordinal);
+        }
+
+        var headParts = (isFloor ? pin[..^1] : pin[..^2]).Split('.');
+        var pinnedMinor = 0;
+
+        if (headParts.Length > 2
+            || !int.TryParse(headParts[0], out var pinnedMajor)
+            || (isFloor && headParts.Length != 2)
+            || (headParts.Length == 2 && !int.TryParse(headParts[1], out pinnedMinor)))
         {
             return pin.Equals(version, StringComparison.Ordinal);
         }
@@ -503,10 +519,26 @@ internal static class DependencyChecks
             return false;
         }
 
-        var dot = version.IndexOf('.');
-        var majorText = dot < 0 ? version : version[..dot];
+        var parts = version.Split('.');
 
-        return int.TryParse(majorText, out var major) && major == pinnedMajor;
+        if (!int.TryParse(parts[0], out var major) || major != pinnedMajor)
+        {
+            return false;
+        }
+
+        if (headParts.Length == 1)
+        {
+            return true;
+        }
+
+        var minor = 0;
+
+        if (parts.Length > 1 && !int.TryParse(parts[1], out minor))
+        {
+            return false;
+        }
+
+        return isFloor ? minor >= pinnedMinor : minor == pinnedMinor;
     }
 
     /// <summary>

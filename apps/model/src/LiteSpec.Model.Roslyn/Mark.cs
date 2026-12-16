@@ -14,7 +14,7 @@ namespace LiteSpec.Model.Roslyn;
 public sealed class Mark : IEquatable<Mark>
 {
     /// <summary>Initializes a new instance of the <see cref="Mark"/> class.Creates a mark.</summary>
-    /// <param name="recordId">The record identifier, or empty when malformed.</param>
+    /// <param name="recordId">The record identifier as written, with any facet split out, or empty when malformed.</param>
     /// <param name="style">The style the mark was written in.</param>
     /// <param name="verb">The verb the mark was written with.</param>
     /// <param name="line">The 1-based line of the mark.</param>
@@ -30,15 +30,41 @@ public sealed class Mark : IEquatable<Mark>
             throw new ArgumentNullException(nameof(recordId));
         }
 
-        RecordId = recordId;
+        var valid = Identifiers.TrySplitFacet(recordId, verb, out var baseId, out var facet);
+        RawId = recordId;
+        RecordId = valid ? baseId : recordId;
+        Facet = facet;
+        HasMalformedFacet = !valid;
         Style = style;
         Verb = verb;
         Line = line;
         Span = span;
     }
 
-    /// <summary>Gets the record identifier, or empty when the mark is malformed.</summary>
+    /// <summary>
+    ///     Gets the bare record identifier: for a valid <c>implements</c> facet the
+    ///     identifier without its facet, otherwise the identifier as written, so a
+    ///     malformed facet still fails the unknown-record checks; empty when the
+    ///     mark is malformed.
+    /// </summary>
     public string RecordId { get; }
+
+    /// <summary>Gets the record identifier exactly as written in the mark, facet included.</summary>
+    public string RawId { get; }
+
+    /// <summary>
+    ///     Gets the facet of an <c>implements</c> mark, or null when the mark is
+    ///     bare or its verb carries no facet. On a method, an
+    ///     <c>external-system/&lt;id&gt;#&lt;op&gt;</c> facet names the operation the
+    ///     method serves, not a type-level facet of the system record.
+    /// </summary>
+    public string? Facet { get; }
+
+    /// <summary>Gets a value indicating whether an <c>implements</c> mark carried a number sign that failed the facet grammar.</summary>
+    public bool HasMalformedFacet { get; }
+
+    /// <summary>Gets a value indicating whether the mark proves the implementation: a bare mark with no malformed facet.</summary>
+    public bool ProvesImplementation => Facet is null && !HasMalformedFacet;
 
     /// <summary>Gets the style the mark was written in.</summary>
     public MarkStyle Style { get; }
@@ -67,6 +93,7 @@ public sealed class Mark : IEquatable<Mark>
         }
 
         return string.Equals(RecordId, other.RecordId, StringComparison.Ordinal)
+            && string.Equals(RawId, other.RawId, StringComparison.Ordinal)
             && Style == other.Style
             && Verb == other.Verb
             && Line == other.Line
@@ -83,6 +110,7 @@ public sealed class Mark : IEquatable<Mark>
         {
             var hash = 17;
             hash = hash * 31 + StringComparer.Ordinal.GetHashCode(RecordId);
+            hash = hash * 31 + StringComparer.Ordinal.GetHashCode(RawId);
             hash = hash * 31 + Style.GetHashCode();
             hash = hash * 31 + Verb.GetHashCode();
             hash = hash * 31 + Line.GetHashCode();
@@ -93,7 +121,7 @@ public sealed class Mark : IEquatable<Mark>
 
     /// <inheritdoc />
     public override string ToString() =>
-        Verb.ToTagName() + " " + RecordId + " (" + Style.ToProjectValue() + ", line " + Line + ")";
+        Verb.ToTagName() + " " + RawId + " (" + Style.ToProjectValue() + ", line " + Line + ")";
 
     /// <summary>Whether two marks hold the same record identifier, style, verb, and location.</summary>
     /// <param name="left">The first mark.</param>

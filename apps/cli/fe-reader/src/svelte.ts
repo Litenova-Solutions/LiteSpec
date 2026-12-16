@@ -104,7 +104,7 @@ function layoutEntries(routesAbs: string, dirAbs: string): RouteEntry[] {
   const entries: RouteEntry[] = [];
   let current = dirAbs;
   while (isWithin(routesAbs, current)) {
-    for (const name of ["+layout.ts", "+layout.server.ts"]) {
+    for (const name of ["+layout.ts", "+layout.server.ts", "+layout.svelte"]) {
       const absPath = joinPath(current, name);
       if (isFile(absPath)) entries.push({ absPath, dirAbs: current });
     }

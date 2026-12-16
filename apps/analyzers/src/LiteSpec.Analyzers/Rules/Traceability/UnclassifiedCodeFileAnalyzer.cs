@@ -66,9 +66,6 @@ public sealed class UnclassifiedCodeFileAnalyzer : LayerAnalyzer
     /// <param name="path">The file path as the host reports it.</param>
     /// <param name="assemblyName">The assembly name that names the application project.</param>
     /// <returns>True when a test file's Proof claim or a source file's Implementation claim follows LiteSpec's practice; otherwise false.</returns>
-    private static bool ClaimsCoverFile(LayerClaims claims, string path, string assemblyName)
-    {
-        var layer = CodeMap.IsTestFile(path, assemblyName) ? RecordLayer.Proof : RecordLayer.Implementation;
-        return claims.Covers(layer, trace: false);
-    }
+    private static bool ClaimsCoverFile(LayerClaims claims, string path, string assemblyName) =>
+        CodeMap.IsInClaimedRoot(path, assemblyName, claims);
 }

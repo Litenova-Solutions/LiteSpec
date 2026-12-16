@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
@@ -51,7 +52,7 @@ public sealed class HttpClientResilienceAnalyzer : LayerAnalyzer
         }
 
         var creation = (ObjectCreationExpressionSyntax)context.Node;
-        if (creation.Type is not IdentifierNameSyntax { Identifier.ValueText: "HttpClient" })
+        if (!IsRawHttpClientCreation(creation, context.SemanticModel))
         {
             return;
         }
@@ -82,9 +83,9 @@ public sealed class HttpClientResilienceAnalyzer : LayerAnalyzer
             return;
         }
 
-        var chain = ChainTextOf(invocation);
-        var hasTimeout = chain.Contains("Timeout", StringComparison.Ordinal);
-        var hasResilience = HasResilienceCall(ChainNamesOf(invocation));
+        var names = ChainNamesOf(invocation);
+        var hasTimeout = HasTimeoutMember(invocation, names);
+        var hasResilience = HasResilienceCall(names);
 
         if (hasTimeout && hasResilience)
         {
@@ -140,18 +141,53 @@ public sealed class HttpClientResilienceAnalyzer : LayerAnalyzer
         return names;
     }
 
-    /// <summary>Returns the full text of the registration call and every fluent link chained from it.</summary>
-    /// <param name="invocation">The AddHttpClient invocation under inspection.</param>
-    /// <returns>The chain text a Timeout assignment appears in.</returns>
-    private static string ChainTextOf(InvocationExpressionSyntax invocation)
+    /// <summary>Returns true when the creation constructs System.Net.Http.HttpClient, resolved by symbol when the model resolves it and by simple name otherwise; otherwise false.</summary>
+    /// <param name="creation">The object creation under inspection.</param>
+    /// <param name="model">The semantic model of the creation tree.</param>
+    /// <returns>True for a raw HttpClient construction, qualified or not.</returns>
+    private static bool IsRawHttpClientCreation(ObjectCreationExpressionSyntax creation, SemanticModel model)
     {
+        if (model.GetTypeInfo(creation).Type is INamedTypeSymbol constructed)
+        {
+            return constructed.Name.Equals("HttpClient", StringComparison.Ordinal)
+                && constructed.ContainingNamespace.ToDisplayString().Equals("System.Net.Http", StringComparison.Ordinal);
+        }
+
+        return SimpleTypeNameOf(creation.Type).Equals("HttpClient", StringComparison.Ordinal);
+    }
+
+    /// <summary>Returns the rightmost identifier of a written type name.</summary>
+    /// <param name="type">The written type syntax.</param>
+    /// <returns>The simple name the type writes.</returns>
+    private static string SimpleTypeNameOf(TypeSyntax type) => type switch
+    {
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+        AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        _ => type.ToString(),
+    };
+
+    /// <summary>Returns true when the registration chain names a Timeout member, in a fluent link or inside a configuration lambda; otherwise false.</summary>
+    /// <param name="invocation">The AddHttpClient invocation under inspection.</param>
+    /// <param name="names">The chain member names, starting with AddHttpClient.</param>
+    /// <returns>True when a chain link or a member access in the whole chain is named exactly Timeout.</returns>
+    private static bool HasTimeoutMember(InvocationExpressionSyntax invocation, List<string> names)
+    {
+        if (names.Contains("Timeout"))
+        {
+            return true;
+        }
+
         var outermost = invocation;
         while (OuterLinkOf(outermost) is { } outer)
         {
             outermost = outer;
         }
 
-        return outermost.ToString();
+        return outermost.DescendantNodesAndSelf()
+            .OfType<MemberAccessExpressionSyntax>()
+            .Any(access => access.Name.Identifier.ValueText.Equals("Timeout", StringComparison.Ordinal));
     }
 
     /// <summary>Returns the invocation chained directly from this link, or null when the chain ends.</summary>

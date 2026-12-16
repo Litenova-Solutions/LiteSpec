@@ -359,7 +359,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
                 if (accessed is not (IPropertySymbol or IFieldSymbol) || accessed.IsStatic
                     || RootOf(access, model) is not { } root
                     || !roots.Contains(root)
-                    || !SymbolEqualityComparer.Default.Equals(accessed.ContainingType, TypeOfRoot(root)))
+                    || !IsDeclaredOnRootOrBase(accessed.ContainingType, TypeOfRoot(root)))
                 {
                     continue;
                 }
@@ -482,7 +482,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
     /// <summary>Returns true when the type can serve as a loaded aggregate root; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <param name="hasAggregateBase">True when the compilation graph declares an AggregateRoot base type.</param>
-    /// <returns>True for a declared aggregate root (or, in standalone compilations without AggregateRoot, a non-system domain class).</returns>
+    /// <returns>True for a declared aggregate root (or, in standalone compilations without AggregateRoot, a non-system class filed under a Domain aggregate folder).</returns>
     private static bool IsRootType(ITypeSymbol type, bool hasAggregateBase)
     {
         if (type is not INamedTypeSymbol named
@@ -498,7 +498,11 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
             return Aggregates.IsRoot(named);
         }
 
-        return !named.Name.EndsWith("Command", StringComparison.Ordinal)
+        // Without a real AggregateRoot base in reach, only a type filed under a Domain
+        // aggregate folder may stand in for a loaded root: an ordinary class elsewhere
+        // (a command, a result, a service) is not an aggregate the handler acts on.
+        return IsUnderDomainAggregateFolder(named)
+            && !named.Name.EndsWith("Command", StringComparison.Ordinal)
             && !named.Name.EndsWith("Query", StringComparison.Ordinal)
             && !named.Name.EndsWith("Event", StringComparison.Ordinal)
             && !named.Name.EndsWith("Result", StringComparison.Ordinal)
@@ -514,6 +518,26 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
             && !named.Name.EndsWith("ReadModel", StringComparison.Ordinal);
     }
 
+    /// <summary>Returns true when any declaring file of the type sits below a Domain aggregate folder: a Domain segment with an aggregate folder and the file beneath it; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when a declaring file sits under Domain and its aggregate folder.</returns>
+    private static bool IsUnderDomainAggregateFolder(INamedTypeSymbol type)
+    {
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            var segments = (reference.SyntaxTree.FilePath ?? string.Empty).Replace('\\', '/').Split('/');
+            for (var index = 0; index + 2 < segments.Length; index++)
+            {
+                if (segments[index].Equals("Domain", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Returns true when the method is a state-mutating domain act; otherwise false.</summary>
     /// <param name="method">The invoked method under inspection.</param>
     /// <returns>True for an ordinary instance method that is not a getter, load, or object member.</returns>
@@ -527,6 +551,10 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
 
         var name = method.Name;
         return name is not ("Equals" or "GetHashCode" or "ToString" or "Deconstruct" or "DrainDomainEvents" or "ClearDomainEvents" or "PullDomainEvents")
+            && !name.StartsWith("Validate", StringComparison.Ordinal)
+            && !name.StartsWith("Check", StringComparison.Ordinal)
+            && !name.StartsWith("Require", StringComparison.Ordinal)
+            && !name.StartsWith("Ensure", StringComparison.Ordinal)
             && !name.StartsWith("Get", StringComparison.Ordinal)
             && !name.StartsWith("Find", StringComparison.Ordinal)
             && !name.StartsWith("Load", StringComparison.Ordinal)
@@ -536,6 +564,28 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
             && !name.StartsWith("Can", StringComparison.Ordinal)
             && !name.StartsWith("Try", StringComparison.Ordinal)
             && !name.StartsWith("To", StringComparison.Ordinal);
+    }
+
+    /// <summary>Returns true when the member's containing type is the root type or one of its base types; otherwise false.</summary>
+    /// <param name="containingType">The type declaring the accessed member.</param>
+    /// <param name="rootType">The type a root symbol carries, or null when it carries none.</param>
+    /// <returns>True when the containing type sits on the root type's base chain.</returns>
+    private static bool IsDeclaredOnRootOrBase(ITypeSymbol? containingType, ITypeSymbol? rootType)
+    {
+        if (containingType is null)
+        {
+            return false;
+        }
+
+        for (ITypeSymbol? current = rootType; current is not null; current = current.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(containingType, current))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns the root symbol an access starts from, or null when it starts from none.</summary>

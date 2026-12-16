@@ -33,13 +33,15 @@ public sealed class OptimisticConcurrencyAnalyzer : LayerAnalyzer
     private protected override void Register(CompilationStartAnalysisContext context)
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
-        context.RegisterSymbolAction(c => Analyze(c, scope), SymbolKind.NamedType);
+        var compilation = context.Compilation;
+        context.RegisterSymbolAction(c => Analyze(c, scope, compilation), SymbolKind.NamedType);
     }
 
     /// <summary>Analyzes the type declaration.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
-    private static void Analyze(SymbolAnalysisContext context, FileScope scope)
+    /// <param name="compilation">The compilation whose semantic models resolve the configuration bodies.</param>
+    private static void Analyze(SymbolAnalysisContext context, FileScope scope, Compilation compilation)
     {
         if (!scope.AppliesTo(context.Symbol))
         {
@@ -62,7 +64,7 @@ public sealed class OptimisticConcurrencyAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (!ConfiguresOptimisticConcurrency(type, context.CancellationToken))
+        if (!ConfiguresOptimisticConcurrency(type, compilation, context.CancellationToken))
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 Descriptors.LS2066, type.Locations[0], type.Name, AggregateNameOf(type)));
@@ -198,9 +200,10 @@ public sealed class OptimisticConcurrencyAnalyzer : LayerAnalyzer
 
     /// <summary>Returns true when any declaration of the type calls UseOptimisticConcurrency with true or no argument, IsConcurrencyToken, or IsRowVersion; otherwise false.</summary>
     /// <param name="type">The configuration type under inspection.</param>
+    /// <param name="compilation">The compilation whose semantic models resolve the configuration bodies.</param>
     /// <param name="cancellationToken">The cancellation token the analysis honors.</param>
     /// <returns>True when the configuration enables optimistic concurrency.</returns>
-    private static bool ConfiguresOptimisticConcurrency(INamedTypeSymbol type, System.Threading.CancellationToken cancellationToken)
+    private static bool ConfiguresOptimisticConcurrency(INamedTypeSymbol type, Compilation compilation, System.Threading.CancellationToken cancellationToken)
     {
         foreach (var reference in type.DeclaringSyntaxReferences)
         {
@@ -209,9 +212,17 @@ public sealed class OptimisticConcurrencyAnalyzer : LayerAnalyzer
                 continue;
             }
 
+            SemanticModel? model = null;
+            if (compilation.SyntaxTrees.Contains(declaration.SyntaxTree))
+            {
+#pragma warning disable RS1030 // The declaration tree belongs to this compilation.
+                model = compilation.GetSemanticModel(declaration.SyntaxTree);
+#pragma warning restore RS1030
+            }
+
             foreach (var invocation in declaration.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                if (IsConcurrencyCall(invocation))
+                if (IsConcurrencyCall(invocation, model))
                 {
                     return true;
                 }
@@ -223,9 +234,16 @@ public sealed class OptimisticConcurrencyAnalyzer : LayerAnalyzer
 
     /// <summary>Returns true when the invocation enables optimistic concurrency; otherwise false.</summary>
     /// <param name="invocation">The invocation under inspection.</param>
-    /// <returns>True for UseOptimisticConcurrency with no argument or the literal true, IsConcurrencyToken and IsRowVersion.</returns>
-    private static bool IsConcurrencyCall(InvocationExpressionSyntax invocation)
+    /// <param name="model">The semantic model of the invocation tree, or null when none reads there.</param>
+    /// <returns>True for UseOptimisticConcurrency with no argument or the literal true, IsConcurrencyToken and IsRowVersion, each on a resolved Marten or EF Core type; an unresolved call counts by name alone.</returns>
+    private static bool IsConcurrencyCall(InvocationExpressionSyntax invocation, SemanticModel? model)
     {
+        if (model?.GetSymbolInfo(invocation).Symbol is IMethodSymbol resolved
+            && !IsMartenOrEfCoreType(resolved.ContainingType))
+        {
+            return false;
+        }
+
         var name = MemberNameOf(invocation);
         if (name.Equals("IsConcurrencyToken", StringComparison.Ordinal)
             || name.Equals("IsRowVersion", StringComparison.Ordinal))
@@ -245,6 +263,32 @@ public sealed class OptimisticConcurrencyAnalyzer : LayerAnalyzer
 
         var first = invocation.ArgumentList.Arguments[0].Expression;
         return first.IsKind(SyntaxKind.TrueLiteralExpression);
+    }
+
+    /// <summary>Returns true when the type belongs to Marten or to Entity Framework Core; otherwise false.</summary>
+    /// <param name="type">The containing type under inspection, or null when the call has none.</param>
+    /// <returns>True when a namespace segment is Marten at the root or EntityFrameworkCore anywhere.</returns>
+    private static bool IsMartenOrEfCoreType(ITypeSymbol? type)
+    {
+        if (type is null)
+        {
+            return false;
+        }
+
+        for (INamespaceSymbol? current = type.ContainingNamespace; current is not null && !current.IsGlobalNamespace; current = current.ContainingNamespace)
+        {
+            if (current.Name.Equals("EntityFrameworkCore", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (current.Name.Equals("Marten", StringComparison.Ordinal) && current.ContainingNamespace.IsGlobalNamespace)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns the simple name of the invoked member, or an empty string when the invocation has none.</summary>

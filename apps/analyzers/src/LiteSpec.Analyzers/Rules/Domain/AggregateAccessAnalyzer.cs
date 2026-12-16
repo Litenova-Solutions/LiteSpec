@@ -81,9 +81,11 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
             return;
         }
 
-        // A repository throws the not-found refusal its own aggregate declares.
-        if (context.ContainingSymbol?.ContainingType is INamedTypeSymbol repository
-            && IsRepositoryRefusal(repository, created, aggregate, context.Compilation))
+        // The aggregate's own repository, and any same-module message handler, may throw the
+        // not-found refusal the aggregate declares: the handler cannot ask a repository to
+        // refuse for it, and the repository is the one other place that load lives.
+        if (context.ContainingSymbol?.ContainingType is INamedTypeSymbol thrower
+            && IsRefusalThrowAllowed(thrower, created, aggregate, context.Compilation))
         {
             return;
         }
@@ -136,17 +138,22 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         && declared.Replace('\\', '/').StartsWith(aggregate + "/Exceptions/", StringComparison.Ordinal)
         && Aggregates.IsException(created);
 
-    /// <summary>Returns true when the constructing type implements the aggregate repository interface and the created type is a refusal from that aggregate Exceptions folder; otherwise false.</summary>
+    /// <summary>Returns true when the constructing type may throw the aggregate refusal: it is the aggregate's own repository, or a same-module message handler; otherwise false.</summary>
     /// <param name="builder">The type that constructs.</param>
     /// <param name="created">The constructed type.</param>
     /// <param name="aggregate">The aggregate folder holding the constructed type.</param>
-    /// <param name="compilation">The compilation whose source types the repository check reads.</param>
-    /// <returns>True when a repository of the aggregate builds its own refusal.</returns>
-    private static bool IsRepositoryRefusal(INamedTypeSymbol builder, INamedTypeSymbol created, string aggregate, Compilation compilation)
+    /// <param name="compilation">The compilation whose source types the refusal check reads.</param>
+    /// <returns>True when a repository of the aggregate or a same-module handler builds its refusal.</returns>
+    private static bool IsRefusalThrowAllowed(INamedTypeSymbol builder, INamedTypeSymbol created, string aggregate, Compilation compilation)
     {
         if (!IsAggregateRefusal(created, aggregate, compilation))
         {
             return false;
+        }
+
+        if (IsMessageHandler(builder) && IsSameModule(builder, aggregate, compilation))
+        {
+            return true;
         }
 
         foreach (var face in builder.AllInterfaces)
@@ -165,6 +172,50 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         }
 
         return false;
+    }
+
+    /// <summary>Returns true when the type is a message handler: it implements a command, query, or event handler contract or a domain event reaction, or its name ends in CommandHandler, QueryHandler, or EventHandler; otherwise false.</summary>
+    /// <param name="builder">The type that constructs.</param>
+    /// <returns>True for a message handler type.</returns>
+    private static bool IsMessageHandler(INamedTypeSymbol builder)
+    {
+        if (builder.Name.EndsWith("CommandHandler", StringComparison.Ordinal)
+            || builder.Name.EndsWith("QueryHandler", StringComparison.Ordinal)
+            || builder.Name.EndsWith("EventHandler", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var face in builder.AllInterfaces)
+        {
+            if (face.Name.Equals("ICommandHandler", StringComparison.Ordinal)
+                || face.Name.Equals("IQueryHandler", StringComparison.Ordinal)
+                || face.Name.Equals("IEventHandler", StringComparison.Ordinal)
+                || face.Name.Equals("IDomainEventReaction", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type is declared in the same module as the aggregate: its file sits under the module folder that holds the aggregate Domain folder; otherwise false.</summary>
+    /// <param name="builder">The type that constructs.</param>
+    /// <param name="aggregate">The aggregate folder holding the constructed type.</param>
+    /// <param name="compilation">The compilation whose source files place the type.</param>
+    /// <returns>True when the type belongs to the aggregate module.</returns>
+    private static bool IsSameModule(INamedTypeSymbol builder, string aggregate, Compilation compilation)
+    {
+        var domainAt = aggregate.IndexOf("/Domain/", StringComparison.Ordinal);
+        if (domainAt < 0)
+        {
+            return false;
+        }
+
+        var module = aggregate.Substring(0, domainAt);
+        return CodeMap.SourceFileOf(builder, compilation) is string declared
+            && declared.Replace('\\', '/').StartsWith(module + "/", StringComparison.Ordinal);
     }
 
     /// <summary>Returns true when the aggregate type may be constructed outside its folder; otherwise false.</summary>
@@ -189,7 +240,8 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
     {
         foreach (var contract in created.AllInterfaces)
         {
-            if (contract.Name.Equals("IStronglyTypedId", StringComparison.Ordinal))
+            if (contract.Name.Equals("IStronglyTypedId", StringComparison.Ordinal)
+                || contract.Name.Equals("ITypedId", StringComparison.Ordinal))
             {
                 return true;
             }

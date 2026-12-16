@@ -523,6 +523,26 @@ public sealed class SaveChangesInHandlerOrRepoAnalyzerTests
             }
             """, path: "Shop.Spending/Infrastructure/Source.cs");
 
+    /// <summary>LS2062 reports a handler calling SaveChanges on a context named by the DbContext suffix.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>
+    [Fact(DisplayName = "LS2062 reports a handler calling SaveChanges on a DbContext-suffixed context")]
+    public Task ReportsAHandlerCallingSaveChangesOnADbContextSuffixedContext() =>
+        Verify.AnalyzerAsync<SaveChangesInHandlerOrRepoAnalyzer>("""
+            namespace Shop.Spending.Infrastructure
+            {
+                public sealed class ExpenseDbContext
+                {
+                    public int SaveChanges() => 0;
+                }
+
+                internal sealed class ExpenseSubmitterHandler(ExpenseDbContext db)
+                {
+                    public void Handle() => db.{|LS2062:SaveChanges|}();
+                }
+            }
+            """, path: "Shop.Spending/Infrastructure/Source.cs");
+
     /// <summary>LS2062 reports SubmitOrderCommandHandler calling SaveChangesAsync on a document session.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-persistence#commit-each-command-pipeline-once</proves>

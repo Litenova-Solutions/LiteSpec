@@ -13,7 +13,7 @@ internal static class AnalyzerSuppressionChecks
     /// <summary>The LiteBus rules this check watches: a lowering of any other rule is outside this finding code.</summary>
     private static readonly HashSet<string> RequiredLiteBusRules = new(StringComparer.Ordinal)
     {
-        "LB1017", "LB1023", "LB1024", "LB1029",
+        "LB1017", "LB1023", "LB1024", "LB1029", "LB1032",
     };
 
     /// <summary>

@@ -12511,7 +12511,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "The shared Domain contracts \u0060AggregateRoot\u0060, \u0060Entity\u0060, \u0060IDomainEvent\u0060, \u0060DomainException\u0060, and \u0060Money\u0060 MUST be declared once in the Kernel assembly or under a \u0060Kernel\u0060 folder, and every module MUST reference that single declaration.",
+      "statement": "The shared Domain contracts \u0060AggregateRoot\u0060, \u0060Entity\u0060, \u0060IDomainEvent\u0060, \u0060DomainException\u0060, and \u0060Money\u0060 MUST be declared once in the Kernel assembly or under a \u0060Kernel\u0060 folder so every module references that single declaration.",
       "rationale": "Every module raises events, throws domain exceptions, and identifies aggregates through these contracts. A second declaration in a module makes two contracts with one name that drift apart, so a handler in one module stops recognizing the events and exceptions of another. One Kernel declaration keeps generic handling, outbox harvesting, and refusal mapping working across modules with the same mechanics.",
       "example": "Claimwick declares \u0060AggregateRoot\u003CTId\u003E\u0060, \u0060IDomainEvent\u0060, and \u0060DomainException\u0060 once in its Kernel, and the spending module\u0027s \u0060Expense\u0060 root derives from that \u0060AggregateRoot\u003CExpenseId\u003E\u0060. A spending copy of \u0060AggregateRoot\u003CTId\u003E\u0060 outside the Kernel breaks this rule, because the module then carries its own base type beside the Kernel one."
     },

@@ -328,6 +328,53 @@ public sealed class HandlerShapeCheckTests
         Assert.EndsWith(" inline.", finding.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>Inline With Compensation Passes.</summary>
+    /// <proves>litespec/core/backend-application#dispatch-only-declared-effect-edges</proves>
+    [Fact]
+    public void InlineWithCompensationPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/lending.void-order", Path.Combine(temp.Path, "void.yaml"), """{"kind": "command", "effects": [{"sends": "notification/lending.voided", "timing": "inline", "compensation": "Queue a correction notice for the voided order."}, {"calls": "external-system/billing#void", "timing": "inline", "compensation": "Reopen the billing record when the void does not commit."}]}"""));
+
+        Assert.DoesNotContain("effect-timing-invalid", TestModel.Codes(model));
+        Assert.DoesNotContain("effect-compensation-missing", TestModel.Codes(model));
+    }
+
+    /// <summary>Inline Without Compensation Reports Compensation Missing.</summary>
+    /// <proves>litespec/core/backend-application#dispatch-only-declared-effect-edges</proves>
+    [Fact]
+    public void InlineWithoutCompensationReportsCompensationMissing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/lending.void-order", Path.Combine(temp.Path, "void.yaml"), """{"kind": "command", "effects": [{"sends": "notification/lending.voided", "timing": "inline"}]}"""));
+
+        var finding = Checker.Check(model).Findings.Single(finding => finding.Code == "effect-compensation-missing");
+
+        Assert.Contains("void-order", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("notification/lending.voided", finding.Message, StringComparison.Ordinal);
+        Assert.EndsWith(" inline with no compensation.", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Inline Call Without Compensation Still Reports Timing Invalid.</summary>
+    /// <proves>litespec/core/backend-application#dispatch-only-declared-effect-edges</proves>
+    [Fact]
+    public void InlineCallWithoutCompensationStillReportsTimingInvalid()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("use-case", "use-case/lending.void-order", Path.Combine(temp.Path, "void.yaml"), """{"kind": "command", "effects": [{"calls": "external-system/billing#void", "timing": "inline"}]}"""));
+
+        var finding = Checker.Check(model).Findings.Single(finding => finding.Code == "effect-timing-invalid");
+
+        Assert.Contains("external-system/billing#void", finding.Message, StringComparison.Ordinal);
+        Assert.EndsWith(" inline.", finding.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>Query Inline Send Is Not Reported.</summary>
     /// <proves>litespec/core/backend-application#dispatch-only-declared-effect-edges</proves>
     [Fact]

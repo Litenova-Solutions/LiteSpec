@@ -500,6 +500,13 @@ function migrateScreen(doc, file, stats) {
     count(file, stats, "scopedNavigation>removed");
     changed = true;
   }
+  for (const removed of ["primaryAction", "fieldSources", "basedOn", "tabs", "wizardSteps"]) {
+    if (removed in doc) {
+      delete doc[removed];
+      count(file, stats, `${removed}>removed`);
+      changed = true;
+    }
+  }
   return changed;
 }
 
@@ -772,8 +779,11 @@ function migrateDocument(doc, file, stats) {
   if (!isPlainMap(doc)) return;
   migrateRecords(doc, file, stats);
   if (doc.type === "screen") migrateScreen(doc, file, stats);
-  if (doc.type === "domain-event" && "carries" in doc) {
+  if ((doc.type === "domain-event" || doc.type === "integration-event") && "carries" in doc) {
     renameKey(doc, "carries", "fields", file, stats, "carries>fields");
+  }
+  if (doc.type === "use-case" && "changes" in doc) {
+    renameKey(doc, "changes", "writes", file, stats, "changes>writes");
   }
   migrateTopCites(doc, file, stats);
   migrateScopedDates(doc, file, stats);

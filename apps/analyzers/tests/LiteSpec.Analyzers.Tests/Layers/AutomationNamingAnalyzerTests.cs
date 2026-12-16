@@ -40,6 +40,57 @@ public sealed class AutomationNamingAnalyzerTests
             }
             """, path: "Shop.Spending/Application/Source.cs");
 
+    /// <summary>LS2007 accepts a handler for an I-prefixed integration event named for the Integration kind.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2007 accepts a handler for an IIntegrationEvent named OnIntegration")]
+    public Task AcceptsAHandlerForAnIIntegrationEvent() =>
+        Verify.AnalyzerAsync<AutomationNamingAnalyzer>("""
+            namespace Shop.Orders;
+
+            public interface IEventHandler<TEvent> { }
+
+            public interface IIntegrationEvent { }
+
+            internal sealed class PublishToTransportOnIntegrationEventHandler : IEventHandler<IIntegrationEvent>
+            {
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2007 accepts a handler for an I-prefixed domain event named for the Domain kind.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2007 accepts a handler for an IDomainEvent named OnDomain")]
+    public Task AcceptsAHandlerForAnIDomainEvent() =>
+        Verify.AnalyzerAsync<AutomationNamingAnalyzer>("""
+            namespace Shop.Orders;
+
+            public interface IEventHandler<TEvent> { }
+
+            public interface IDomainEvent { }
+
+            internal sealed class NotifySubscribersOnDomainEventHandler : IEventHandler<IDomainEvent>
+            {
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2007 accepts a reaction whose action verb contains On when the trailing On names the fact.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2007 accepts a reaction whose action verb contains On")]
+    public Task AcceptsAReactionWhoseActionVerbContainsOn() =>
+        Verify.AnalyzerAsync<AutomationNamingAnalyzer>("""
+            namespace Shop.Orders;
+
+            public interface IEventHandler<TEvent> { }
+
+            public sealed record LoanBorrowedEvent(int LoanId);
+
+            internal sealed class ConfirmOnboardingOnLoanBorrowedEventHandler : IEventHandler<LoanBorrowedEvent>
+            {
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
     /// <summary>LS2007 reports a reaction whose handler lacks the event handler suffix.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>

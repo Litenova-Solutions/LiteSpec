@@ -71,7 +71,7 @@ internal static class MartenQuerySurface
 
     /// <summary>Returns true when the type is a typed identifier; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the struct is named *Id or implements IStronglyTypedId; otherwise false.</returns>
+    /// <returns>True when the struct is named *Id or implements IStronglyTypedId or ITypedId; otherwise false.</returns>
     public static bool IsTypedIdentifier(ITypeSymbol type)
     {
         if (type is not INamedTypeSymbol named || named.TypeKind != TypeKind.Struct)
@@ -86,12 +86,47 @@ internal static class MartenQuerySurface
 
         foreach (INamedTypeSymbol contract in named.AllInterfaces)
         {
-            if (contract.Name.Equals("IStronglyTypedId", StringComparison.Ordinal))
+            if (contract.Name.Equals("IStronglyTypedId", StringComparison.Ordinal)
+                || contract.Name.Equals("ITypedId", StringComparison.Ordinal))
             {
                 return true;
             }
         }
 
+        return false;
+    }
+
+    /// <summary>Returns the type of the document's identifier: the first instance Id member declared walking the base chain upward, or AggregateRoot's type argument when the chain reaches it.</summary>
+    /// <param name="document">The document type under inspection.</param>
+    /// <param name="idType">The identifier type the first Id member on the chain carries, or AggregateRoot's type argument.</param>
+    /// <returns>True when the chain declares an Id member or reaches AggregateRoot; otherwise false.</returns>
+    public static bool TryGetDocumentIdType(ITypeSymbol document, out ITypeSymbol? idType)
+    {
+        for (INamedTypeSymbol? current = document as INamedTypeSymbol; current is not null; current = current.BaseType)
+        {
+            foreach (ISymbol member in current.GetMembers("Id"))
+            {
+                if (member is IPropertySymbol { IsStatic: false } property)
+                {
+                    idType = property.Type;
+                    return true;
+                }
+
+                if (member is IFieldSymbol { IsStatic: false } field)
+                {
+                    idType = field.Type;
+                    return true;
+                }
+            }
+
+            if (current.Name.Equals("AggregateRoot", StringComparison.Ordinal) && current.TypeArguments.Length == 1)
+            {
+                idType = current.TypeArguments[0];
+                return true;
+            }
+        }
+
+        idType = null;
         return false;
     }
 

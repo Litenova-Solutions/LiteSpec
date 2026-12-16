@@ -15,6 +15,8 @@ public sealed class AggregateAccessAnalyzerTests
 
         public interface IStronglyTypedId;
 
+        public interface ITypedId;
+
         public readonly record struct ExpenseId(System.Guid Value);
 
         public readonly record struct ExpenseLineId(System.Guid Value);
@@ -196,11 +198,11 @@ public sealed class AggregateAccessAnalyzerTests
             ],
             assemblyName: "Claimwick.Spending");
 
-    /// <summary>LS1014 reports a handler constructing an event or an exception of an aggregate.</summary>
+    /// <summary>LS1014 reports a handler constructing an event of an aggregate, while its refusal throw is allowed.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
-    [Fact(DisplayName = "LS1014 reports a handler constructing an event or an exception of an aggregate")]
-    public Task ReportsAHandlerConstructingAnEventOrAnException() =>
+    [Fact(DisplayName = "LS1014 reports a handler constructing an aggregate event")]
+    public Task ReportsAHandlerConstructingAnEvent() =>
         Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
             [
                 ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
@@ -229,7 +231,7 @@ public sealed class AggregateAccessAnalyzerTests
                         internal void Handle()
                         {
                             var fact = new {|LS1014:ExpenseClosedEvent|}();
-                            throw new {|LS1014:ExpenseClosedException|}();
+                            throw new ExpenseClosedException();
                         }
                     }
                     """),
@@ -313,6 +315,18 @@ public sealed class AggregateAccessAnalyzerTests
                         }
                     }
                     """),
+                ("Claimwick.Spending/Domain/Expenses/CorrelationToken.cs", """
+                    using Claimwick.Spending.Domain;
+
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class CorrelationToken : ITypedId
+                    {
+                        public CorrelationToken(string value)
+                        {
+                        }
+                    }
+                    """),
                 ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
                     using Claimwick.Spending.Domain;
                     using Claimwick.Spending.Domain.Expenses;
@@ -325,6 +339,7 @@ public sealed class AggregateAccessAnalyzerTests
                         {
                             var id = new ExpenseId(System.Guid.NewGuid());
                             var key = new CorrelationKey("submit");
+                            var token = new CorrelationToken("submit");
                         }
                     }
                     """),
@@ -783,11 +798,11 @@ public sealed class AggregateAccessAnalyzerTests
             ],
             assemblyName: "Claimwick.Spending");
 
-    /// <summary>LS1014 reports an Application query handler throwing an aggregate refusal itself.</summary>
+    /// <summary>LS1014 accepts an Application query handler throwing an aggregate refusal itself.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
-    [Fact(DisplayName = "LS1014 reports a query handler throwing an aggregate refusal")]
-    public Task ReportsAQueryHandlerThrowingAnAggregateRefusal() =>
+    [Fact(DisplayName = "LS1014 accepts a query handler throwing an aggregate refusal")]
+    public Task AcceptsAQueryHandlerThrowingAnAggregateRefusal() =>
         Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
             [
                 ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
@@ -810,7 +825,87 @@ public sealed class AggregateAccessAnalyzerTests
                         {
                             if (claimed > limit)
                             {
-                                throw new {|LS1014:ExpenseOverLimitException|}();
+                                throw new ExpenseOverLimitException();
+                            }
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a command handler throwing an aggregate refusal itself.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a command handler throwing an aggregate refusal")]
+    public Task AcceptsACommandHandlerThrowingAnAggregateRefusal() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitException.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    public sealed class ExpenseOverLimitException : System.Exception
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle(decimal claimed, decimal limit)
+                        {
+                            if (claimed > limit)
+                            {
+                                throw new ExpenseOverLimitException();
+                            }
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a type implementing a query handler contract throwing an aggregate refusal.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts an implementing query handler throwing an aggregate refusal")]
+    public Task AcceptsAnImplementingQueryHandlerThrowingAnAggregateRefusal() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitException.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    public sealed class ExpenseOverLimitException : System.Exception
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/ReadSpendingLimit/ReadSpendingLimit.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Application.Expenses.ReadSpendingLimit;
+
+                    public interface IQueryHandler<TQuery, TResult>
+                    {
+                    }
+
+                    public sealed record ReadSpendingLimitQuery(decimal Claimed);
+
+                    public sealed class ReadSpendingLimitResult
+                    {
+                    }
+
+                    internal sealed class SpendingLimitReader : IQueryHandler<ReadSpendingLimitQuery, ReadSpendingLimitResult>
+                    {
+                        internal void Handle(decimal claimed, decimal limit)
+                        {
+                            if (claimed > limit)
+                            {
+                                throw new ExpenseOverLimitException();
                             }
                         }
                     }

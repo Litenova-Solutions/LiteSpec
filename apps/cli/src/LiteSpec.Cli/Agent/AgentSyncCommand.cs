@@ -585,8 +585,7 @@ static partial class AgentSyncCommand
     /// <returns>The conventional glob for the stack.</returns>
     internal static string FallbackFrontendGlob(string stack) => stack.ToLowerInvariant() switch
     {
-        "svelte" or "react" => "apps/web/src/**/*",
-        "blazor" => "apps/web/**/*",
+        "svelte" => "apps/web/src/**/*",
         _ => $"apps/{stack.ToLowerInvariant()}/**/*",
     };
 
@@ -716,10 +715,6 @@ static partial class AgentSyncCommand
             var folder = relative.Replace(Path.DirectorySeparatorChar, '/');
 
             if (frontend.Platform == "svelte")
-            {
-                globs.Add(folder + "/src/routes/**");
-            }
-            else if (frontend.Platform == "react")
             {
                 globs.Add(folder + "/src/routes/**");
             }

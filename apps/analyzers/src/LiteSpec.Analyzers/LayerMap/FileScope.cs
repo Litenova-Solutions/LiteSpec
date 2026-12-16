@@ -54,10 +54,21 @@ internal sealed class FileScope
     /// <returns>True when the rule applies to the tree's file; otherwise false.</returns>
     public bool AppliesTo(SyntaxTree? tree) => Applies(LayerOf(tree));
 
-    /// <summary>Returns true when the rule applies to the symbol's first source file; otherwise false.</summary>
+    /// <summary>Returns true when the rule applies to any source file declaring the symbol, so every part of a partial type counts; otherwise false.</summary>
     /// <param name="symbol">The symbol declared by the element under inspection.</param>
-    /// <returns>True when the rule applies to the symbol's first source file; otherwise false.</returns>
-    public bool AppliesTo(ISymbol symbol) => Applies(LayerOf(symbol));
+    /// <returns>True when any declaring file of the symbol sits in a layer the rule applies to; otherwise false.</returns>
+    public bool AppliesTo(ISymbol symbol)
+    {
+        foreach (var reference in symbol.DeclaringSyntaxReferences)
+        {
+            if (Applies(LayerOf(reference.SyntaxTree)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Returns the layer of the tree's file, classified by the shared file classification.</summary>
     /// <param name="tree">The syntax tree, or null when the element has none.</param>

@@ -297,6 +297,20 @@ public sealed class AnalyzerSuppressionCheckTests
         Assert.Contains("no live waiver covering", finding.Message);
     }
 
+    /// <summary>A lowered LB1032 LiteBus rule reports analyzer-lowering-unrecorded.</summary>
+    /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
+    [Fact]
+    public void RequiredLiteBus1032LoweringReports()
+    {
+        using var temp = TestCli.Temp("checks");
+        Write(temp.Path, ".editorconfig", "[*.cs]\ndotnet_diagnostic.LB1032.severity = warning\n");
+
+        var finding = Assert.Single(Lowerings(TestModel.Model(TestModel.Config(temp.Path))));
+
+        Assert.Contains("LB1032", finding.Message);
+        Assert.Contains("no live waiver covering", finding.Message);
+    }
+
     /// <summary>A live waiver covering this finding code passes a lowered LiteBus rule, which names no provision of its own.</summary>
     /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
     [Fact]
@@ -311,7 +325,7 @@ public sealed class AnalyzerSuppressionCheckTests
         Assert.Empty(Lowerings(model));
     }
 
-    /// <summary>A lowered LiteBus rule outside the required four reports no analyzer-lowering-unrecorded.</summary>
+    /// <summary>A lowered LiteBus rule outside the required set reports no analyzer-lowering-unrecorded.</summary>
     /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
     [Fact]
     public void LiteBusRuleOutsideRequiredSetPasses()

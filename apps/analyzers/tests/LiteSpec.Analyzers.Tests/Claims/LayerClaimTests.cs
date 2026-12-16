@@ -124,6 +124,21 @@ public sealed class LayerClaimTests
         Assert.Empty(unclaimed);
     }
 
+    /// <summary>The phase comment rule on tests (LS4010) runs with a Proof-only claim, and stays silent when Proof is unclaimed.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/scope#claim-the-record-layers-the-project-uses</proves>
+    [Fact(DisplayName = "The LS4010 test rule runs with a proof-only claim")]
+    public async Task ProofOnlyClaimRunsThePhaseCommentRule()
+    {
+        var claimed = await AnalyzeAsync<TestArrangeActAssertCommentAnalyzer>(
+            UncommentedPhaseTestSource(), "Shop.Orders.Tests/Source.cs", "Shop.Orders.Tests", Claim(implementation: "", proof: "litespec"), []);
+        var unclaimed = await AnalyzeAsync<TestArrangeActAssertCommentAnalyzer>(
+            UncommentedPhaseTestSource(), "Shop.Orders.Tests/Source.cs", "Shop.Orders.Tests", Claim(implementation: "", proof: ""), []);
+
+        Assert.Equal(new[] { "LS4010" }, claimed.Select(diagnostic => diagnostic.Id).ToArray());
+        Assert.Empty(unclaimed);
+    }
+
     /// <summary>The generator writes source and reports its traceability diagnostic with own Implementation.</summary>
     /// <proves>litespec/core/scope#claim-the-record-layers-the-project-uses</proves>
     [Fact(DisplayName = "The generator writes source and reports its traceability diagnostic with an own implementation")]
@@ -198,6 +213,29 @@ public sealed class LayerClaimTests
             {
                 var order = new Order();
                 order.Place();
+            }
+        }
+        """;
+
+    /// <summary>A Fact test source with no phase comments, which LS4010 reports.</summary>
+    /// <returns>The C# source text.</returns>
+    private static string UncommentedPhaseTestSource() => """
+        using System;
+
+        namespace Shop.Orders.Tests;
+
+        public sealed class FactAttribute : Attribute;
+
+        public sealed class OrderTests
+        {
+            [Fact]
+            public void PlaceWhenDraftMarksPlaced()
+            {
+                var placed = true;
+                if (!placed)
+                {
+                    throw new InvalidOperationException("The order was not placed.");
+                }
             }
         }
         """;

@@ -122,9 +122,12 @@ function probeCandidates(resolved: string): string | null {
     resolved,
     `${resolved}.ts`,
     `${resolved}.svelte`,
+    `${resolved}.svelte.ts`,
     joinPath(resolved, "index.ts"),
+    joinPath(resolved, "index.svelte.ts"),
   ];
   if (resolved.endsWith(".js")) candidates.push(`${resolved.slice(0, -3)}.ts`);
+  if (resolved.endsWith(".svelte")) candidates.push(`${resolved}.ts`);
   for (const candidate of candidates) {
     if (isFile(candidate)) return candidate;
   }

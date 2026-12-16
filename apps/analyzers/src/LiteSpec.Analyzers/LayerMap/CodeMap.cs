@@ -191,9 +191,10 @@ internal sealed class CodeMap
 
     /// <summary>
     ///     Returns true when the file sits inside a source or test root the project claims with
-    ///     LiteSpec's practice; otherwise false. A rooted path sits inside its project root, and
-    ///     a relative path proves its root by the assembly folder, a test folder, or a layer
-    ///     folder spelled in any case, so a folder whose case drifted still fails loud.
+    ///     LiteSpec's practice; otherwise false. Every path, rooted or relative, proves its root
+    ///     by the assembly folder, a test folder, or a layer folder spelled in any case, so a
+    ///     folder whose case drifted still fails loud, and a linked compile item outside the
+    ///     project root with no such segment never counts as claimed.
     /// </summary>
     /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
     /// <param name="assemblyName">The assembly name that names the application project.</param>
@@ -213,13 +214,6 @@ internal sealed class CodeMap
         }
 
         var path = filePath!;
-        if (path.StartsWith("/", StringComparison.Ordinal)
-            || path.StartsWith("\\", StringComparison.Ordinal)
-            || (path.Length > 1 && path[1] == ':'))
-        {
-            return true;
-        }
-
         foreach (var segment in path.Split('/', '\\'))
         {
             if (segment.Equals(assemblyName, StringComparison.Ordinal)

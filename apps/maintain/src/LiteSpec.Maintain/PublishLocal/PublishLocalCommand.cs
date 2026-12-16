@@ -521,6 +521,7 @@ static class PublishLocalCommand
                 readerMs = readerWatch.ElapsedMilliseconds;
                 return failure;
             });
+            var bookTask = Task.Run(() => BuildBook(root, pnpmLaunch));
             var npmWatch = Stopwatch.StartNew();
             long npmMs = 0;
             var npmTask = Task.Run(() =>
@@ -534,7 +535,7 @@ static class PublishLocalCommand
 
             try
             {
-                packFailure = PackNuGet(root, packs, version, feed, cliProject, analyzersProject, codeFixesProject, publishSolution, fast, readerTask);
+                packFailure = PackNuGet(root, packs, version, feed, cliProject, analyzersProject, codeFixesProject, publishSolution, fast, readerTask, bookTask);
             }
             finally
             {
@@ -546,6 +547,7 @@ static class PublishLocalCommand
             // An early PackNuGet failure returns before its reader await, so the reader lane is observed here either way;
             // the npm lane is always awaited, so its stamped package files are given back before the run ends.
             _ = readerTask.GetAwaiter().GetResult();
+            _ = bookTask.GetAwaiter().GetResult();
             feReaderMs = readerMs;
             var npmFailure = npmTask.GetAwaiter().GetResult();
             npmPackMs = npmMs;
@@ -859,6 +861,7 @@ static class PublishLocalCommand
     /// <param name="publishSolution">The absolute publish solution filter path holding the analyzers and code fixes projects; the code fixes project stands in when the file is absent.</param>
     /// <param name="fast">True for a fast run, which builds once without the build analyzers and then packs without building or restoring again.</param>
     /// <param name="readerTask">The frontend reader build running beside this lane; it is awaited before the CLI build copies its bundle.</param>
+    /// <param name="bookTask">The book client build running beside this lane; it is awaited before the CLI build embeds its bundle.</param>
     /// <returns>The failure message, or null when every pack succeeded.</returns>
     static string? PackNuGet(
         string root,
@@ -870,7 +873,8 @@ static class PublishLocalCommand
         string codeFixesProject,
         string publishSolution,
         bool fast,
-        Task<string?> readerTask)
+        Task<string?> readerTask,
+        Task<string?> bookTask)
     {
         // A fast run is the local dev-loop flag: its builds skip the build analyzers, which report style findings the
         // package contents do not carry, while a full run keeps every analyzer at Release quality.
@@ -890,6 +894,12 @@ static class PublishLocalCommand
         if (readerTask.GetAwaiter().GetResult() is { } readerFailure)
         {
             return readerFailure;
+        }
+
+        // The CLI build embeds the book client bundle, so the book lane finishes here too.
+        if (bookTask.GetAwaiter().GetResult() is { } bookFailure)
+        {
+            return bookFailure;
         }
 
         if (fast)
@@ -1054,6 +1064,30 @@ static class PublishLocalCommand
         }
 
         Console.WriteLine("Built the frontend reader.");
+        return null;
+    }
+
+    /// <summary>Builds the book client bundle the tool package embeds, from its sources.</summary>
+    /// <param name="root">The LiteSpec repository root the command packs from.</param>
+    /// <param name="pnpmLaunch">The launch that runs pnpm for the build.</param>
+    /// <returns>The failure message, or null when the build succeeded.</returns>
+    internal static string? BuildBook(string root, PnpmLaunch pnpmLaunch)
+    {
+        var folder = Path.Combine(root, "apps", "cli", "book");
+        Console.WriteLine("Building the book client...");
+        var built = RunPnpm(pnpmLaunch, ["build"], folder, TimeSpan.FromMinutes(ReaderBuildTimeoutMinutes));
+
+        if (built.TimedOut)
+        {
+            return $"pnpm build in '{folder}' did not finish in {ReaderBuildTimeoutMinutes} minutes.";
+        }
+
+        if (built.Status != 0)
+        {
+            return $"The book client build failed:{LastLine(built)}";
+        }
+
+        Console.WriteLine("Built the book client.");
         return null;
     }
 

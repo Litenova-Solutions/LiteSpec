@@ -63,6 +63,13 @@ public sealed class SingleCommitPostHandlerAnalyzer : LayerAnalyzer
             return;
         }
 
+        // Handlers and repositories are LS2062's charge: one direct commit reports once there,
+        // not again here. This rule keeps only the owners LS2062 does not cover.
+        if (IsHandlerOrRepository(owner, context.Operation.Syntax?.SyntaxTree.FilePath ?? string.Empty))
+        {
+            return;
+        }
+
         var receiverType = invocation.Instance?.Type ?? method.ContainingType;
         if (receiverType is null || !IsCommitTarget(receiverType))
         {
@@ -135,11 +142,84 @@ public sealed class SingleCommitPostHandlerAnalyzer : LayerAnalyzer
 
     /// <summary>Returns true when the name is a session, context, or unit-of-work name; otherwise false.</summary>
     /// <param name="name">The type name under inspection.</param>
-    /// <returns>True when the name is IDocumentSession, DbContext, or ends in UnitOfWork; otherwise false.</returns>
+    /// <returns>True when the name is IDocumentSession, ends in DbContext (IReadDbContext aside, as LS2011 reads it), or ends in UnitOfWork; otherwise false.</returns>
     private static bool IsCommitTargetName(string name) =>
         name == "IDocumentSession"
-        || name == "DbContext"
+        || (name.EndsWith("DbContext", StringComparison.Ordinal)
+            && !name.Equals("IReadDbContext", StringComparison.Ordinal))
         || name.EndsWith("UnitOfWork", StringComparison.Ordinal);
+
+    /// <summary>Returns true when the type is a handler or a repository, the owners LS2062 already reports; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="filePath">The file path as the host reports it.</param>
+    /// <returns>True when the type name ends in Handler or Repository, when it is a pipeline behavior or middleware, or when an implemented non-framework contract does; otherwise false.</returns>
+    private static bool IsHandlerOrRepository(INamedTypeSymbol type, string filePath)
+    {
+        if (type.TypeKind != TypeKind.Class)
+        {
+            return false;
+        }
+
+        if (type.Name.EndsWith("Handler", StringComparison.Ordinal)
+            || type.Name.EndsWith("Repository", StringComparison.Ordinal)
+            || IsPipelineBehaviorOrMiddleware(type.Name, filePath))
+        {
+            return true;
+        }
+
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (IsFrameworkContract(contract))
+            {
+                continue;
+            }
+
+            if (contract.Name.EndsWith("Handler", StringComparison.Ordinal)
+                || contract.Name.EndsWith("Repository", StringComparison.Ordinal)
+                || IsPipelineBehaviorOrMiddleware(contract.Name, filePath))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the name is a pipeline behavior or middleware name inside a Pipeline folder; otherwise false.</summary>
+    /// <param name="name">The type or contract name under inspection.</param>
+    /// <param name="filePath">The file path as the host reports it.</param>
+    /// <returns>True when the name ends in Behavior or Middleware and the file sits under a Pipeline folder; otherwise false.</returns>
+    private static bool IsPipelineBehaviorOrMiddleware(string name, string filePath)
+    {
+        if (!name.EndsWith("Behavior", StringComparison.Ordinal)
+            && !name.EndsWith("Middleware", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        foreach (var segment in filePath.Replace('\\', '/').Split('/'))
+        {
+            if (segment.Equals("Pipeline", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the contract belongs to a framework; otherwise false.</summary>
+    /// <param name="contract">The implemented contract under inspection.</param>
+    /// <returns>True when the contract namespace is System or Microsoft, or starts with either; otherwise false.</returns>
+    private static bool IsFrameworkContract(INamedTypeSymbol contract)
+    {
+        var name = contract.ContainingNamespace?.ToDisplayString();
+        return name != null
+            && (name.Equals("System", StringComparison.Ordinal)
+                || name.StartsWith("System.", StringComparison.Ordinal)
+                || name.Equals("Microsoft", StringComparison.Ordinal)
+                || name.StartsWith("Microsoft.", StringComparison.Ordinal));
+    }
 
     /// <summary>Returns the innermost type holding the symbol, or null when no type does.</summary>
     /// <param name="symbol">The symbol declared by the element under inspection.</param>

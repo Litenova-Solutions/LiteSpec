@@ -52,6 +52,75 @@ public sealed class HttpClientResilienceAnalyzerTests
             ],
             assemblyName: "Claimwick.Spending");
 
+    /// <summary>LS2068 reports a fully qualified raw HttpClient construction in an adapter.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</proves>
+    [Fact(DisplayName = "LS2068 reports a fully qualified raw HttpClient construction in an adapter")]
+    public Task ReportsAFullyQualifiedRawHttpClientConstruction() =>
+        Verify.AnalyzerAsync<HttpClientResilienceAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Mail/MailSenderAdapter.cs", """
+                    namespace Claimwick.Spending.Infrastructure.Mail;
+
+                    internal sealed class MailSenderAdapter
+                    {
+                        internal System.Net.Http.HttpClient Client()
+                        {
+                            return new {|LS2068:System.Net.Http.HttpClient|}();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2068 stays quiet for a construction of a non-system type named HttpClient.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</proves>
+    [Fact(DisplayName = "LS2068 stays quiet for a non-system HttpClient construction")]
+    public Task StaysQuietForANonSystemHttpClientConstruction() =>
+        Verify.AnalyzerAsync<HttpClientResilienceAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Mail/MailSenderAdapter.cs", """
+                    namespace Claimwick.Spending.Infrastructure.Mail;
+
+                    internal sealed class HttpClient
+                    {
+                    }
+
+                    internal sealed class MailSenderAdapter
+                    {
+                        internal HttpClient Client()
+                        {
+                            return new HttpClient();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2068 reports a port registration whose text mentions Timeout only in the client name.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</proves>
+    [Fact(DisplayName = "LS2068 reports a registration whose client name only mentions Timeout")]
+    public Task ReportsARegistrationWhoseClientNameOnlyMentionsTimeout() =>
+        Verify.AnalyzerAsync<HttpClientResilienceAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Mail/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Infrastructure/Mail/MailRegistration.cs", """
+                    namespace Claimwick.Spending.Infrastructure.Mail;
+
+                    internal sealed class MailRegistration
+                    {
+                        internal void Register(ServiceCollection services)
+                        {
+                            services.{|LS2068:AddHttpClient|}("mail-Timeout")
+                                .AddStandardResilienceHandler();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
     /// <summary>LS2068 reports a port registration with neither a Timeout nor a resilience handler.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</proves>

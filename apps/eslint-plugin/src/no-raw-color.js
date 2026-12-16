@@ -36,33 +36,49 @@ function isThemeFile(fileName) {
  * @param {string} allowEntry the allow entry as written.
  * @returns {boolean} true when the entry allows the file.
  */
+/**
+ * Convert a glob pattern into a regular expression source. Supports `*`,
+ * `**` and `?`, with every other character treated literally.
+ * @param {string} glob the glob pattern.
+ * @returns {string} the regular expression source.
+ */
+function globToRegExpSource(glob) {
+  let source = "";
+  let index = 0;
+  while (index < glob.length) {
+    if (glob.startsWith("**/", index)) {
+      source += "(?:.*/)?";
+      index += 3;
+    } else if (glob.startsWith("**", index)) {
+      source += ".*";
+      index += 2;
+    } else if (glob[index] === "*") {
+      source += ".*";
+      index += 1;
+    } else if (glob[index] === "?") {
+      source += ".";
+      index += 1;
+    } else {
+      source += glob[index].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      index += 1;
+    }
+  }
+  return source;
+}
+
 function matchesAllowFileEntry(fileName, allowEntry) {
   const entry = String(allowEntry).replace(/\\/g, "/");
   if (entry === "") {
     return false;
   }
-  if (!entry.includes("*")) {
+  const hasGlob = /[*?]/.test(entry);
+  if (!hasGlob) {
     return (
       fileName === entry ||
       fileName.endsWith(entry.startsWith("/") ? entry : `/${entry}`)
     );
   }
-  let pattern = "";
-  for (let index = 0; index < entry.length; ) {
-    if (entry.startsWith("**/", index)) {
-      pattern += "(?:.*/)?";
-      index += 3;
-    } else if (entry.startsWith("**", index)) {
-      pattern += ".*";
-      index += 2;
-    } else if (entry[index] === "*") {
-      pattern += ".*";
-      index += 1;
-    } else {
-      pattern += entry[index].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      index += 1;
-    }
-  }
+  const pattern = globToRegExpSource(entry);
   return new RegExp(`(^|/)${pattern}$`).test(fileName);
 }
 
@@ -210,4 +226,5 @@ const noRawColor = {
   },
 };
 
+export { matchesAllowFileEntry, globToRegExpSource };
 export default noRawColor;

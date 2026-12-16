@@ -684,16 +684,9 @@ static class NodeFrontendReader
     static string BundleHash(string bundle, FileInfo info)
     {
         var key = Path.GetFullPath(bundle);
-
-        if (BundleHashes.TryGetValue(key, out var cached)
-            && cached.Length == info.Length
-            && cached.Ticks == info.LastWriteTimeUtc.Ticks)
-        {
-            return cached.Hash;
-        }
-
-        var hash = Convert.ToHexString(Sha256.Hash(File.ReadAllBytes(bundle)));
-        BundleHashes[key] = (info.Length, info.LastWriteTimeUtc.Ticks, hash);
+        var bytes = File.ReadAllBytes(bundle);
+        var hash = Convert.ToHexString(Sha256.Hash(bytes));
+        BundleHashes[key] = (bytes.Length, info.LastWriteTimeUtc.Ticks, hash);
 
         return hash;
     }

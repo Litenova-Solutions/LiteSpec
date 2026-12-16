@@ -18,7 +18,7 @@ public sealed class IdempotencyReplayCheckTests
         using var temp = TestCli.Temp("checks");
         var folder = ApplicationFolder(temp.Path);
         var model = ReplayModel(temp.Path, folder, """{"access": {"grant": "permission/borrow-copy", "tenant": "own"}, "idempotency": {"mode": "key", "key": "copy-id", "scope": "tenant", "replay": "returns-first-result"}}""");
-        WriteDefinition(folder, "IdempotencyDeclaration.Idempotent(static message => \"copy-id\", scope: \"tenant\", replayResult: true)");
+        WriteDefinition(folder, "IdempotencyDeclaration.KeyedBy<BorrowCopyCommand>(static message => \"copy-id\") with { ReplayResult = true }");
 
         Assert.Empty(Run(model));
     }
@@ -31,7 +31,7 @@ public sealed class IdempotencyReplayCheckTests
         using var temp = TestCli.Temp("checks");
         var folder = ApplicationFolder(temp.Path);
         var model = ReplayModel(temp.Path, folder, """{"access": {"grant": "permission/borrow-copy", "tenant": "own"}, "idempotency": {"mode": "key", "key": "copy-id", "scope": "tenant", "replay": "returns-first-result"}}""");
-        WriteDefinition(folder, "IdempotencyDeclaration.Idempotent(static message => \"copy-id\", scope: \"tenant\", replayResult: false)");
+        WriteDefinition(folder, "IdempotencyDeclaration.KeyedBy<BorrowCopyCommand>(static message => \"copy-id\") with { ReplayResult = false }");
 
         var finding = Assert.Single(Run(model));
 
@@ -48,7 +48,7 @@ public sealed class IdempotencyReplayCheckTests
         using var temp = TestCli.Temp("checks");
         var folder = ApplicationFolder(temp.Path);
         var model = ReplayModel(temp.Path, folder, """{"access": {"grant": "permission/borrow-copy", "tenant": "own"}, "idempotency": {"mode": "key", "key": "copy-id", "scope": "tenant", "replay": "refuses"}}""");
-        WriteDefinition(folder, "IdempotencyDeclaration.Idempotent(static message => \"copy-id\", scope: \"tenant\", replayResult: false)");
+        WriteDefinition(folder, "IdempotencyDeclaration.KeyedBy<BorrowCopyCommand>(static message => \"copy-id\") with { ReplayResult = false }");
 
         Assert.Empty(Run(model));
     }
@@ -61,7 +61,7 @@ public sealed class IdempotencyReplayCheckTests
         using var temp = TestCli.Temp("checks");
         var folder = ApplicationFolder(temp.Path);
         var model = ReplayModel(temp.Path, folder, """{"access": {"grant": "permission/borrow-copy", "tenant": "own"}, "idempotency": {"mode": "key", "key": "copy-id", "scope": "tenant", "replay": "refuses"}}""");
-        WriteDefinition(folder, "IdempotencyDeclaration.Idempotent(static message => \"copy-id\", scope: \"tenant\", replayResult: true)");
+        WriteDefinition(folder, "IdempotencyDeclaration.KeyedBy<BorrowCopyCommand>(static message => \"copy-id\") with { ReplayResult = true }");
 
         var finding = Assert.Single(Run(model));
 
@@ -78,7 +78,7 @@ public sealed class IdempotencyReplayCheckTests
         using var temp = TestCli.Temp("checks");
         var folder = ApplicationFolder(temp.Path);
         var model = ReplayModel(temp.Path, folder, """{"access": {"grant": "permission/borrow-copy", "tenant": "own"}, "idempotency": {"mode": "key", "key": "copy-id", "scope": "tenant", "replay": "acts-again"}}""");
-        WriteDefinition(folder, "IdempotencyDeclaration.Idempotent(static message => \"copy-id\", scope: \"tenant\", replayResult: false)");
+        WriteDefinition(folder, "IdempotencyDeclaration.KeyedBy<BorrowCopyCommand>(static message => \"copy-id\") with { ReplayResult = false }");
 
         Assert.Empty(Run(model));
     }
@@ -91,7 +91,7 @@ public sealed class IdempotencyReplayCheckTests
         using var temp = TestCli.Temp("checks");
         var folder = ApplicationFolder(temp.Path);
         var model = ReplayModel(temp.Path, folder, """{"access": {"grant": "permission/borrow-copy", "tenant": "own"}, "idempotency": {"mode": "key", "key": "copy-id", "scope": "tenant", "replay": "acts-again"}}""");
-        WriteDefinition(folder, "IdempotencyDeclaration.Idempotent(static message => \"copy-id\", scope: \"tenant\", replayResult: true)");
+        WriteDefinition(folder, "IdempotencyDeclaration.KeyedBy<BorrowCopyCommand>(static message => \"copy-id\") with { ReplayResult = true }");
 
         var finding = Assert.Single(Run(model));
 
@@ -108,7 +108,7 @@ public sealed class IdempotencyReplayCheckTests
         using var temp = TestCli.Temp("checks");
         var folder = ApplicationFolder(temp.Path);
         var model = ReplayModel(temp.Path, folder, """{"access": {"grant": "permission/borrow-copy", "tenant": "own"}, "idempotency": {"mode": "key", "key": "copy-id", "scope": "tenant", "replay": "returns-first-result"}}""");
-        WriteDefinition(folder, "IdempotencyDeclaration.Idempotent(static message => \"copy-id\", scope: \"tenant\")");
+        WriteDefinition(folder, "IdempotencyDeclaration.KeyedBy<BorrowCopyCommand>(static message => \"copy-id\")");
 
         Assert.Contains(Run(model), finding => finding.Code == "idempotency-replay-drift");
     }
@@ -121,7 +121,7 @@ public sealed class IdempotencyReplayCheckTests
         using var temp = TestCli.Temp("checks");
         var folder = ApplicationFolder(temp.Path);
         var model = ReplayModel(temp.Path, folder, """{"access": {"grant": "permission/borrow-copy", "tenant": "own"}, "idempotency": {"mode": "key", "key": "copy-id", "scope": "tenant", "replay": "returns-first-result"}}""");
-        WriteDefinition(folder, "new IdempotencyDeclaration(static message => \"copy-id\") { ReplayResult = true }");
+        WriteDefinition(folder, "new KeyedIdempotencyDeclaration(static message => \"copy-id\") { ReplayResult = true }");
 
         Assert.Empty(Run(model));
     }
@@ -134,7 +134,7 @@ public sealed class IdempotencyReplayCheckTests
         using var temp = TestCli.Temp("checks");
         var folder = ApplicationFolder(temp.Path);
         var model = ReplayModel(temp.Path, folder, """{"access": {"grant": "permission/borrow-copy", "tenant": "own"}, "idempotency": {"mode": "key", "key": "copy-id", "scope": "tenant", "replay": "returns-first-result"}}""");
-        WriteDefinition(folder, "new IdempotencyDeclaration(static message => \"copy-id\") { ReplayResult = false }");
+        WriteDefinition(folder, "new KeyedIdempotencyDeclaration(static message => \"copy-id\") { ReplayResult = false }");
 
         var finding = Assert.Single(Run(model));
 
@@ -166,7 +166,7 @@ public sealed class IdempotencyReplayCheckTests
         using var temp = TestCli.Temp("checks");
         var folder = ApplicationFolder(temp.Path);
         var model = ReplayModel(temp.Path, folder, """{"access": {"grant": "permission/borrow-copy", "tenant": "own"}, "idempotency": {"mode": "key", "key": "copy-id", "scope": "tenant"}}""");
-        WriteDefinition(folder, "IdempotencyDeclaration.Idempotent(static message => \"copy-id\", scope: \"tenant\", replayResult: true)");
+        WriteDefinition(folder, "IdempotencyDeclaration.KeyedBy<BorrowCopyCommand>(static message => \"copy-id\") with { ReplayResult = true }");
 
         Assert.Empty(Run(model));
     }
@@ -191,7 +191,7 @@ public sealed class IdempotencyReplayCheckTests
         using var temp = TestCli.Temp("checks");
         var folder = ApplicationFolder(temp.Path);
         var model = ReplayModel(temp.Path, folder, """{"access": {"grant": "permission/borrow-copy", "tenant": "own"}, "idempotency": {"mode": "key", "key": "copy-id", "scope": "tenant", "replay": "refuses"}}""");
-        File.WriteAllText(Path.Combine(folder, "BorrowCopyCommandIdempotencyDefinition.cs"), "internal sealed class BorrowCopyCommandIdempotencyDefinition : IIdempotencyDefinition<BorrowCopyCommand>\n{\n    public IdempotencyDeclaration Idempotency { get; } = IdempotencyDeclaration.Idempotent(static message =>\n}\n");
+        File.WriteAllText(Path.Combine(folder, "BorrowCopyCommandIdempotencyDefinition.cs"), "internal sealed class BorrowCopyCommandIdempotencyDefinition : IIdempotencyDefinition<BorrowCopyCommand>\n{\n    public IdempotencyDeclaration Idempotency { get; } = IdempotencyDeclaration.KeyedBy<BorrowCopyCommand>(static message =>\n}\n");
 
         Assert.Empty(Run(model));
     }

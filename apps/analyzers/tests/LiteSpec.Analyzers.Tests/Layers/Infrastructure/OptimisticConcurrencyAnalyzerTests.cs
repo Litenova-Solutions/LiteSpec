@@ -8,13 +8,16 @@ public sealed class OptimisticConcurrencyAnalyzerTests
 {
     /// <summary>The persistence builder surface the test sources name, declared in one file of each project.</summary>
     private const string Stubs = """
-        namespace Claimwick.Spending.Infrastructure.Persistence
+        namespace Marten
         {
             public sealed class DocumentBuilder
             {
                 public DocumentBuilder UseOptimisticConcurrency(bool enabled) => this;
             }
+        }
 
+        namespace Microsoft.EntityFrameworkCore
+        {
             public sealed class PropertyBuilder
             {
                 public PropertyBuilder IsConcurrencyToken() => this;
@@ -54,7 +57,7 @@ public sealed class OptimisticConcurrencyAnalyzerTests
                 ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
                 ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
                 ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseStoreConfiguration.cs", """
-                    using Claimwick.Spending.Infrastructure.Persistence;
+                    using Marten;
 
                     namespace Claimwick.Spending.Infrastructure.Persistence.Expenses;
 
@@ -79,7 +82,7 @@ public sealed class OptimisticConcurrencyAnalyzerTests
                 ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
                 ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseConfiguration.cs", """
                     using Claimwick.Spending.Domain.Expenses;
-                    using Claimwick.Spending.Infrastructure.Persistence;
+                    using Microsoft.EntityFrameworkCore;
 
                     namespace Claimwick.Spending.Infrastructure.Persistence.Expenses;
 
@@ -104,7 +107,7 @@ public sealed class OptimisticConcurrencyAnalyzerTests
                 ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
                 ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
                 ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseStoreConfiguration.cs", """
-                    using Claimwick.Spending.Infrastructure.Persistence;
+                    using Marten;
 
                     namespace Claimwick.Spending.Infrastructure.Persistence.Expenses;
 
@@ -130,7 +133,7 @@ public sealed class OptimisticConcurrencyAnalyzerTests
                 ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
                 ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseConfiguration.cs", """
                     using Claimwick.Spending.Domain.Expenses;
-                    using Claimwick.Spending.Infrastructure.Persistence;
+                    using Microsoft.EntityFrameworkCore;
 
                     namespace Claimwick.Spending.Infrastructure.Persistence.Expenses;
 
@@ -155,7 +158,7 @@ public sealed class OptimisticConcurrencyAnalyzerTests
                 ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
                 ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
                 ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseStoreConfiguration.cs", """
-                    using Claimwick.Spending.Infrastructure.Persistence;
+                    using Marten;
 
                     namespace Claimwick.Spending.Infrastructure.Persistence.Expenses;
 
@@ -164,6 +167,83 @@ public sealed class OptimisticConcurrencyAnalyzerTests
                         internal void Configure(DocumentBuilder builder)
                         {
                             builder.UseOptimisticConcurrency(false);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2066 reports a configuration whose UseOptimisticConcurrency call resolves to a non-Marten, non-EF type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#version-every-stored-aggregate</proves>
+    [Fact(DisplayName = "LS2066 reports a UseOptimisticConcurrency call on a non-Marten builder")]
+    public Task ReportsAUseOptimisticConcurrencyCallOnANonMartenBuilder() =>
+        Verify.AnalyzerAsync<OptimisticConcurrencyAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
+                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseStoreConfiguration.cs", """
+                    namespace Claimwick.Spending.Infrastructure.Persistence.Expenses;
+
+                    internal sealed class FakeBuilder
+                    {
+                        public FakeBuilder UseOptimisticConcurrency(bool enabled) => this;
+                    }
+
+                    internal sealed class {|LS2066:ExpenseStoreConfiguration|}
+                    {
+                        internal void Configure(FakeBuilder builder)
+                        {
+                            builder.UseOptimisticConcurrency(true);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2066 accepts an entity configuration that marks its version property a row version.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#version-every-stored-aggregate</proves>
+    [Fact(DisplayName = "LS2066 accepts a row version property")]
+    public Task AcceptsARowVersionProperty() =>
+        Verify.AnalyzerAsync<OptimisticConcurrencyAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
+                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseConfiguration.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Microsoft.EntityFrameworkCore;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence.Expenses;
+
+                    internal sealed class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
+                    {
+                        internal void Configure(EntityBuilder<Expense> builder)
+                        {
+                            builder.Property<int>("Version").IsRowVersion();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2066 accepts a UseOptimisticConcurrency call that resolves to no symbol, counting by name.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#version-every-stored-aggregate</proves>
+    [Fact(DisplayName = "LS2066 accepts an unresolved UseOptimisticConcurrency call by name")]
+    public Task AcceptsAnUnresolvedUseOptimisticConcurrencyCall() =>
+        Verify.AnalyzerAsync<OptimisticConcurrencyAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
+                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseStoreConfiguration.cs", """
+                    namespace Claimwick.Spending.Infrastructure.Persistence.Expenses;
+
+                    internal sealed class ExpenseStoreConfiguration
+                    {
+                        internal void Configure(dynamic builder)
+                        {
+                            builder.UseOptimisticConcurrency(true);
                         }
                     }
                     """),

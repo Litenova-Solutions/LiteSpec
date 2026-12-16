@@ -656,7 +656,7 @@ From the refusal result the rule names, the generator writes `public override st
 
 **Applies to:** artifact: any
 
-**Statement:** The shared Domain contracts `AggregateRoot`, `Entity`, `IDomainEvent`, `DomainException`, and `Money` MUST be declared once in the Kernel assembly or under a `Kernel` folder, and every module MUST reference that single declaration.
+**Statement:** The shared Domain contracts `AggregateRoot`, `Entity`, `IDomainEvent`, `DomainException`, and `Money` MUST be declared once in the Kernel assembly or under a `Kernel` folder so every module references that single declaration.
 
 **Rationale:** Every module raises events, throws domain exceptions, and identifies aggregates through these contracts. A second declaration in a module makes two contracts with one name that drift apart, so a handler in one module stops recognizing the events and exceptions of another. One Kernel declaration keeps generic handling, outbox harvesting, and refusal mapping working across modules with the same mechanics.
 

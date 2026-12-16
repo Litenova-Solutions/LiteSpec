@@ -1331,6 +1331,9 @@ $defs:
         - inline
         - after-commit
         - async
+      compensation:
+        $ref: '#/$defs/nonEmptyString'
+        description: The compensating action or reconciliation path that repairs the inline effect when the commit does not follow.
       onFailure:
         $ref: '#/$defs/onFailureValue'
       onExhausted:

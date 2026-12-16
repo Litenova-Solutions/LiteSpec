@@ -261,6 +261,45 @@ public sealed class UnclassifiedCodeFileAnalyzerTests
             MapFor("Claimwick.Platform", "Platform/Mcp/Shared/McpHosting.cs").LayerOf("Platform/Mcp/Shared/McpHosting.cs"));
     }
 
+    /// <summary>LS5015 stays silent for a linked compile item outside the project root with no layer, assembly, or test segment.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS5015 stays silent for a linked file outside the project root")]
+    public Task StaysSilentForALinkedFileOutsideTheProjectRoot() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("/shared/Helpers/Expense.cs",
+                "namespace Claimwick.Spending;\n\ninternal sealed class Expense\n{\n}\n")],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>An absolute path holding the assembly folder still counts as claimed, so its lowercase domain folder maps to Unknown.</summary>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact]
+    public void AbsolutePathWithAssemblySegmentMapsToUnknown()
+    {
+        const string path = "/home/user/Claimwick.Spending/domain/Expense.cs";
+
+        Assert.Equal(ArchitectureLayer.Unknown, MapFor("Claimwick.Spending", path).LayerOf(path));
+        Assert.Equal(ArchitectureLayer.None, MapFor("Claimwick.Spending", "/shared/Helpers/Expense.cs").LayerOf("/shared/Helpers/Expense.cs"));
+    }
+
+    /// <summary>A partial type applies through any of its declaring files, not only its first.</summary>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact]
+    public void PartialTypeAppliesThroughAnyDeclaringFile()
+    {
+        const string source = "namespace Fixture;\n\npublic partial class PartialExpense\n{\n}\n";
+        var domainTree = CSharpSyntaxTree.ParseText(SourceText.From(source, Encoding.UTF8), path: "Claimwick.Spending/Domain/PartialExpense.cs", cancellationToken: TestContext.Current.CancellationToken);
+        var applicationTree = CSharpSyntaxTree.ParseText(SourceText.From(source, Encoding.UTF8), path: "Claimwick.Spending/Application/PartialExpense.cs", cancellationToken: TestContext.Current.CancellationToken);
+        var compilation = CSharpCompilation.Create("Claimwick.Spending", [domainTree, applicationTree]);
+        var options = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty);
+        var type = compilation.GetTypeByMetadataName("Fixture.PartialExpense");
+
+        Assert.NotNull(type);
+        Assert.True(FileScope.For(compilation, options, layer => layer == ArchitectureLayer.Application).AppliesTo(type!));
+        Assert.True(FileScope.For(compilation, options, layer => layer == ArchitectureLayer.Domain).AppliesTo(type!));
+        Assert.False(FileScope.For(compilation, options, layer => layer == ArchitectureLayer.Infrastructure).AppliesTo(type!));
+    }
+
     /// <summary>Builds analyzer options from an optional project file text and build properties.</summary>
     /// <param name="projectYaml">The project file text, or null for none.</param>
     /// <param name="build">The build properties, or null for none.</param>

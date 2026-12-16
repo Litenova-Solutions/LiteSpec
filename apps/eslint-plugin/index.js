@@ -266,6 +266,71 @@ const recommended = [
   },
 ];
 
+/**
+ * Clone the recommended flat config and apply consumer overrides without
+ * restating all twenty-two @litespec/* rules. Overrides may set `allowFiles`
+ * (no-raw-color), `allow` (route-imports), `ignores` (merged into every
+ * entry that carries ignores or all entries), and `rules` (per-rule
+ * severity or options, merged by rule id). Any other key that names a
+ * @litespec rule id is treated as an override for that rule.
+ * @param {object} [overrides] the overrides to apply.
+ * @returns {import("eslint").Linter.Config[]} a new flat config array.
+ */
+function createRecommendedConfig(overrides) {
+  const input = overrides ?? {};
+  const globalIgnores = Array.isArray(input.ignores) ? input.ignores : input.ignores !== undefined ? [input.ignores] : undefined;
+  const globalAllowFiles = input.allowFiles;
+  const globalAllow = input.allow;
+  const ruleOverrides = { ...(input.rules ?? {}) };
+  for (const key of Object.keys(input)) {
+    if (key === "ignores" || key === "allowFiles" || key === "allow" || key === "rules") {
+      continue;
+    }
+    if (key.startsWith("@litespec/")) {
+      ruleOverrides[key] = input[key];
+    }
+  }
+
+  return recommended.map((entry) => {
+    const clone = {
+      ...entry,
+      files: Array.isArray(entry.files) ? [...entry.files] : entry.files,
+      ignores: Array.isArray(entry.ignores) ? [...entry.ignores] : entry.ignores,
+      rules: entry.rules ? { ...entry.rules } : entry.rules,
+    };
+    if (clone.rules) {
+      if (globalAllowFiles !== undefined && Object.prototype.hasOwnProperty.call(clone.rules, "@litespec/no-raw-color")) {
+        clone.rules["@litespec/no-raw-color"] = ["error", { allowFiles: globalAllowFiles }];
+      }
+      if (globalAllow !== undefined && Object.prototype.hasOwnProperty.call(clone.rules, "@litespec/route-imports")) {
+        clone.rules["@litespec/route-imports"] = ["error", { allow: globalAllow }];
+      }
+      for (const ruleId of Object.keys(clone.rules)) {
+        const override = ruleOverrides[ruleId];
+        if (override === undefined) {
+          continue;
+        }
+        if (typeof override === "string" || Array.isArray(override)) {
+          clone.rules[ruleId] = override;
+        } else if (override && typeof override === "object") {
+          const current = clone.rules[ruleId];
+          const baseSeverity = Array.isArray(current) ? current[0] : current ?? "error";
+          clone.rules[ruleId] = [baseSeverity, { ...(Array.isArray(current) ? current[1] ?? {} : {}), ...override }];
+        }
+      }
+    }
+    if (globalIgnores !== undefined) {
+      const existing = Array.isArray(clone.ignores) ? clone.ignores : [];
+      clone.ignores = [...new Set([...existing, ...globalIgnores])];
+    }
+    return clone;
+  });
+}
+
 plugin.configs = { recommended };
+plugin.createRecommendedConfig = createRecommendedConfig;
+plugin.recommendedWith = createRecommendedConfig;
+plugin.configs.createRecommendedConfig = createRecommendedConfig;
+plugin.configs.recommendedWith = createRecommendedConfig;
 
 export default plugin;

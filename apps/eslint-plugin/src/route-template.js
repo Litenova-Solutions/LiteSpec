@@ -445,7 +445,7 @@ function implementsInStatement(statement) {
     for (const property of object.properties) {
       const key = property.key?.type === "Identifier" ? property.key.name : property.key?.value;
       if (key === "implements" && property.value?.type === "Literal" && typeof property.value.value === "string") {
-        return property.value.value;
+        return String(property.value.value).replace(/#.*/, "");
       }
     }
   }

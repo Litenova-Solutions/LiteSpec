@@ -1,3 +1,4 @@
+using System.CodeDom.Compiler;
 using Library.Lending.Domain.Copies;
 using Library.Lending.Domain.Holds;
 using Library.Lending.Domain.Loans;
@@ -5,6 +6,7 @@ using Library.Lending.Domain.Loans;
 namespace Library.Lending;
 
 /// <summary>The generated wiring the lending module root calls: its outbox harvest registrations.</summary>
+[GeneratedCode("LiteSpec", "7.0.0")]
 public static class LendingModuleWiring
 {
     /// <summary>Registers the domain event harvesting of every lending aggregate for outbox delivery.</summary>

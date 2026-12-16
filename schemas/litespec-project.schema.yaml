@@ -488,6 +488,11 @@ properties:
         type: string
         minLength: 1
         default: request.validation-failed
+      notFound:
+        description: The code the derived not-found result carries. Defaults to request.not-found.
+        type: string
+        minLength: 1
+        default: request.not-found
       statuses:
         description: The HTTP status each declared refusal code answers with, by refusal code. A test asserting the status confirms the refusal.
         type: object

@@ -135,4 +135,63 @@ public sealed class MarkParserTests
         Assert.Empty(MarkParser.ReadTags(null));
         Assert.Empty(MarkParser.ReadAttributes(null));
     }
+
+    /// <summary>An implements tag with a facet splits the bare id from the facet.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "An implements tag with a facet splits the bare id from the facet")]
+    public void ImplementsTagWithFacetSplits()
+    {
+        var marks = MarkParser.ReadTags("<implements>use-case/spending.submit-expense#inputs</implements> <implements>use-case/spending.submit-expense</implements>");
+
+        Assert.Equal(2, marks.Count);
+        Assert.Equal("use-case/spending.submit-expense", marks[0].RecordId);
+        Assert.Equal("use-case/spending.submit-expense#inputs", marks[0].RawId);
+        Assert.Equal("inputs", marks[0].Facet);
+        Assert.False(marks[0].HasMalformedFacet);
+        Assert.False(marks[0].ProvesImplementation);
+        Assert.Equal("use-case/spending.submit-expense", marks[1].RecordId);
+        Assert.Null(marks[1].Facet);
+        Assert.True(marks[1].ProvesImplementation);
+    }
+
+    /// <summary>A follows provision citation keeps its number sign whole.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "A follows provision citation keeps its number sign whole")]
+    public void FollowsProvisionKeepsNumberSign()
+    {
+        var mark = Assert.Single(MarkParser.ReadTags("<follows>litespec/core/scope#keep-one-bounded-context</follows>"));
+
+        Assert.Equal("litespec/core/scope#keep-one-bounded-context", mark.RecordId);
+        Assert.Equal("litespec/core/scope#keep-one-bounded-context", mark.RawId);
+        Assert.Null(mark.Facet);
+        Assert.False(mark.HasMalformedFacet);
+        Assert.True(mark.ProvesImplementation);
+    }
+
+    /// <summary>An implements tag with a malformed facet keeps the raw id and proves nothing.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "An implements tag with a malformed facet keeps the raw id and proves nothing")]
+    public void MalformedFacetKeepsRawId()
+    {
+        var mark = Assert.Single(MarkParser.ReadTags("<implements>use-case/spending.submit-expense#Bad_Facet</implements>"));
+
+        Assert.Equal("use-case/spending.submit-expense#Bad_Facet", mark.RecordId);
+        Assert.Equal("use-case/spending.submit-expense#Bad_Facet", mark.RawId);
+        Assert.Null(mark.Facet);
+        Assert.True(mark.HasMalformedFacet);
+        Assert.False(mark.ProvesImplementation);
+    }
+
+    /// <summary>An implements attribute with a facet splits the bare id from the facet.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "An implements attribute with a facet splits the bare id from the facet")]
+    public void ImplementsAttributeWithFacetSplits()
+    {
+        var mark = Assert.Single(MarkParser.ReadAttributes("[Implements(\"use-case/spending.submit-expense#validation\")]"));
+
+        Assert.Equal("use-case/spending.submit-expense", mark.RecordId);
+        Assert.Equal("use-case/spending.submit-expense#validation", mark.RawId);
+        Assert.Equal("validation", mark.Facet);
+        Assert.False(mark.ProvesImplementation);
+    }
 }

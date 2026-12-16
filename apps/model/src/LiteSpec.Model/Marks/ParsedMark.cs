@@ -15,7 +15,7 @@ public sealed class ParsedMark : IEquatable<ParsedMark>
 {
     /// <summary>Initializes a new instance of the <see cref="ParsedMark"/> class.Creates a parsed mark.</summary>
     /// <param name="verb">The verb the mark was written with.</param>
-    /// <param name="recordId">The record identifier, trimmed and non-empty.</param>
+    /// <param name="recordId">The record identifier as written, trimmed and non-empty, with any facet split out.</param>
     /// <param name="index">The offset where the mark starts.</param>
     /// <param name="fromAttribute">True for an attribute, false for a tag.</param>
     /// <exception cref="ArgumentNullException">The record identifier is null.</exception>
@@ -26,8 +26,12 @@ public sealed class ParsedMark : IEquatable<ParsedMark>
             throw new ArgumentNullException(nameof(recordId));
         }
 
+        var valid = Identifiers.TrySplitFacet(recordId, verb, out var baseId, out var facet);
         Verb = verb;
-        RecordId = recordId;
+        RawId = recordId;
+        RecordId = valid ? baseId : recordId;
+        Facet = facet;
+        HasMalformedFacet = !valid;
         Index = index;
         FromAttribute = fromAttribute;
     }
@@ -35,8 +39,29 @@ public sealed class ParsedMark : IEquatable<ParsedMark>
     /// <summary>Gets the verb the mark was written with.</summary>
     public MarkVerb Verb { get; }
 
-    /// <summary>Gets the record identifier, trimmed and non-empty.</summary>
+    /// <summary>
+    ///     Gets the bare record identifier: for a valid <c>implements</c> facet the
+    ///     identifier without its facet, otherwise the identifier as written, so a
+    ///     malformed facet still fails the unknown-record checks.
+    /// </summary>
     public string RecordId { get; }
+
+    /// <summary>Gets the record identifier exactly as written in the mark, facet included.</summary>
+    public string RawId { get; }
+
+    /// <summary>
+    ///     Gets the facet of an <c>implements</c> mark, or null when the mark is
+    ///     bare or its verb carries no facet. On a method, an
+    ///     <c>external-system/&lt;id&gt;#&lt;op&gt;</c> facet names the operation the
+    ///     method serves, not a type-level facet of the system record.
+    /// </summary>
+    public string? Facet { get; }
+
+    /// <summary>Gets a value indicating whether an <c>implements</c> mark carried a number sign that failed the facet grammar.</summary>
+    public bool HasMalformedFacet { get; }
+
+    /// <summary>Gets a value indicating whether the mark proves the implementation: a bare mark with no malformed facet.</summary>
+    public bool ProvesImplementation => Facet is null && !HasMalformedFacet;
 
     /// <summary>Gets the offset where the mark starts.</summary>
     public int Index { get; }
@@ -54,6 +79,7 @@ public sealed class ParsedMark : IEquatable<ParsedMark>
 
         return Verb == other.Verb
             && string.Equals(RecordId, other.RecordId, StringComparison.Ordinal)
+            && string.Equals(RawId, other.RawId, StringComparison.Ordinal)
             && Index == other.Index
             && FromAttribute == other.FromAttribute;
     }
@@ -69,6 +95,7 @@ public sealed class ParsedMark : IEquatable<ParsedMark>
             var hash = 17;
             hash = hash * 31 + Verb.GetHashCode();
             hash = hash * 31 + StringComparer.Ordinal.GetHashCode(RecordId);
+            hash = hash * 31 + StringComparer.Ordinal.GetHashCode(RawId);
             hash = hash * 31 + Index.GetHashCode();
             hash = hash * 31 + FromAttribute.GetHashCode();
             return hash;
@@ -77,5 +104,5 @@ public sealed class ParsedMark : IEquatable<ParsedMark>
 
     /// <inheritdoc />
     public override string ToString() =>
-        Verb.ToTagName() + " " + RecordId + " (at " + Index + ")";
+        Verb.ToTagName() + " " + RawId + " (at " + Index + ")";
 }

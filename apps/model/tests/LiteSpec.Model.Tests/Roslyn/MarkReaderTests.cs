@@ -477,4 +477,106 @@ public sealed class MarkReaderTests
         Assert.False(mark.HasRecordId);
         Assert.Equal(MarkVerb.Follows, mark.Verb);
     }
+
+    /// <summary>An implements mark with a facet splits the bare id in both styles.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "An implements mark with a facet splits the bare id in both styles")]
+    public void ImplementsFacetSplitsInBothStyles()
+    {
+        var xml = TestTrees.First<ClassDeclarationSyntax>("""
+            /// <implements>use-case/spending.submit-expense#inputs</implements>
+            internal sealed class SubmitExpenseCommand;
+            """);
+        var attribute = TestTrees.First<ClassDeclarationSyntax>("""
+            [Implements("use-case/spending.submit-expense#inputs")]
+            internal sealed class SubmitExpenseCommand;
+            """);
+
+        var fromXml = Assert.Single(MarkReader.Read(xml));
+        var fromAttribute = Assert.Single(MarkReader.Read(attribute));
+
+        Assert.Equal("use-case/spending.submit-expense", fromXml.RecordId);
+        Assert.Equal("use-case/spending.submit-expense#inputs", fromXml.RawId);
+        Assert.Equal("inputs", fromXml.Facet);
+        Assert.False(fromXml.HasMalformedFacet);
+        Assert.False(fromXml.ProvesImplementation);
+        Assert.Equal(fromXml.RecordId, fromAttribute.RecordId);
+        Assert.Equal("inputs", fromAttribute.Facet);
+    }
+
+    /// <summary>An implements mark with a malformed facet keeps the raw id.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "An implements mark with a malformed facet keeps the raw id")]
+    public void MalformedFacetKeepsRawId()
+    {
+        var member = TestTrees.First<ClassDeclarationSyntax>("""
+            /// <implements>use-case/spending.submit-expense#Bad_Facet</implements>
+            internal sealed class SubmitExpenseCommand;
+            """);
+
+        var mark = Assert.Single(MarkReader.Read(member));
+
+        Assert.Equal("use-case/spending.submit-expense#Bad_Facet", mark.RecordId);
+        Assert.Equal("use-case/spending.submit-expense#Bad_Facet", mark.RawId);
+        Assert.Null(mark.Facet);
+        Assert.True(mark.HasMalformedFacet);
+        Assert.False(mark.ProvesImplementation);
+    }
+
+    /// <summary>A follows provision mark keeps its number sign and carries no facet.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "A follows provision mark keeps its number sign and carries no facet")]
+    public void FollowsProvisionCarriesNoFacet()
+    {
+        var member = TestTrees.First<ClassDeclarationSyntax>("""
+            /// <follows>litespec/core/scope#keep-one-bounded-context</follows>
+            internal sealed class SpendingModule;
+            """);
+
+        var mark = Assert.Single(MarkReader.Read(member));
+
+        Assert.Equal("litespec/core/scope#keep-one-bounded-context", mark.RecordId);
+        Assert.Equal("litespec/core/scope#keep-one-bounded-context", mark.RawId);
+        Assert.Null(mark.Facet);
+        Assert.True(mark.ProvesImplementation);
+    }
+
+    /// <summary>An external-system operation anchor on a method splits into system and operation.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "An external-system operation anchor on a method splits into system and operation")]
+    public void ExternalOperationAnchorSplits()
+    {
+        var method = TestTrees.First<MethodDeclarationSyntax>("""
+            internal sealed class PaymentsAdapter
+            {
+                /// <implements>external-system/payments#charge-card</implements>
+                public void ChargeCard() { }
+            }
+            """);
+
+        var mark = Assert.Single(MarkReader.Read(method));
+
+        Assert.Equal("external-system/payments", mark.RecordId);
+        Assert.Equal("external-system/payments#charge-card", mark.RawId);
+        Assert.Equal("charge-card", mark.Facet);
+        Assert.False(mark.ProvesImplementation);
+    }
+
+    /// <summary>A seeds tag reads from comment text without documentation mode.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "A seeds tag reads from comment text without documentation mode")]
+    public void SeedsTagReadsWithoutDocumentationMode()
+    {
+        var tree = TestTrees.ParseWithoutDocumentation("""
+            /// <seeds>cast/library.readers</seeds>
+            internal sealed class ReaderSeeder;
+            """);
+        var member = TestTrees.First<ClassDeclarationSyntax>(tree);
+
+        var mark = Assert.Single(MarkReader.Read(member));
+
+        Assert.Equal(MarkVerb.Seeds, mark.Verb);
+        Assert.Equal("cast/library.readers", mark.RecordId);
+        Assert.Null(mark.Facet);
+    }
 }

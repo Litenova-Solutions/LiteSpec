@@ -320,6 +320,132 @@ public sealed class PureInputValidatorAnalyzerTests
             }
             """, path: "Shop.Spending/Application/Source.cs");
 
+    /// <summary>LS2064 accepts a validator that records failures through AddIfEmpty.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#separate-input-validation-from-invariants</proves>
+    [Fact(DisplayName = "LS2064 accepts a validator recording failures through AddIfEmpty")]
+    public Task AcceptsAValidatorRecordingFailuresThroughAddIfEmpty() =>
+        Verify.AnalyzerAsync<PureInputValidatorAnalyzer>("""
+            using System.Collections.Generic;
+
+            namespace Shop.Loans;
+
+            public sealed record SubmitLoanCommand(string Amount);
+
+            public sealed class ValidationErrors : List<string>
+            {
+                public void AddIfEmpty(string value, string message)
+                {
+                    if (value.Length == 0)
+                    {
+                        Add(message);
+                    }
+                }
+            }
+
+            internal sealed class SubmitLoanCommandValidator
+            {
+                public ValidationErrors Validate(SubmitLoanCommand command)
+                {
+                    var errors = new ValidationErrors();
+                    errors.AddIfEmpty(command.Amount, "The amount is required.");
+                    return errors;
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2064 accepts a validator whose validation method calls a same-type helper that throws.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#separate-input-validation-from-invariants</proves>
+    [Fact(DisplayName = "LS2064 accepts a validator delegating to a same-type helper")]
+    public Task AcceptsAValidatorDelegatingToASameTypeHelper() =>
+        Verify.AnalyzerAsync<PureInputValidatorAnalyzer>("""
+            using System;
+
+            namespace Shop.Loans;
+
+            public sealed record SubmitLoanCommand(string Amount);
+
+            internal sealed class SubmitLoanCommandValidator
+            {
+                public bool Validate(SubmitLoanCommand command)
+                {
+                    InspectAmount(command);
+                    return true;
+                }
+
+                private static void InspectAmount(SubmitLoanCommand command)
+                {
+                    if (command.Amount.Length == 0)
+                    {
+                        throw new ArgumentException("The amount is required.");
+                    }
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2064 accepts a validator inheriting its validation method from a base class.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#separate-input-validation-from-invariants</proves>
+    [Fact(DisplayName = "LS2064 accepts a validator inheriting its rules from a base class")]
+    public Task AcceptsAValidatorInheritingRulesFromABaseClass() =>
+        Verify.AnalyzerAsync<PureInputValidatorAnalyzer>("""
+            using System;
+
+            namespace Shop.Loans;
+
+            public sealed record SubmitLoanCommand(string Amount);
+
+            internal abstract class LoanCommandValidatorBase
+            {
+                public bool Validate(SubmitLoanCommand command)
+                {
+                    if (command.Amount.Length == 0)
+                    {
+                        throw new ArgumentException("The amount is required.");
+                    }
+
+                    return true;
+                }
+            }
+
+            internal sealed class SubmitLoanCommandValidator : LoanCommandValidatorBase
+            {
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2064 accepts a paged query whose validator sits in a nested Validators namespace.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#separate-input-validation-from-invariants</proves>
+    [Fact(DisplayName = "LS2064 accepts a paged query with a validator in a nested Validators namespace")]
+    public Task AcceptsAPagedQueryWithAValidatorInANestedValidatorsNamespace() =>
+        Verify.AnalyzerAsync<PureInputValidatorAnalyzer>(
+            [("Shop.Spending/Application/ListLoans.cs", """
+                using System;
+
+                namespace Shop.Loans;
+
+                public sealed record ListLoansQuery(int Page, int PageSize);
+                """),
+            ("Shop.Spending/Application/Validators/ListLoansQueryValidator.cs", """
+                using System;
+
+                namespace Shop.Loans.Validators;
+
+                internal sealed class ListLoansQueryValidator
+                {
+                    public bool Validate(ListLoansQuery query)
+                    {
+                        if (query.Page < 1)
+                        {
+                            throw new ArgumentException("The page must be positive.");
+                        }
+
+                        return true;
+                    }
+                }
+                """)]);
+
     /// <summary>LS2064 stays silent outside Application.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#separate-input-validation-from-invariants</proves>

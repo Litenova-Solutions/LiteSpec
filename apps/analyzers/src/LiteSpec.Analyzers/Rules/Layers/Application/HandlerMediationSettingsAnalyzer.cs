@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
@@ -70,7 +71,7 @@ public sealed class HandlerMediationSettingsAnalyzer : LayerAnalyzer
 
     /// <summary>Returns true when the call dispatches through a command or query mediator; otherwise false.</summary>
     /// <param name="method">The invoked method.</param>
-    /// <returns>True for SendAsync on ICommandMediator or QueryAsync on IQueryMediator; otherwise false.</returns>
+    /// <returns>True for SendAsync, TrySendAsync, or EvaluateAsync on ICommandMediator, and QueryAsync, TryQueryAsync, or StreamAsync on IQueryMediator; otherwise false.</returns>
     private static bool IsMediatorCall(IMethodSymbol method)
     {
         var containing = method.ContainingType;
@@ -79,10 +80,14 @@ public sealed class HandlerMediationSettingsAnalyzer : LayerAnalyzer
             return false;
         }
 
-        return (method.Name.Equals("SendAsync", StringComparison.Ordinal)
-                && containing.Name.Equals("ICommandMediator", StringComparison.Ordinal))
-            || (method.Name.Equals("QueryAsync", StringComparison.Ordinal)
-                && containing.Name.Equals("IQueryMediator", StringComparison.Ordinal));
+        return (containing.Name.Equals("ICommandMediator", StringComparison.Ordinal)
+                && (method.Name.Equals("SendAsync", StringComparison.Ordinal)
+                    || method.Name.Equals("TrySendAsync", StringComparison.Ordinal)
+                    || method.Name.Equals("EvaluateAsync", StringComparison.Ordinal)))
+            || (containing.Name.Equals("IQueryMediator", StringComparison.Ordinal)
+                && (method.Name.Equals("QueryAsync", StringComparison.Ordinal)
+                    || method.Name.Equals("TryQueryAsync", StringComparison.Ordinal)
+                    || method.Name.Equals("StreamAsync", StringComparison.Ordinal)));
     }
 
     /// <summary>Returns true when the type is an event handler; otherwise false.</summary>
@@ -105,18 +110,60 @@ public sealed class HandlerMediationSettingsAnalyzer : LayerAnalyzer
     /// <summary>Returns true when the call passes explicit mediation settings; otherwise false.</summary>
     /// <param name="invocation">The invocation operation whose target and arguments the check reads.</param>
     /// <param name="cancellationToken">The cancellation token type supplied for the check, or null when the compilation does not provide it.</param>
-    /// <returns>True when an argument past the message is no cancellation token; otherwise false.</returns>
+    /// <returns>True when an argument past the message is neither a cancellation token nor a constant null or default settings value; otherwise false.</returns>
     private static bool HasExplicitSettings(IInvocationOperation invocation, INamedTypeSymbol? cancellationToken)
     {
         for (var index = 1; index < invocation.Arguments.Length; index++)
         {
-            if (!IsCancellationToken(invocation.Arguments[index].Value.Type, cancellationToken))
+            var argument = invocation.Arguments[index];
+            if (!IsCancellationToken(argument.Value.Type, cancellationToken) && !IsMissingSettingsValue(argument.Value))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>Returns true when the argument value is a constant null or default, which names no settings; otherwise false.</summary>
+    /// <param name="value">The argument value operation under inspection.</param>
+    /// <returns>True for a null or default literal behind any conversion; otherwise false.</returns>
+    private static bool IsMissingSettingsValue(IOperation value)
+    {
+        var current = value;
+        while (current is IConversionOperation conversion)
+        {
+            current = conversion.Operand;
+        }
+
+        if (current is ILiteralOperation literal
+            && literal.ConstantValue is { HasValue: true, Value: null })
+        {
+            return true;
+        }
+
+        if (value.Syntax is not ExpressionSyntax syntax)
+        {
+            return false;
+        }
+
+        while (syntax is PostfixUnaryExpressionSyntax suppress && suppress.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+        {
+            syntax = suppress.Operand;
+        }
+
+        while (syntax is ParenthesizedExpressionSyntax parenthesized)
+        {
+            syntax = parenthesized.Expression;
+        }
+
+        return syntax switch
+        {
+            LiteralExpressionSyntax literalSyntax => literalSyntax.IsKind(SyntaxKind.NullLiteralExpression)
+                || literalSyntax.IsKind(SyntaxKind.DefaultLiteralExpression),
+            DefaultExpressionSyntax => true,
+            _ => false,
+        };
     }
 
     /// <summary>Returns true when the type is the cancellation token; otherwise false.</summary>

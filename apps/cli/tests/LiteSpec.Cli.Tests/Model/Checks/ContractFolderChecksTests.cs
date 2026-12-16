@@ -169,7 +169,7 @@ public sealed class ContractFolderChecksTests
         Directory.CreateDirectory(ContractsFolder(temp.Path, "Loans", "AuditLog"));
 
         var finding = Assert.Single(Run(model));
-        Assert.Contains("names no public use case and no Events/ folder of aggregate 'Loans'", finding.Message);
+        Assert.Contains("names no public use case, Events/ or Identifiers/ folder of aggregate 'Loans'", finding.Message);
         Assert.Null(finding.Subject);
     }
 

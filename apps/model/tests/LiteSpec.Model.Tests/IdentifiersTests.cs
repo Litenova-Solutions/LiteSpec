@@ -1,3 +1,4 @@
+using System;
 using System.Text.RegularExpressions;
 using LiteSpec.Model;
 
@@ -59,4 +60,42 @@ public sealed class IdentifiersTests
     {
         Assert.Equal(expected, Identifiers.ValidName(name, decision));
     }
+
+    /// <summary>TrySplitFacet splits only an implements facet and rejects malformed ones.</summary>
+    /// <param name="raw">The identifier as written.</param>
+    /// <param name="verb">The mark verb.</param>
+    /// <param name="expectedValid">The expected result for the case.</param>
+    /// <param name="expectedBase">The expected bare identifier.</param>
+    /// <param name="expectedFacet">The expected facet, or null.</param>
+    /// <proves>litespec/core/language#use-the-declared-record-identifier-grammar</proves>
+    [Theory(DisplayName = "TrySplitFacet splits only an implements facet and rejects malformed ones")]
+    [InlineData("use-case/spending.submit-expense", MarkVerb.Implements, true, "use-case/spending.submit-expense", null)]
+    [InlineData("use-case/spending.submit-expense#inputs", MarkVerb.Implements, true, "use-case/spending.submit-expense", "inputs")]
+    [InlineData("use-case/spending.submit-expense#query-string", MarkVerb.Implements, true, "use-case/spending.submit-expense", "query-string")]
+    [InlineData("external-system/payments#charge-card", MarkVerb.Implements, true, "external-system/payments", "charge-card")]
+    [InlineData("litespec/core/scope#keep-one-bounded-context", MarkVerb.Follows, true, "litespec/core/scope#keep-one-bounded-context", null)]
+    [InlineData("scenario/submit-expense.succeeds#arrival", MarkVerb.Proves, true, "scenario/submit-expense.succeeds#arrival", null)]
+    [InlineData("cast/library.readers#ada", MarkVerb.Seeds, true, "cast/library.readers#ada", null)]
+    [InlineData("use-case/spending.submit-expense#", MarkVerb.Implements, false, "use-case/spending.submit-expense#", null)]
+    [InlineData("lending/conventions#some-convention", MarkVerb.Implements, true, "lending/conventions#some-convention", null)]
+    [InlineData("litespec/core/language#some-provision", MarkVerb.Implements, true, "litespec/core/language#some-provision", null)]
+    [InlineData("use-case/spending.submit-expense#inputs#outputs", MarkVerb.Implements, false, "use-case/spending.submit-expense#inputs#outputs", null)]
+    [InlineData("use-case/spending.submit-expense#Inputs", MarkVerb.Implements, false, "use-case/spending.submit-expense#Inputs", null)]
+    [InlineData("use-case/spending.submit-expense#1inputs", MarkVerb.Implements, false, "use-case/spending.submit-expense#1inputs", null)]
+    [InlineData("use-case/spending.submit-expense#in_puts", MarkVerb.Implements, false, "use-case/spending.submit-expense#in_puts", null)]
+    [InlineData("#inputs", MarkVerb.Implements, false, "#inputs", null)]
+    public void TrySplitFacetSplitsImplementsOnly(string raw, MarkVerb verb, bool expectedValid, string expectedBase, string? expectedFacet)
+    {
+        var valid = Identifiers.TrySplitFacet(raw, verb, out var baseId, out var facet);
+
+        Assert.Equal(expectedValid, valid);
+        Assert.Equal(expectedBase, baseId);
+        Assert.Equal(expectedFacet, facet);
+    }
+
+    /// <summary>TrySplitFacet rejects a null identifier.</summary>
+    /// <proves>litespec/core/language#use-the-declared-record-identifier-grammar</proves>
+    [Fact(DisplayName = "TrySplitFacet rejects a null identifier")]
+    public void TrySplitFacetRejectsNull() =>
+        Assert.Throws<ArgumentNullException>(() => Identifiers.TrySplitFacet(null!, MarkVerb.Implements, out _, out _));
 }
