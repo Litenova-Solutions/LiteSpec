@@ -524,7 +524,7 @@ public sealed class ReadModelsSyncTests
             tupleReader,
             "Library.Lending.Contracts.ShelfCounts");
 
-        Assert.Contains("internal interface IShelfCountReader", tupleInterface);
+        Assert.Contains("public interface IShelfCountReader", tupleInterface);
         Assert.Contains("Task<ShelfCount?> FindByIdAsync(ShelfCountKey id, CancellationToken cancellationToken = default);", tupleInterface);
     }
 
