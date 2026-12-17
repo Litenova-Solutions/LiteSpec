@@ -453,6 +453,7 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `probe.steps.as` | scenario | person | is probed as | calls the probe of |
 | `dependsOn` | module | module | depends on | is depended on by |
 | `transitions.movedBy` | aggregate | use case, job | is moved by | moves |
+| `transitions.guardedBy` | aggregate | rule | is guarded by | guards |
 | `data.identifies` | aggregate | identifies | identifies | is identified by |
 | `dataClasses.basedOn` | aggregate | constraint, requirement, decision | rests on | is the basis for |
 | `dataClasses.periodStartsAt` | aggregate | domain event, module event, integration event, aggregate field | starts at | starts the period of |

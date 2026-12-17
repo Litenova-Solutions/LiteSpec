@@ -153,4 +153,82 @@ public sealed class CeilingSyncWiringTests
         Assert.Equal(("IExecutionContext", "_executionContext", "_executionContext.HandledAt"), SyncPlan.ClockAbstractionOf("execution-context"));
         Assert.Equal(("IHandledClock", "_handledClock", "_handledClock.Now"), SyncPlan.ClockAbstractionOf("handled-clock"));
     }
+
+    /// <summary>Factory ownership SyncTarget options, new sync kinds, and SyncBuildOptions filters parse and apply cleanly.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Factory ownership SyncTarget options, new kinds, and SyncBuildOptions parse cleanly")]
+    public void FactoryOwnershipSyncOptionsAndNewKindsParseCleanly()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        SyncCommandTests.ReplaceFrontends(temp.Path);
+        SyncCommandTests.AppendGenerate(temp.Path, """
+            sync:
+            - kind: command-handlers
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              notFoundException: UnknownRecordDomainException
+            - kind: use-case-messages
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              actingAccountInterface: IActingAccount
+              actingAccountClaimInput: actingAccountId
+            - kind: marten-repositories
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              baseClass: Library.Platform.Persistence.Marten.MartenDocumentRepository
+              collectorInterface: Library.Platform.Persistence.IChangedAggregateCollector
+              classPrefix: ""
+              emitBaseTypes: false
+              loadRequiredStyle: factory-with-id
+              emitStoreAll: true
+            - kind: webapi-transport
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              requestSuffix: RequestModel
+              responseSuffix: ResponseModel
+              sessionIdConversion: from-method
+              nullableSession: true
+              returnStyle: ok-only
+            - kind: screen-shells
+              stack: svelte
+              path: apps/web/src/lib/components/blocks
+              floorplanImport: "@library/ui/floorplans"
+            - kind: withheld-tests
+              stack: dotnet
+              path: .litespec/proof/withheld/Library.Withheld.Tests/Generated
+              namespace: Library.Withheld.Tests.Generated
+            - kind: stored-contracts
+              stack: dotnet
+              path: apps/api/tools/Library.StoredContractHarness/Generated
+              namespace: Library.StoredContractHarness.Generated
+            """);
+
+        var config = ConsumerConfig.Load(temp.Path);
+        var model = ModelBuilder.Build(config);
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "command-handlers", AuditSink: audit));
+
+        Assert.DoesNotContain(plan.Errors, err => err.Contains("is unknown", StringComparison.Ordinal));
+        Assert.Equal("UnknownRecordDomainException", config.Sync.Single(t => t.Kind == "command-handlers").NotFoundException);
+        Assert.Equal("IActingAccount", config.Sync.Single(t => t.Kind == "use-case-messages").ActingAccountInterface);
+        Assert.Equal("actingAccountId", config.Sync.Single(t => t.Kind == "use-case-messages").ActingAccountClaimInput);
+        var marten = config.Sync.Single(t => t.Kind == "marten-repositories");
+        Assert.Equal("", marten.ClassPrefix);
+        Assert.False(marten.EmitBaseTypes);
+        Assert.Equal("factory-with-id", marten.LoadRequiredStyle);
+        Assert.True(marten.EmitStoreAll);
+        var webapi = config.Sync.Single(t => t.Kind == "webapi-transport");
+        Assert.Equal("RequestModel", webapi.RequestSuffix);
+        Assert.Equal("ResponseModel", webapi.ResponseSuffix);
+        Assert.Equal("from-method", webapi.SessionIdConversion);
+        Assert.True(webapi.NullableSession);
+        Assert.Equal("ok-only", webapi.ReturnStyle);
+        Assert.Equal("@library/ui/floorplans", config.Sync.Single(t => t.Kind == "screen-shells").FloorplanImport);
+        Assert.Contains(config.Sync, t => t.Kind == "withheld-tests");
+        Assert.Contains(config.Sync, t => t.Kind == "stored-contracts");
+    }
 }

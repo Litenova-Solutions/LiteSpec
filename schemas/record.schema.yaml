@@ -1100,6 +1100,13 @@ $defs:
         $ref: '#/$defs/identifiesId'
         x-reads-as: identifies
         x-read-back-as: is identified by
+      role:
+        description: Disambiguates an identifying input when multiple identifiers appear on one use case (primary target aggregate, acting principal, or tenant scope).
+        type: string
+        enum:
+        - target
+        - actor
+        - scope
       held:
         description: How the module keeps the identifier the field names. Opaque states the module stores and passes the identifier but never loads, queries, or reasons about the named aggregate.
         enum:
@@ -1190,9 +1197,11 @@ $defs:
         additionalProperties:
           $ref: '#/$defs/outputGroup'
   commandOutput:
-    type: array
-    items:
-      $ref: '#/$defs/outputField'
+    oneOf:
+    - const: none
+    - type: array
+      items:
+        $ref: '#/$defs/outputField'
   pagingObject:
     type: object
     additionalProperties: false
@@ -2158,6 +2167,31 @@ $defs:
         minItems: 1
         items:
           $ref: '#/$defs/integrationEventField'
+      returns:
+        description: Optional discriminated outcome union returned by the external operation.
+        type: object
+        additionalProperties: false
+        required:
+        - kind
+        - cases
+        properties:
+          kind:
+            const: outcomes
+          cases:
+            type: array
+            minItems: 1
+            items:
+              type: object
+              additionalProperties: false
+              required:
+              - name
+              properties:
+                name:
+                  $ref: '#/$defs/nonEmptyString'
+                fields:
+                  type: array
+                  items:
+                    $ref: '#/$defs/integrationEventField'
       response:
         oneOf:
         - $ref: '#/$defs/nonEmptyString'
@@ -2406,6 +2440,11 @@ $defs:
         - $ref: '#/$defs/jobId'
         x-reads-as: is moved by
         x-read-back-as: moves
+      guardedBy:
+        description: The rules that guard whether the transition is permitted.
+        $ref: '#/$defs/ruleIdArray'
+        x-reads-as: is guarded by
+        x-read-back-as: guards
       after:
         $ref: '#/$defs/isoDuration'
     allOf:
@@ -2504,6 +2543,13 @@ $defs:
         $ref: '#/$defs/identifiesId'
         x-reads-as: identifies
         x-read-back-as: is identified by
+      role:
+        description: Disambiguates an identifying input when multiple identifiers appear on one use case (primary target aggregate, acting principal, or tenant scope).
+        type: string
+        enum:
+        - target
+        - actor
+        - scope
       held:
         description: How the module keeps the identifier the field names. Opaque states the module stores and passes the identifier but never loads, queries, or reasons about the named aggregate.
         enum:
@@ -4009,6 +4055,11 @@ $defs:
         $ref: '#/$defs/goalIdArray'
         x-reads-as: advances
         x-read-back-as: is advanced by
+      basedOn:
+        description: Optional statutory constraints this feature exists to satisfy directly.
+        $ref: '#/$defs/constraintIdArray'
+        x-reads-as: is based on
+        x-read-back-as: is a basis for
       successCriteria:
         $ref: '#/$defs/sentenceArray'
       excludes:
@@ -4536,6 +4587,12 @@ $defs:
         anyOf:
         - $ref: '#/$defs/queryOutput'
         - $ref: '#/$defs/commandOutput'
+      onMissing:
+        description: 'Behavior when a command target aggregate is missing: not-found throws the configured not-found exception; noop returns an idempotent result.'
+        type: string
+        enum:
+        - not-found
+        - noop
       paging:
         $ref: '#/$defs/pagingValue'
       writes:
@@ -4951,6 +5008,12 @@ $defs:
         $ref: '#/$defs/actorId'
         x-reads-as: represents
         x-read-back-as: is represented by
+      transport:
+        description: 'Adapter transport mode: http-json generates a typed HTTP JSON client and adapter; custom emits ports, models, and stubs without an HTTP JSON adapter.'
+        type: string
+        enum:
+        - http-json
+        - custom
       processes:
         type: array
         minItems: 1
@@ -5710,6 +5773,33 @@ $defs:
         enum:
         - generated
         - custom
+      shellBecause:
+        description: Plain reason explaining why the screen uses shell custom instead of a generated shell.
+        $ref: '#/$defs/nonEmptyString'
+      archetypeBecause:
+        description: Plain reason explaining why the screen uses archetype custom instead of a named archetype.
+        $ref: '#/$defs/nonEmptyString'
+      formsBecause:
+        description: Plain reason explaining why the screen uses forms custom instead of generated form controllers.
+        $ref: '#/$defs/nonEmptyString'
+      columns:
+        description: Optional responsive display priority metadata for list screen table columns.
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - name
+          - priority
+          properties:
+            name:
+              $ref: '#/$defs/nonEmptyString'
+            priority:
+              type: string
+              enum:
+              - primary
+              - secondary
+              - detail
       transport:
         description: Client data transport mode; server-session marks BFF cookie-session screens that skip browser API-client loaders.
         type: string

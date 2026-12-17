@@ -116,6 +116,14 @@ sync:
   stack: dotnet
   path: apps/api/tests/__NAMESPACE__.Domain.Tests/Support
   namespace: __NAMESPACE__.Domain.Tests.Support
+- kind: scenario-tests
+  stack: dotnet
+  path: apps/api/tests/__NAMESPACE__.Domain.Tests/Generated
+  namespace: __NAMESPACE__.Domain.Tests.Generated
+- kind: persistence-registry
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
 - kind: read-models
   stack: dotnet
   path: apps/api/src/Modules/__NAMESPACE__.{Module}

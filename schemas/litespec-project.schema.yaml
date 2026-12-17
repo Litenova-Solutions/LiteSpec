@@ -220,6 +220,8 @@ properties:
           - screen-data-slices
           - screen-forms
           - screen-shells
+          - withheld-tests
+          - stored-contracts
         stack:
           description: 'The stack the target writes for: dotnet writes C#, svelte writes TypeScript. Cast targets support dotnet and svelte; svelte-use-case-hooks, browser-scenario-harness, screen-data-slices, screen-forms, and screen-shells support svelte; event decisions, closed sets, and .NET code generators need a .NET stack.'
           type: string
@@ -296,12 +298,13 @@ properties:
           - positional
           - init-properties
         exceptionConstructor:
-          description: 'Optional constructor shape for domain-exceptions targets: parameterless, message, or message-and-id.'
+          description: 'Optional constructor shape for domain-exceptions targets: parameterless, message, message-and-id, or parameterized.'
           type: string
           enum:
           - parameterless
           - message
           - message-and-id
+          - parameterized
         moneyWireAmount:
           description: 'Optional JSON wire representation of Money amounts for webapi-transport and screen-contracts targets: string or number. Defaults to string.'
           type: string
@@ -333,6 +336,93 @@ properties:
         zodExportPattern:
           description: 'Optional HeyAPI Zod body schema export pattern for screen-forms targets. Defaults to z{Pascal}Body.'
           $ref: '#/$defs/nonEmptyString'
+        notFoundException:
+          description: 'Optional domain exception type name thrown by generated command-handlers and query-handlers when a target aggregate is not found.'
+          $ref: '#/$defs/nonEmptyString'
+        actingAccountInterface:
+          description: 'Optional marker interface name or prefix emitted on use-case-messages carrying an acting account claim input.'
+          $ref: '#/$defs/nonEmptyString'
+        actingAccountClaimInput:
+          description: 'Optional input field name that triggers actingAccountInterface emission on use-case-messages.'
+          $ref: '#/$defs/nonEmptyString'
+        requestSuffix:
+          description: 'Optional request model suffix for webapi-transport targets. Defaults to Request.'
+          $ref: '#/$defs/nonEmptyString'
+        responseSuffix:
+          description: 'Optional response model suffix for webapi-transport targets. Defaults to Response.'
+          $ref: '#/$defs/nonEmptyString'
+        sessionIdConversion:
+          description: 'Optional session identifier conversion style for webapi-transport targets: direct or from-method.'
+          type: string
+          enum:
+          - direct
+          - from-method
+        nullableSession:
+          description: 'When true, webapi-transport emits a nullable session parameter with a 401 Unauthorized guard.'
+          type: boolean
+        returnStyle:
+          description: 'Optional endpoint return style for webapi-transport targets: results-problem or ok-only.'
+          type: string
+          enum:
+          - results-problem
+          - ok-only
+        baseClass:
+          description: 'Optional qualified repository base class for marten-repositories targets.'
+          $ref: '#/$defs/nonEmptyString'
+        collectorInterface:
+          description: 'Optional qualified changed-aggregate collector interface for marten-repositories targets.'
+          $ref: '#/$defs/nonEmptyString'
+        classPrefix:
+          description: 'Optional repository class prefix for marten-repositories or efcore-repositories targets; empty string emits {Aggregate}Repository.'
+          type: string
+        emitBaseTypes:
+          description: 'Whether marten-repositories emits module-local base repository and collector types. Defaults to true.'
+          type: boolean
+        loadRequiredStyle:
+          description: 'Optional required-load style for marten-repositories targets: generic or factory-with-id.'
+          type: string
+          enum:
+          - generic
+          - factory-with-id
+        emitStoreAll:
+          description: 'When true, marten-repositories emits a StoreAll batch staging method.'
+          type: boolean
+        tenantParamStyle:
+          description: 'Optional tenant parameter style for efcore-repositories targets: guid or typed-id.'
+          type: string
+          enum:
+          - guid
+          - typed-id
+        eraseReturnType:
+          description: 'Optional EraseWorkspaceAsync return shape for efcore-repositories targets: int or tuple.'
+          type: string
+          enum:
+          - int
+          - tuple
+        subscriberNameAttribute:
+          description: 'When true, reaction-dispatch emits a [SubscriberName] attribute on generated reaction handlers.'
+          type: boolean
+        systemIdentityExpression:
+          description: 'Optional C# expression supplying system mediation identity in reaction-dispatch targets.'
+          $ref: '#/$defs/nonEmptyString'
+        fromCodeHierarchy:
+          description: 'When true, closed-sets emits abstract record hierarchies with FromCode, TryFromCode, and All.'
+          type: boolean
+        floorplanImport:
+          description: 'Optional UI package import path for screen-shells targets instead of local block wrappers.'
+          $ref: '#/$defs/nonEmptyString'
+        mcpCallType:
+          description: 'Optional MCP call parameter type name for mcp-tools targets. Defaults to McpToolCall.'
+          $ref: '#/$defs/nonEmptyString'
+        mcpResultStyle:
+          description: 'Optional MCP result factory style for mcp-tools targets: ok or json-error.'
+          type: string
+          enum:
+          - ok
+          - json-error
+        connectionContextFields:
+          description: 'When true, mcp-tools binds workspace and business identifiers from connection context when declared.'
+          type: boolean
       allOf:
       - if:
           properties:

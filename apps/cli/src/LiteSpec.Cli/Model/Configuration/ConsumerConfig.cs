@@ -725,7 +725,30 @@ sealed class ConsumerConfig
                     StringAt(target, "pagingStyle"),
                     StringAt(target, "portStubPath"),
                     StringAt(target, "messengerInterface"),
-                    StringAt(target, "zodExportPattern")));
+                    StringAt(target, "zodExportPattern"),
+                    StringAt(target, "notFoundException"),
+                    StringAt(target, "actingAccountInterface"),
+                    StringAt(target, "actingAccountClaimInput"),
+                    StringAt(target, "requestSuffix"),
+                    StringAt(target, "responseSuffix"),
+                    StringAt(target, "sessionIdConversion"),
+                    OptionalBool(target, "nullableSession") ?? false,
+                    StringAt(target, "returnStyle"),
+                    StringAt(target, "baseClass"),
+                    StringAt(target, "collectorInterface"),
+                    target["classPrefix"] is JsonValue prefixVal && prefixVal.TryGetValue<string>(out var prefixStr) ? prefixStr : null,
+                    OptionalBool(target, "emitBaseTypes"),
+                    StringAt(target, "loadRequiredStyle"),
+                    OptionalBool(target, "emitStoreAll") ?? false,
+                    StringAt(target, "tenantParamStyle"),
+                    StringAt(target, "eraseReturnType"),
+                    OptionalBool(target, "subscriberNameAttribute") ?? false,
+                    StringAt(target, "systemIdentityExpression"),
+                    OptionalBool(target, "fromCodeHierarchy") ?? false,
+                    StringAt(target, "floorplanImport"),
+                    StringAt(target, "mcpCallType"),
+                    StringAt(target, "mcpResultStyle"),
+                    OptionalBool(target, "connectionContextFields") ?? false));
             }
         }
 

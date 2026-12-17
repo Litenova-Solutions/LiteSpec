@@ -55,37 +55,154 @@ static partial class SyncPlan
         }
     }
 
+    /// <summary>Options controlling filtered, audited, or suppression-bypassed sync plan builds.</summary>
+    /// <param name="FilterKind">Optional sync target kind filter.</param>
+    /// <param name="FilterModule">Optional kebab-case or PascalCase module filter.</param>
+    /// <param name="FilterRecord">Optional record identifier filter.</param>
+    /// <param name="BypassSuppression">When true, renderers emit files even when hand-written suppressors exist.</param>
+    /// <param name="AuditSink">Optional sink collecting per-record generated/suppressed/refused entries.</param>
+    public sealed record SyncBuildOptions(
+        string? FilterKind = null,
+        string? FilterModule = null,
+        string? FilterRecord = null,
+        bool BypassSuppression = false,
+        List<SyncAuditEntry>? AuditSink = null);
+
+    /// <summary>One audit entry reported by <c>litespec sync --audit</c>.</summary>
+    /// <param name="Kind">The sync target kind.</param>
+    /// <param name="Module">The module or frontend name.</param>
+    /// <param name="RecordId">The record identifier.</param>
+    /// <param name="TargetPath">The expected output file path relative to the consumer root.</param>
+    /// <param name="Status">One of generated, suppressed, shape-refused, or unconfigured.</param>
+    /// <param name="SuppressorPath">The repo-relative path of the hand-written file suppressing generation, if any.</param>
+    /// <param name="Trigger">The suppression or refusal trigger.</param>
+    /// <param name="Reason">Optional detail explaining why the file was suppressed or refused.</param>
+    public sealed record SyncAuditEntry(
+        string Kind,
+        string Module,
+        string RecordId,
+        string TargetPath,
+        string Status,
+        string? SuppressorPath = null,
+        string? Trigger = null,
+        string? Reason = null);
+
+    /// <summary>Thread-local active build options read by renderers during <see cref="Build(ProjectModel, SyncBuildOptions)"/>.</summary>
+    [ThreadStatic]
+    private static SyncBuildOptions? s_currentOptions;
+
+    /// <summary>Gets the active sync build options for the current build pass.</summary>
+    internal static SyncBuildOptions CurrentOptions => s_currentOptions ?? new SyncBuildOptions();
+
+    /// <summary>Records an audit entry when an audit sink is attached to the active sync build.</summary>
+    /// <param name="entry">The audit entry to append.</param>
+    internal static void RecordAudit(SyncAuditEntry entry) => s_currentOptions?.AuditSink?.Add(entry);
+
+    /// <summary>Whether the current sync build matches the given module name (case-insensitive kebab or Pascal).</summary>
+    /// <param name="module">The module name to test.</param>
+    /// <returns>True when no module filter is set or the filter matches.</returns>
+    internal static bool MatchesModuleFilter(string module)
+    {
+        var filter = CurrentOptions.FilterModule;
+        if (string.IsNullOrWhiteSpace(filter))
+        {
+            return true;
+        }
+
+        return string.Equals(module, filter, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(SyncNaming.Pascal(module), filter, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Whether the current sync build matches the given record identifier.</summary>
+    /// <param name="recordId">The record identifier to test.</param>
+    /// <returns>True when no record filter is set or the filter matches.</returns>
+    internal static bool MatchesRecordFilter(string recordId)
+    {
+        var filter = CurrentOptions.FilterRecord;
+        return string.IsNullOrWhiteSpace(filter)
+            || string.Equals(recordId, filter, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Renders every configured target and every frontend client in memory from the built model.</summary>
     /// <param name="model">The built project model the files render from.</param>
     /// <returns>The rendered files with the target errors and non-blocking warnings.</returns>
-    public static Plan Build(ProjectModel model)
+    public static Plan Build(ProjectModel model) => Build(model, new SyncBuildOptions());
+
+    /// <summary>Renders configured targets in memory from the built model under the given build options.</summary>
+    /// <param name="model">The built project model the files render from.</param>
+    /// <param name="options">Optional filtering, bypass, and audit options.</param>
+    /// <returns>The rendered files with the target errors and non-blocking warnings.</returns>
+    public static Plan Build(ProjectModel model, SyncBuildOptions options)
     {
-        var files = new List<SyncedFile>();
-        var errors = new List<string>();
-        var warnings = new List<string>();
-
-        foreach (var target in model.Config.Sync)
+        var previous = s_currentOptions;
+        s_currentOptions = options;
+        try
         {
-            if (target.Stack is not "dotnet"
-                && !((target.Kind is "cast" or "svelte-use-case-hooks" or "browser-scenario-harness"
-                    or "screen-data-slices" or "screen-forms" or "screen-shells") && target.Stack == "svelte"))
+            var files = new List<SyncedFile>();
+            var errors = new List<string>();
+            var warnings = new List<string>();
+
+            foreach (var target in model.Config.Sync)
             {
-                continue;
+                if (!string.IsNullOrWhiteSpace(options.FilterKind)
+                    && !string.Equals(target.Kind, options.FilterKind, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (target.Stack is not "dotnet"
+                    && !((target.Kind is "cast" or "svelte-use-case-hooks" or "browser-scenario-harness"
+                        or "screen-data-slices" or "screen-forms" or "screen-shells") && target.Stack == "svelte"))
+                {
+                    continue;
+                }
+
+                if (Validate(model.Config, target, out var error) is false)
+                {
+                    errors.Add(error!);
+                    continue;
+                }
+
+                var rendered = RenderTarget(model, target, errors, warnings);
+                if (!string.IsNullOrWhiteSpace(options.FilterModule))
+                {
+                    var pascal = SyncNaming.Pascal(options.FilterModule);
+                    var kebab = options.FilterModule.ToLowerInvariant();
+                    rendered = rendered
+                        .Where(file => file.AbsolutePath.Contains(pascal, StringComparison.OrdinalIgnoreCase)
+                            || file.AbsolutePath.Contains(kebab, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                }
+
+                if (options.AuditSink is not null)
+                {
+                    foreach (var file in rendered)
+                    {
+                        var rel = Path.GetRelativePath(model.Config.Root, file.AbsolutePath).Replace('\\', '/');
+                        options.AuditSink.Add(new SyncAuditEntry(
+                            target.Kind,
+                            options.FilterModule ?? "",
+                            "",
+                            rel,
+                            "generated"));
+                    }
+                }
+
+                files.AddRange(rendered);
             }
 
-            if (Validate(model.Config, target, out var error) is false)
+            if (string.IsNullOrWhiteSpace(options.FilterKind) && string.IsNullOrWhiteSpace(options.FilterModule))
             {
-                errors.Add(error!);
-                continue;
+                files.AddRange(RenderFrontends(model));
+                files.AddRange(RenderBrowserFrontends(model, errors));
             }
 
-            files.AddRange(RenderTarget(model, target, errors, warnings));
+            return new Plan(files, DeletionsOf(model, files), errors, warnings);
         }
-
-        files.AddRange(RenderFrontends(model));
-        files.AddRange(RenderBrowserFrontends(model, errors));
-
-        return new Plan(files, DeletionsOf(model, files), errors, warnings);
+        finally
+        {
+            s_currentOptions = previous;
+        }
     }
 
     /// <summary>Whether the target names a supported kind, stack, and path combination.</summary>
@@ -107,9 +224,10 @@ static partial class SyncPlan
             or "mcp-tools" or "scope-lookups" or "read-model-projectors" or "cross-module-readers"
             or "outbox-wiring" or "reaction-dispatch" or "telemetry-wiring" or "scenario-tests"
             or "browser-scenario-harness" or "command-handlers" or "query-handlers" or "external-systems"
-            or "notifications" or "screen-data-slices" or "screen-forms" or "screen-shells"))
+            or "notifications" or "screen-data-slices" or "screen-forms" or "screen-shells"
+            or "withheld-tests" or "stored-contracts"))
         {
-            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport, svelte-use-case-hooks, calculation-examples, aggregate-transitions, scenario-harness, efcore-configurations, marten-configurations, read-models, contract-events, rule-tables, persistence-registry, validators, settings-accessors, aggregate-transition-guards, mcp-tools, scope-lookups, read-model-projectors, cross-module-readers, outbox-wiring, reaction-dispatch, telemetry-wiring, scenario-tests, browser-scenario-harness, command-handlers, query-handlers, external-systems, notifications, screen-data-slices, screen-forms or screen-shells.";
+            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport, svelte-use-case-hooks, calculation-examples, aggregate-transitions, scenario-harness, efcore-configurations, marten-configurations, read-models, contract-events, rule-tables, persistence-registry, validators, settings-accessors, aggregate-transition-guards, mcp-tools, scope-lookups, read-model-projectors, cross-module-readers, outbox-wiring, reaction-dispatch, telemetry-wiring, scenario-tests, browser-scenario-harness, command-handlers, query-handlers, external-systems, notifications, screen-data-slices, screen-forms, screen-shells, withheld-tests or stored-contracts.";
             return false;
         }
 
@@ -447,6 +565,18 @@ static partial class SyncPlan
             }
             case "closed-sets":
                 return RenderClosedSets(model, target);
+            case "withheld-tests":
+            {
+                var files = new List<SyncedFile>();
+                CollectWithheldTests(model, target, files, errors);
+                return files;
+            }
+            case "stored-contracts":
+            {
+                var files = new List<SyncedFile>();
+                CollectStoredContracts(model, target, files, errors);
+                return files;
+            }
             default:
                 return [];
         }
@@ -464,6 +594,20 @@ static partial class SyncPlan
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectTypedIds(ProjectModel model, SyncTarget target, List<SyncedFile> files);
+
+    /// <summary>Collects generated withheld YAML proof test files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The error list to append validation errors to.</param>
+    static partial void CollectWithheldTests(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
+    /// <summary>Collects generated stored-contract catalog files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The error list to append validation errors to.</param>
+    static partial void CollectStoredContracts(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
 
     /// <summary>Collects generated aggregate state base files when linked.</summary>
     /// <param name="model">The built project model.</param>
