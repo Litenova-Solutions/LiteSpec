@@ -233,7 +233,7 @@ export const recordCheckInHook = {
         const body = zRecordCheckInRequest.parse(variables.body);
         const result = await recordCheckIn({
           ...variables,
-          body,
+          body: body as typeof variables.body,
           signal: transportSignal({ signal: variables.signal ?? args.signal ?? undefined, timeoutMs: args.timeoutMs ?? variables.timeoutMs, contentType: args.contentType ?? variables.contentType }),
           headers: { ...variables.headers, ...transportHeaders(transportProfiles.session, args.secret), "Idempotency-Key": crypto.randomUUID() },
           throwOnError: true,

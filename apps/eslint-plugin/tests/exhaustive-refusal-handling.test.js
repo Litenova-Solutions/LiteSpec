@@ -75,6 +75,26 @@ describe("exhaustive-refusal-handling", () => {
           filename: "src/routes/check-ins/+page.svelte",
           languageOptions: svelte,
         },
+        {
+          code: `export const messages = { "expense.limit": "Limit" };`,
+          filename: "src/lib/screens/expense-list/queries.generated.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `export const messages = { "expense.limit": "Limit" };`,
+          filename: "src/lib/screens/expense-list/forms.generated.svelte.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `<script lang="ts">export const messages = { "expense.limit": "Limit" };</script><p>Shell</p>`,
+          filename: "src/lib/screens/expense-list/ExpenseListScreenShell.generated.svelte",
+          languageOptions: svelte,
+        },
+        {
+          code: `// Written by litespec sync from the records. Edit the records, then run litespec sync.\nexport function label(problem: { code: string; detail: string }) { switch (problem.code) { case "expense.limit": return "Limit"; default: return problem.detail; } }`,
+          filename: "src/routes/expenses/+page.ts",
+          languageOptions: ts,
+        },
       ],
       invalid: [
         {

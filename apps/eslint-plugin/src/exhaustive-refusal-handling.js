@@ -6,7 +6,7 @@
 // with no final else, or an untyped refusal map drops new refusals in
 // silence.
 
-import { fileNameOf } from "./markup.js";
+import { fileNameOf, isGeneratedSyncFile } from "./markup.js";
 
 /**
  * Whether the file is one the rule covers: a route, screen, or module file.
@@ -334,7 +334,7 @@ const exhaustiveRefusalHandling = {
     schema: [],
   },
   create(context) {
-    if (!isScopedFile(fileNameOf(context))) {
+    if (isGeneratedSyncFile(context) || !isScopedFile(fileNameOf(context))) {
       return {};
     }
     const sourceCode = context.sourceCode ?? context.getSourceCode();

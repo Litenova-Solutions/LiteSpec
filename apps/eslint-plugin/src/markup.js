@@ -15,6 +15,23 @@ export function fileNameOf(context) {
 }
 
 /**
+ * Whether the file was written by `litespec sync`: either its filename
+ * carries `.generated.<ext>` or its source starts with
+ * `// Written by litespec sync`.
+ * @param {object} context the rule context of the file under lint.
+ * @returns {boolean} true for a sync-generated file.
+ */
+export function isGeneratedSyncFile(context) {
+  const fileName = fileNameOf(context);
+  if (/\.generated\.[a-z0-9.]+$/i.test(fileName)) {
+    return true;
+  }
+  const sourceCode = context.sourceCode ?? context.getSourceCode?.();
+  const text = sourceCode?.text ?? "";
+  return text.trimStart().startsWith("// Written by litespec sync");
+}
+
+/**
  * Whether the file is a UI Registry item or a reusable block file.
  * @param {string} fileName the normalized file name.
  * @returns {boolean} true for a file under src/lib/components/blocks or

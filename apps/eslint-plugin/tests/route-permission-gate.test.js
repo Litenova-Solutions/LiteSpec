@@ -357,3 +357,95 @@ describe("route-permission-gate generated permissions tuple", () => {
     });
   });
 });
+
+describe("route-permission-gate screen contract permissions", () => {
+  it("credits gating on contract.permissions from screens[screenId] and rejects ungated contract bindings", () => {
+    ruleTester.run("route-permission-gate", routePermissionGate, {
+      valid: [
+        {
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/claimwick-app.expense-list"];\nconst allowed = contract.permissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/claimwick-app.expense-list"];\nconst allowed = hasAllPermissions(session, contract.permissions);</script>{#if allowed}<ListPage />{/if}`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}<script lang="ts">import { screens as appScreens } from "$lib/app/screen-contracts.generated";\nconst { permissions } = appScreens["screen/claimwick-app.expense-list"];\nconst allowed = permissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/claimwick-app.expense-list"];\nfor (const perm of contract.permissions) { hasPermission(perm); }</script><ListPage />`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";</script>{#if screens["screen/claimwick-app.expense-list"].permissions.every((perm) => hasPermission(perm))}<ListPage />{/if}`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/claimwick-app.expense-list"];</script><ListPage title={contract.route} />`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/claimwick-app.expense-list"];\ncontract.permissions.forEach(() => {});</script><ListPage />`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/claimwick-app.home"];\nconst allowed = contract.permissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/i18n/en/screens/index.ts";\nconst contract = screens["screen/claimwick-app.expense-list"];\nconst allowed = contract.permissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
+          filename: pageOf(withContract, "expenses"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+      ],
+    });
+  });
+});

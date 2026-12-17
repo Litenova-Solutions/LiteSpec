@@ -8,7 +8,9 @@
 // stands. A screen slice may instead import its `{screen}Permissions`
 // tuple from the generated queries file in its own folder and pass that
 // tuple to the gate; the tuple counts only when it matches the contract
-// permissions exactly, and a missing or drifted tuple gates nothing.
+// permissions exactly, and a missing or drifted tuple gates nothing. A route
+// may also read its entry `const contract = screens["<screenId>"]` from
+// `screen-contracts.generated.ts` and gate on `contract.permissions`.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -298,17 +300,52 @@ function isInsideLiteSpecMark(node) {
 }
 
 /**
+ * Whether an import source names the generated screen contracts module
+ * (`screen-contracts.generated.ts`).
+ * @param {string} source the import specifier.
+ * @returns {boolean} true for a screen contracts module source.
+ */
+function isScreenContractsSource(source) {
+  return /(?:^|\/)screen-contracts\.generated(?:\.(?:ts|js))?$/i.test(source);
+}
+
+/**
+ * Merge a set of strings into a map entry, returning true when any entry changed.
+ * @param {Map<string, Set<string>>} map target map.
+ * @param {string} key map key.
+ * @param {Iterable<string>} values values to merge.
+ * @returns {boolean} true when the map changed.
+ */
+function mergeStringsInto(map, key, values) {
+  let added = false;
+  let existing = map.get(key);
+  for (const value of values) {
+    if (!existing) {
+      existing = new Set();
+      map.set(key, existing);
+      added = true;
+    }
+    if (!existing.has(value)) {
+      existing.add(value);
+      added = true;
+    }
+  }
+  return added;
+}
+
+/**
  * Collect static string values referenced inside an expression, resolving
  * local constant bindings where known.
  * @param {unknown} node an expression node or array of nodes.
  * @param {Map<string, Set<string>>} bindings local variable string bindings.
  * @param {Set<string>} found collected string values.
- * @param {Set<object>} seen visited AST nodes to guard cycles.
+ * @param {Set<object>} [seen] visited AST nodes to guard cycles.
+ * @param {((expr: object) => Set<string>) | null} [resolveContractPermissions] optional resolver for `<contract>.permissions`.
  */
-function collectStrings(node, bindings, found, seen = new Set()) {
+function collectStrings(node, bindings, found, seen = new Set(), resolveContractPermissions = null) {
   if (Array.isArray(node)) {
     for (const item of node) {
-      collectStrings(item, bindings, found, seen);
+      collectStrings(item, bindings, found, seen, resolveContractPermissions);
     }
     return;
   }
@@ -334,32 +371,46 @@ function collectStrings(node, bindings, found, seen = new Set()) {
     }
     return;
   }
+  if (resolveContractPermissions && inner.type === "MemberExpression") {
+    const propName =
+      !inner.computed && inner.property?.type === "Identifier"
+        ? inner.property.name
+        : inner.computed
+          ? stringValueOf(inner.property)
+          : null;
+    if (propName === "permissions") {
+      for (const perm of resolveContractPermissions(inner.object)) {
+        found.add(perm);
+      }
+    }
+    return;
+  }
   if (inner.type === "ArrayExpression") {
-    collectStrings(inner.elements, bindings, found, seen);
+    collectStrings(inner.elements, bindings, found, seen, resolveContractPermissions);
     return;
   }
   if (inner.type === "ObjectExpression") {
     for (const prop of inner.properties ?? []) {
       if (prop.type === "Property") {
-        collectStrings(prop.value, bindings, found, seen);
+        collectStrings(prop.value, bindings, found, seen, resolveContractPermissions);
       } else if (prop.type === "SpreadElement") {
-        collectStrings(prop.argument, bindings, found, seen);
+        collectStrings(prop.argument, bindings, found, seen, resolveContractPermissions);
       }
     }
     return;
   }
   if (inner.type === "SpreadElement") {
-    collectStrings(inner.argument, bindings, found, seen);
+    collectStrings(inner.argument, bindings, found, seen, resolveContractPermissions);
     return;
   }
   if (inner.type === "ConditionalExpression") {
-    collectStrings(inner.consequent, bindings, found, seen);
-    collectStrings(inner.alternate, bindings, found, seen);
+    collectStrings(inner.consequent, bindings, found, seen, resolveContractPermissions);
+    collectStrings(inner.alternate, bindings, found, seen, resolveContractPermissions);
     return;
   }
   if (inner.type === "LogicalExpression") {
-    collectStrings(inner.left, bindings, found, seen);
-    collectStrings(inner.right, bindings, found, seen);
+    collectStrings(inner.left, bindings, found, seen, resolveContractPermissions);
+    collectStrings(inner.right, bindings, found, seen, resolveContractPermissions);
   }
 }
 
@@ -603,7 +654,7 @@ const routePermissionGate = {
     type: "problem",
     docs: {
       description:
-        "Require a route or screen component whose screen contract names permissions to explicitly check every declared permission. A generated {screen}Permissions tuple imported from the screen slice queries file counts only when it matches the declared permissions exactly. A screen with no permissions or no contract entry stands.",
+        "Require a route or screen component whose screen contract names permissions to explicitly check every declared permission. A generated {screen}Permissions tuple imported from the screen slice queries file counts only when it matches the declared permissions exactly, and gating on contract.permissions from screens[screenId] covers every declared permission of that screen. A screen with no permissions or no contract entry stands.",
     },
     messages: {
       missingPermissionGate:
@@ -632,6 +683,10 @@ const routePermissionGate = {
     const forOfLoops = [];
     /** @type {{ source: string, imported: string, local: string }[]} */
     const imports = [];
+    /** @type {Set<string>} */
+    const screensImports = new Set();
+    /** @type {Set<string>} */
+    const otherImportedLocals = new Set();
 
     return {
       /**
@@ -646,7 +701,15 @@ const routePermissionGate = {
           return;
         }
         for (const specifier of node.specifiers ?? []) {
-          if (specifier.type !== "ImportSpecifier" || specifier.importKind === "type") {
+          if (specifier.importKind === "type") {
+            continue;
+          }
+          const local = specifier.local?.name;
+          if (typeof local !== "string") {
+            continue;
+          }
+          if (specifier.type !== "ImportSpecifier") {
+            otherImportedLocals.add(local);
             continue;
           }
           const imported =
@@ -655,9 +718,13 @@ const routePermissionGate = {
               : specifier.imported?.type === "Literal" && typeof specifier.imported.value === "string"
                 ? specifier.imported.value
                 : null;
-          const local = specifier.local?.name;
-          if (typeof imported === "string" && typeof local === "string") {
+          if (typeof imported === "string") {
             imports.push({ source, imported, local });
+            if (isScreenContractsSource(source) && imported === "screens") {
+              screensImports.add(local);
+            } else {
+              otherImportedLocals.add(local);
+            }
           }
         }
       },
@@ -726,29 +793,117 @@ const routePermissionGate = {
           }
           bindings.set(candidate.local, new Set(tuple));
         }
+
+        /** @type {Set<string>} */
+        const localDeclaredNames = new Set();
+        for (const declarator of declarators) {
+          if (declarator.id?.type === "Identifier") {
+            localDeclaredNames.add(declarator.id.name);
+          }
+        }
+        for (const fn of functionDecls) {
+          if (fn.id?.name) {
+            localDeclaredNames.add(fn.id.name);
+          }
+        }
+        /** @type {Set<string>} */
+        const screensIdentifiers = new Set(screensImports);
+        if (!otherImportedLocals.has("screens") && !localDeclaredNames.has("screens")) {
+          screensIdentifiers.add("screens");
+        }
+        /** @type {Map<string, Set<string>>} */
+        const contractBindings = new Map();
+        /**
+         * Resolve the declared permissions for an expression evaluating to a
+         * screen contract entry (either `screens["<screenId>"]` or a bound variable).
+         * @param {object | null | undefined} expr the candidate contract expression.
+         * @returns {Set<string>} the resolved permissions, or an empty set.
+         */
+        function resolveContractPermissions(expr) {
+          const inner = unwrapExpression(expr);
+          if (!inner || typeof inner !== "object") {
+            return new Set();
+          }
+          if (inner.type === "Identifier") {
+            return contractBindings.get(inner.name) ?? new Set();
+          }
+          if (inner.type === "MemberExpression" && inner.computed) {
+            const obj = unwrapExpression(inner.object);
+            if (obj?.type === "Identifier" && screensIdentifiers.has(obj.name)) {
+              const ids = new Set();
+              collectStrings(inner.property, bindings, ids);
+              if (ids.size === 0) {
+                const prop = unwrapExpression(inner.property);
+                if (
+                  prop?.type === "MemberExpression" &&
+                  !prop.computed &&
+                  unwrapExpression(prop.object)?.type === "Identifier" &&
+                  unwrapExpression(prop.object).name === "litespec" &&
+                  prop.property?.type === "Identifier" &&
+                  prop.property.name === "implements"
+                ) {
+                  ids.add(screen);
+                }
+              }
+              const resolved = new Set();
+              for (const id of ids) {
+                const normalizedId = String(id).replace(/#.*/, "");
+                if (normalizedId === screen) {
+                  for (const perm of permissions) {
+                    resolved.add(perm);
+                  }
+                } else {
+                  const otherEntry = entryOf(text, normalizedId);
+                  if (otherEntry !== null) {
+                    for (const perm of permissionsOf(otherEntry)) {
+                      resolved.add(perm);
+                    }
+                  }
+                }
+              }
+              return resolved;
+            }
+          }
+          return new Set();
+        }
+
         let changed = true;
         while (changed) {
           changed = false;
           for (const declarator of declarators) {
-            if (declarator.id?.type !== "Identifier" || !declarator.init) {
+            if (!declarator.init) {
+              continue;
+            }
+            const initContractPerms = resolveContractPermissions(declarator.init);
+            if (initContractPerms.size > 0) {
+              if (declarator.id?.type === "Identifier") {
+                if (mergeStringsInto(contractBindings, declarator.id.name, initContractPerms)) {
+                  changed = true;
+                }
+              } else if (declarator.id?.type === "ObjectPattern") {
+                for (const prop of declarator.id.properties ?? []) {
+                  if (prop.type !== "Property") {
+                    continue;
+                  }
+                  const keyName =
+                    !prop.computed && prop.key?.type === "Identifier" ? prop.key.name : stringValueOf(prop.key);
+                  if (keyName === "permissions") {
+                    const target = prop.value?.type === "AssignmentPattern" ? prop.value.left : prop.value;
+                    if (target?.type === "Identifier" && mergeStringsInto(bindings, target.name, initContractPerms)) {
+                      changed = true;
+                    }
+                  }
+                }
+              }
+              continue;
+            }
+            if (declarator.id?.type !== "Identifier") {
               continue;
             }
             const next = new Set();
-            collectStrings(declarator.init, bindings, next);
-            if (next.size === 0) {
-              continue;
-            }
-            const existing = bindings.get(declarator.id.name);
-            if (!existing) {
-              bindings.set(declarator.id.name, next);
+            collectStrings(declarator.init, bindings, next, new Set(), resolveContractPermissions);
+            if (mergeStringsInto(bindings, declarator.id.name, next)) {
               changed = true;
-            } else {
-              for (const value of next) {
-                if (!existing.has(value)) {
-                  existing.add(value);
-                  changed = true;
-                }
-              }
             }
           }
         }
@@ -775,7 +930,7 @@ const routePermissionGate = {
         const checked = new Set();
 
         for (const call of calls) {
-          collectStrings(call.arguments, bindings, checked);
+          collectStrings(call.arguments, bindings, checked, new Set(), resolveContractPermissions);
           const callee = unwrapExpression(call.callee);
           if (
             callee?.type === "MemberExpression" &&
@@ -784,12 +939,12 @@ const routePermissionGate = {
           ) {
             const method = callee.property.name;
             if (ITERATION_CHECK_METHODS.has(method) && callbackChecksElement(call.arguments?.[0], localFunctions)) {
-              collectStrings(callee.object, bindings, checked);
+              collectStrings(callee.object, bindings, checked, new Set(), resolveContractPermissions);
             } else if (MEMBERSHIP_CHECK_METHODS.has(method) && (call.arguments ?? []).length > 0) {
               const argStrings = new Set();
-              collectStrings(call.arguments[0], bindings, argStrings);
+              collectStrings(call.arguments[0], bindings, argStrings, new Set(), resolveContractPermissions);
               if (argStrings.size === 0 && !isTrivialSameSide(callee.object, call.arguments[0])) {
-                collectStrings(callee.object, bindings, checked);
+                collectStrings(callee.object, bindings, checked, new Set(), resolveContractPermissions);
               }
             }
           }
@@ -800,8 +955,8 @@ const routePermissionGate = {
           }
           const leftStrings = new Set();
           const rightStrings = new Set();
-          collectStrings(comparison.left, bindings, leftStrings);
-          collectStrings(comparison.right, bindings, rightStrings);
+          collectStrings(comparison.left, bindings, leftStrings, new Set(), resolveContractPermissions);
+          collectStrings(comparison.right, bindings, rightStrings, new Set(), resolveContractPermissions);
           if (leftStrings.size > 0 && rightStrings.size > 0) {
             continue;
           }
@@ -813,10 +968,10 @@ const routePermissionGate = {
           }
         }
         for (const lookup of lookups) {
-          collectStrings(lookup.property, bindings, checked);
+          collectStrings(lookup.property, bindings, checked, new Set(), resolveContractPermissions);
         }
         for (const switchCase of switchCases) {
-          collectStrings(switchCase.test, bindings, checked);
+          collectStrings(switchCase.test, bindings, checked, new Set(), resolveContractPermissions);
         }
         for (const loop of forOfLoops) {
           const leftName =
@@ -826,7 +981,7 @@ const routePermissionGate = {
                 ? loop.left.name
                 : null;
           if (typeof leftName === "string" && checksIdentifierInside(loop.body, leftName)) {
-            collectStrings(loop.right, bindings, checked);
+            collectStrings(loop.right, bindings, checked, new Set(), resolveContractPermissions);
           }
         }
 

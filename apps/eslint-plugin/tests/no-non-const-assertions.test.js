@@ -90,12 +90,34 @@ describe("no-non-const-assertions", () => {
           languageOptions: ts,
         },
         {
+          code: `export const form = state as FormState;`,
+          filename: "src/lib/screens/expense-list/forms.generated.svelte.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `<script lang="ts">const row = data as Row;</script><p>{row}</p>`,
+          filename: "src/lib/screens/expense-list/ExpenseListScreenShell.generated.svelte",
+          languageOptions: svelte,
+        },
+        {
+          code: `// Written by litespec sync from the records. Edit the records, then run litespec sync.\nexport const load = () => payload as Invoice;`,
+          filename: "src/routes/expenses/+page.ts",
+          languageOptions: ts,
+        },
+        {
           code: `export const invoice = payload as Invoice;`,
           filename: "src/lib/app/api/client.ts",
           languageOptions: ts,
         },
       ],
-      invalid: [],
+      invalid: [
+        {
+          code: `// Hand-written loader\nexport const load = () => payload as Invoice;`,
+          filename: "src/routes/expenses/+page.ts",
+          languageOptions: ts,
+          errors: [{ messageId: "nonConstAssertion", data: { assertion: "Invoice" } }],
+        },
+      ],
     });
   });
 });

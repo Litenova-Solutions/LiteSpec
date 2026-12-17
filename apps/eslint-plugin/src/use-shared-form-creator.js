@@ -9,7 +9,7 @@
 // binds a generated schema, or the module calls a generated form factory
 // that binds the schema itself.
 
-import { fileNameOf } from "./markup.js";
+import { fileNameOf, isGeneratedSyncFile } from "./markup.js";
 
 /**
  * Whether the file is one the rule covers: a route, screen, or module
@@ -18,9 +18,6 @@ import { fileNameOf } from "./markup.js";
  * @returns {boolean} true for a covered file.
  */
 function isScopedFile(fileName) {
-  if (fileName.endsWith(".generated.ts") || fileName.endsWith(".generated.svelte.ts")) {
-    return false;
-  }
   if (!fileName.endsWith(".svelte") && !fileName.endsWith(".svelte.ts")) {
     return false;
   }
@@ -473,7 +470,7 @@ const useSharedFormCreator = {
   },
   create(context) {
     const fileName = fileNameOf(context);
-    if (!isScopedFile(fileName)) {
+    if (isGeneratedSyncFile(context) || !isScopedFile(fileName)) {
       return {};
     }
     /** @type {Set<string>} */

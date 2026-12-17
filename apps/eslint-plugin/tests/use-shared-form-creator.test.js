@@ -169,6 +169,26 @@ describe("use-shared-form-creator", () => {
           filename: "src/lib/screens/submit-expense/view.svelte",
           languageOptions: svelte,
         },
+        {
+          code: `<script lang="ts">export const state = {};</script><form method="post"><input name="note" /></form>`,
+          filename: "src/lib/screens/submit-expense/SubmitExpenseScreenShell.generated.svelte",
+          languageOptions: svelte,
+        },
+        {
+          code: `import { createForm } from "@tanstack/svelte-form";\nexport const form = createForm({});`,
+          filename: "src/lib/screens/submit-expense/queries.generated.ts",
+          languageOptions: typescript,
+        },
+        {
+          code: `// Written by litespec sync from the records. Edit the records, then run litespec sync.\nimport { createForm } from "@tanstack/svelte-form";\nexport const form = createForm({});`,
+          filename: "src/routes/expenses/new/+page.ts",
+          languageOptions: typescript,
+        },
+        {
+          code: `// Written by litespec sync from the records. Edit the records, then run litespec sync.\nimport { createForm } from "@tanstack/svelte-form";\nexport const form = createForm({});`,
+          filename: "src/lib/screens/submit-expense/state.svelte.ts",
+          languageOptions: typescript,
+        },
       ],
       invalid: [
         {

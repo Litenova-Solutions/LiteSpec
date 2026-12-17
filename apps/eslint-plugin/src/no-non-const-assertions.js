@@ -4,24 +4,7 @@
 // literal values. Generated contracts and the app API client keep their own
 // assertions because generated code and transport glue are not hand typed.
 
-/**
- * The file name the rule runs on, with separators normalized.
- * @param {object} context the rule context of the file under lint.
- * @returns {string} the file name, or an empty string when unknown.
- */
-function fileNameOf(context) {
-  const name = context.physicalFilename ?? context.filename ?? "";
-  return String(name).replace(/\\/g, "/");
-}
-
-/**
- * Whether the file is a generated contract file.
- * @param {string} fileName the normalized file name.
- * @returns {boolean} true for a `*.generated.ts` file.
- */
-function isGeneratedFile(fileName) {
-  return /(^|\/)[^/]*\.generated\.ts$/.test(fileName);
-}
+import { fileNameOf, isGeneratedSyncFile } from "./markup.js";
 
 /**
  * Whether the file is the app API client, which keeps its assertions.
@@ -34,12 +17,12 @@ function isApiFile(fileName) {
 
 /**
  * Whether the file is one the rule covers: a route, module, product, or screen file
- * that is neither a generated contract nor the app API client.
+ * that is not the app API client.
  * @param {string} fileName the normalized file name.
  * @returns {boolean} true for a covered file.
  */
 function isScopedFile(fileName) {
-  if (isGeneratedFile(fileName) || isApiFile(fileName)) {
+  if (isApiFile(fileName)) {
     return false;
   }
   return (
@@ -82,7 +65,7 @@ const noNonConstAssertions = {
     schema: [],
   },
   create(context) {
-    if (!isScopedFile(fileNameOf(context))) {
+    if (isGeneratedSyncFile(context) || !isScopedFile(fileNameOf(context))) {
       return {};
     }
     const sourceCode = context.sourceCode ?? context.getSourceCode();
