@@ -1164,6 +1164,54 @@ public sealed class CommandHandlersSyncTests
         AssertCompilesClean(extraStubs, text);
     }
 
+    /// <summary>When a Contracts Inputs folder exists on disk without Application Inputs, the command handler imports Contracts Inputs and Outputs.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DiskContractsInputsFolderImportsContractsInCommandHandler()
+    {
+        using var temp = Prepare();
+        var appInputs = Path.Combine(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "Inputs");
+        if (Directory.Exists(appInputs))
+        {
+            Directory.Delete(appInputs, recursive: true);
+        }
+
+        var contractsInputs = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Library.Lending",
+            "Contracts",
+            "Loans",
+            "ExtendLoan",
+            "Inputs");
+        Directory.CreateDirectory(contractsInputs);
+        File.WriteAllText(
+            Path.Combine(contractsInputs, "ExtendLoanCommand.cs"),
+            "namespace Library.Lending.Contracts.Loans.ExtendLoan.Inputs;\n\npublic sealed record ExtendLoanCommand();\n");
+        WriteCode(DomainFolder(temp.Path, "Loans"), "Loan.cs", """
+            using System;
+
+            namespace Library.Lending.Domain.Loans;
+
+            internal sealed class Loan
+            {
+                public LoanId Id { get; } = default;
+
+                public bool ExtendLoan(int days, DateTimeOffset handledAt) => days > 0;
+            }
+            """);
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("using Library.Lending.Contracts.Loans.ExtendLoan.Inputs;", text);
+        Assert.Contains("using Library.Lending.Contracts.Loans.ExtendLoan.Outputs;", text);
+        Assert.DoesNotContain("Application.UseCases.Loans.ExtendLoan.Inputs", text);
+        Assert.DoesNotContain("Application.UseCases.Loans.ExtendLoan.Outputs", text);
+    }
+
     /// <summary>Compiles the given sources against the trusted platform assemblies and requires zero warnings or errors.</summary>
     /// <param name="sources">The C# sources to compile together.</param>
     private static void AssertCompilesClean(params string[] sources)

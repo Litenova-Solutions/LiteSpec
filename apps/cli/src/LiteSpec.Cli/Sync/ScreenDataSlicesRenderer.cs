@@ -42,13 +42,28 @@ static class ScreenDataSlicesRenderer
     /// <param name="OperationCamel">The camelCase base of the HeyAPI operation.</param>
     /// <param name="Params">The caller inputs of the query in record order.</param>
     /// <param name="Refusals">The declared refusal codes in identifier order.</param>
+    /// <param name="RequiredPathParams">Required path parameter names from OpenAPI and the use-case record.</param>
+    /// <param name="RequiredQueryParams">Required query parameter names from OpenAPI and the use-case record.</param>
+    /// <param name="AllPathParams">All declared path parameter names from OpenAPI and the use-case record.</param>
+    /// <param name="AllQueryParams">All declared query parameter names from OpenAPI and the use-case record.</param>
     public sealed record QuerySlice(
         string UseCaseId,
         string Camel,
         string Pascal,
         string OperationCamel,
         IReadOnlyList<ParamField> Params,
-        IReadOnlyList<string> Refusals);
+        IReadOnlyList<string> Refusals,
+        IReadOnlyList<string>? RequiredPathParams = null,
+        IReadOnlyList<string>? RequiredQueryParams = null,
+        IReadOnlyList<string>? AllPathParams = null,
+        IReadOnlyList<string>? AllQueryParams = null);
+
+    /// <summary>Required and optional path/query parameter names extracted from an OpenAPI operation.</summary>
+    private sealed record OpenApiOperationParams(
+        IReadOnlyList<string> RequiredPath,
+        IReadOnlyList<string> RequiredQuery,
+        IReadOnlyList<string> AllPath,
+        IReadOnlyList<string> AllQuery);
 
     /// <summary>One query a command invalidates, named by its use-case export base.</summary>
     /// <param name="UseCaseId">The use-case record identifier.</param>
@@ -122,12 +137,14 @@ static class ScreenDataSlicesRenderer
 
             var audience = NormalizeAudience(frontend.Audience);
             var svelteQueryFile = Path.GetFullPath(Path.Combine(client!.Generated, "@tanstack", "svelte-query.gen.ts"));
+            var tanStackExports = SvelteHooksRenderer.ReadExportedSymbols(svelteQueryFile);
+            var openApiParams = ReadOpenApiParameters(client.Contract);
             var hooksFile = HooksFileOf(model, frontend);
             var index = SvelteHooksRenderer.OperationsIndexOf(model);
 
             foreach (var contract in included)
             {
-                var queries = QuerySlicesOf(model, contract, names);
+                var queries = QuerySlicesOf(model, contract, names, openApiParams);
                 var commands = CommandSlicesOf(model, contract, names, index);
                 var restricted = ScreenContractsRenderer.TransportOf(contract.Transport) == "server-session"
                     || contract.OfflineCapable;
@@ -142,23 +159,23 @@ static class ScreenDataSlicesRenderer
                 var sliceFolder = SliceFolderOf(model, target, contract.Id);
                 files.Add(new SyncPlan.SyncedFile(
                     Path.Combine(sliceFolder, "queries.generated.ts"),
-                    RenderQueries(contract, audience, queries, queryBuilders, sliceFolder, hooksFile, svelteQueryFile)));
+                    RenderQueries(contract, audience, queries, queryBuilders, sliceFolder, hooksFile, svelteQueryFile, tanStackExports)));
 
                 if (!restricted && commands.Count > 0)
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         Path.Combine(sliceFolder, "commands.generated.ts"),
-                        RenderCommands(contract, commands, sliceFolder, hooksFile, svelteQueryFile)));
+                        RenderCommands(contract, commands, sliceFolder, hooksFile, svelteQueryFile, tanStackExports)));
                 }
 
                 if (queryBuilders && queries.Count > 0)
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         Path.Combine(sliceFolder, "prefetch.generated.ts"),
-                        RenderPrefetch(contract, audience, queries)));
+                        RenderPrefetch(contract, audience, queries, tanStackExports)));
                     files.Add(new SyncPlan.SyncedFile(
                         Path.Combine(RouteFolderOf(frontend, contract.Route), "+page.ts"),
-                        RenderLoader(contract, audience, queries, sliceFolder, RouteFolderOf(frontend, contract.Route))));
+                        RenderLoader(contract, audience, queries, sliceFolder, RouteFolderOf(frontend, contract.Route), tanStackExports)));
                 }
             }
         }
@@ -172,6 +189,7 @@ static class ScreenDataSlicesRenderer
     /// <param name="sliceFolder">The absolute slice folder of the screen.</param>
     /// <param name="hooksFile">The absolute path of the generated use-case hooks file.</param>
     /// <param name="svelteQueryFile">The absolute path of the HeyAPI generated TanStack Svelte Query file.</param>
+    /// <param name="tanStackExports">Exported symbol names from <c>@tanstack/svelte-query.gen.ts</c>, or null when absent on disk.</param>
     /// <returns>The file text with LF line endings.</returns>
     private static string RenderQueries(
         ScreenContractsRenderer.ScreenContract contract,
@@ -180,7 +198,8 @@ static class ScreenDataSlicesRenderer
         bool queryBuilders,
         string sliceFolder,
         string hooksFile,
-        string svelteQueryFile)
+        string svelteQueryFile,
+        IReadOnlySet<string>? tanStackExports)
     {
         var folder = ScreenScaffoldRender.FolderOf(contract.Id);
         var screenCamel = SyncNaming.Camel(folder);
@@ -194,14 +213,23 @@ static class ScreenDataSlicesRenderer
         {
             var svelteQueryImport = RelativeImport(sliceFolder, svelteQueryFile);
             var hooksImport = RelativeImport(sliceFolder, hooksFile);
-            lines.Add("import {");
+            var optionsImports = queries
+                .Where(query => HasQueryOptions(query, tanStackExports))
+                .Select(query => $"{query.OperationCamel}Options")
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
 
-            foreach (var query in queries)
+            if (optionsImports.Count > 0)
             {
-                lines.Add($"  {query.OperationCamel}Options,");
-            }
+                lines.Add("import {");
 
-            lines.Add("} from \"" + SyncNaming.EscapeLiteral(svelteQueryImport) + "\";");
+                foreach (var optionImport in optionsImports)
+                {
+                    lines.Add($"  {optionImport},");
+                }
+
+                lines.Add("} from \"" + SyncNaming.EscapeLiteral(svelteQueryImport) + "\";");
+            }
 
             foreach (var query in queries)
             {
@@ -217,18 +245,33 @@ static class ScreenDataSlicesRenderer
         {
             foreach (var query in queries)
             {
-                lines.AddRange(QueryFunctionLines(query, audience));
+                lines.AddRange(QueryFunctionLines(query, audience, HasQueryOptions(query, tanStackExports)));
             }
         }
 
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>The lines of one query section of <c>queries.generated.ts</c>: its typed parameter interface, its options builder calling the HeyAPI options directly, and its hook re-exports.</summary>
+    /// <summary>Whether <c>@tanstack/svelte-query.gen.ts</c> exports <c>{op}Options</c> for <paramref name="query" /> (always true when the file is absent on disk).</summary>
+    /// <param name="query">The offered query slice.</param>
+    /// <param name="tanStackExports">Exported symbol names from <c>@tanstack/svelte-query.gen.ts</c>, or null when absent.</param>
+    /// <returns>True when the options factory may be imported.</returns>
+    private static bool HasQueryOptions(QuerySlice query, IReadOnlySet<string>? tanStackExports) =>
+        tanStackExports is null || tanStackExports.Contains(query.OperationCamel + "Options");
+
+    /// <summary>Whether <c>@tanstack/svelte-query.gen.ts</c> exports <c>{op}Mutation</c> for <paramref name="command" /> (always true when the file is absent on disk).</summary>
+    /// <param name="command">The offered command slice.</param>
+    /// <param name="tanStackExports">Exported symbol names from <c>@tanstack/svelte-query.gen.ts</c>, or null when absent.</param>
+    /// <returns>True when the mutation factory may be imported.</returns>
+    private static bool HasCommandMutation(CommandSlice command, IReadOnlySet<string>? tanStackExports) =>
+        tanStackExports is null || tanStackExports.Contains(command.OperationCamel + "Mutation");
+
+    /// <summary>The lines of one query section of <c>queries.generated.ts</c>: its typed parameter interface, its options builder typed from HeyAPI <c>Parameters&lt;typeof *Options&gt;[0]</c> (or fallback key factory when absent), and its hook re-exports.</summary>
     /// <param name="query">The offered query.</param>
     /// <param name="audience">The serving frontend audience profile.</param>
+    /// <param name="hasOptions">Whether <c>{op}Options</c> exists in <c>@tanstack/svelte-query.gen.ts</c>.</param>
     /// <returns>The section lines, opening with a blank line.</returns>
-    private static List<string> QueryFunctionLines(QuerySlice query, string audience)
+    private static List<string> QueryFunctionLines(QuerySlice query, string audience, bool hasOptions)
     {
         var lines = new List<string> { "" };
 
@@ -248,84 +291,62 @@ static class ScreenDataSlicesRenderer
             lines.Add("}");
         }
 
-        var paramName = query.Params.Count == 0 ? "_params" : "params";
-        var hasRequiredParams = query.Params.Any(field => field.Required);
-        var paramsArg = hasRequiredParams
-            ? $"{paramName}: {query.Pascal}Params"
-            : $"{paramName}: {query.Pascal}Params = {{}}";
-        lines.Add($"export function {query.Camel}QueryOptions({paramsArg}, auth?: {AuthTypeOf(audience)}) {{");
-        var entries = QueryArgEntries(query, audience);
-
-        if (entries.Count == 0)
+        if (!hasOptions)
         {
-            lines.Add($"  return {query.OperationCamel}Options();");
-        }
-        else if (query.Params.Count == 0)
-        {
-            lines.Add("  if (auth) {");
-            lines.Add($"    return {query.OperationCamel}Options({{");
-
-            foreach (var entry in entries)
-            {
-                lines.Add("  " + entry);
-            }
-
-            lines.Add("    });");
-            lines.Add("  }");
-            lines.Add($"  return {query.OperationCamel}Options();");
+            lines.Add($"export function {query.Camel}QueryOptions(");
+            lines.Add("  params?: Record<string, unknown>,");
+            lines.Add($"  _auth?: {AuthTypeOf(audience)},");
+            lines.Add(") {");
+            lines.Add("  return {");
+            lines.Add($"    queryKey: {query.Camel}Keys.detail(params),");
+            lines.Add("    queryFn: async () => undefined as unknown,");
+            lines.Add("  };");
+            lines.Add("}");
         }
         else
         {
-            lines.Add($"  return {query.OperationCamel}Options({{");
-            lines.AddRange(entries);
-            lines.Add("  });");
+            var optionsFn = query.OperationCamel + "Options";
+            var authParam = audience == "static" ? "_auth" : "auth";
+            lines.Add($"export function {query.Camel}QueryOptions(");
+            lines.Add($"  options?: Parameters<typeof {optionsFn}>[0],");
+            lines.Add($"  {authParam}?: {AuthTypeOf(audience)},");
+            lines.Add(") {");
+
+            switch (audience)
+            {
+                case "capability-token":
+                    lines.Add($"  return {optionsFn}(");
+                    lines.Add("    (options || auth?.secret");
+                    lines.Add("      ? { ...options, ...(auth?.secret ? { headers: { Authorization: \"Bearer \" + auth.secret } } : {}) }");
+                    lines.Add($"      : undefined) as Parameters<typeof {optionsFn}>[0],");
+                    lines.Add("  );");
+                    break;
+                case "device-key":
+                    lines.Add($"  return {optionsFn}(");
+                    lines.Add("    (options || auth?.secret");
+                    lines.Add("      ? { ...options, ...(auth?.secret ? { headers: { \"X-Device-Key\": auth.secret } } : {}) }");
+                    lines.Add($"      : undefined) as Parameters<typeof {optionsFn}>[0],");
+                    lines.Add("  );");
+                    break;
+                case "static":
+                    lines.Add($"  return {optionsFn}(options as Parameters<typeof {optionsFn}>[0]);");
+                    break;
+                default:
+                    lines.Add($"  return {optionsFn}(");
+                    lines.Add("    (options || auth?.fetch");
+                    lines.Add("      ? { ...options, ...(auth?.fetch ? { fetch: auth.fetch } : {}) }");
+                    lines.Add($"      : undefined) as Parameters<typeof {optionsFn}>[0],");
+                    lines.Add("  );");
+                    break;
+            }
+
+            lines.Add("}");
         }
 
-        lines.Add("}");
         lines.Add($"export {{ {query.Camel}Contract, {query.Camel}Keys }};");
         lines.Add($"export type {{ {query.Pascal}RefusalCode }};");
         return lines;
     }
-
-    /// <summary>The argument entries of one HeyAPI options call: route-bound inputs as path, the remaining inputs as query, and the audience auth entry.</summary>
-    /// <param name="query">The offered query.</param>
-    /// <param name="audience">The serving frontend audience profile.</param>
-    /// <returns>The entry lines at call indentation.</returns>
-    private static List<string> QueryArgEntries(QuerySlice query, string audience)
-    {
-        var lines = new List<string>();
-        var pathFields = query.Params.Where(field => field.IsRoute).ToList();
-        var queryFields = query.Params.Where(field => !field.IsRoute).ToList();
-
-        if (pathFields.Count > 0)
-        {
-            lines.Add($"    path: {{ {string.Join(", ", pathFields.Select(field => $"{SyncNaming.Camel(field.Name)}: params.{SyncNaming.Camel(field.Name)}"))} }},");
-        }
-
-        if (queryFields.Count > 0 && queryFields.Count == query.Params.Count)
-        {
-            lines.Add("    query: params,");
-        }
-        else if (queryFields.Count > 0)
-        {
-            lines.Add($"    query: {{ {string.Join(", ", queryFields.Select(field => $"{SyncNaming.Camel(field.Name)}: params.{SyncNaming.Camel(field.Name)}"))} }},");
-        }
-
-        lines.AddRange(AuthEntryLines(audience));
-        return lines;
-    }
-
-    /// <summary>The auth argument entry of one HeyAPI options call for the audience: the forwarded fetch for a session audience, a bearer authorization header for a capability token, or a device-key header for a device key.</summary>
-    /// <param name="audience">The serving frontend audience profile.</param>
-    /// <returns>The entry lines, or none for an audience that forwards no auth.</returns>
-    private static List<string> AuthEntryLines(string audience) =>
-        audience switch
-        {
-            "capability-token" => ["    headers: auth?.secret ? { Authorization: \"Bearer \" + auth.secret } : undefined,"],
-            "device-key" => ["    headers: auth?.secret ? { \"X-Device-Key\": auth.secret } : undefined,"],
-            "static" => [],
-            _ => ["    fetch: auth?.fetch,"],
-        };
 
     /// <summary>The auth parameter type of one audience: a forwarded fetch for a session audience, a secret for a token or device-key audience.</summary>
     /// <param name="audience">The serving frontend audience profile.</param>
@@ -376,32 +397,43 @@ static class ScreenDataSlicesRenderer
         return lines;
     }
 
-    /// <summary>Renders one <c>commands.generated.ts</c>: the mutation facet marks of the offered commands, one mutation-options builder per command spreading the HeyAPI mutation and invalidating every listed query explicitly, and the refusal code reader and exhaustive refusal copy of each command.</summary>
+    /// <summary>Renders one <c>commands.generated.ts</c>: the mutation facet marks of the offered commands, one mutation-options builder per command spreading the HeyAPI mutation when present and invalidating every listed query explicitly, and the refusal code reader and exhaustive refusal copy of each command.</summary>
     /// <param name="contract">The screen contract.</param>
     /// <param name="commands">Every offered command of the screen, in contract order.</param>
     /// <param name="sliceFolder">The absolute slice folder of the screen.</param>
     /// <param name="hooksFile">The absolute path of the generated use-case hooks file.</param>
     /// <param name="svelteQueryFile">The absolute path of the HeyAPI generated TanStack Svelte Query file.</param>
+    /// <param name="tanStackExports">Exported symbol names from <c>@tanstack/svelte-query.gen.ts</c>, or null when absent on disk.</param>
     /// <returns>The file text with LF line endings.</returns>
     private static string RenderCommands(
         ScreenContractsRenderer.ScreenContract contract,
         IReadOnlyList<CommandSlice> commands,
         string sliceFolder,
         string hooksFile,
-        string svelteQueryFile)
+        string svelteQueryFile,
+        IReadOnlySet<string>? tanStackExports)
     {
         var svelteQueryImport = RelativeImport(sliceFolder, svelteQueryFile);
         var hooksImport = RelativeImport(sliceFolder, hooksFile);
         var lines = HeaderLines();
         lines.Add("import type { QueryClient } from \"@tanstack/svelte-query\";");
-        lines.Add("import {");
+        var mutationImports = commands
+            .Where(command => HasCommandMutation(command, tanStackExports))
+            .Select(command => $"{command.OperationCamel}Mutation")
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
 
-        foreach (var command in commands)
+        if (mutationImports.Count > 0)
         {
-            lines.Add($"  {command.OperationCamel}Mutation,");
-        }
+            lines.Add("import {");
 
-        lines.Add("} from \"" + SyncNaming.EscapeLiteral(svelteQueryImport) + "\";");
+            foreach (var mutationImport in mutationImports)
+            {
+                lines.Add($"  {mutationImport},");
+            }
+
+            lines.Add("} from \"" + SyncNaming.EscapeLiteral(svelteQueryImport) + "\";");
+        }
 
         var invalidated = commands
             .SelectMany(command => command.Invalidates)
@@ -426,7 +458,7 @@ static class ScreenDataSlicesRenderer
 
         foreach (var command in commands)
         {
-            lines.AddRange(CommandFunctionLines(command));
+            lines.AddRange(CommandFunctionLines(command, HasCommandMutation(command, tanStackExports)));
         }
 
         return string.Join('\n', lines) + "\n";
@@ -434,13 +466,23 @@ static class ScreenDataSlicesRenderer
 
     /// <summary>The lines of one command section of <c>commands.generated.ts</c>: its mutation-options builder, its refusal code reader, and its exhaustive refusal copy switch.</summary>
     /// <param name="command">The offered command.</param>
+    /// <param name="hasMutation">Whether <c>{op}Mutation</c> exists in <c>@tanstack/svelte-query.gen.ts</c>.</param>
     /// <returns>The section lines, opening with a blank line.</returns>
-    private static List<string> CommandFunctionLines(CommandSlice command)
+    private static List<string> CommandFunctionLines(CommandSlice command, bool hasMutation)
     {
         var lines = new List<string> { "" };
-        lines.Add($"export function {command.Camel}MutationOptions(queryClient: QueryClient) {{");
+        var clientParam = command.Invalidates.Count > 0 ? "queryClient: QueryClient" : "_queryClient: QueryClient";
+        lines.Add($"export function {command.Camel}MutationOptions({clientParam}) {{");
         lines.Add("  return {");
-        lines.Add($"    ...{command.OperationCamel}Mutation(),");
+
+        if (hasMutation)
+        {
+            lines.Add($"    ...{command.OperationCamel}Mutation(),");
+        }
+        else
+        {
+            lines.Add("    mutationFn: async (_variables?: Record<string, unknown>) => undefined as unknown,");
+        }
 
         if (command.Invalidates.Count > 0)
         {
@@ -482,55 +524,87 @@ static class ScreenDataSlicesRenderer
     /// <param name="contract">The screen contract.</param>
     /// <param name="audience">The serving frontend audience profile.</param>
     /// <param name="queries">Every offered query of the screen, in contract order.</param>
+    /// <param name="tanStackExports">Exported symbol names from <c>@tanstack/svelte-query.gen.ts</c>, or null when absent on disk.</param>
     /// <returns>The file text with LF line endings.</returns>
     private static string RenderPrefetch(
         ScreenContractsRenderer.ScreenContract contract,
         string audience,
-        List<QuerySlice> queries)
+        List<QuerySlice> queries,
+        IReadOnlySet<string>? tanStackExports)
     {
         var folder = ScreenScaffoldRender.FolderOf(contract.Id);
         var screenPascal = SyncNaming.Pascal(folder);
-        var paramsType = string.Join(" & ", queries.Select(query => $"{query.Pascal}Params"));
+        var activeQueries = queries.Where(query => HasQueryOptions(query, tanStackExports)).ToList();
         var lines = HeaderLines();
         lines.Add("import type { QueryClient } from \"@tanstack/svelte-query\";");
 
-        foreach (var query in queries)
+        foreach (var query in activeQueries)
         {
             lines.Add($"import {{ {query.Camel}QueryOptions }} from \"./queries.generated.ts\";");
-            lines.Add($"import type {{ {query.Pascal}Params }} from \"./queries.generated.ts\";");
         }
 
         lines.Add("");
-        lines.Add($"export async function prefetch{screenPascal}(queryClient: QueryClient, params: {paramsType}, auth?: {AuthTypeOf(audience)}): Promise<void> {{");
 
-        foreach (var query in queries)
+        if (activeQueries.Count == 0)
         {
-            lines.Add($"  await queryClient.prefetchQuery({query.Camel}QueryOptions(params, auth)).catch(() => undefined);");
+            lines.Add($"export async function prefetch{screenPascal}(_queryClient: QueryClient, _params: Record<string, unknown> = {{}}, _auth?: {AuthTypeOf(audience)}): Promise<void> {{");
+            lines.Add("}");
+            return string.Join('\n', lines) + "\n";
+        }
+
+        lines.Add($"export async function prefetch{screenPascal}(queryClient: QueryClient, params: Record<string, unknown> = {{}}, auth?: {AuthTypeOf(audience)}): Promise<void> {{");
+
+        foreach (var query in activeQueries)
+        {
+            lines.Add($"  await queryClient.prefetchQuery({query.Camel}QueryOptions(params as unknown as Parameters<typeof {query.Camel}QueryOptions>[0], auth)).catch(() => undefined);");
         }
 
         lines.Add("}");
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders the route loader <c>+page.ts</c> of one screen: it validates the UUID route parameters, parses the declared search parameters with their defaults, and prefetches every offered query through its generated options builder, forwarding the audience auth the contract names.</summary>
+    /// <summary>Renders the route loader <c>+page.ts</c> of one screen: it validates the UUID route parameters, parses the declared search parameters with their defaults, prefetches every offered query whose required path and query parameters are covered by the route and search parameters, and returns the route and search parameters for the page.</summary>
     /// <param name="contract">The screen contract.</param>
     /// <param name="audience">The serving frontend audience profile.</param>
     /// <param name="queries">Every offered query of the screen, in contract order.</param>
     /// <param name="sliceFolder">The absolute slice folder of the screen.</param>
     /// <param name="routeFolder">The absolute route folder of the screen.</param>
+    /// <param name="tanStackExports">Exported symbol names from <c>@tanstack/svelte-query.gen.ts</c>, or null when absent on disk.</param>
     /// <returns>The file text with LF line endings.</returns>
     private static string RenderLoader(
         ScreenContractsRenderer.ScreenContract contract,
         string audience,
         List<QuerySlice> queries,
         string sliceFolder,
-        string routeFolder)
+        string routeFolder,
+        IReadOnlySet<string>? tanStackExports)
     {
         var routeParams = RouteParamNames(contract.Route);
         var searchParameters = contract.SearchParameters ?? [];
+        var availableExprByName = BuildAvailableParamExpressions(routeParams, searchParameters);
+        var authArg = audience == "session" ? "{ fetch }" : "auth";
+
+        var prefetchTargets = new List<(QuerySlice Query, string CallLine)>();
+
+        foreach (var query in queries)
+        {
+            if (!HasQueryOptions(query, tanStackExports))
+            {
+                continue;
+            }
+
+            if (!TryBuildLoaderQueryOptionsArg(query, availableExprByName, out var optionsArg))
+            {
+                continue;
+            }
+
+            var callLine = $"await queryClient.prefetchQuery({query.Camel}QueryOptions({optionsArg}, {authArg})).catch(() => undefined);";
+            prefetchTargets.Add((query, callLine));
+        }
+
         var lines = HeaderLines();
 
-        if (audience == "device-key")
+        if (audience == "device-key" && prefetchTargets.Count > 0)
         {
             lines.Add("import { browser } from \"$app/environment\";");
         }
@@ -544,12 +618,17 @@ static class ScreenDataSlicesRenderer
 
         var queriesImport = RelativeImport(routeFolder, Path.Combine(sliceFolder, "queries.generated.ts"));
 
-        foreach (var query in queries)
+        foreach (var (query, _) in prefetchTargets)
         {
             lines.Add($"import {{ {query.Camel}QueryOptions }} from \"{SyncNaming.EscapeLiteral(queriesImport)}\";");
         }
 
-        var destructured = new List<string> { "parent" };
+        var destructured = new List<string>();
+
+        if (prefetchTargets.Count > 0)
+        {
+            destructured.Add("parent");
+        }
 
         if (routeParams.Count > 0)
         {
@@ -561,27 +640,31 @@ static class ScreenDataSlicesRenderer
             destructured.Add("url");
         }
 
-        if (audience is not ("capability-token" or "device-key"))
+        if (prefetchTargets.Count > 0 && audience is not ("capability-token" or "device-key"))
         {
             destructured.Add("fetch");
         }
 
         lines.Add("");
-        lines.Add($"export const load: PageLoad = async ({{ {string.Join(", ", destructured)} }}) => {{");
+        var loadParam = destructured.Count > 0 ? $"{{ {string.Join(", ", destructured)} }}" : "";
+        lines.Add($"export const load: PageLoad = async ({loadParam}) => {{");
 
-        switch (audience)
+        if (prefetchTargets.Count > 0)
         {
-            case "capability-token":
-                lines.Add("  const { queryClient, capabilityToken } = await parent();");
-                lines.Add("  const auth = capabilityToken ? { secret: capabilityToken } : undefined;");
-                break;
-            case "device-key":
-                lines.Add("  const { queryClient, deviceKey } = await parent();");
-                lines.Add("  const auth = deviceKey ? { secret: deviceKey } : undefined;");
-                break;
-            default:
-                lines.Add("  const { queryClient } = await parent();");
-                break;
+            switch (audience)
+            {
+                case "capability-token":
+                    lines.Add("  const { queryClient, capabilityToken } = await parent();");
+                    lines.Add("  const auth = capabilityToken ? { secret: capabilityToken } : undefined;");
+                    break;
+                case "device-key":
+                    lines.Add("  const { queryClient, deviceKey } = await parent();");
+                    lines.Add("  const auth = deviceKey ? { secret: deviceKey } : undefined;");
+                    break;
+                default:
+                    lines.Add("  const { queryClient } = await parent();");
+                    break;
+            }
         }
 
         foreach (var param in routeParams)
@@ -593,47 +676,160 @@ static class ScreenDataSlicesRenderer
 
         lines.AddRange(SearchParameterLines(searchParameters));
 
-        var entries = new List<string>();
-
-        foreach (var param in routeParams)
+        if (prefetchTargets.Count > 0)
         {
-            entries.Add($"{SyncNaming.Camel(param)}: params.{param}");
+            if (audience == "device-key")
+            {
+                lines.Add("  if (browser) {");
+
+                foreach (var (_, callLine) in prefetchTargets)
+                {
+                    lines.Add("    " + callLine);
+                }
+
+                lines.Add("  }");
+            }
+            else
+            {
+                foreach (var (_, callLine) in prefetchTargets)
+                {
+                    lines.Add("  " + callLine);
+                }
+            }
+        }
+
+        var returnEntries = new List<string>();
+
+        if (routeParams.Count > 0)
+        {
+            returnEntries.Add("...params");
         }
 
         foreach (var parameter in searchParameters)
         {
-            entries.Add(SyncNaming.Camel(parameter.Name));
+            returnEntries.Add(SyncNaming.Camel(parameter.Name));
         }
 
-        lines.Add($"  const prefetchParams = {{ {string.Join(", ", entries)} }};");
-        var authArg = audience == "session" ? "{ fetch }" : "auth";
-        var prefetchLines = queries
-            .Select(query => $"await queryClient.prefetchQuery({query.Camel}QueryOptions(prefetchParams, {authArg})).catch(() => undefined);")
-            .ToList();
-
-        if (audience == "device-key")
-        {
-            lines.Add("  if (browser) {");
-
-            foreach (var line in prefetchLines)
-            {
-                lines.Add("    " + line);
-            }
-
-            lines.Add("  }");
-        }
-        else
-        {
-            foreach (var line in prefetchLines)
-            {
-                lines.Add("  " + line);
-            }
-        }
-
-        lines.Add("  return {};");
+        lines.Add(returnEntries.Count == 0
+            ? "  return {};"
+            : $"  return {{ {string.Join(", ", returnEntries)} }};");
         lines.Add("};");
         return string.Join('\n', lines) + "\n";
     }
+
+    /// <summary>Builds a lookup mapping each screen route and search parameter name (and camelCase alias) to its TypeScript expression in <c>+page.ts</c>.</summary>
+    /// <param name="routeParams">Route parameter names from the screen route.</param>
+    /// <param name="searchParameters">Declared search parameters of the screen.</param>
+    /// <returns>The parameter expression dictionary.</returns>
+    private static Dictionary<string, string> BuildAvailableParamExpressions(
+        IReadOnlyList<string> routeParams,
+        IReadOnlyList<ScreenContractsRenderer.ScreenSearchParameter> searchParameters)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var param in routeParams)
+        {
+            var expr = $"params.{param}";
+            map.TryAdd(param, expr);
+            map.TryAdd(SyncNaming.Camel(param), expr);
+        }
+
+        foreach (var parameter in searchParameters)
+        {
+            var localVar = SyncNaming.Camel(parameter.Name);
+            map.TryAdd(parameter.Name, localVar);
+            map.TryAdd(localVar, localVar);
+        }
+
+        return map;
+    }
+
+    /// <summary>Attempts to build the HeyAPI options argument for a query in <c>+page.ts</c>, returning false when any required path or query parameter is missing from the screen's route or search parameters.</summary>
+    /// <param name="query">The offered query slice.</param>
+    /// <param name="availableExprByName">Available route and search parameter expressions.</param>
+    /// <param name="optionsArg">The formatted TypeScript options argument expression.</param>
+    /// <returns>True when all required parameters are covered; otherwise false.</returns>
+    private static bool TryBuildLoaderQueryOptionsArg(
+        QuerySlice query,
+        IReadOnlyDictionary<string, string> availableExprByName,
+        out string optionsArg)
+    {
+        optionsArg = "undefined";
+        var requiredPath = query.RequiredPathParams ?? [];
+        var requiredQuery = query.RequiredQueryParams ?? [];
+
+        foreach (var required in requiredPath.Concat(requiredQuery))
+        {
+            if (!TryResolveParamExpression(required, availableExprByName, out _))
+            {
+                return false;
+            }
+        }
+
+        var pathEntries = BuildLoaderParamEntries(query.AllPathParams ?? [], availableExprByName);
+        var queryEntries = BuildLoaderParamEntries(query.AllQueryParams ?? [], availableExprByName);
+
+        if (pathEntries.Count == 0 && queryEntries.Count == 0)
+        {
+            return true;
+        }
+
+        var parts = new List<string>();
+
+        if (pathEntries.Count > 0)
+        {
+            parts.Add($"path: {{ {string.Join(", ", pathEntries)} }}");
+        }
+
+        if (queryEntries.Count > 0)
+        {
+            parts.Add($"query: {{ {string.Join(", ", queryEntries)} }}");
+        }
+
+        optionsArg = $"{{ {string.Join(", ", parts)} }} as unknown as Parameters<typeof {query.Camel}QueryOptions>[0]";
+        return true;
+    }
+
+    /// <summary>Formats key-value entries for parameters of a query that exist in the screen's available route or search parameters.</summary>
+    /// <param name="paramNames">The declared parameter names of the query.</param>
+    /// <param name="availableExprByName">Available route and search parameter expressions.</param>
+    /// <returns>The formatted TypeScript object property assignments.</returns>
+    private static List<string> BuildLoaderParamEntries(
+        IReadOnlyList<string> paramNames,
+        IReadOnlyDictionary<string, string> availableExprByName)
+    {
+        var entries = new List<string>();
+        var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var name in paramNames)
+        {
+            if (!TryResolveParamExpression(name, availableExprByName, out var expr))
+            {
+                continue;
+            }
+
+            var key = name.Contains('-', StringComparison.Ordinal) ? SyncNaming.Camel(name) : name;
+
+            if (seenKeys.Add(key))
+            {
+                entries.Add(string.Equals(key, expr, StringComparison.Ordinal) ? key : $"{key}: {expr}");
+            }
+        }
+
+        return entries;
+    }
+
+    /// <summary>Resolves a parameter name (or its camelCase alias) to its TypeScript expression in <c>+page.ts</c>.</summary>
+    /// <param name="name">The parameter name.</param>
+    /// <param name="availableExprByName">Available route and search parameter expressions.</param>
+    /// <param name="expr">The resolved TypeScript expression.</param>
+    /// <returns>True when found; otherwise false.</returns>
+    private static bool TryResolveParamExpression(
+        string name,
+        IReadOnlyDictionary<string, string> availableExprByName,
+        out string expr) =>
+        availableExprByName.TryGetValue(name, out expr!)
+        || availableExprByName.TryGetValue(SyncNaming.Camel(name), out expr!);
 
     /// <summary>The lines parsing the declared search parameters of one screen from the request URL, each with its declared default.</summary>
     /// <param name="parameters">The declared search parameters in record order.</param>
@@ -674,32 +870,285 @@ static class ScreenDataSlicesRenderer
         return lines;
     }
 
-    /// <summary>The offered queries of one screen contract, in contract order, each with its caller inputs and refusal codes.</summary>
+    /// <summary>The offered queries of one screen contract, in contract order, each with its caller inputs, OpenAPI parameter metadata and refusal codes.</summary>
     /// <param name="model">The built project model holding the use-case records.</param>
     /// <param name="contract">The screen contract.</param>
     /// <param name="names">The global use-case export names by identifier.</param>
+    /// <param name="openApiParams">Path and query parameter metadata keyed by use-case identifier.</param>
     /// <returns>The query slices.</returns>
     private static List<QuerySlice> QuerySlicesOf(
         ProjectModel model,
         ScreenContractsRenderer.ScreenContract contract,
-        Dictionary<string, (string Camel, string Pascal)> names)
+        Dictionary<string, (string Camel, string Pascal)> names,
+        IReadOnlyDictionary<string, OpenApiOperationParams> openApiParams)
     {
         var queries = new List<QuerySlice>();
 
         foreach (var operation in OperationsOf(model, contract).Where(operation => operation.Kind == "query"))
         {
             var (camel, pascal) = NamesOf(operation.UseCaseId, names);
+            var paramsList = ParamsOf(model, operation.UseCaseId);
+            var recordRouteParams = model.ById.TryGetValue(operation.UseCaseId, out var ucRecord)
+                ? RouteParamsOf(HttpRouteOf(ucRecord))
+                : [];
+            openApiParams.TryGetValue(operation.UseCaseId, out var oaParams);
+
+            var requiredPath = MergeDistinctNames(
+                recordRouteParams,
+                oaParams?.RequiredPath,
+                paramsList.Where(field => field.IsRoute && field.Required).Select(field => field.Name));
+            var requiredQuery = MergeDistinctNames(
+                oaParams?.RequiredQuery,
+                paramsList.Where(field => !field.IsRoute && field.Required).Select(field => field.Name));
+            var allPath = MergeDistinctNames(
+                recordRouteParams,
+                oaParams?.AllPath,
+                paramsList.Where(field => field.IsRoute).Select(field => field.Name));
+            var allQuery = MergeDistinctNames(
+                oaParams?.AllQuery,
+                paramsList.Where(field => !field.IsRoute).Select(field => field.Name));
+
             queries.Add(new QuerySlice(
                 operation.UseCaseId,
                 camel,
                 pascal,
                 OperationCamelOf(operation),
-                ParamsOf(model, operation.UseCaseId),
-                operation.Refusals.Distinct(StringComparer.Ordinal).OrderBy(code => code, StringComparer.Ordinal).ToList()));
+                paramsList,
+                operation.Refusals.Distinct(StringComparer.Ordinal).OrderBy(code => code, StringComparer.Ordinal).ToList(),
+                requiredPath,
+                requiredQuery,
+                allPath,
+                allQuery));
         }
 
         return queries;
     }
+
+    /// <summary>Merges parameter name sequences in order, removing duplicates while preserving the first occurrence.</summary>
+    /// <param name="sources">Sequences of parameter names.</param>
+    /// <returns>The deduplicated list.</returns>
+    private static List<string> MergeDistinctNames(params IEnumerable<string>?[] sources)
+    {
+        var merged = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var source in sources)
+        {
+            if (source is null)
+            {
+                continue;
+            }
+
+            foreach (var name in source)
+            {
+                if (!string.IsNullOrWhiteSpace(name) && seen.Add(name))
+                {
+                    merged.Add(name);
+                }
+            }
+        }
+
+        return merged;
+    }
+
+    /// <summary>Reads path and query parameter metadata per <c>x-litespec-use-case</c> from an OpenAPI JSON file on disk.</summary>
+    /// <param name="contractPath">The path to the OpenAPI JSON file.</param>
+    /// <returns>A dictionary keyed by use-case identifier, or empty when absent or unreadable.</returns>
+    private static Dictionary<string, OpenApiOperationParams> ReadOpenApiParameters(string? contractPath)
+    {
+        var result = new Dictionary<string, OpenApiOperationParams>(StringComparer.Ordinal);
+
+        if (string.IsNullOrWhiteSpace(contractPath) || !File.Exists(contractPath))
+        {
+            return result;
+        }
+
+        JsonDocument document;
+
+        try
+        {
+            document = JsonDocument.Parse(File.ReadAllText(contractPath));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return result;
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("paths", out var paths)
+                || paths.ValueKind != JsonValueKind.Object)
+            {
+                return result;
+            }
+
+            JsonElement? componentParams = root.TryGetProperty("components", out var comps)
+                && comps.ValueKind == JsonValueKind.Object
+                && comps.TryGetProperty("parameters", out var compParamsNode)
+                && compParamsNode.ValueKind == JsonValueKind.Object
+                    ? compParamsNode
+                    : null;
+
+            foreach (var pathEntry in paths.EnumerateObject())
+            {
+                if (pathEntry.Value.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var routeParams = RouteParamsOf(pathEntry.Name);
+                var pathItemParams = ReadParameterArray(pathEntry.Value, componentParams);
+
+                foreach (var methodEntry in pathEntry.Value.EnumerateObject())
+                {
+                    if (!IsHttpMethod(methodEntry.Name) || methodEntry.Value.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+
+                    var useCaseId = TextOf(methodEntry.Value, LiteSpecOpenApiExtensions.UseCase);
+
+                    if (string.IsNullOrWhiteSpace(useCaseId) || result.ContainsKey(useCaseId))
+                    {
+                        continue;
+                    }
+
+                    var opParams = ReadParameterArray(methodEntry.Value, componentParams);
+                    var combined = MergeOperationParameters(pathItemParams, opParams);
+
+                    var requiredPath = new List<string>(routeParams);
+                    var allPath = new List<string>(routeParams);
+                    var requiredQuery = new List<string>();
+                    var allQuery = new List<string>();
+
+                    foreach (var (name, location, required) in combined)
+                    {
+                        if (string.Equals(location, "path", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!allPath.Contains(name, StringComparer.Ordinal))
+                            {
+                                allPath.Add(name);
+                            }
+
+                            if (!requiredPath.Contains(name, StringComparer.Ordinal))
+                            {
+                                requiredPath.Add(name);
+                            }
+                        }
+                        else if (string.Equals(location, "query", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!allQuery.Contains(name, StringComparer.Ordinal))
+                            {
+                                allQuery.Add(name);
+                            }
+
+                            if (required && !requiredQuery.Contains(name, StringComparer.Ordinal))
+                            {
+                                requiredQuery.Add(name);
+                            }
+                        }
+                    }
+
+                    result[useCaseId] = new OpenApiOperationParams(requiredPath, requiredQuery, allPath, allQuery);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Extracts <c>(name, in, required)</c> entries from an OpenAPI path item or operation <c>parameters</c> array.</summary>
+    /// <param name="holder">The JSON object holding a <c>parameters</c> property.</param>
+    /// <param name="componentParams">Optional <c>components.parameters</c> object for <c>$ref</c> lookup.</param>
+    /// <returns>The parsed parameter tuples.</returns>
+    private static List<(string Name, string In, bool Required)> ReadParameterArray(
+        JsonElement holder,
+        JsonElement? componentParams)
+    {
+        var list = new List<(string Name, string In, bool Required)>();
+
+        if (!holder.TryGetProperty("parameters", out var array) || array.ValueKind != JsonValueKind.Array)
+        {
+            return list;
+        }
+
+        foreach (var raw in array.EnumerateArray())
+        {
+            var item = raw;
+
+            if (item.ValueKind == JsonValueKind.Object
+                && TextOf(item, "$ref") is { Length: > 0 } reference
+                && reference.StartsWith("#/components/parameters/", StringComparison.Ordinal)
+                && componentParams is { } comps
+                && comps.TryGetProperty(reference["#/components/parameters/".Length..], out var resolved))
+            {
+                item = resolved;
+            }
+
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var name = TextOf(item, "name");
+            var location = TextOf(item, "in");
+
+            if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(location))
+            {
+                continue;
+            }
+
+            var required = item.TryGetProperty("required", out var reqNode)
+                && reqNode.ValueKind == JsonValueKind.True;
+            list.Add((name, location, required));
+        }
+
+        return list;
+    }
+
+    /// <summary>Merges path-item and operation parameter lists so operation definitions override matching <c>(name, in)</c> entries.</summary>
+    /// <param name="pathItemParams">Path-item parameters.</param>
+    /// <param name="opParams">Operation parameters.</param>
+    /// <returns>The merged parameter list.</returns>
+    private static List<(string Name, string In, bool Required)> MergeOperationParameters(
+        List<(string Name, string In, bool Required)> pathItemParams,
+        List<(string Name, string In, bool Required)> opParams)
+    {
+        var merged = new List<(string Name, string In, bool Required)>(pathItemParams);
+
+        foreach (var entry in opParams)
+        {
+            var existing = merged.FindIndex(candidate =>
+                string.Equals(candidate.Name, entry.Name, StringComparison.Ordinal)
+                && string.Equals(candidate.In, entry.In, StringComparison.OrdinalIgnoreCase));
+
+            if (existing >= 0)
+            {
+                merged[existing] = entry;
+            }
+            else
+            {
+                merged.Add(entry);
+            }
+        }
+
+        return merged;
+    }
+
+    /// <summary>Whether an OpenAPI path-item key names an HTTP method.</summary>
+    /// <param name="method">The JSON property name.</param>
+    /// <returns>True when it is an HTTP method.</returns>
+    private static bool IsHttpMethod(string method) =>
+        method.Equals("get", StringComparison.OrdinalIgnoreCase)
+        || method.Equals("post", StringComparison.OrdinalIgnoreCase)
+        || method.Equals("put", StringComparison.OrdinalIgnoreCase)
+        || method.Equals("patch", StringComparison.OrdinalIgnoreCase)
+        || method.Equals("delete", StringComparison.OrdinalIgnoreCase)
+        || method.Equals("head", StringComparison.OrdinalIgnoreCase)
+        || method.Equals("options", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The offered commands of one screen contract, in contract order, each with its invalidations and refusal copy.</summary>
     /// <param name="model">The built project model holding the use-case records.</param>

@@ -160,7 +160,13 @@ static class WebApiTransportRenderer
 
             if (!File.Exists(Path.Combine(webFolder, stem + "Endpoint.cs")))
             {
-                var appNamespace = $"{moduleNamespace}.Application.UseCases.{segment}.{stem}";
+                var (inputsNamespace, outputsNamespace) = SyncPlan.MessageNamespacesOf(
+                    model,
+                    target,
+                    record,
+                    module,
+                    segment,
+                    stem);
 
                 files.Add(new SyncPlan.SyncedFile(
                     Path.Combine(webFolder, stem + "Endpoint.generated.cs"),
@@ -168,8 +174,8 @@ static class WebApiTransportRenderer
                         record,
                         stem,
                         webNamespace,
-                        appNamespace + ".Inputs",
-                        appNamespace + ".Outputs",
+                        inputsNamespace,
+                        outputsNamespace,
                         webNamespace + ".Requests",
                         webNamespace + ".Responses",
                         target.Namespace,

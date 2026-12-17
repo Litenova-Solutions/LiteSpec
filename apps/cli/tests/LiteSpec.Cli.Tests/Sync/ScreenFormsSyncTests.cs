@@ -700,6 +700,98 @@ public sealed class ScreenFormsSyncTests
         Assert.DoesNotContain("return undefined;", fn);
     }
 
+    /// <summary>When zod.gen.ts exists on disk and lacks z{Pascal}Body for a command, ScreenFormsRenderer treats that command as bodyless and never imports missing Zod schemas.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Missing z*Body in zod.gen.ts on disk treats command as bodyless without broken Zod imports")]
+    public void MissingZodBodyOnDiskTreatsCommandAsBodyless()
+    {
+        using var temp = TestCli.Temp("screen-forms");
+        WriteProject(temp.Path, withClient: true);
+        WriteWebPackageJson(temp.Path, withTanStackForm: true);
+        WriteOpenApi(
+            temp.Path,
+            ("SubmitExpense", "use-case/spending.submit-expense", "/api/spending/expenses"),
+            ("RemoveSender", "use-case/spending.remove-sender", "/api/spending/senders/{senderId}/remove"),
+            ("LeaveWorkspace", "use-case/spending.leave-workspace", "/api/spending/workspace/leave"));
+
+        var generatedDir = Path.Combine(temp.Path, "packages", "api", "src", "generated");
+        Directory.CreateDirectory(generatedDir);
+        File.WriteAllText(
+            Path.Combine(generatedDir, "zod.gen.ts"),
+            """
+            export const zSubmitExpenseBody = {};
+            """);
+
+        var model = Model(
+            temp.Path,
+            EntryPoint("entry-point/claimwick-app", """{"title": "Claimwick Web", "kind": "browser"}"""),
+            UseCase(
+                "use-case/spending.submit-expense",
+                """
+                {
+                  "title": "Submit Expense",
+                  "kind": "command",
+                  "http": {"method": "POST", "route": "/api/spending/expenses"},
+                  "inputs": [{"name": "note", "type": "string", "required": true, "origin": "caller"}]
+                }
+                """),
+            UseCase(
+                "use-case/spending.remove-sender",
+                """
+                {
+                  "title": "Remove Sender",
+                  "kind": "command",
+                  "http": {"method": "POST", "route": "/api/spending/senders/{senderId}/remove"},
+                  "inputs": [
+                    {"name": "senderId", "type": "string", "required": true, "origin": "caller"},
+                    {"name": "reason", "type": "string", "required": false, "origin": "caller"}
+                  ]
+                }
+                """),
+            UseCase(
+                "use-case/spending.leave-workspace",
+                """
+                {
+                  "title": "Leave Workspace",
+                  "kind": "command",
+                  "http": {"method": "POST", "route": "/api/spending/workspace/leave"},
+                  "inputs": [{"name": "confirm", "type": "boolean", "required": false, "origin": "caller"}]
+                }
+                """),
+            Screen(
+                "screen/claimwick-app.submit-expense",
+                """{"title": "Submit Expense", "route": "/expenses/new", "archetype": "form", "offers": ["use-case/spending.submit-expense"]}"""),
+            Screen(
+                "screen/claimwick-app.remove-sender",
+                """{"title": "Remove Sender", "route": "/senders/{senderId}/remove", "archetype": "form", "offers": ["use-case/spending.remove-sender"]}"""),
+            Screen(
+                "screen/claimwick-app.leave-workspace",
+                """{"title": "Leave Workspace", "route": "/workspace/leave", "archetype": "form", "offers": ["use-case/spending.leave-workspace"]}"""));
+
+        var errors = new List<string>();
+        var files = CollectFiles(model, Target, errors);
+
+        Assert.Empty(errors);
+        Assert.Equal(3, files.Count);
+
+        var submitFile = files.Single(f => f.AbsolutePath.Replace('\\', '/').EndsWith("/submit-expense/forms.generated.svelte.ts", StringComparison.Ordinal));
+        Assert.Contains("zSubmitExpenseBody", submitFile.Content);
+        Assert.Contains("validators: {", submitFile.Content);
+
+        var removeFile = files.Single(f => f.AbsolutePath.Replace('\\', '/').EndsWith("/remove-sender/forms.generated.svelte.ts", StringComparison.Ordinal));
+        Assert.DoesNotContain("zod.gen.ts", removeFile.Content);
+        Assert.DoesNotContain("zRemoveSenderBody", removeFile.Content);
+        Assert.DoesNotContain("extendSchema", removeFile.Content);
+        Assert.DoesNotContain("validators:", removeFile.Content);
+        Assert.Contains("export type RemoveSenderFormValues = Record<string, never>;", removeFile.Content);
+
+        var leaveFile = files.Single(f => f.AbsolutePath.Replace('\\', '/').EndsWith("/leave-workspace/forms.generated.svelte.ts", StringComparison.Ordinal));
+        Assert.DoesNotContain("zod.gen.ts", leaveFile.Content);
+        Assert.DoesNotContain("zLeaveWorkspaceBody", leaveFile.Content);
+        Assert.DoesNotContain("extendSchema", leaveFile.Content);
+        Assert.DoesNotContain("validators:", leaveFile.Content);
+    }
+
     /// <summary>Collects generated files through <see cref="ScreenFormsRenderer.Collect" />.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The <c>screen-forms</c> sync target.</param>

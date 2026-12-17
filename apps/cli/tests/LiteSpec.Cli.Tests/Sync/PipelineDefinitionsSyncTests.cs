@@ -947,6 +947,87 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.DoesNotContain(plan.Deletions, deleted => deleted.AbsolutePath == elsewhere);
     }
 
+    /// <summary>A cross-module use case imports Contracts Inputs and Outputs across Authorization, Audit, Tenancy, Idempotency and Hold definitions.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CrossModuleUseCaseImportsContractsInputsAndOutputsAcrossAllConcerns()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendPipelineSyncTarget(temp.Path);
+        var record = UseCase(
+            "use-case/lending.approve-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "approve-loan", "approve-loan.yaml"),
+            """
+            {
+              "title": "Approve Loan",
+              "kind": "command",
+              "via": ["module/catalog"],
+              "inputs": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true}],
+              "access": {"grant": "permission/approve-loan", "tenant": "own"},
+              "audit": {"level": "required", "category": "lending-action", "target": "loanId"},
+              "idempotency": {"mode": "key", "key": "{loanId}"},
+              "consistency": {"holdMode": "exclusive", "holdKey": "{loanId}"}
+            }
+            """);
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var concerns = new[] { "Authorization", "Audit", "Tenancy", "Idempotency", "Hold" };
+
+        foreach (var concern in concerns)
+        {
+            var file = Assert.Single(
+                plan.Files,
+                candidate => candidate.AbsolutePath.EndsWith($"ApproveLoanCommand{concern}Definition.generated.cs", StringComparison.Ordinal));
+            Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.ApproveLoan.Definitions;", file.Content);
+            Assert.Contains("using Library.Lending.Contracts.Loans.ApproveLoan.Inputs;", file.Content);
+            Assert.Contains("using Library.Lending.Contracts.Loans.ApproveLoan.Outputs;", file.Content);
+            Assert.DoesNotContain("Application.UseCases.Loans.ApproveLoan.Inputs", file.Content);
+            Assert.DoesNotContain("Application.UseCases.Loans.ApproveLoan.Outputs", file.Content);
+        }
+    }
+
+    /// <summary>When a Contracts Inputs folder exists on disk and Application Inputs does not, definitions import Contracts Inputs and Outputs.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DiskContractsInputsFolderImportsContractsInputsAndOutputs()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendPipelineSyncTarget(temp.Path);
+        var contractsInputs = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Library.Lending",
+            "Contracts",
+            "Loans",
+            "ManualCheck",
+            "Inputs");
+        Directory.CreateDirectory(contractsInputs);
+        File.WriteAllText(
+            Path.Combine(contractsInputs, "ManualCheckCommand.cs"),
+            "namespace Library.Lending.Contracts.Loans.ManualCheck.Inputs;\n\npublic sealed record ManualCheckCommand();\n");
+        var record = UseCase(
+            "use-case/lending.manual-check",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "manual-check", "manual-check.yaml"),
+            """{"title": "Manual Check", "kind": "command", "access": {"grant": "permission/manual-check", "tenant": "own"}}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var auth = Assert.Single(
+            plan.Files,
+            candidate => candidate.AbsolutePath.EndsWith("ManualCheckCommandAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts.Loans.ManualCheck.Inputs;", auth.Content);
+        Assert.Contains("using Library.Lending.Contracts.Loans.ManualCheck.Outputs;", auth.Content);
+        Assert.DoesNotContain("Application.UseCases.Loans.ManualCheck.Inputs", auth.Content);
+    }
+
     /// <summary>Appends the pipeline-definitions sync target to the fixture project file.</summary>
     /// <param name="root">The prepared fixture root.</param>
     private static void AppendPipelineSyncTarget(string root) =>

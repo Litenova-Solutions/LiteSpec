@@ -10,8 +10,7 @@ export const load: PageLoad = async ({ parent, params, fetch }) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.checkInId ?? "")) {
     error(404, "Not found");
   }
-  const prefetchParams = { checkInId: params.checkInId };
-  await queryClient.prefetchQuery(listCheckInsQueryOptions(prefetchParams, { fetch })).catch(() => undefined);
-  await queryClient.prefetchQuery(readCheckInQueryOptions(prefetchParams, { fetch })).catch(() => undefined);
-  return {};
+  await queryClient.prefetchQuery(listCheckInsQueryOptions(undefined, { fetch })).catch(() => undefined);
+  await queryClient.prefetchQuery(readCheckInQueryOptions({ path: { checkInId: params.checkInId } } as unknown as Parameters<typeof readCheckInQueryOptions>[0], { fetch })).catch(() => undefined);
+  return { ...params };
 };

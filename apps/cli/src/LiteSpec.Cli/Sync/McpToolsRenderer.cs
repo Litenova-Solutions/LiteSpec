@@ -183,15 +183,7 @@ static class McpToolsRenderer
         var mcpNamespace = $"{moduleNamespace}.Mcp.{layerSegment}.{spec.Stem}";
         var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
         var messageTarget = messagesTarget ?? target;
-        var messageModuleNamespace = SyncNaming.ResolveModule(messageTarget.Namespace, spec.Module);
-        var isCrossModule = useCase.Ids(RecordFields.Via).Any(id =>
-            Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module);
-        var isPublicMessage = messageTarget.Visibility == "public"
-            || (messageTarget.Visibility != "internal" && (messageTarget.Placement == "contracts" || isCrossModule));
-        var appNamespace = isPublicMessage
-            ? $"{messageModuleNamespace}.Contracts.{layerSegment}.{spec.Stem}"
-            : $"{messageModuleNamespace}.Application.UseCases.{layerSegment}.{spec.Stem}";
-        var inputsNamespace = appNamespace + ".Inputs";
+        var (inputsNamespace, _) = SyncPlan.MessageNamespacesOf(model, target, useCase, spec.Module, spec.Segment, spec.Stem);
         var messageName = spec.Stem + (isCommand ? "Command" : "Query");
         var mediatorInterface = isCommand ? "ICommandMediator" : "IQueryMediator";
         var mediatorField = isCommand ? "_commands" : "_queries";

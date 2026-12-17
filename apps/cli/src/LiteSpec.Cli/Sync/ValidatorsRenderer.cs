@@ -115,7 +115,7 @@ static class ValidatorsRenderer
             var layerSegment = segment ?? "Module";
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var appNamespace = $"{moduleNamespace}.Application.UseCases.{layerSegment}.{stem}";
-            var inputsNamespace = ResolveInputsNamespace(model, target, record, module, layerSegment, stem);
+            var (inputsNamespace, _) = SyncPlan.MessageNamespacesOf(model, target, record, module, segment, stem);
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var useCaseFolder = Path.Combine(moduleFolder, "Application", "UseCases", layerSegment, stem);
             var handFile = Path.Combine(useCaseFolder, $"{messageName}Validator.cs");
@@ -1313,35 +1313,6 @@ static class ValidatorsRenderer
         }
 
         return resolved;
-    }
-
-    /// <summary>Resolves the namespace where the use case's <c>Inputs</c> message and part records live.</summary>
-    /// <param name="model">The built project model.</param>
-    /// <param name="validatorsTarget">The active validators sync target.</param>
-    /// <param name="useCase">The use case record.</param>
-    /// <param name="module">The owning module name.</param>
-    /// <param name="layerSegment">The plural aggregate segment or <c>Module</c>.</param>
-    /// <param name="stem">The PascalCase use case stem.</param>
-    /// <returns>The <c>Inputs</c> namespace holding the message type.</returns>
-    private static string ResolveInputsNamespace(
-        ProjectModel model,
-        SyncTarget validatorsTarget,
-        Record useCase,
-        string module,
-        string layerSegment,
-        string stem)
-    {
-        var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
-        var effective = messagesTarget ?? validatorsTarget;
-        var messageModuleNamespace = SyncNaming.ResolveModule(effective.Namespace, module);
-        var isCrossModule = useCase.Ids(RecordFields.Via).Any(id =>
-            Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module);
-        var isPublicMessage = effective.Visibility == "public"
-            || (effective.Visibility != "internal" && (effective.Placement == "contracts" || isCrossModule));
-
-        return isPublicMessage
-            ? $"{messageModuleNamespace}.Contracts.{layerSegment}.{stem}.Inputs"
-            : $"{messageModuleNamespace}.Application.UseCases.{layerSegment}.{stem}.Inputs";
     }
 
     /// <summary>Inspects a hand-written validator file to check whether it replaces generation or only contributes <c>ValidateAdditional</c>.</summary>

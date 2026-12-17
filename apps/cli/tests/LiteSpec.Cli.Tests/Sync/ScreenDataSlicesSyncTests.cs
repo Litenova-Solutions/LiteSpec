@@ -40,17 +40,14 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.Contains("export interface ListCheckInsParams {", queries);
         Assert.Contains("  status?: \"draft\" | \"issued\" | \"paid\";", queries);
         Assert.Contains("  limit?: number;", queries);
-        Assert.Contains("export function listCheckInsQueryOptions(params: ListCheckInsParams = {}, auth?: { fetch?: typeof fetch }) {", queries);
-        Assert.Contains("  return listCheckInsOptions({", queries);
-        Assert.Contains("    query: params,", queries);
-        Assert.Contains("    fetch: auth?.fetch,", queries);
+        Assert.Contains("export function listCheckInsQueryOptions(\n  options?: Parameters<typeof listCheckInsOptions>[0],\n  auth?: { fetch?: typeof fetch },\n) {", queries);
+        Assert.Contains("  return listCheckInsOptions(\n    (options || auth?.fetch\n      ? { ...options, ...(auth?.fetch ? { fetch: auth.fetch } : {}) }\n      : undefined) as Parameters<typeof listCheckInsOptions>[0],\n  );", queries);
         Assert.Contains("export { listCheckInsContract, listCheckInsKeys };", queries);
         Assert.Contains("export type { ListCheckInsRefusalCode };", queries);
         Assert.Contains("export interface ReadCheckInParams {", queries);
         Assert.Contains("  checkInId: string;", queries);
         Assert.Contains("  includeNotes?: boolean;", queries);
-        Assert.Contains("    path: { checkInId: params.checkInId },", queries);
-        Assert.Contains("    query: { includeNotes: params.includeNotes },", queries);
+        Assert.Contains("export function readCheckInQueryOptions(\n  options?: Parameters<typeof readCheckInOptions>[0],\n  auth?: { fetch?: typeof fetch },\n) {", queries);
         Assert.DoesNotContain(": any", queries);
         Assert.DoesNotContain("\r", queries);
         Assert.EndsWith("};\n", queries);
@@ -72,9 +69,9 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.Contains("      const exhaustive: never = code;", commands);
 
         var prefetch = FileText(files, "/screens/check-ins/prefetch.generated.ts");
-        Assert.Contains("export async function prefetchCheckIns(queryClient: QueryClient, params: ListCheckInsParams & ReadCheckInParams, auth?: { fetch?: typeof fetch }): Promise<void> {", prefetch);
-        Assert.Contains("  await queryClient.prefetchQuery(listCheckInsQueryOptions(params, auth)).catch(() => undefined);", prefetch);
-        Assert.Contains("  await queryClient.prefetchQuery(readCheckInQueryOptions(params, auth)).catch(() => undefined);", prefetch);
+        Assert.Contains("export async function prefetchCheckIns(queryClient: QueryClient, params: Record<string, unknown> = {}, auth?: { fetch?: typeof fetch }): Promise<void> {", prefetch);
+        Assert.Contains("  await queryClient.prefetchQuery(listCheckInsQueryOptions(params as unknown as Parameters<typeof listCheckInsQueryOptions>[0], auth)).catch(() => undefined);", prefetch);
+        Assert.Contains("  await queryClient.prefetchQuery(readCheckInQueryOptions(params as unknown as Parameters<typeof readCheckInQueryOptions>[0], auth)).catch(() => undefined);", prefetch);
 
         var loader = FileText(files, "/routes/check-ins/+page.ts");
         Assert.Contains("export const load: PageLoad = async ({ parent, url, fetch }) => {", loader);
@@ -83,8 +80,9 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.Contains("const statusRaw = url.searchParams.get(\"status\");", loader);
         Assert.Contains("const status = statusRaw === \"draft\" || statusRaw === \"issued\" || statusRaw === \"paid\" ? statusRaw : \"draft\";", loader);
         Assert.Contains("const limit = Number.parseInt(url.searchParams.get(\"limit\") ?? \"25\", 10);", loader);
-        Assert.Contains("const prefetchParams = { status, limit };", loader);
-        Assert.Contains("await queryClient.prefetchQuery(listCheckInsQueryOptions(prefetchParams, { fetch })).catch(() => undefined);", loader);
+        Assert.Contains("await queryClient.prefetchQuery(listCheckInsQueryOptions({ query: { status, limit } } as unknown as Parameters<typeof listCheckInsQueryOptions>[0], { fetch })).catch(() => undefined);", loader);
+        Assert.DoesNotContain("readCheckInQueryOptions", loader);
+        Assert.Contains("return { status, limit };", loader);
         Assert.DoesNotContain("error(404)", loader);
     }
 
@@ -108,8 +106,8 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.Contains("const auth = capabilityToken ? { secret: capabilityToken } : undefined;", loader);
         Assert.Contains("params.checkInId ?? \"\"", loader);
         Assert.Contains("error(404, \"Not found\");", loader);
-        Assert.Contains("const prefetchParams = { checkInId: params.checkInId };", loader);
-        Assert.Contains("await queryClient.prefetchQuery(readCheckInQueryOptions(prefetchParams, auth)).catch(() => undefined);", loader);
+        Assert.Contains("await queryClient.prefetchQuery(readCheckInQueryOptions({ path: { checkInId: params.checkInId } } as unknown as Parameters<typeof readCheckInQueryOptions>[0], auth)).catch(() => undefined);", loader);
+        Assert.Contains("return { ...params };", loader);
         Assert.DoesNotContain("localStorage", loader);
     }
 
@@ -130,8 +128,9 @@ public sealed class ScreenDataSlicesSyncTests
         var loader = FileText(files, "/routes/check-ins/+page.ts");
         Assert.Contains("import { browser } from \"$app/environment\";", loader);
         Assert.Contains("const { queryClient, deviceKey } = await parent();", loader);
-        const string expectedGuard = "  if (browser) {\n    await queryClient.prefetchQuery(listCheckInsQueryOptions(prefetchParams, auth)).catch(() => undefined);\n  }";
+        const string expectedGuard = "  if (browser) {\n    await queryClient.prefetchQuery(listCheckInsQueryOptions({ query: { status, limit } } as unknown as Parameters<typeof listCheckInsQueryOptions>[0], auth)).catch(() => undefined);\n  }";
         Assert.Contains(expectedGuard, loader);
+        Assert.Contains("return { status, limit };", loader);
         var firstPrefetch = loader.IndexOf("prefetchQuery(", StringComparison.Ordinal);
         var lastPrefetch = loader.LastIndexOf("prefetchQuery(", StringComparison.Ordinal);
         Assert.Equal(firstPrefetch, lastPrefetch);
@@ -327,10 +326,13 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.Empty(errors);
         var queries = FileText(files, "/screens/summary/queries.generated.ts");
         Assert.Contains("export type ReadSummaryParams = Record<string, never>;", queries);
-        Assert.Contains("export function readSummaryQueryOptions(_params: ReadSummaryParams = {}, auth?: { fetch?: typeof fetch }) {", queries);
-        Assert.Contains("  if (auth) {\n    return readSummaryOptions({\n      fetch: auth?.fetch,\n    });\n  }\n  return readSummaryOptions();", queries);
+        Assert.Contains("export function readSummaryQueryOptions(\n  options?: Parameters<typeof readSummaryOptions>[0],\n  auth?: { fetch?: typeof fetch },\n) {", queries);
+        Assert.Contains("  return readSummaryOptions(\n    (options || auth?.fetch\n      ? { ...options, ...(auth?.fetch ? { fetch: auth.fetch } : {}) }\n      : undefined) as Parameters<typeof readSummaryOptions>[0],\n  );", queries);
         Assert.DoesNotContain("query:", queries);
         Assert.DoesNotContain("path:", queries);
+        var loader = FileText(files, "/routes/summary/+page.ts");
+        Assert.Contains("await queryClient.prefetchQuery(readSummaryQueryOptions(undefined, { fetch })).catch(() => undefined);", loader);
+        Assert.Contains("return {};", loader);
     }
 
     /// <summary>The route loader parses boolean, string, choice, and integer search parameters with their declared defaults.</summary>
@@ -361,7 +363,8 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.Contains("const limit = Number.parseInt(url.searchParams.get(\"limit\") ?? \"25\", 10);", loader);
         Assert.Contains("const includeArchived = (url.searchParams.get(\"includeArchived\") ?? \"true\") === \"true\";", loader);
         Assert.Contains("const search = url.searchParams.get(\"search\") ?? \"open\";", loader);
-        Assert.Contains("const prefetchParams = { status, limit, includeArchived, search };", loader);
+        Assert.Contains("await queryClient.prefetchQuery(listCheckInsQueryOptions({ query: { status, limit } } as unknown as Parameters<typeof listCheckInsQueryOptions>[0], { fetch })).catch(() => undefined);", loader);
+        Assert.Contains("return { status, limit, includeArchived, search };", loader);
     }
 
     /// <summary>The refusal copy switch covers every declared code and ends in a never default; a command with no refusals switches on the never default alone.</summary>
@@ -424,8 +427,8 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.Contains("  fetchSingleCheckInOptions,", queries);
         Assert.Contains("@tanstack/svelte-query.gen.ts", queries);
         Assert.DoesNotContain("sdk.gen.ts", queries);
-        Assert.Contains("export function readCheckInQueryOptions(params: ReadCheckInParams, auth?: { fetch?: typeof fetch }) {", queries);
-        Assert.Contains("  return fetchSingleCheckInOptions({", queries);
+        Assert.Contains("export function readCheckInQueryOptions(\n  options?: Parameters<typeof fetchSingleCheckInOptions>[0],\n  auth?: { fetch?: typeof fetch },\n) {", queries);
+        Assert.Contains("  return fetchSingleCheckInOptions(", queries);
         Assert.Contains("export { readCheckInContract, readCheckInKeys };", queries);
     }
 
@@ -479,6 +482,112 @@ public sealed class ScreenDataSlicesSyncTests
 
         Assert.Empty(files);
         Assert.Empty(errors);
+    }
+
+    /// <summary>When @tanstack/svelte-query.gen.ts exists on disk and lacks Options or Mutation exports for an operation, queries.generated.ts and commands.generated.ts do not import missing symbols.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SkipsMissingTanStackExportsWhenGeneratedFileExistsOnDisk()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session");
+        WriteOpenApi(temp.Path);
+        var tanStackFolder = Path.Combine(temp.Path, "packages", "api", "src", "generated", "@tanstack");
+        Directory.CreateDirectory(tanStackFolder);
+        File.WriteAllText(
+            Path.Combine(tanStackFolder, "svelte-query.gen.ts"),
+            """
+            export const listCheckInsOptions = () => ({});
+            export const listCheckInsQueryKey = () => [];
+            export const recordCheckIn2Mutation = () => ({});
+            """);
+
+        var (files, errors) = Collect(Model(temp.Path, ListQuery(), ReadQuery(), RecordCommand(), ListScreen()));
+
+        Assert.Empty(errors);
+        var queries = FileText(files, "/screens/check-ins/queries.generated.ts");
+        Assert.Contains("  listCheckInsOptions,", queries);
+        Assert.DoesNotContain("readCheckInOptions", queries);
+        Assert.Contains("queryKey: readCheckInKeys.detail(params)", queries);
+
+        var commands = FileText(files, "/screens/check-ins/commands.generated.ts");
+        Assert.DoesNotContain("recordCheckInMutation(", commands);
+        Assert.DoesNotContain("@tanstack/svelte-query.gen.ts", commands);
+        Assert.Contains("mutationFn: async (_variables?: Record<string, unknown>) => undefined as unknown,", commands);
+
+        var prefetch = FileText(files, "/screens/check-ins/prefetch.generated.ts");
+        Assert.Contains("listCheckInsQueryOptions", prefetch);
+        Assert.DoesNotContain("readCheckInQueryOptions", prefetch);
+    }
+
+    /// <summary>Route loaders skip prefetching queries whose required OpenAPI path or query parameters are not covered by the screen route or searchParameters, and still return route params.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void LoaderSkipsQueriesWithUncoveredRequiredOpenApiParamsAndReturnsParams()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session");
+        var folder = Path.Combine(temp.Path, "packages", "api", "openapi");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "openapi.json"),
+            """
+            {"openapi": "3.1.0", "paths": {
+              "/api/orgs/{orgId}/reports/{year}": {
+                "get": {
+                  "operationId": "ReadAnnualReport",
+                  "x-litespec-use-case": "use-case/health.read-annual-report",
+                  "x-litespec-kind": "query",
+                  "x-litespec-refusals": [],
+                  "parameters": [
+                    {"name": "orgId", "in": "path", "required": true},
+                    {"name": "year", "in": "path", "required": true}
+                  ]
+                }
+              },
+              "/api/health/metrics": {
+                "get": {
+                  "operationId": "ListMetrics",
+                  "x-litespec-use-case": "use-case/health.list-metrics",
+                  "x-litespec-kind": "query",
+                  "x-litespec-refusals": [],
+                  "parameters": [
+                    {"name": "orgId", "in": "query", "required": true}
+                  ]
+                }
+              }
+            }}
+            """);
+
+        var reportQuery = UseCase(
+            "use-case/health.read-annual-report",
+            """
+            {"title": "Read Annual Report", "kind": "query",
+             "http": {"method": "GET", "route": "/api/orgs/{orgId}/reports/{year}"}}
+            """);
+        var metricsQuery = UseCase(
+            "use-case/health.list-metrics",
+            """
+            {"title": "List Metrics", "kind": "query",
+             "http": {"method": "GET", "route": "/api/health/metrics"}}
+            """);
+        var screen = Screen(
+            "screen/health.annual-report",
+            """
+            {"title": "Annual Report", "route": "/reports/{year}", "archetype": "detail",
+             "offers": ["use-case/health.read-annual-report", "use-case/health.list-metrics"]}
+            """);
+
+        var (files, errors) = Collect(Model(temp.Path, reportQuery, metricsQuery, screen));
+
+        Assert.Empty(errors);
+        var loader = FileText(files, "/routes/reports/[year]/+page.ts");
+        Assert.DoesNotContain("prefetchQuery", loader);
+        Assert.DoesNotContain("readAnnualReportQueryOptions", loader);
+        Assert.DoesNotContain("listMetricsQueryOptions", loader);
+        Assert.DoesNotContain("await parent()", loader);
+        Assert.Contains("export const load: PageLoad = async ({ params }) => {", loader);
+        Assert.Contains("return { ...params };", loader);
     }
 
     /// <summary>Collects the slice files of the model through the collect hook.</summary>

@@ -124,7 +124,14 @@ public sealed class ScreenShellsSyncTests
 
         var detail = shells["DetailScreenShell.generated.svelte"];
         Assert.Contains("<DetailPage", detail);
-        Assert.Contains("record?", detail);
+        Assert.Contains("record?: DetailRecord | Record<string, unknown> | object | null | undefined;", detail);
+        Assert.Contains("const detailRecord = $derived((record ?? null) as DetailRecord | null);", detail);
+        Assert.Contains("record={detailRecord}", detail);
+        Assert.Contains("{@render main(detailRecord)}", detail);
+        Assert.Contains("{@render status(detailRecord)}", detail);
+        Assert.Contains("{@render summary(detailRecord)}", detail);
+        Assert.Contains("{@render facts(detailRecord)}", detail);
+        Assert.Contains("{@render aside(detailRecord)}", detail);
         Assert.Contains("titleFact?", detail);
         Assert.Contains("statusFact?", detail);
         Assert.Contains("refusal?", detail);

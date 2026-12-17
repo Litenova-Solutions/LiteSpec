@@ -206,7 +206,7 @@ static class QueryHandlersRenderer
             var layerSegment = segment ?? "Module";
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var appNamespace = $"{moduleNamespace}.Application.UseCases.{layerSegment}.{stem}";
-            var (inputsNamespace, outputsNamespace) = ResolveMessageNamespaces(model, target, record, module, layerSegment, stem);
+            var (inputsNamespace, outputsNamespace) = SyncPlan.MessageNamespacesOf(model, target, record, module, segment, stem);
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var useCaseFolder = Path.Combine(moduleFolder, "Application", "UseCases", layerSegment, stem);
             var inspection = InspectUseCaseFolder(useCaseFolder, handlerName, messageName);
@@ -1173,36 +1173,6 @@ static class QueryHandlersRenderer
             && holder.Length > 0
                 ? Naming.PluralPascal(holder)
                 : null;
-    }
-
-    /// <summary>The Inputs and Outputs namespaces holding the message and result types of one use case, resolved as the use-case-messages target resolves them, with the query-handlers target as fallback.</summary>
-    /// <param name="model">The built project model.</param>
-    /// <param name="fallbackTarget">The query-handlers target, used when no use-case-messages target is declared.</param>
-    /// <param name="useCase">The use case record.</param>
-    /// <param name="module">The kebab-case module of the use case.</param>
-    /// <param name="layerSegment">The aggregate plural segment, or Module.</param>
-    /// <param name="stem">The PascalCase use-case stem.</param>
-    /// <returns>The inputs namespace and the outputs namespace.</returns>
-    private static (string InputsNamespace, string OutputsNamespace) ResolveMessageNamespaces(
-        ProjectModel model,
-        SyncTarget fallbackTarget,
-        Record useCase,
-        string module,
-        string layerSegment,
-        string stem)
-    {
-        var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
-        var effective = messagesTarget ?? fallbackTarget;
-        var messageModuleNamespace = SyncNaming.ResolveModule(effective.Namespace, module);
-        var isCrossModule = useCase.Ids(RecordFields.Via).Any(id =>
-            Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module);
-        var isPublicMessage = effective.Visibility == "public"
-            || (effective.Visibility != "internal" && (effective.Placement == "contracts" || isCrossModule));
-        var home = isPublicMessage
-            ? $"{messageModuleNamespace}.Contracts.{layerSegment}.{stem}"
-            : $"{messageModuleNamespace}.Application.UseCases.{layerSegment}.{stem}";
-
-        return (home + ".Inputs", home + ".Outputs");
     }
 
     /// <summary>

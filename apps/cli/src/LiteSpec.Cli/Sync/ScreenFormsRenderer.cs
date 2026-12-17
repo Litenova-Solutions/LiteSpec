@@ -30,15 +30,17 @@ static class ScreenFormsRenderer
     /// <param name="Pascal">The unique PascalCase base name for the command.</param>
     /// <param name="ZodBodyName">The resolved HeyAPI Zod body schema export identifier.</param>
     /// <param name="Fields">The command's form fields in record order.</param>
+    /// <param name="HasZodBody">Whether the expected Zod body schema exists in <c>zod.gen.ts</c> (always true when absent on disk).</param>
     private sealed record FormCommandSpec(
         string CommandId,
         string Camel,
         string Pascal,
         string ZodBodyName,
-        IReadOnlyList<ScreenContractsRenderer.ScreenFormField> Fields)
+        IReadOnlyList<ScreenContractsRenderer.ScreenFormField> Fields,
+        bool HasZodBody = true)
     {
-        /// <summary>Gets a value indicating whether the command accepts at least one non-route-bound HTTP body field.</summary>
-        public bool HasBody => Fields.Any(entry => string.IsNullOrWhiteSpace(entry.FromRoute));
+        /// <summary>Gets a value indicating whether the command accepts at least one non-route-bound HTTP body field and has a Zod body schema when verified against <c>zod.gen.ts</c>.</summary>
+        public bool HasBody => HasZodBody && Fields.Any(entry => string.IsNullOrWhiteSpace(entry.FromRoute));
     }
 
     /// <summary>One resolved <c>leadsTo</c> route target for <c>leadsToHref()</c>.</summary>
@@ -98,12 +100,22 @@ static class ScreenFormsRenderer
                 continue;
             }
 
+            var generatedDir = frontend.Client is { } client
+                ? client.Generated
+                : model.Config.ApiClientSrc.Length > 0
+                    ? Path.Combine(model.Config.ApiClientSrc, "generated")
+                    : null;
+            var zodFile = string.IsNullOrWhiteSpace(generatedDir)
+                ? ""
+                : Path.GetFullPath(Path.Combine(generatedDir, "zod.gen.ts"));
+            var zodExports = SvelteHooksRenderer.ReadExportedSymbols(zodFile);
+
             foreach (var (contract, commands) in eligible)
             {
                 var folder = ScreenScaffoldRender.FolderOf(contract.Id);
                 var sliceFolder = ResolveScreenFolder(model.Config.Root, target.Path, folder);
                 var zodModule = ResolveZodImportPath(model, frontend, sliceFolder);
-                var content = RenderTypeScript(contract, commands, zodModule, target.ZodExportPattern, globalNames);
+                var content = RenderTypeScript(contract, commands, zodModule, target.ZodExportPattern, globalNames, zodExports);
 
                 files.Add(new SyncPlan.SyncedFile(
                     Path.Combine(sliceFolder, "forms.generated.svelte.ts"),
@@ -121,15 +133,17 @@ static class ScreenFormsRenderer
     /// <param name="zodModule">The TypeScript import specifier for the generated HeyAPI Zod module.</param>
     /// <param name="zodExportPattern">Optional HeyAPI Zod body export pattern (defaults to <c>z{Pascal}Body</c>).</param>
     /// <param name="globalNames">Optional global HTTP use-case export base names keyed by use-case identifier.</param>
+    /// <param name="zodExports">Exported symbol names read from <c>zod.gen.ts</c> on disk, or null when absent.</param>
     /// <returns>The rendered TypeScript runes module with LF line endings.</returns>
     public static string RenderTypeScript(
         ScreenContractsRenderer.ScreenContract contract,
         IReadOnlyList<ScreenContractsRenderer.ScreenCommand> commands,
         string zodModule,
         string? zodExportPattern = null,
-        IReadOnlyDictionary<string, (string Camel, string Pascal)>? globalNames = null)
+        IReadOnlyDictionary<string, (string Camel, string Pascal)>? globalNames = null,
+        IReadOnlySet<string>? zodExports = null)
     {
-        var specs = BuildCommandSpecs(contract, commands, zodExportPattern, globalNames);
+        var specs = BuildCommandSpecs(contract, commands, zodExportPattern, globalNames, zodExports);
         var isSettings = string.Equals(contract.Archetype, "settings", StringComparison.Ordinal);
         var leadsToTargets = isSettings ? [] : ResolveLeadsToTargets(contract.LeadsTo);
         var hasRouteBoundFields = specs.Any(spec => spec.Fields.Any(field => !string.IsNullOrWhiteSpace(field.FromRoute)));
@@ -554,12 +568,14 @@ static class ScreenFormsRenderer
     /// <param name="commands">The ordered commands.</param>
     /// <param name="zodExportPattern">The optional Zod export pattern.</param>
     /// <param name="globalNames">Optional global HTTP use-case export base names keyed by use-case identifier.</param>
+    /// <param name="zodExports">Exported symbol names read from <c>zod.gen.ts</c> on disk, or null when absent.</param>
     /// <returns>The resolved command descriptors in screen order.</returns>
     private static List<FormCommandSpec> BuildCommandSpecs(
         ScreenContractsRenderer.ScreenContract contract,
         IReadOnlyList<ScreenContractsRenderer.ScreenCommand> commands,
         string? zodExportPattern,
-        IReadOnlyDictionary<string, (string Camel, string Pascal)>? globalNames)
+        IReadOnlyDictionary<string, (string Camel, string Pascal)>? globalNames,
+        IReadOnlySet<string>? zodExports)
     {
         var pattern = string.IsNullOrWhiteSpace(zodExportPattern) ? DefaultZodExportPattern : zodExportPattern;
         var takenCamel = new HashSet<string>(StringComparer.Ordinal);
@@ -602,8 +618,9 @@ static class ScreenFormsRenderer
                 .Replace("{PascalOperationId}", pascalOp, StringComparison.Ordinal)
                 .Replace("{Pascal}", pascalOp, StringComparison.Ordinal)
                 .Replace("{OperationId}", opBase, StringComparison.Ordinal);
+            var hasZodBody = zodExports is null || zodExports.Contains(zodBodyName);
 
-            specs.Add(new FormCommandSpec(command.Command, camel, pascal, zodBodyName, command.Fields));
+            specs.Add(new FormCommandSpec(command.Command, camel, pascal, zodBodyName, command.Fields, hasZodBody));
         }
 
         return specs;

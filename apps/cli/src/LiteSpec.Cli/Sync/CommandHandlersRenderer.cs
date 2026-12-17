@@ -150,8 +150,7 @@ static class CommandHandlersRenderer
             var aggregatePascal = Naming.Pascal(aggregateName);
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var appNamespace = $"{moduleNamespace}.Application.UseCases.{segment}.{stem}";
-            var inputsNamespace = ResolveInputsNamespace(model, target, record, module, segment, stem);
-            var outputsNamespace = inputsNamespace[..^"Inputs".Length] + "Outputs";
+            var (inputsNamespace, outputsNamespace) = SyncPlan.MessageNamespacesOf(model, target, record, module, segment, stem);
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var useCaseFolder = Path.Combine(moduleFolder, "Application", "UseCases", segment, stem);
             var domainFolder = Path.Combine(moduleFolder, "Domain", segment);
@@ -995,36 +994,6 @@ static class CommandHandlersRenderer
             ?? (record.Title.Length > 0 ? record.Title : record.Id);
 
         return text.EndsWith('.') ? text : text + ".";
-    }
-
-    /// <summary>Resolves the namespace where the use case's <c>Inputs</c> command lives, mirroring the validators.</summary>
-    /// <param name="model">The built project model.</param>
-    /// <param name="handlersTarget">The active command-handlers sync target.</param>
-    /// <param name="useCase">The use case record.</param>
-    /// <param name="module">The owning module name.</param>
-    /// <param name="layerSegment">The plural aggregate segment.</param>
-    /// <param name="stem">The PascalCase use case stem.</param>
-    /// <returns>The <c>Inputs</c> namespace holding the command type.</returns>
-    private static string ResolveInputsNamespace(
-        ProjectModel model,
-        SyncTarget handlersTarget,
-        Record useCase,
-        string module,
-        string layerSegment,
-        string stem)
-    {
-        var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
-        var effective = messagesTarget ?? handlersTarget;
-        var messageModuleNamespace = SyncNaming.ResolveModule(effective.Namespace, module);
-        var isCrossModule = useCase.Ids(RecordFields.Via).Any(id =>
-            Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module);
-        var isPublicMessage = effective.Visibility != "internal"
-            && effective.Placement != "domain"
-            && (effective.Visibility == "public" || effective.Placement == "contracts" || isCrossModule);
-
-        return isPublicMessage
-            ? $"{messageModuleNamespace}.Contracts.{layerSegment}.{stem}.Inputs"
-            : $"{messageModuleNamespace}.Application.UseCases.{layerSegment}.{stem}.Inputs";
     }
 
     /// <summary>The hand-written facts of one use-case folder: generation suppression, companion async hook presence, the audit hook, and parser presence.</summary>

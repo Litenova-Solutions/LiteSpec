@@ -680,6 +680,47 @@ public sealed class McpAndScopeLookupsSyncTests
         return JsonSerializer.Deserialize<string>(literal)!;
     }
 
+    /// <summary>When a Contracts Inputs folder exists on disk for an MCP tool without Application Inputs, the generated tool imports Contracts Inputs.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DiskContractsInputsFolderImportsContractsInMcpTool()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        SelectAiMcp(temp.Path);
+        AppendSyncTarget(temp.Path, "mcp-tools");
+        var contractsInputs = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Library.Lending",
+            "Contracts",
+            "Module",
+            "ListCatalog",
+            "Inputs");
+        Directory.CreateDirectory(contractsInputs);
+        File.WriteAllText(
+            Path.Combine(contractsInputs, "ListCatalogQuery.cs"),
+            "namespace Library.Lending.Contracts.Module.ListCatalog.Inputs;\n\npublic sealed record ListCatalogQuery();\n");
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            McpEntryPoint(temp.Path, ["use-case/lending.list-catalog"]),
+            TestModel.Record(
+                "use-case",
+                "use-case/lending.list-catalog",
+                Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "use-cases", "list-catalog", "list-catalog.yaml"),
+                """{"title": "List Catalog", "kind": "query", "mcp": {"tool": "lending.list-catalog"}}"""));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files, item => item.AbsolutePath.EndsWith("ListCatalogMcpTool.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts.Module.ListCatalog.Inputs;", file.Content);
+        Assert.DoesNotContain("Application.UseCases.Module.ListCatalog.Inputs", file.Content);
+    }
+
     /// <summary>Appends <c>selectedExtensions: [ai-mcp]</c> to the fixture project config.</summary>
     /// <param name="root">The fixture root folder.</param>
     private static void SelectAiMcp(string root)

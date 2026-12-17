@@ -779,6 +779,71 @@ public sealed class SvelteHooksSyncTests
         Assert.DoesNotContain("args?: Parameters<typeof readCheckInQueryKey>", text);
     }
 
+    /// <summary>When zod.gen.ts exists on disk, missing request/response schemas are omitted from imports and z*Body is accepted as request fallback.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RespectsActualZodExportsOnDiskWithoutImportingMissingSchemas()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session");
+        WriteOpenApi(temp.Path);
+        var generatedDir = Path.Combine(temp.Path, "packages", "api", "src", "generated");
+        Directory.CreateDirectory(generatedDir);
+        File.WriteAllText(
+            Path.Combine(generatedDir, "zod.gen.ts"),
+            """
+            export const zListCheckInsResponse = {};
+            export const zRecordCheckInBody = {};
+            """);
+
+        var text = CollectFiles(CompositionModel(temp.Path, keyed: false))[0].Content;
+
+        Assert.Contains("  zListCheckInsResponse,", text);
+        Assert.Contains("  zRecordCheckInBody,", text);
+        Assert.DoesNotContain("zReadCheckInResponse", text);
+        Assert.DoesNotContain("zRecordCheckInRequest", text);
+        Assert.DoesNotContain("zRecordCheckInResponse", text);
+        Assert.Contains("const body = zRecordCheckInBody.parse(variables.body);", text);
+        Assert.Contains("return zListCheckInsResponse.parse(result);", text);
+        var readSegment = HookSegment(text, "readCheckIn");
+        Assert.Contains("        return result;", readSegment);
+    }
+
+    /// <summary>When @tanstack/svelte-query.gen.ts exists on disk and a POST query has *Mutation or a duplicate operation was renamed, hooks fall back to plain contract and keys exports without importing missing symbols.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FallsBackToPlainKeysAndContractWhenTanStackExportsAreMissingOnDisk()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session");
+        WriteOpenApi(temp.Path);
+        var tanStackDir = Path.Combine(temp.Path, "packages", "api", "src", "generated", "@tanstack");
+        Directory.CreateDirectory(tanStackDir);
+        File.WriteAllText(
+            Path.Combine(tanStackDir, "svelte-query.gen.ts"),
+            """
+            export const listCheckInsOptions = () => ({});
+            export const listCheckInsQueryKey = () => [];
+            export const readCheckInMutation = () => ({});
+            export const recordCheckIn2Mutation = () => ({});
+            """);
+
+        var text = CollectFiles(CompositionModel(temp.Path, keyed: false))[0].Content;
+
+        Assert.Contains("  listCheckInsOptions,", text);
+        Assert.Contains("  listCheckInsQueryKey,", text);
+        Assert.DoesNotContain("readCheckInOptions", text);
+        Assert.DoesNotContain("readCheckInQueryKey", text);
+        Assert.DoesNotContain("recordCheckInMutation", text);
+        Assert.DoesNotContain("  readCheckIn,", text);
+        Assert.DoesNotContain("  recordCheckIn,", text);
+        Assert.Contains("export const readCheckInKeys = {\n  all: [{ _id: \"readCheckIn\" }] as const,\n  detail: (params?: Record<string, unknown>) => [{ _id: \"readCheckIn\", params }] as const,\n} as const;", text);
+        Assert.Contains("export const readCheckInContract = {", text);
+        Assert.Contains("export const recordCheckInContract = {", text);
+        Assert.DoesNotContain("export const readCheckInHook", text);
+        Assert.DoesNotContain("export const recordCheckInHook", text);
+    }
+
     /// <summary>Collects the hook files of the model through the collect hook.</summary>
     /// <param name="model">The built project model.</param>
     /// <returns>The collected files.</returns>

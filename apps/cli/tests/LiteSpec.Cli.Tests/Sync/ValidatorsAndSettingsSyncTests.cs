@@ -1067,6 +1067,190 @@ public sealed class ValidatorsAndSettingsSyncTests
         Assert.IsType<ArgumentOutOfRangeException>(ex.InnerException);
     }
 
+    [Fact]
+    public void CrossModuleCommandValidatorImportsContractsNamespaceAndCompiles()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: typed-ids
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              placement: contracts
+            - kind: use-case-messages
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: validators
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var useCaseFile = Path.Combine(
+            temp.Path,
+            ".litespec",
+            "behavior",
+            "modules",
+            "lending",
+            "aggregates",
+            "loans",
+            "use-cases",
+            "submit-claim",
+            "submit-claim.yaml");
+        Directory.CreateDirectory(Path.GetDirectoryName(useCaseFile)!);
+        File.WriteAllText(
+            useCaseFile,
+            """
+            type: use-case
+            id: use-case/lending.submit-claim
+            title: Submit claim
+            summary: Files a library damage claim from another module.
+            kind: command
+            via:
+            - module/catalog
+            inputs:
+            - name: loanId
+              meaning: The loan being claimed.
+              type: id
+              identifies: aggregate/lending.loan
+              required: true
+              origin: caller
+              classification: internal
+            - name: reason
+              meaning: Claim reason text.
+              type: text
+              required: true
+              origin: caller
+              classification: internal
+            """);
+
+        var model = ModelBuilder.Build(TestModel.Config(temp.Path));
+        var plan = SyncPlan.Build(model);
+        Assert.Empty(plan.Errors);
+
+        var validatorFile = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("SubmitClaimCommandValidator.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts.Loans.SubmitClaim.Inputs;", validatorFile.Content);
+        Assert.DoesNotContain("Application.UseCases.Loans.SubmitClaim.Inputs", validatorFile.Content);
+
+        const string mediationStubs = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System;
+
+            namespace LiteBus.Messaging.Abstractions
+            {
+                public sealed record ExecutionIdentity(string? TenantId, Guid? UserId)
+                {
+                    public static ExecutionIdentity System { get; } = new(null, null);
+                }
+            }
+
+            namespace LiteBus.Commands.Abstractions
+            {
+                using LiteBus.Messaging.Abstractions;
+
+                public sealed class CommandMediationSettings
+                {
+                    public ExecutionIdentity? Identity { get; init; }
+                }
+            }
+            """;
+
+        var sources = new List<string> { SharedTestContracts, mediationStubs, validatorFile.Content };
+        sources.AddRange(plan.Files
+            .Where(file => file.AbsolutePath.EndsWith("LoanId.generated.cs", StringComparison.Ordinal)
+                || (file.AbsolutePath.Contains("SubmitClaim", StringComparison.Ordinal)
+                    && !file.AbsolutePath.EndsWith("SubmitClaimCommandValidator.generated.cs", StringComparison.Ordinal)))
+            .Select(file => file.Content));
+
+        var assembly = CompileProbe("CrossModuleValidatorProbe", sources.ToArray());
+        var loanIdType = assembly.GetType("Library.Lending.Contracts.Loans.Identifiers.LoanId")!;
+        var loanId = loanIdType.GetMethod("New")!.Invoke(null, null)!;
+        var cmdType = assembly.GetType("Library.Lending.Contracts.Loans.SubmitClaim.Inputs.SubmitClaimCommand")!;
+        var validatorType = assembly.GetType("Library.Lending.Application.UseCases.Loans.SubmitClaim.SubmitClaimCommandValidator")!;
+        var validator = Activator.CreateInstance(validatorType)!;
+
+        var command = Activator.CreateInstance(cmdType, loanId, "Damaged cover")!;
+        var (isValid, failures) = RunValidateAsync(validator, command);
+        Assert.True(isValid, string.Join("; ", failures));
+    }
+
+    [Fact]
+    public void DiskContractsInputsFolderValidatorImportsContractsNamespace()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: validators
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var contractsInputs = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Library.Lending",
+            "Contracts",
+            "Loans",
+            "ManualCheck",
+            "Inputs");
+        Directory.CreateDirectory(contractsInputs);
+        File.WriteAllText(
+            Path.Combine(contractsInputs, "ManualCheckCommand.cs"),
+            "namespace Library.Lending.Contracts.Loans.ManualCheck.Inputs;\n\npublic sealed record ManualCheckCommand(string Note);\n");
+
+        var useCaseFile = Path.Combine(
+            temp.Path,
+            ".litespec",
+            "behavior",
+            "modules",
+            "lending",
+            "aggregates",
+            "loans",
+            "use-cases",
+            "manual-check",
+            "manual-check.yaml");
+        Directory.CreateDirectory(Path.GetDirectoryName(useCaseFile)!);
+        File.WriteAllText(
+            useCaseFile,
+            """
+            type: use-case
+            id: use-case/lending.manual-check
+            title: Manual check
+            summary: Checks a loan manually.
+            kind: command
+            inputs:
+            - name: note
+              meaning: Check note.
+              type: text
+              required: true
+              origin: caller
+              classification: internal
+            """);
+
+        var model = ModelBuilder.Build(TestModel.Config(temp.Path));
+        var plan = SyncPlan.Build(model);
+        Assert.Empty(plan.Errors);
+
+        var validatorFile = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("ManualCheckCommandValidator.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts.Loans.ManualCheck.Inputs;", validatorFile.Content);
+        Assert.DoesNotContain("Application.UseCases.Loans.ManualCheck.Inputs", validatorFile.Content);
+    }
+
     private static void WriteSetting(string root, string name, string yaml)
     {
         var folder = Path.Combine(root, ".litespec", "behavior", "modules", "lending", "settings", name);

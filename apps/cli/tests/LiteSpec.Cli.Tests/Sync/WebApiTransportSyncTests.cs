@@ -618,6 +618,35 @@ public sealed class WebApiTransportSyncTests
         Assert.DoesNotContain("{copyId:guid}/{copyId:guid}", endpoint.Content);
     }
 
+    /// <summary>A cross-module HTTP-reachable use case imports Contracts Inputs and Outputs in the generated endpoint.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CrossModuleUseCaseEndpointImportsContractsInputsAndOutputs()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendWebApiTarget(temp.Path);
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "BorrowCopy");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            TestModel.Record(
+                "use-case",
+                "use-case/lending.borrow-copy",
+                LoanUseCaseFile(temp.Path, "borrow-copy"),
+                """{"title": "Borrow Copy", "kind": "command", "via": ["module/catalog", "entry-point/library-app"], "http": {"method": "POST", "route": "/api/lending/loans/borrow"}, "access": {"grant": "permission/borrow-copy", "tenant": "own"}, "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The created loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}"""));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var endpoint = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("BorrowCopyEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts.Loans.BorrowCopy.Inputs;", endpoint.Content);
+        Assert.Contains("using Library.Lending.Contracts.Loans.BorrowCopy.Outputs;", endpoint.Content);
+        Assert.DoesNotContain("Application.UseCases.Loans.BorrowCopy.Inputs", endpoint.Content);
+        Assert.DoesNotContain("Application.UseCases.Loans.BorrowCopy.Outputs", endpoint.Content);
+    }
+
     /// <summary>Deletes the hand-written endpoint file the small fixture holds for one use case, so the plan renders the generated endpoint instead of suppressing it.</summary>
     /// <param name="root">The prepared fixture root.</param>
     /// <param name="aggregates">The plural aggregate folder.</param>

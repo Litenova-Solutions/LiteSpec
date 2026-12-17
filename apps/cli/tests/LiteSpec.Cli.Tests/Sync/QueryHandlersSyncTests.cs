@@ -661,6 +661,44 @@ public sealed class QueryHandlersSyncTests
         Assert.DoesNotContain(withCompanion.Diagnostics, diagnostic => diagnostic.Contains("CS8795", StringComparison.Ordinal));
     }
 
+    /// <summary>When a Contracts Inputs folder exists on disk without Application Inputs, the query handler imports Contracts Inputs and Outputs.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DiskContractsInputsFolderImportsContractsInQueryHandler()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        var contractsInputs = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Library.Lending",
+            "Contracts",
+            "Loans",
+            "ReadLoan",
+            "Inputs");
+        Directory.CreateDirectory(contractsInputs);
+        File.WriteAllText(
+            Path.Combine(contractsInputs, "ReadLoanQuery.cs"),
+            "namespace Library.Lending.Contracts.Loans.ReadLoan.Inputs;\n\npublic sealed record ReadLoanQuery();\n");
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson()));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith("ReadLoanQueryHandler.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts.Loans.ReadLoan.Inputs;", file.Content);
+        Assert.Contains("using Library.Lending.Contracts.Loans.ReadLoan.Outputs;", file.Content);
+        Assert.DoesNotContain("Application.UseCases.Loans.ReadLoan.Inputs", file.Content);
+        Assert.DoesNotContain("Application.UseCases.Loans.ReadLoan.Outputs", file.Content);
+    }
+
     /// <summary>The loans aggregate record every fixture reads, with data fields, a tenant identity field, lifecycle states and a due-date index.</summary>
     /// <param name="root">The prepared fixture root.</param>
     /// <returns>The aggregate record.</returns>

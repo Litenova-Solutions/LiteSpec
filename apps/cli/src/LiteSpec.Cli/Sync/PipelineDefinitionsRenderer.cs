@@ -78,6 +78,7 @@ static class PipelineDefinitionsRenderer
             var appNamespace = segment is null
                 ? $"{moduleNamespace}.Application.UseCases.Module.{stem}"
                 : $"{moduleNamespace}.Application.UseCases.{segment}.{stem}";
+            var (inputsNamespace, _) = SyncPlan.MessageNamespacesOf(model, target, record, module, segment, stem);
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var folder = segment is null
                 ? Path.Combine(moduleFolder, "Application", "UseCases", "Module", stem, "Definitions")
@@ -94,7 +95,7 @@ static class PipelineDefinitionsRenderer
                     continue;
                 }
 
-                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", appNamespace + ".Inputs", accessPoliciesNamespace, handWrittenHoldMethods) is { } content)
+                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, handWrittenHoldMethods) is { } content)
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         Path.Combine(folder, message + concern + "Definition.generated.cs"),

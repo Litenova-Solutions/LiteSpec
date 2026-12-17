@@ -232,6 +232,64 @@ static partial class SyncPlan
             : Path.Combine(moduleFolder, "Contracts");
     }
 
+    /// <summary>
+    ///     Resolves the C# <c>Inputs</c> and <c>Outputs</c> namespaces holding a use case's
+    ///     command, query and result types, matching <see cref="UseCaseMessagesRenderer"/>
+    ///     placement and existing <c>Contracts</c> folders on disk.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="currentTarget">The active sync target used as a fallback when no <c>use-case-messages</c> target is declared.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="aggregateSegment">The plural PascalCase aggregate folder segment, or null for a module-level use case.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <returns>The resolved <c>Inputs</c> and <c>Outputs</c> namespaces.</returns>
+    internal static (string InputsNamespace, string OutputsNamespace) MessageNamespacesOf(
+        ProjectModel model,
+        SyncTarget currentTarget,
+        Record useCase,
+        string module,
+        string? aggregateSegment,
+        string stem)
+    {
+        var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
+        var effectiveTarget = messagesTarget ?? currentTarget;
+        var moduleNamespace = SyncNaming.ResolveModule(effectiveTarget.Namespace, module);
+        var segment = aggregateSegment ?? "Module";
+        var isPublic = IsPublicUseCaseMessage(effectiveTarget, useCase);
+
+        if (!isPublic && model.Config.Root is { Length: > 0 })
+        {
+            var moduleFolder = ResolveDotnetFolder(model.Config.Root, effectiveTarget, module);
+            var contractsInputs = Path.Combine(ResolveContractsFolder(moduleFolder), segment, stem, "Inputs");
+            var appInputs = Path.Combine(moduleFolder, "Application", "UseCases", segment, stem, "Inputs");
+            isPublic = Directory.Exists(contractsInputs) && !Directory.Exists(appInputs);
+        }
+
+        var homeNamespace = isPublic
+            ? $"{moduleNamespace}.Contracts.{segment}.{stem}"
+            : $"{moduleNamespace}.Application.UseCases.{segment}.{stem}";
+
+        return (homeNamespace + ".Inputs", homeNamespace + ".Outputs");
+    }
+
+    /// <summary>Whether a use case's messages are placed in <c>Contracts</c> rather than <c>Application.UseCases</c>, matching <see cref="UseCaseMessagesRenderer"/>.</summary>
+    /// <param name="target">The effective <c>use-case-messages</c> or fallback sync target.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>True when the use case messages belong in <c>Contracts</c>; otherwise false.</returns>
+    private static bool IsPublicUseCaseMessage(SyncTarget target, Record useCase)
+    {
+        if (target.Visibility == "internal" || target.Placement == "domain")
+        {
+            return false;
+        }
+
+        return target.Visibility == "public"
+            || target.Placement == "contracts"
+            || useCase.Ids(RecordFields.Via).Any(id =>
+                Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module);
+    }
+
     /// <summary>The configured namespace pattern of the <c>typed-ids</c> .NET target, or the fallback target's namespace.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="fallbackTarget">An optional fallback target.</param>

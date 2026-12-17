@@ -12,13 +12,15 @@ import type { ReadCheckInRefusalCode } from "../../../../../../packages/api/src/
 export const checkInListPermissions = [] as const;
 
 export type ListCheckInsParams = Record<string, never>;
-export function listCheckInsQueryOptions(_params: ListCheckInsParams = {}, auth?: { fetch?: typeof fetch }) {
-  if (auth) {
-    return listCheckInsOptions({
-      fetch: auth?.fetch,
-    });
-  }
-  return listCheckInsOptions();
+export function listCheckInsQueryOptions(
+  options?: Parameters<typeof listCheckInsOptions>[0],
+  auth?: { fetch?: typeof fetch },
+) {
+  return listCheckInsOptions(
+    (options || auth?.fetch
+      ? { ...options, ...(auth?.fetch ? { fetch: auth.fetch } : {}) }
+      : undefined) as Parameters<typeof listCheckInsOptions>[0],
+  );
 }
 export { listCheckInsContract, listCheckInsKeys };
 export type { ListCheckInsRefusalCode };
@@ -26,11 +28,15 @@ export type { ListCheckInsRefusalCode };
 export interface ReadCheckInParams {
   checkInId: string;
 }
-export function readCheckInQueryOptions(params: ReadCheckInParams, auth?: { fetch?: typeof fetch }) {
-  return readCheckInOptions({
-    path: { checkInId: params.checkInId },
-    fetch: auth?.fetch,
-  });
+export function readCheckInQueryOptions(
+  options?: Parameters<typeof readCheckInOptions>[0],
+  auth?: { fetch?: typeof fetch },
+) {
+  return readCheckInOptions(
+    (options || auth?.fetch
+      ? { ...options, ...(auth?.fetch ? { fetch: auth.fetch } : {}) }
+      : undefined) as Parameters<typeof readCheckInOptions>[0],
+  );
 }
 export { readCheckInContract, readCheckInKeys };
 export type { ReadCheckInRefusalCode };
