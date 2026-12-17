@@ -24,6 +24,11 @@ namespace LiteSpec.Cli.Model.Configuration;
 /// <param name="RecordStyle">Optional C# record style for use-case-messages: positional or init-properties.</param>
 /// <param name="ExceptionConstructor">Optional constructor shape for domain-exceptions: parameterless, message, or message-and-id.</param>
 /// <param name="MoneyWireAmount">Optional JSON wire format of Money amounts: string or number.</param>
+/// <param name="ClockAbstraction">Optional clock abstraction for command-handlers and query-handlers: time-provider, execution-context, or handled-clock.</param>
+/// <param name="PagingStyle">Optional paging style for query-handlers: offset or opaque-cursor.</param>
+/// <param name="PortStubPath">Optional folder pattern for external-systems generated port stubs, supporting {module} or {Module}.</param>
+/// <param name="MessengerInterface">Optional messenger interface name for notifications targets (default IMessenger).</param>
+/// <param name="ZodExportPattern">Optional HeyAPI Zod schema export pattern for screen-forms targets (default z{Pascal}Body).</param>
 sealed record SyncTarget(
     string Kind,
     string Stack,
@@ -43,4 +48,9 @@ sealed record SyncTarget(
     string? SessionBinder = null,
     string? RecordStyle = null,
     string? ExceptionConstructor = null,
-    string? MoneyWireAmount = null);
+    string? MoneyWireAmount = null,
+    string? ClockAbstraction = null,
+    string? PagingStyle = null,
+    string? PortStubPath = null,
+    string? MessengerInterface = null,
+    string? ZodExportPattern = null);

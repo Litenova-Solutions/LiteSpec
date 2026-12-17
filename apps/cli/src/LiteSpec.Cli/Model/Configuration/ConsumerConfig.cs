@@ -705,7 +705,12 @@ sealed class ConsumerConfig
                     StringAt(target, "sessionBinder"),
                     StringAt(target, "recordStyle"),
                     StringAt(target, "exceptionConstructor"),
-                    StringAt(target, "moneyWireAmount")));
+                    StringAt(target, "moneyWireAmount"),
+                    StringAt(target, "clockAbstraction"),
+                    StringAt(target, "pagingStyle"),
+                    StringAt(target, "portStubPath"),
+                    StringAt(target, "messengerInterface"),
+                    StringAt(target, "zodExportPattern")));
             }
         }
 

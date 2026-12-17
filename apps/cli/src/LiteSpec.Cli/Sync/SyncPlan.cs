@@ -51,12 +51,13 @@ static partial class SyncPlan
         foreach (var target in model.Config.Sync)
         {
             if (target.Stack is not "dotnet"
-                && !((target.Kind is "cast" or "svelte-use-case-hooks" or "browser-scenario-harness") && target.Stack == "svelte"))
+                && !((target.Kind is "cast" or "svelte-use-case-hooks" or "browser-scenario-harness"
+                    or "screen-data-slices" or "screen-forms" or "screen-shells") && target.Stack == "svelte"))
             {
                 continue;
             }
 
-            if (Validate(target, out var error) is false)
+            if (Validate(model.Config, target, out var error) is false)
             {
                 errors.Add(error!);
                 continue;
@@ -68,14 +69,15 @@ static partial class SyncPlan
         files.AddRange(RenderFrontends(model));
         files.AddRange(RenderBrowserFrontends(model, errors));
 
-        return new Plan(files, DeletionsOf(files), errors);
+        return new Plan(files, DeletionsOf(model, files), errors);
     }
 
-    /// <summary>Whether the target names a supported kind and stack combination.</summary>
+    /// <summary>Whether the target names a supported kind, stack, and path combination.</summary>
+    /// <param name="config">The consumer configuration used to validate frontend-relative paths.</param>
     /// <param name="target">The declared target.</param>
     /// <param name="error">The target error when the combination is unsupported.</param>
     /// <returns>True when the target renders; otherwise false.</returns>
-    private static bool Validate(SyncTarget target, out string? error)
+    private static bool Validate(ConsumerConfig config, SyncTarget target, out string? error)
     {
         error = null;
 
@@ -88,13 +90,15 @@ static partial class SyncPlan
             or "persistence-registry" or "validators" or "settings-accessors" or "aggregate-transition-guards"
             or "mcp-tools" or "scope-lookups" or "read-model-projectors" or "cross-module-readers"
             or "outbox-wiring" or "reaction-dispatch" or "telemetry-wiring" or "scenario-tests"
-            or "browser-scenario-harness"))
+            or "browser-scenario-harness" or "command-handlers" or "query-handlers" or "external-systems"
+            or "notifications" or "screen-data-slices" or "screen-forms" or "screen-shells"))
         {
-            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport, svelte-use-case-hooks, calculation-examples, aggregate-transitions, scenario-harness, efcore-configurations, marten-configurations, read-models, contract-events, rule-tables, persistence-registry, validators, settings-accessors, aggregate-transition-guards, mcp-tools, scope-lookups, read-model-projectors, cross-module-readers, outbox-wiring, reaction-dispatch, telemetry-wiring, scenario-tests or browser-scenario-harness.";
+            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport, svelte-use-case-hooks, calculation-examples, aggregate-transitions, scenario-harness, efcore-configurations, marten-configurations, read-models, contract-events, rule-tables, persistence-registry, validators, settings-accessors, aggregate-transition-guards, mcp-tools, scope-lookups, read-model-projectors, cross-module-readers, outbox-wiring, reaction-dispatch, telemetry-wiring, scenario-tests, browser-scenario-harness, command-handlers, query-handlers, external-systems, notifications, screen-data-slices, screen-forms or screen-shells.";
             return false;
         }
 
-        if (target.Kind is "svelte-use-case-hooks" or "browser-scenario-harness")
+        if (target.Kind is "svelte-use-case-hooks" or "browser-scenario-harness"
+            or "screen-data-slices" or "screen-forms" or "screen-shells")
         {
             if (target.Stack != "svelte")
             {
@@ -102,13 +106,14 @@ static partial class SyncPlan
                 return false;
             }
 
-            return true;
+            return ValidateCeilingTarget(config, target, out error);
         }
 
         if (target.Kind is "efcore-repositories" or "use-case-messages" or "webapi-transport" or "scenario-harness"
             or "validators" or "settings-accessors" or "aggregate-transition-guards" or "mcp-tools"
             or "scope-lookups" or "read-model-projectors" or "cross-module-readers" or "outbox-wiring"
-            or "reaction-dispatch" or "telemetry-wiring" or "scenario-tests")
+            or "reaction-dispatch" or "telemetry-wiring" or "scenario-tests"
+            or "command-handlers" or "query-handlers" or "external-systems" or "notifications")
         {
             if (target.Stack != "dotnet")
             {
@@ -378,6 +383,48 @@ static partial class SyncPlan
             {
                 var files = new List<SyncedFile>();
                 CollectBrowserScenarioHarness(model, target, files, errors);
+                return files;
+            }
+            case "command-handlers":
+            {
+                var files = new List<SyncedFile>();
+                CollectCommandHandlers(model, target, files, errors);
+                return files;
+            }
+            case "query-handlers":
+            {
+                var files = new List<SyncedFile>();
+                CollectQueryHandlers(model, target, files, errors);
+                return files;
+            }
+            case "external-systems":
+            {
+                var files = new List<SyncedFile>();
+                CollectExternalSystems(model, target, files, errors);
+                return files;
+            }
+            case "notifications":
+            {
+                var files = new List<SyncedFile>();
+                CollectNotifications(model, target, files, errors);
+                return files;
+            }
+            case "screen-data-slices":
+            {
+                var files = new List<SyncedFile>();
+                CollectScreenDataSlices(model, target, files, errors);
+                return files;
+            }
+            case "screen-forms":
+            {
+                var files = new List<SyncedFile>();
+                CollectScreenForms(model, target, files, errors);
+                return files;
+            }
+            case "screen-shells":
+            {
+                var files = new List<SyncedFile>();
+                CollectScreenShells(model, target, files, errors);
                 return files;
             }
             case "closed-sets":
@@ -1994,9 +2041,10 @@ static partial class SyncPlan
     ///     produces any more, so <c>sync</c> removes it and <c>sync --check</c> reports it. A file
     ///     both replaced and orphaned is deleted once, as the replaced file.
     /// </summary>
+    /// <param name="model">The built project model used to scan frontend generated slice and shell directories.</param>
     /// <param name="files">The rendered files.</param>
     /// <returns>The old files that exist and the command deletes, in render order, then orphans in path order.</returns>
-    private static List<DeletedFile> DeletionsOf(IReadOnlyList<SyncedFile> files)
+    private static List<DeletedFile> DeletionsOf(ProjectModel model, IReadOnlyList<SyncedFile> files)
     {
         var deletions = new List<DeletedFile>();
         var deleted = new HashSet<string>(StringComparer.Ordinal);
@@ -2019,7 +2067,7 @@ static partial class SyncPlan
         }
 
         var produced = files
-            .Select(file => file.AbsolutePath)
+            .Select(file => Path.GetFullPath(file.AbsolutePath))
             .ToHashSet(StringComparer.Ordinal);
         var folders = files
             .Where(file => file.AbsolutePath.EndsWith(".cs", StringComparison.Ordinal))
@@ -2042,7 +2090,7 @@ static partial class SyncPlan
                 continue;
             }
 
-            foreach (var orphan in orphans.OrderBy(path => path, StringComparer.Ordinal))
+            foreach (var orphan in orphans.Select(Path.GetFullPath).OrderBy(path => path, StringComparer.Ordinal))
             {
                 if (!produced.Contains(orphan) && deleted.Add(orphan))
                 {
@@ -2050,6 +2098,8 @@ static partial class SyncPlan
                 }
             }
         }
+
+        CollectFrontendOrphanDeletions(model, produced, deleted, deletions);
 
         return deletions;
     }

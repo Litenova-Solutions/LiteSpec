@@ -213,14 +213,21 @@ properties:
           - telemetry-wiring
           - scenario-tests
           - browser-scenario-harness
+          - command-handlers
+          - query-handlers
+          - external-systems
+          - notifications
+          - screen-data-slices
+          - screen-forms
+          - screen-shells
         stack:
-          description: 'The stack the target writes for: dotnet writes C#, svelte writes TypeScript. Cast targets support dotnet and svelte; svelte-use-case-hooks and browser-scenario-harness support svelte; event decisions, closed sets, and .NET code generators need a .NET stack.'
+          description: 'The stack the target writes for: dotnet writes C#, svelte writes TypeScript. Cast targets support dotnet and svelte; svelte-use-case-hooks, browser-scenario-harness, screen-data-slices, screen-forms, and screen-shells support svelte; event decisions, closed sets, and .NET code generators need a .NET stack.'
           type: string
           enum:
           - dotnet
           - svelte
         path:
-          description: 'The folder the target writes into, relative to the consumer root. For a .NET stack the path may hold {module} for the record module name or {Module} for the same name in PascalCase, and each module writes its file into its own resolved folder; without a placeholder each module writes into <path>/<Module>/. For a TypeScript stack the target writes one file into the folder.'
+          description: 'The folder the target writes into, relative to the consumer root. For a .NET stack the path may hold {module} for the record module name or {Module} for the same name in PascalCase, and each module writes its file into its own resolved folder; without a placeholder each module writes into <path>/<Module>/. For screen-data-slices and screen-forms targets the path holds {screen} for each kebab-case screen slice folder name.'
           $ref: '#/$defs/projectPath'
         namespace:
           description: 'The C# namespace of the generated files, with {module} or {Module} for the module name. Required for a .NET stack; unused for a TypeScript stack.'
@@ -304,6 +311,28 @@ properties:
         assertionScope:
           description: 'Optional boolean for scenario-harness targets. When true, Then wraps assertions in AwesomeAssertions.Execution.AssertionScope so every failed assertion in one Then block reports together.'
           type: boolean
+        clockAbstraction:
+          description: 'Optional clock abstraction for command-handlers and query-handlers targets: time-provider, execution-context, or handled-clock. Defaults to time-provider.'
+          type: string
+          enum:
+          - time-provider
+          - execution-context
+          - handled-clock
+        pagingStyle:
+          description: 'Optional list paging style for query-handlers targets: offset or opaque-cursor. Defaults to offset.'
+          type: string
+          enum:
+          - offset
+          - opaque-cursor
+        portStubPath:
+          description: 'Optional output folder for generated external-system test port stubs (supports {module} and {Module} placeholders).'
+          $ref: '#/$defs/projectPath'
+        messengerInterface:
+          description: 'Optional messenger interface type name for notifications targets. Defaults to IMessenger.'
+          $ref: '#/$defs/nonEmptyString'
+        zodExportPattern:
+          description: 'Optional HeyAPI Zod body schema export pattern for screen-forms targets. Defaults to z{Pascal}Body.'
+          $ref: '#/$defs/nonEmptyString'
       allOf:
       - if:
           properties:
