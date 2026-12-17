@@ -17,16 +17,25 @@ static class CapabilitiesRenderer
     ///     permissions the use cases the screen offers need.
     /// </summary>
     /// <param name="screens">Every screen route with the permissions its offered use cases need.</param>
+    /// <param name="permissionsImport">The module specifier providing <c>PermissionId</c>, or null to type routes against <c>string</c>.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderTypeScript(IReadOnlyList<ScreenCapability> screens)
+    public static string RenderTypeScript(IReadOnlyList<ScreenCapability> screens, string? permissionsImport = "./permissions")
     {
         var ordered = screens.OrderBy(screen => screen.Route, StringComparer.Ordinal).ToList();
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
-            "import type { PermissionId } from \"./permissions\";",
-            "export const screenCapabilities: Record<string, readonly PermissionId[]> = {",
         };
+
+        if (permissionsImport is { Length: > 0 })
+        {
+            lines.Add($"import type {{ PermissionId }} from \"{SyncNaming.EscapeLiteral(permissionsImport)}\";");
+            lines.Add("export const screenCapabilities: Record<string, readonly PermissionId[]> = {");
+        }
+        else
+        {
+            lines.Add("export const screenCapabilities: Record<string, readonly string[]> = {");
+        }
 
         foreach (var screen in ordered)
         {

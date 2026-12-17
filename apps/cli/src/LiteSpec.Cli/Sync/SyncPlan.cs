@@ -591,9 +591,34 @@ static partial class SyncPlan
     /// <param name="errors">The target error list.</param>
     static partial void CollectBrowserScenarioHarness(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
 
-    /// <summary>Renders the TypeScript files of every frontend that names a client.</summary>
+    /// <summary>
+    ///     Returns true when the project uses the workspace-level API client split: either
+    ///     <c>paths.apiClient</c> is declared explicitly or more than one frontend is configured,
+    ///     so shared refusals and permissions live once in the API client package while
+    ///     <c>capabilities.ts</c> lives per frontend beside <c>navigation.generated.ts</c>.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>True when shared client tables and per-frontend capabilities split.</returns>
+    internal static bool UsesWorkspaceApiClientSplit(ProjectModel model) =>
+        model.Config.DeclaredApiClientRoot is not null || model.Config.Frontends.Count > 1;
+
+    /// <summary>The workspace-level <c>src/litespec</c> folder for shared API client artifacts when configured, or null.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The absolute <c>litespec</c> folder under <c>paths.apiClient</c>, or the first frontend client's folder.</returns>
+    internal static string? WorkspaceClientLitespecFolder(ProjectModel model)
+    {
+        if (model.Config.DeclaredApiClientRoot is not null)
+        {
+            return Path.Combine(model.Config.ApiClientSrc, "litespec");
+        }
+
+        var firstClient = model.Config.Frontends.FirstOrDefault(frontend => frontend.Client is not null);
+        return firstClient?.Client is { } client ? LitespecFolder(client.Generated) : null;
+    }
+
+    /// <summary>Renders the shared TypeScript tables (<c>refusals.ts</c>, <c>permissions.ts</c>, and single-app <c>capabilities.ts</c>) once per distinct API client folder.</summary>
     /// <param name="model">The built project model the files render from.</param>
-    /// <returns>The rendered files in frontend order.</returns>
+    /// <returns>The rendered files in deterministic folder order.</returns>
     private static List<SyncedFile> RenderFrontends(ProjectModel model)
     {
         var files = new List<SyncedFile>();
@@ -602,7 +627,21 @@ static partial class SyncPlan
             .Where(record => record.Type == RecordTypes.Permission && !record.Derived && record.Module is not null)
             .Select(record => (record.Module!, Permission: record))
             .ToList();
-        var capabilities = ScreenCapabilities(model);
+        var split = UsesWorkspaceApiClientSplit(model);
+        var capabilities = split ? [] : ScreenCapabilities(model);
+
+        var folders = new List<string>();
+        var seenFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (model.Config.DeclaredApiClientRoot is not null)
+        {
+            var workspaceFolder = Path.GetFullPath(Path.Combine(model.Config.ApiClientSrc, "litespec"));
+
+            if (seenFolders.Add(workspaceFolder))
+            {
+                folders.Add(workspaceFolder);
+            }
+        }
 
         foreach (var frontend in model.Config.Frontends)
         {
@@ -611,8 +650,16 @@ static partial class SyncPlan
                 continue;
             }
 
-            var folder = LitespecFolder(frontend.Client.Generated);
+            var folder = Path.GetFullPath(LitespecFolder(frontend.Client.Generated));
 
+            if (seenFolders.Add(folder))
+            {
+                folders.Add(folder);
+            }
+        }
+
+        foreach (var folder in folders)
+        {
             if (refusals.Count > 0)
             {
                 files.Add(new SyncedFile(
@@ -627,7 +674,7 @@ static partial class SyncPlan
                     PermissionsRenderer.RenderTypeScript(permissions)));
             }
 
-            if (capabilities.Count > 0)
+            if (!split && capabilities.Count > 0)
             {
                 files.Add(new SyncedFile(
                     Path.Combine(folder, "capabilities.ts"),
@@ -638,13 +685,14 @@ static partial class SyncPlan
         return files;
     }
 
-    /// <summary>Renders the navigation of every Svelte frontend: the groups, levels and storage of its entry points.</summary>
+    /// <summary>Renders the per-frontend browser files of every Svelte frontend: navigation, screen contracts, and entry-point-scoped capabilities in workspace-split projects.</summary>
     /// <param name="model">The built project model holding the screens and entry points.</param>
     /// <param name="errors">The target errors the rendering adds to, such as a screen with no default page template.</param>
     /// <returns>The rendered files in frontend order.</returns>
     private static List<SyncedFile> RenderBrowserFrontends(ProjectModel model, List<string> errors)
     {
         var files = new List<SyncedFile>();
+        var split = UsesWorkspaceApiClientSplit(model);
 
         foreach (var frontend in model.Config.Frontends)
         {
@@ -664,6 +712,19 @@ static partial class SyncPlan
                 files.Add(new SyncedFile(
                     Path.Combine(frontend.FrameRoot, "screen-contracts.generated.ts"),
                     ScreenContractsRenderer.RenderTypeScript(contracts, EntryPointFormatsOf(model, frontend))));
+            }
+
+            if (split)
+            {
+                var scopedCapabilities = ScreenCapabilities(model, frontend);
+
+                if (scopedCapabilities.Count > 0)
+                {
+                    var permissionsImport = PermissionsImportFor(model, frontend);
+                    files.Add(new SyncedFile(
+                        Path.Combine(frontend.FrameRoot, "capabilities.ts"),
+                        CapabilitiesRenderer.RenderTypeScript(scopedCapabilities, permissionsImport)));
+                }
             }
         }
 
@@ -1624,12 +1685,63 @@ static partial class SyncPlan
             ? value.GetString()
             : null;
 
-    /// <summary>Every screen route with the permissions the use cases the screen offers need.</summary>
-    /// <param name="model">The built project model holding the screen and use case records.</param>
-    /// <returns>The capabilities in route order.</returns>
-    private static List<CapabilitiesRenderer.ScreenCapability> ScreenCapabilities(ProjectModel model)
+    /// <summary>Resolves the TypeScript import specifier for <c>PermissionId</c> from a frontend's shared API client package when available.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="frontend">The frontend emitting <c>capabilities.ts</c>.</param>
+    /// <returns>The package import specifier such as <c>@claimwick/api/litespec/permissions</c>, or null.</returns>
+    private static string? PermissionsImportFor(ProjectModel model, FrontendConfig frontend)
+    {
+        var packageRoot = model.Config.DeclaredApiClientRoot
+            ?? (frontend.Client is { } client ? Path.GetDirectoryName(LitespecFolder(client.Generated)) : null);
+
+        if (packageRoot is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        var packageJson = Path.Combine(packageRoot, "package.json");
+
+        if (!File.Exists(packageJson) && Path.GetFileName(packageRoot).Equals("src", StringComparison.OrdinalIgnoreCase))
+        {
+            packageJson = Path.Combine(Path.GetDirectoryName(packageRoot) ?? "", "package.json");
+        }
+
+        if (!File.Exists(packageJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(packageJson));
+
+            if (doc.RootElement.TryGetProperty("name", out var nameProp)
+                && nameProp.ValueKind == JsonValueKind.String
+                && nameProp.GetString() is { Length: > 0 } packageName)
+            {
+                return $"{packageName}/litespec/permissions";
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (JsonException)
+        {
+        }
+
+        return null;
+    }
+
+    /// <summary>One screen capability per screen route in route order, optionally filtered to one frontend's entry points.</summary>
+    /// <param name="model">The built project model holding the screens and use cases.</param>
+    /// <param name="frontend">Optional frontend restricting routes to that frontend's entry points; null includes every screen.</param>
+    /// <returns>The screen capabilities in route order.</returns>
+    private static List<CapabilitiesRenderer.ScreenCapability> ScreenCapabilities(ProjectModel model, FrontendConfig? frontend = null)
     {
         var screens = new List<CapabilitiesRenderer.ScreenCapability>();
+        var entryPoints = frontend is not null
+            ? new HashSet<string>(FrontendRecords.EntryPointsOf(model, frontend), StringComparer.Ordinal)
+            : null;
 
         foreach (var screen in model.Records
             .Where(record => record.Type == RecordTypes.Screen && !record.Derived)
@@ -1637,6 +1749,12 @@ static partial class SyncPlan
             .ThenBy(record => record.Id, StringComparer.Ordinal))
         {
             if (screen.Field(RecordFields.Route) is not { Length: > 0 } route)
+            {
+                continue;
+            }
+
+            if (entryPoints is not null
+                && (FrontendRecords.EntryPointOf(screen) is not { } point || !entryPoints.Contains(point)))
             {
                 continue;
             }
