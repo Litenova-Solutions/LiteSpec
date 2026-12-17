@@ -102,6 +102,9 @@ static class ReadModelProjectorsRenderer
     /// <param name="DbContextType">The EF Core DbContext type name when <paramref name="UseEfCore" /> is true.</param>
     /// <param name="DbContextNamespace">The namespace holding <paramref name="DbContextType" />, or null when none is needed.</param>
     /// <param name="KeyCreationExpressions">The creation expressions over <c>id</c> for declared key-carrying fields when an event does not feed them directly, keyed by property name.</param>
+    /// <param name="ReadModelNamespace">Optional namespace holding the read-model document when it differs from the projector's namespace (for separate Contracts projects).</param>
+    /// <param name="KeyNamespace">Optional namespace holding the read-model's keyed aggregate typed identifier.</param>
+    /// <param name="TypedFields">Optional typed fields preserving <c>Identifies</c> metadata for resolving typed identifier usings.</param>
     public sealed record ReadModelProjector(
         string RecordId,
         string Name,
@@ -117,7 +120,10 @@ static class ReadModelProjectorsRenderer
         bool UseClassStyle,
         string? DbContextType = null,
         string? DbContextNamespace = null,
-        IReadOnlyDictionary<string, string>? KeyCreationExpressions = null);
+        IReadOnlyDictionary<string, string>? KeyCreationExpressions = null,
+        string? ReadModelNamespace = null,
+        string? KeyNamespace = null,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField>? TypedFields = null);
 
     /// <summary>One resolved source event: its type, its namespace and its typed fields.</summary>
     /// <param name="TypeName">The contract event type name.</param>
@@ -137,9 +143,11 @@ static class ReadModelProjectorsRenderer
     ///     the Marten session or the EF Core context.
     /// </summary>
     /// <param name="projector">The projector specification.</param>
-    /// <param name="namespace">The C# namespace of the read-model document.</param>
+    /// <param name="namespace">The C# namespace of the projector file.</param>
+    /// <param name="projectModel">Optional project model resolving typed identifier placement.</param>
+    /// <param name="target">Optional active sync target resolving typed identifier placement.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(ReadModelProjector projector, string @namespace)
+    public static string RenderDotnet(ReadModelProjector projector, string @namespace, ProjectModel? projectModel = null, SyncTarget? target = null)
     {
         ArgumentNullException.ThrowIfNull(projector);
         var lines = new List<string>
@@ -157,10 +165,26 @@ static class ReadModelProjectorsRenderer
             "System.Threading.Tasks",
             projector.UseEfCore ? "Microsoft.EntityFrameworkCore" : "Marten",
         };
-        var typeFields = projector.Parameters
-            .Select(parameter => new DomainEventsRenderer.DomainEventField(parameter.Name, parameter.Type))
-            .ToList();
-        usings.UnionWith(SyncPlan.FieldUsingsOf(typeFields, @namespace));
+        var typeFields = projector.TypedFields is { Count: > 0 }
+            ? projector.TypedFields
+            : projector.Parameters
+                .Select(parameter => new DomainEventsRenderer.DomainEventField(parameter.Name, parameter.Type))
+                .ToList();
+        usings.UnionWith(projectModel is not null
+            ? SyncPlan.FieldUsingsOf(typeFields, @namespace, projectModel, target)
+            : SyncPlan.FieldUsingsOf(typeFields, @namespace));
+
+        if (projector.KeyNamespace is { Length: > 0 }
+            && !string.Equals(projector.KeyNamespace, @namespace, StringComparison.Ordinal))
+        {
+            usings.Add(projector.KeyNamespace);
+        }
+
+        if (projector.ReadModelNamespace is { Length: > 0 }
+            && !string.Equals(projector.ReadModelNamespace, @namespace, StringComparison.Ordinal))
+        {
+            usings.Add(projector.ReadModelNamespace);
+        }
 
         foreach (var handler in projector.Events)
         {
@@ -775,7 +799,7 @@ static class ReadModelProjectorsRenderer
             var plural = Naming.PluralPascal(name);
             var pascal = SyncNaming.ModulePascal(name);
             var fields = DomainEventsRenderer.FieldsOf(record.Objects(RecordFields.Fields), pascal);
-            var (keyType, keyNamespace, keyFields) = ReadModelsRenderer.KeyOf(record, module, moduleNamespace, fields);
+            var (keyType, keyNamespace, keyFields) = ReadModelsRenderer.KeyOf(record, module, moduleNamespace, fields, model, target);
             var readModel = new ReadModelsRenderer.ReadModel(
                 record.Id,
                 name,
@@ -906,6 +930,7 @@ static class ReadModelProjectorsRenderer
             var (dbContextType, dbContextNamespace) = useEfCore
                 ? DbContextOf(target, module, moduleNamespace)
                 : (null, null);
+            var (_, readModelNamespace, _, _) = SyncPlan.ReadModelHomeOf(model, target, module, name);
             var projector = new ReadModelProjector(
                 record.Id,
                 name,
@@ -921,7 +946,10 @@ static class ReadModelProjectorsRenderer
                 useEfCore,
                 dbContextType,
                 dbContextNamespace,
-                keyCreationExpressions);
+                keyCreationExpressions,
+                readModelNamespace,
+                keyNamespace,
+                fields);
             var folder = Path.Combine(
                 SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module),
                 "ReadModels",
@@ -929,7 +957,7 @@ static class ReadModelProjectorsRenderer
 
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(folder, $"{pascal}Projector.generated.cs"),
-                RenderDotnet(projector, moduleNamespace + ".ReadModels." + plural)));
+                RenderDotnet(projector, moduleNamespace + ".ReadModels." + plural, model, target)));
         }
     }
 

@@ -88,7 +88,7 @@ internal static partial class ClosedFolderChecks
     {
         if (SourceRoots.IsContractsProject(modulesRoot))
         {
-            CheckContractsProject(config, modulesRoot, modules, aggregates, useCases, publicUseCases, facts, findings, model);
+            CheckContractsProject(config, modulesRoot, modules, aggregates, useCases, publicUseCases, homes, facts, findings, model);
             return;
         }
 
@@ -110,10 +110,11 @@ internal static partial class ClosedFolderChecks
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="useCases">The declared use cases by module, aggregate and name.</param>
     /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
+    /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model that holds every marked code element.</param>
-    private static void CheckContractsProject(ConsumerConfig config, string contracts, List<string> modules, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings, ProjectModel model)
+    private static void CheckContractsProject(ConsumerConfig config, string contracts, List<string> modules, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string Container, string Folder)> homes, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings, ProjectModel model)
     {
         var owner = SourceRoots.ModuleNameOf(contracts) ?? Path.GetFileName(contracts);
 
@@ -123,7 +124,7 @@ internal static partial class ClosedFolderChecks
             return;
         }
 
-        CheckContractsLevel(config, contracts, owner, aggregates, useCases, publicUseCases, facts, findings, model);
+        CheckContractsLevel(config, contracts, owner, aggregates, useCases, publicUseCases, homes, facts, findings, model);
         CheckContractsPlatformReferences(config, contracts, findings);
     }
 
@@ -211,7 +212,7 @@ internal static partial class ClosedFolderChecks
 
             if (nestedContracts && string.Equals(name, "Contracts", StringComparison.OrdinalIgnoreCase))
             {
-                CheckContractsLevel(config, child, moduleName, aggregates, useCases, publicUseCases, facts, findings, model);
+                CheckContractsLevel(config, child, moduleName, aggregates, useCases, publicUseCases, homes, facts, findings, model);
                 continue;
             }
 

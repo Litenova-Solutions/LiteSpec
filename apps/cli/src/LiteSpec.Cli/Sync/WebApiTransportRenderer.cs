@@ -382,7 +382,9 @@ static class WebApiTransportRenderer
         var pattern = PatternOf(useCase, module ?? "", useCaseName);
         var isCommand = kind == "command";
         var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
-        var inputs = useCase.Objects(RecordFields.Inputs);
+        var inputs = useCase.Objects(RecordFields.Inputs)
+            .Where(input => SyncPlan.IsTopLevelFieldName(TextOf(input, RecordFields.Name)))
+            .ToList();
         var routeInputs = RouteInputs(useCase);
         var routeNames = new HashSet<string>(routeInputs.Select(input => TextOf(input, RecordFields.Name) ?? ""), StringComparer.Ordinal);
         var bodyless = method is "GET" or "DELETE";
@@ -452,7 +454,7 @@ static class WebApiTransportRenderer
         parameterDocs.Add((mediatorName, "The mediator the endpoint sends through."));
         parameters.Add("CancellationToken cancellationToken");
         parameterDocs.Add(("cancellationToken", "The request cancellation token."));
-        var namedInputs = inputs.Where(input => TextOf(input, RecordFields.Name) is { Length: > 0 }).ToList();
+        var namedInputs = inputs.Where(input => SyncPlan.IsTopLevelFieldName(TextOf(input, RecordFields.Name))).ToList();
         var messageTargetFields = FieldsOf(namedInputs, messageName, defaultRequired: false);
         var responseTargetFields = FieldsOf(outputs, stem + "Response", defaultRequired: true);
         var messageValue = MessageValueOf(
@@ -971,7 +973,7 @@ static class WebApiTransportRenderer
 
         foreach (var node in nodes)
         {
-            if (TextOf(node, RecordFields.Name) is not { Length: > 0 })
+            if (!SyncPlan.IsTopLevelFieldName(TextOf(node, RecordFields.Name)))
             {
                 continue;
             }
@@ -1120,7 +1122,7 @@ static class WebApiTransportRenderer
                 {
                     if (RowFieldsOf(group.Value) is { } fields)
                     {
-                        nodes.AddRange(fields);
+                        nodes.AddRange(fields.Where(entry => SyncPlan.IsTopLevelFieldName(TextOf(entry, RecordFields.Name))));
                     }
                 }
             }
@@ -1130,7 +1132,9 @@ static class WebApiTransportRenderer
 
         if (outputs.ValueKind == JsonValueKind.Array)
         {
-            nodes.AddRange(outputs.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object));
+            nodes.AddRange(outputs.EnumerateArray().Where(entry =>
+                entry.ValueKind == JsonValueKind.Object
+                && SyncPlan.IsTopLevelFieldName(TextOf(entry, RecordFields.Name))));
         }
 
         return nodes;
@@ -1155,7 +1159,7 @@ static class WebApiTransportRenderer
 
         foreach (var input in useCase.Objects(RecordFields.Inputs))
         {
-            if (TextOf(input, RecordFields.Name) is not { Length: > 0 } name)
+            if (TextOf(input, RecordFields.Name) is not { } name || !SyncPlan.IsTopLevelFieldName(name))
             {
                 continue;
             }
@@ -1190,7 +1194,7 @@ static class WebApiTransportRenderer
                 continue;
             }
 
-            if (TextOf(input, RecordFields.Name) is { Length: > 0 } name && seen.Add(name))
+            if (TextOf(input, RecordFields.Name) is { } name && SyncPlan.IsTopLevelFieldName(name) && seen.Add(name))
             {
                 inputs.Add(input);
             }
@@ -1204,7 +1208,9 @@ static class WebApiTransportRenderer
     /// <returns>True when an input carries an identity; otherwise false.</returns>
     private static bool HasLoadInput(Record useCase)
     {
-        var inputs = useCase.Objects(RecordFields.Inputs);
+        var inputs = useCase.Objects(RecordFields.Inputs)
+            .Where(input => SyncPlan.IsTopLevelFieldName(TextOf(input, RecordFields.Name)))
+            .ToList();
 
         return inputs.Any(input => (TextOf(input, RecordFields.Type) ?? "") == "id"
                 && ((TextOf(input, RecordFields.Origin) ?? "caller") == "caller"))

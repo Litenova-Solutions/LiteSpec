@@ -192,7 +192,7 @@ static class McpToolsRenderer
         var sendMethod = isCommand ? "SendAsync" : "QueryAsync";
 
         var allInputs = useCase.Objects(RecordFields.Inputs)
-            .Where(input => TextOf(input, RecordFields.Name) is { Length: > 0 })
+            .Where(input => SyncPlan.IsTopLevelFieldName(TextOf(input, RecordFields.Name)))
             .ToList();
         var messageInputs = allInputs
             .Where(input => !string.Equals(TextOf(input, RecordFields.Origin), "derived", StringComparison.Ordinal))

@@ -18,11 +18,12 @@ internal static partial class ClosedFolderChecks
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="useCases">The declared use cases by module, aggregate and name.</param>
     /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
+    /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
-    private static void CheckContractsLevel(ConsumerConfig config, string contracts, string owner, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings, ProjectModel? model = null)
+    private static void CheckContractsLevel(ConsumerConfig config, string contracts, string owner, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string Container, string Folder)> homes, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings, ProjectModel? model = null)
     {
         foreach (var child in ChildFolders(contracts))
         {
@@ -37,6 +38,12 @@ internal static partial class ClosedFolderChecks
             if (string.Equals(name, "Module", StringComparison.OrdinalIgnoreCase))
             {
                 CheckContractsModule(config, child, owner, publicUseCases, findings, model);
+                continue;
+            }
+
+            if (IsDeclaredReadModelFolder(owner, name, homes))
+            {
+                CheckContractsReadModel(config, child, name, findings);
                 continue;
             }
 
@@ -84,8 +91,70 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Contracts/, which holds only one folder per aggregate with a Module/ folder for module-level use cases.", file, 1, null));
         }
 
-        CheckContractsTypes(config, contracts, owner, aggregates, publicUseCases, findings, model);
+        CheckContractsTypes(config, contracts, owner, aggregates, publicUseCases, homes, findings, model);
     }
+
+    /// <summary>Whether a folder directly under Contracts names a declared read model of the module.</summary>
+    /// <param name="owner">The owner module folder name as written on disk.</param>
+    /// <param name="name">The folder name directly under Contracts.</param>
+    /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
+    /// <returns>True when the folder names a declared read model of the module; otherwise false.</returns>
+    private static bool IsDeclaredReadModelFolder(string owner, string name, IReadOnlyList<(string Module, string Container, string Folder)> homes) =>
+        homes.Any(home => SameName(owner, home.Module)
+            && string.Equals(home.Container, "ReadModels", StringComparison.OrdinalIgnoreCase)
+            && SameName(name, home.Folder));
+
+    /// <summary>Reports subfolders and unexpected files under one Contracts read-model folder, which holds the read-model document and its cross-module reader interface only.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="readModel">The absolute plural read-model folder under Contracts.</param>
+    /// <param name="plural">The plural read-model folder name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckContractsReadModel(ConsumerConfig config, string readModel, string plural, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(readModel))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in read model '{plural}', which holds files only.", child, 1, null));
+        }
+
+        var singular = SingularOf(plural);
+
+        foreach (var file in ChildFiles(readModel))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (IsContractsReadModelFile(fileName, singular))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in read model '{plural}', which holds only '{singular}.generated.cs' and 'I{singular}Reader.generated.cs'.", file, 1, null));
+        }
+    }
+
+    /// <summary>Whether a file name is an admitted read-model document, key, or reader interface file in a Contracts read-model folder.</summary>
+    /// <param name="fileName">The file name as written on disk.</param>
+    /// <param name="singular">The singular PascalCase read-model name.</param>
+    /// <returns>True when the file name is allowed in the Contracts read-model folder; otherwise false.</returns>
+    private static bool IsContractsReadModelFile(string fileName, string singular) =>
+        string.Equals(fileName, singular + ".cs", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(fileName, singular + ".generated.cs", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(fileName, singular + "ReadModel.cs", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(fileName, singular + "ReadModel.generated.cs", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(fileName, singular + "Key.cs", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(fileName, singular + "Key.generated.cs", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(fileName, singular + "ReadModelKey.cs", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(fileName, singular + "ReadModelKey.generated.cs", StringComparison.OrdinalIgnoreCase)
+        || IsContractsReadModelReaderFile(fileName, singular);
+
+    /// <summary>Whether a file name is the cross-module reader interface of one Contracts read-model folder.</summary>
+    /// <param name="fileName">The file name as written on disk.</param>
+    /// <param name="singular">The singular PascalCase read-model name.</param>
+    /// <returns>True when the file name is the read-model reader interface; otherwise false.</returns>
+    private static bool IsContractsReadModelReaderFile(string fileName, string singular) =>
+        string.Equals(fileName, "I" + singular + "Reader.cs", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(fileName, "I" + singular + "Reader.generated.cs", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(fileName, "I" + singular + "ReadModelReader.cs", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(fileName, "I" + singular + "ReadModelReader.generated.cs", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Reports every folder under one Contracts aggregate folder that names no public use case of that aggregate and no Events folder, every fact or message directly beside them, and every declared fact with no event file.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
@@ -546,10 +615,11 @@ internal static partial class ClosedFolderChecks
     /// <param name="owner">The owner module folder name as written on disk.</param>
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
+    /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
-    private static void CheckContractsTypes(ConsumerConfig config, string contracts, string owner, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, List<Finding> findings, ProjectModel? model = null)
+    private static void CheckContractsTypes(ConsumerConfig config, string contracts, string owner, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings, ProjectModel? model = null)
     {
         List<string> files;
 
@@ -585,9 +655,17 @@ internal static partial class ClosedFolderChecks
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' carries an assembly attribute; it is declared once as '<AssemblyAttribute>' in the Contracts project file.", attribute.File, attribute.Line, null));
             }
 
-            foreach (var face in InterfacesOf(file, model))
+            var segments = PathText.Relative(contracts, file).Split('/');
+            var isReadModelReader = segments.Length == 2
+                && IsDeclaredReadModelFolder(owner, segments[0], homes)
+                && IsContractsReadModelReaderFile(fileName, SingularOf(segments[0]));
+
+            if (!isReadModelReader)
             {
-                findings.Add(new Finding("code-placement-drift", $"Interface '{face.Name}' sits in Contracts, which publishes data only.", face.File, face.Line, null));
+                foreach (var face in InterfacesOf(file, model))
+                {
+                    findings.Add(new Finding("code-placement-drift", $"Interface '{face.Name}' sits in Contracts, which publishes data only.", face.File, face.Line, null));
+                }
             }
         }
     }

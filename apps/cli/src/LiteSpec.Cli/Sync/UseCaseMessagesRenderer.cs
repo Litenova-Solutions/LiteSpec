@@ -1171,7 +1171,8 @@ static class UseCaseMessagesRenderer
     internal static List<MessageField> InputFieldsOf(Record record, string messageName)
     {
         var nodes = record.Objects(RecordFields.Inputs)
-            .Where(node => TextOf(node, RecordFields.Origin) != "derived");
+            .Where(node => SyncPlan.IsTopLevelFieldName(TextOf(node, RecordFields.Name))
+                && TextOf(node, RecordFields.Origin) != "derived");
 
         return FieldsOf(nodes, messageName, FieldContext.Input);
     }
@@ -1226,7 +1227,10 @@ static class UseCaseMessagesRenderer
             return [];
         }
 
-        return outputs.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object).ToList();
+        return outputs.EnumerateArray()
+            .Where(entry => entry.ValueKind == JsonValueKind.Object
+                && SyncPlan.IsTopLevelFieldName(TextOf(entry, RecordFields.Name)))
+            .ToList();
     }
 
     /// <summary>The output field nodes of a query record: the fields of every group its outputs include declaration states, in declaration order.</summary>
@@ -1248,7 +1252,9 @@ static class UseCaseMessagesRenderer
                     && group.Value.TryGetProperty(RecordFields.Fields, out var listed)
                     && listed.ValueKind == JsonValueKind.Array)
                 {
-                    nodes.AddRange(listed.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object));
+                    nodes.AddRange(listed.EnumerateArray().Where(entry =>
+                        entry.ValueKind == JsonValueKind.Object
+                        && SyncPlan.IsTopLevelFieldName(TextOf(entry, RecordFields.Name))));
                 }
             }
         }
@@ -1316,7 +1322,7 @@ static class UseCaseMessagesRenderer
 
         foreach (var node in nodes)
         {
-            if (TextOf(node, RecordFields.Name) is not { Length: > 0 })
+            if (!SyncPlan.IsTopLevelFieldName(TextOf(node, RecordFields.Name)))
             {
                 continue;
             }

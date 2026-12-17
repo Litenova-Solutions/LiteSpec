@@ -2528,7 +2528,12 @@ public static class KindReader
             return false;
         }
 
-        if (IsGeneratedFile(type.SyntaxTree) || HasGeneratedCodeAttribute(type) || IsMigration(type) || IsDefinition(type))
+        var isGeneratedSettingAccessor = type.Identifier.ValueText.EndsWith("SettingAccessor", StringComparison.Ordinal)
+            && HasBareMark(type, SettingPrefix);
+
+        if (((IsGeneratedFile(type.SyntaxTree) || HasGeneratedCodeAttribute(type)) && !isGeneratedSettingAccessor)
+            || IsMigration(type)
+            || IsDefinition(type))
         {
             return false;
         }
@@ -2579,11 +2584,14 @@ public static class KindReader
             return false;
         }
 
+        var isGeneratedSettingAccessor = type.Name.EndsWith("SettingAccessor", StringComparison.Ordinal)
+            && HasBareMark(type, SettingPrefix);
+
         foreach (var attribute in type.GetAttributes())
         {
             var name = attribute.AttributeClass?.Name;
 
-            if (name is not null && SyntaxNames.StripAttributeSuffix(name) == "GeneratedCode")
+            if (name is not null && SyntaxNames.StripAttributeSuffix(name) == "GeneratedCode" && !isGeneratedSettingAccessor)
             {
                 return false;
             }
@@ -2599,7 +2607,7 @@ public static class KindReader
 
         foreach (var reference in type.DeclaringSyntaxReferences)
         {
-            if (IsGeneratedFile(reference.SyntaxTree))
+            if (IsGeneratedFile(reference.SyntaxTree) && !isGeneratedSettingAccessor)
             {
                 return false;
             }

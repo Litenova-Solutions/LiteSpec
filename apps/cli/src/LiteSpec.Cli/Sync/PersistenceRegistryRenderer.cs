@@ -390,10 +390,11 @@ static class PersistenceRegistryRenderer
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var pascal = SyncNaming.ModulePascal(name);
             var plural = Naming.PluralPascal(name);
+            var (_, readModelNamespace, _, _) = SyncPlan.ReadModelHomeOf(model, target, module, name);
             entities.Add(new DbContextEntity(
                 module,
                 pascal,
-                moduleNamespace + ".ReadModels." + plural,
+                readModelNamespace,
                 pascal + "Configuration",
                 moduleNamespace + ".Infrastructure.Persistence." + plural));
         }

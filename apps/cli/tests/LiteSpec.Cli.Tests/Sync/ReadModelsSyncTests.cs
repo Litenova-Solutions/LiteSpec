@@ -1040,4 +1040,88 @@ public sealed class ReadModelsSyncTests
         Assert.Empty(plan.Files);
         Assert.Contains(plan.Errors, error => error.Contains("is keyed by 'missingKeyPart', which the read model does not declare in fields", StringComparison.Ordinal));
     }
+
+    /// <summary>When a module has a separate .Contracts project, the read-model DTO lives in .Contracts beside its reader interface and all generated files import Contracts and referenced typed-ID namespaces.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SeparateContractsProjectPlacesReadModelDtoInContractsAndImportsTypedIds()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts"));
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: typed-ids
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              placement: contracts
+            - kind: read-models
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: cross-module-readers
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: read-model-projectors
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var domainEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.reimbursed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "loan-reimbursed.yaml"),
+            """{"title": "Loan reimbursed", "summary": "A loan was reimbursed.", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}, {"name": "readerAccountId", "meaning": "The reader account.", "type": "id", "identifies": "aggregate/billing.account", "required": true}, {"name": "amount", "meaning": "The reimbursed amount.", "type": "money", "required": true}]}""");
+        var record = TestModel.Record(
+            "read-model",
+            "read-model/lending.reimbursed-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "reimbursed-loan", "reimbursed-loan.yaml"),
+            """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "domain-event/loan.reimbursed#loanId", "classification": "public"}, {"name": "readerAccountId", "meaning": "The reader account.", "type": "id", "identifies": "aggregate/billing.account", "required": true, "from": "domain-event/loan.reimbursed#readerAccountId", "classification": "public"}, {"name": "amount", "meaning": "The reimbursed amount.", "type": "money", "required": true, "from": "domain-event/loan.reimbursed#amount", "classification": "public"}], "indexes": [{"name": "by-reader-account", "fields": ["readerAccountId"], "unique": false, "tenantScoped": false}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), domainEvent, record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var dto = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoan.generated.cs", StringComparison.Ordinal));
+        var iface = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("IReimbursedLoanReader.generated.cs", StringComparison.Ordinal));
+        var impl = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("MartenReimbursedLoanReader.generated.cs", StringComparison.Ordinal));
+        var projector = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoanProjector.generated.cs", StringComparison.Ordinal));
+
+        Assert.EndsWith(
+            Path.Combine("Library.Lending.Contracts", "ReimbursedLoans", "ReimbursedLoan.generated.cs"),
+            dto.AbsolutePath);
+        Assert.Contains("namespace Library.Lending.Contracts.ReimbursedLoans;", dto.Content);
+        Assert.Contains("using Library.Kernel.Values;", dto.Content);
+        Assert.Contains("using Library.Lending.Contracts.Loans.Identifiers;", dto.Content);
+        Assert.Contains("using Library.Billing.Contracts.Accounts.Identifiers;", dto.Content);
+
+        Assert.EndsWith(
+            Path.Combine("Library.Lending.Contracts", "ReimbursedLoans", "IReimbursedLoanReader.generated.cs"),
+            iface.AbsolutePath);
+        Assert.Contains("namespace Library.Lending.Contracts.ReimbursedLoans;", iface.Content);
+        Assert.Contains("using Library.Kernel.Values;", iface.Content);
+        Assert.Contains("using Library.Lending.Contracts.Loans.Identifiers;", iface.Content);
+        Assert.Contains("using Library.Billing.Contracts.Accounts.Identifiers;", iface.Content);
+        Assert.DoesNotContain("using Library.Lending.ReadModels.ReimbursedLoans;", iface.Content);
+        Assert.DoesNotContain("using Library.Lending.Domain.Loans.Identifiers;", iface.Content);
+
+        Assert.Contains("using Library.Lending.Contracts.ReimbursedLoans;", impl.Content);
+        Assert.Contains("using Library.Kernel.Values;", impl.Content);
+        Assert.Contains("using Library.Lending.Contracts.Loans.Identifiers;", impl.Content);
+        Assert.Contains("using Library.Billing.Contracts.Accounts.Identifiers;", impl.Content);
+        Assert.DoesNotContain("using Library.Lending.ReadModels.ReimbursedLoans;", impl.Content);
+
+        Assert.EndsWith(
+            Path.Combine("Library.Lending", "ReadModels", "ReimbursedLoans", "ReimbursedLoanProjector.generated.cs"),
+            projector.AbsolutePath);
+        Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", projector.Content);
+        Assert.Contains("using Library.Lending.Contracts.ReimbursedLoans;", projector.Content);
+        Assert.Contains("using Library.Kernel.Values;", projector.Content);
+        Assert.Contains("using Library.Lending.Contracts.Loans.Identifiers;", projector.Content);
+        Assert.Contains("using Library.Billing.Contracts.Accounts.Identifiers;", projector.Content);
+    }
 }

@@ -739,4 +739,83 @@ public sealed class WebApiTransportSyncTests
             "use-case/lending.list-loans",
             LoanUseCaseFile(root, "list-loans"),
             """{"title": "List Loans", "kind": "query", "via": ["entry-point/library-app"], "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "status", "meaning": "The loan status filter.", "type": "choice", "required": false, "origin": "caller"}], "outputs": {"include": {"rows": {"fields": [{"name": "loanId", "meaning": "The listed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}, {"name": "dueDate", "meaning": "The day the loan is due.", "type": "date", "required": true}]}}}, "results": [{"outcome": "refusal", "meaning": "The loan was not found.", "refusal": "refusal/lending.not-found"}]}""")[0];
+
+    /// <summary>Flattened child-field documentation entries containing brackets or dots are skipped in WebApi transport, use-case messages, validators, and command handlers.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FlattenedBracketAndDotFieldNamesAreSkippedAcrossSyncRenderers()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var useCase = TestModel.Record(
+            "use-case",
+            "use-case/lending.submit-checkout",
+            LoanUseCaseFile(temp.Path, "submit-checkout"),
+            """
+            {
+              "title": "Submit Checkout",
+              "kind": "command",
+              "via": ["entry-point/library-app"],
+              "http": {"method": "POST", "route": "/api/lending/checkouts/{loanId}"},
+              "inputs": [
+                {"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller"},
+                {"name": "lines", "meaning": "The checkout lines.", "type": "list", "required": true, "origin": "caller", "items": {"fields": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true}, {"name": "quantity", "meaning": "The quantity.", "type": "integer", "required": true}]}},
+                {"name": "lines[].copyId", "meaning": "Documented row copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"},
+                {"name": "lines[].quantity", "meaning": "Documented row quantity.", "type": "integer", "required": true, "origin": "caller"},
+                {"name": "delivery", "meaning": "Delivery address.", "type": "object", "required": true, "origin": "caller", "fields": [{"name": "postalCode", "meaning": "Postal code.", "type": "text", "required": true}]},
+                {"name": "delivery.postalCode", "meaning": "Documented postal code.", "type": "text", "required": true, "origin": "caller"},
+                {"name": "notes", "meaning": "Optional notes.", "type": "text", "required": false, "origin": "caller"},
+                {"name": "priority", "meaning": "Priority flag.", "type": "boolean", "required": false, "origin": "caller"},
+                {"name": "reference", "meaning": "Reference code.", "type": "text", "required": false, "origin": "caller"},
+                {"name": "sourceChannel", "meaning": "Source channel.", "type": "text", "required": false, "origin": "caller"},
+                {"name": "requestedBy", "meaning": "Requester name.", "type": "text", "required": false, "origin": "caller"}
+              ],
+              "outputs": [
+                {"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan"},
+                {"name": "delivery.postalCode", "meaning": "Documented output postal code.", "type": "text"}
+              ]
+            }
+            """);
+
+        var requestText = WebApiTransportRenderer.RenderRequestDotnet(
+            useCase, "SubmitCheckout", "Library.Lending.WebApi.Loans.SubmitCheckout.Requests", "Library.{Module}");
+        var responseText = WebApiTransportRenderer.RenderResponseDotnet(
+            useCase, "SubmitCheckout", "Library.Lending.WebApi.Loans.SubmitCheckout.Responses", "Library.{Module}");
+        var endpointText = WebApiTransportRenderer.RenderEndpointDotnet(
+            useCase,
+            "SubmitCheckout",
+            "Library.Lending.WebApi.Loans.SubmitCheckout",
+            "Library.Lending.Application.UseCases.Loans.SubmitCheckout.Inputs",
+            "Library.Lending.Application.UseCases.Loans.SubmitCheckout.Outputs",
+            "Library.Lending.WebApi.Loans.SubmitCheckout.Requests",
+            "Library.Lending.WebApi.Loans.SubmitCheckout.Responses",
+            "Library.{Module}");
+
+        foreach (var text in new[] { requestText, responseText, endpointText })
+        {
+            Assert.DoesNotContain("lines[].copyId", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("lines[].quantity", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Lines[].copyId", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("delivery.postalCode", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Delivery.postalCode", text, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("new SubmitCheckoutCommand {", endpointText);
+        Assert.Contains("LoanId = loanId", endpointText);
+        Assert.Contains("Lines = request.Lines.Select(", endpointText);
+        Assert.Contains("Delivery = new SubmitCheckoutCommandDelivery(request.Delivery.PostalCode)", endpointText);
+
+        var inputFields = UseCaseMessagesRenderer.InputFieldsOf(useCase, "SubmitCheckoutCommand");
+        Assert.Equal(8, inputFields.Count);
+        Assert.DoesNotContain(inputFields, field => field.Name.Contains('[') || field.Name.Contains('.'));
+
+        var resultFields = UseCaseMessagesRenderer.ResultFieldsOf(useCase, "command", "SubmitCheckoutCommandResult", "loan");
+        Assert.Single(resultFields);
+        Assert.Equal("loanId", resultFields[0].Name);
+
+        var validatorErrors = new List<string>();
+        var validatorFields = ValidatorsRenderer.ReadValidatorFields(useCase, "SubmitCheckoutCommand", validatorErrors);
+        Assert.Empty(validatorErrors);
+        Assert.Equal(8, validatorFields.Count);
+        Assert.DoesNotContain(validatorFields, field => field.Name.Contains('[') || field.Name.Contains('.'));
+    }
 }

@@ -887,10 +887,11 @@ static partial class SyncPlan
                 }
             }
 
+            var (_, readModelNamespace, _, _) = ReadModelHomeOf(model, target, module, name);
             var configuration = new EfCoreConfigurationsRenderer.EfCoreConfiguration(
                 record.Id,
                 pascal,
-                moduleNamespace + ".ReadModels." + plural,
+                readModelNamespace,
                 identifierType,
                 identifierNamespace,
                 identityProperty,

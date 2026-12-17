@@ -194,9 +194,11 @@ static class CommandHandlersRenderer
                 continue;
             }
 
-            var inputs = ScaffoldPlan.ReadInputs(record);
+            var inputs = ScaffoldPlan.ReadInputs(record)
+                .Where(input => SyncPlan.IsTopLevelFieldName(input.Name))
+                .ToList();
             var inputNodes = record.Objects(RecordFields.Inputs)
-                .Where(node => SyncPlan.EntryText(node, RecordFields.Name).Length > 0)
+                .Where(node => SyncPlan.IsTopLevelFieldName(SyncPlan.EntryText(node, RecordFields.Name)))
                 .GroupBy(node => SyncPlan.EntryText(node, RecordFields.Name), StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
             var loaders = inputs

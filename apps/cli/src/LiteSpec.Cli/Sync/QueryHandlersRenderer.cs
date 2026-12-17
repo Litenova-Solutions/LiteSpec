@@ -419,7 +419,7 @@ static class QueryHandlersRenderer
 
             members = readModelMembers;
             sourceType = sourcePascal;
-            sourceNamespace = sourceModuleNamespace + ".ReadModels." + Naming.PluralPascal(sourceName);
+            sourceNamespace = SyncPlan.ReadModelHomeOf(model, target, sourceModule, sourceName).Namespace;
             expectedIdentityId = keyedById;
             keyedAggregate = keyed;
         }
@@ -693,7 +693,7 @@ static class QueryHandlersRenderer
                 SyncPlan.EntryText(node, RecordFields.Type),
                 SyncPlan.EntryText(node, RecordFields.Identifies) is { Length: > 0 } identifies ? identifies : null,
                 SyncPlan.EntryFlag(node, RecordFields.Required)))
-            .Where(input => input.Name.Length > 0)
+            .Where(input => SyncPlan.IsTopLevelFieldName(input.Name))
             .ToList();
 
     /// <summary>The object value of one field of a record, or null when the field is absent or holds no object.</summary>
@@ -749,7 +749,10 @@ static class QueryHandlersRenderer
     /// <returns>The field entry objects, or none when the group declares no fields array.</returns>
     private static List<JsonElement> FieldNodesOf(JsonElement group) =>
         group.TryGetProperty(RecordFields.Fields, out var fields) && fields.ValueKind == JsonValueKind.Array
-            ? fields.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object).ToList()
+            ? fields.EnumerateArray()
+                .Where(entry => entry.ValueKind == JsonValueKind.Object
+                    && SyncPlan.IsTopLevelFieldName(SyncPlan.EntryText(entry, RecordFields.Name)))
+                .ToList()
             : [];
 
     /// <summary>The row field entry objects of one row-list output field, or null when the field carries no row fields.</summary>
@@ -765,7 +768,10 @@ static class QueryHandlersRenderer
             return null;
         }
 
-        return fields.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object).ToList();
+        return fields.EnumerateArray()
+            .Where(entry => entry.ValueKind == JsonValueKind.Object
+                && SyncPlan.IsTopLevelFieldName(SyncPlan.EntryText(entry, RecordFields.Name)))
+            .ToList();
     }
 
     /// <summary>The source member a written field name maps to: by exact kebab name, else by the singular of either side.</summary>

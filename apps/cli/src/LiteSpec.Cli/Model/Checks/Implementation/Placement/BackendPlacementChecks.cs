@@ -662,6 +662,23 @@ internal static class BackendPlacementChecks
             return false;
         }
 
+        if (folders.Length == 4
+            && string.Equals(folders[1], "Infrastructure", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(folders[2], "Readers", StringComparison.OrdinalIgnoreCase)
+            && SameName(folders[3], plural))
+        {
+            return false;
+        }
+
+        if (IsInModuleContracts(model.Config, element.File, path.Module!)
+            && ((folders.Length == 2 && SameName(folders[1], plural))
+                || (folders.Length == 3
+                    && string.Equals(folders[1], "Contracts", StringComparison.OrdinalIgnoreCase)
+                    && SameName(folders[2], plural))))
+        {
+            return false;
+        }
+
         findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folders[^1]}', but marks '{mark.RecordId}', so it belongs in '{raw[0]}/ReadModels/{plural}/' or '{raw[0]}/Infrastructure/Persistence/ReadModelMappings/{plural}/'.", mark.File, mark.Line, mark.RecordId));
         return true;
     }

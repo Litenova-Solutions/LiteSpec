@@ -396,14 +396,11 @@ static partial class SyncPlan
                 keyFields,
                 RequiresVersion: usesEfCore,
                 UseClassStyle: usesEfCore);
-            var folder = Path.Combine(
-                ResolveDotnetFolder(model.Config.Root, target, module),
-                "ReadModels",
-                plural);
+            var (folder, readModelNamespace, _, _) = ReadModelHomeOf(model, target, module, name);
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{pascal}.generated.cs"),
-                ReadModelsRenderer.RenderDotnet(readModel, moduleNamespace + ".ReadModels." + plural, model, target)));
+                ReadModelsRenderer.RenderDotnet(readModel, readModelNamespace, model, target)));
         }
     }
 }

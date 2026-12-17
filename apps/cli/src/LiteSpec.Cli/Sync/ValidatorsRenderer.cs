@@ -266,7 +266,7 @@ static class ValidatorsRenderer
     internal static List<ValidatorField> ReadValidatorFields(Record record, string messageName, List<string> errors)
     {
         var nodes = record.Objects(RecordFields.Inputs)
-            .Where(node => TextOf(node, RecordFields.Name) is { Length: > 0 }
+            .Where(node => SyncPlan.IsTopLevelFieldName(TextOf(node, RecordFields.Name))
                 && !string.Equals(TextOf(node, RecordFields.Origin), "derived", StringComparison.Ordinal));
 
         return ReadFields(record, nodes, messageName, isInputContext: true, errors);
@@ -294,7 +294,7 @@ static class ValidatorsRenderer
         {
             var name = TextOf(node, RecordFields.Name);
 
-            if (name is not { Length: > 0 })
+            if (!SyncPlan.IsTopLevelFieldName(name))
             {
                 continue;
             }

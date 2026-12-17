@@ -80,7 +80,10 @@ static class ContractEventsRenderer
         if (contractEvent.IsIntegrationEvent)
         {
             usings.Add("System");
-            usings.Add(@namespace.Split('.')[0] + ".Kernel.Messaging");
+            var fallback = @namespace.Split('.')[0] + ".Kernel.Messaging";
+            usings.Add(model is not null
+                ? PlatformTypeLocator.ResolveNamespace(model, "IIntegrationEvent", fallback)
+                : fallback);
         }
 
         if (contractEvent.TranslatedFields.Count > 0)

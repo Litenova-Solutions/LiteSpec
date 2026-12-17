@@ -522,11 +522,12 @@ static partial class SyncPlan
                 : readModelFields.Where(field => string.Equals(field.CSharpType, identityType, StringComparison.Ordinal))
                     .Select(field => SyncNaming.SanitizeConstName(field.Name))
                     .FirstOrDefault() ?? "Id";
+            var (_, readModelNamespace, _, _) = ReadModelHomeOf(model, target, module, name);
             var configuration = new MartenConfigurationsRenderer.MartenConfiguration(
                 record.Id,
                 module,
                 pascal,
-                moduleNamespace + ".ReadModels." + plural,
+                readModelNamespace,
                 identityType is not null,
                 identityProperty,
                 IndexesOf(record),

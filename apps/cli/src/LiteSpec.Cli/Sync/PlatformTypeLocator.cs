@@ -7,18 +7,19 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
-///     Discovers the declared C# namespace of Platform types from the consumer's
-///     codebase so generated files emit accurate <c>using</c> directives regardless
-///     of how the Platform project organizes its subfolders.
+///     Discovers the declared C# namespace of Platform or Kernel types from the
+///     consumer's codebase so generated files emit accurate <c>using</c> directives
+///     regardless of how the Platform or Kernel project organizes its subfolders.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal static class PlatformTypeLocator
 {
     /// <summary>
     ///     Resolves the declared C# namespace of <paramref name="typeName" /> by scanning
-    ///     <see cref="ProjectModel.SourceTrees" /> and Platform C# files under the
-    ///     configured Platform root (or <c>apps/api/src/*.Platform</c>), falling back
-    ///     to <paramref name="fallbackNamespace" /> when no matching type declaration exists.
+    ///     <see cref="ProjectModel.SourceTrees" /> and Platform or Kernel C# files under
+    ///     the configured Platform and Kernel roots (or <c>apps/api/src/*.Platform</c>
+    ///     and <c>apps/api/src/*.Kernel</c>), falling back to
+    ///     <paramref name="fallbackNamespace" /> when no matching type declaration exists.
     /// </summary>
     /// <param name="model">The built project model.</param>
     /// <param name="typeName">The simple C# type name (<c>class</c>, <c>interface</c>, <c>record</c>, or <c>struct</c>).</param>
@@ -34,16 +35,16 @@ internal static class PlatformTypeLocator
             return fallbackNamespace;
         }
 
-        var platformTreeFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sharedTreeFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
         {
-            if (!IsPlatformFile(model.Config, file))
+            if (!IsSharedFile(model.Config, file))
             {
                 continue;
             }
 
-            platformTreeFiles.Add(NormalizeKey(file));
+            sharedTreeFiles.Add(NormalizeKey(file));
 
             if (FindTypeNamespace(tree, typeName) is { } found)
             {
@@ -51,9 +52,9 @@ internal static class PlatformTypeLocator
             }
         }
 
-        foreach (var platformRoot in PlatformRootsOf(model.Config))
+        foreach (var sharedRoot in SharedRootsOf(model.Config))
         {
-            if (FindTypeNamespaceOnDisk(platformRoot, typeName, model.SourceTrees, platformTreeFiles) is { } found)
+            if (FindTypeNamespaceOnDisk(sharedRoot, typeName, model.SourceTrees, sharedTreeFiles) is { } found)
             {
                 return found;
             }
@@ -61,7 +62,7 @@ internal static class PlatformTypeLocator
 
         foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
         {
-            if (platformTreeFiles.Contains(NormalizeKey(file)))
+            if (sharedTreeFiles.Contains(NormalizeKey(file)))
             {
                 continue;
             }
@@ -169,10 +170,10 @@ internal static class PlatformTypeLocator
         return null;
     }
 
-    /// <summary>The existing Platform project directories to search on disk in deterministic order.</summary>
+    /// <summary>The existing Platform and Kernel project directories to search on disk in deterministic order.</summary>
     /// <param name="config">The consumer configuration.</param>
-    /// <returns>The existing Platform directories.</returns>
-    private static List<string> PlatformRootsOf(ConsumerConfig config)
+    /// <returns>The existing Platform and Kernel directories.</returns>
+    private static List<string> SharedRootsOf(ConsumerConfig config)
     {
         var roots = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -193,6 +194,7 @@ internal static class PlatformTypeLocator
         }
 
         AddIfExists(config.PlatformRoot);
+        AddIfExists(config.KernelRoot);
 
         if (config.Root.Length > 0)
         {
@@ -209,6 +211,14 @@ internal static class PlatformTypeLocator
                     }
 
                     AddIfExists(Path.Combine(apiSrc, "Platform"));
+
+                    foreach (var dir in Directory.EnumerateDirectories(apiSrc, "*.Kernel")
+                        .OrderBy(path => path, StringComparer.Ordinal))
+                    {
+                        AddIfExists(dir);
+                    }
+
+                    AddIfExists(Path.Combine(apiSrc, "Kernel"));
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
@@ -220,20 +230,23 @@ internal static class PlatformTypeLocator
         return roots;
     }
 
-    /// <summary>Whether a file path sits under the configured Platform root or a <c>*.Platform</c> folder.</summary>
+    /// <summary>Whether a file path sits under the configured Platform or Kernel root, or a <c>*.Platform</c> or <c>*.Kernel</c> folder.</summary>
     /// <param name="config">The consumer configuration.</param>
     /// <param name="file">The file path to inspect.</param>
-    /// <returns>True when the path belongs to Platform; otherwise false.</returns>
-    private static bool IsPlatformFile(ConsumerConfig config, string file)
+    /// <returns>True when the path belongs to Platform or Kernel; otherwise false.</returns>
+    private static bool IsSharedFile(ConsumerConfig config, string file)
     {
-        if (config.PlatformRoot.Length > 0 && IsUnder(config.PlatformRoot, file))
+        if ((config.PlatformRoot.Length > 0 && IsUnder(config.PlatformRoot, file))
+            || (config.KernelRoot.Length > 0 && IsUnder(config.KernelRoot, file)))
         {
             return true;
         }
 
         return file.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             .Any(segment => string.Equals(segment, "Platform", StringComparison.OrdinalIgnoreCase)
-                || segment.EndsWith(".Platform", StringComparison.OrdinalIgnoreCase));
+                || segment.EndsWith(".Platform", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(segment, "Kernel", StringComparison.OrdinalIgnoreCase)
+                || segment.EndsWith(".Kernel", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Whether a candidate path lies under a root directory.</summary>

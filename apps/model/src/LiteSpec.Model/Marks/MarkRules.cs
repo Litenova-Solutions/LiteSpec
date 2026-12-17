@@ -52,6 +52,8 @@ public static class MarkRules
     private static readonly string[] ProcessTypes = ["process"];
     /// <summary>The record types a rule table mark names.</summary>
     private static readonly string[] RuleTableTypes = ["rule-table", "rulebook"];
+    /// <summary>The record types a persistence part mark names.</summary>
+    private static readonly string[] PersistencePartTypes = ["aggregate", "read-model"];
     /// <summary>The record types a module entry mark names.</summary>
     private static readonly string[] ModuleTypes = ["module"];
     /// <summary>No facets: the kind takes bare marks only.</summary>
@@ -591,7 +593,7 @@ public static class MarkRules
             case CodeKind.Repository:
                 return new KindRule(AggregateTypes, true, MarkVerb.Implements, RepositoryFacets, false, false);
             case CodeKind.PersistencePart:
-                return new KindRule(AggregateTypes, true, MarkVerb.Implements, PersistenceFacets, false, false);
+                return new KindRule(PersistencePartTypes, true, MarkVerb.Implements, PersistenceFacets, false, false);
             case CodeKind.PortPart:
                 return new KindRule(ExternalSystemTypes, true, MarkVerb.Implements, PortPartFacets, false, false);
             case CodeKind.RuleTable:

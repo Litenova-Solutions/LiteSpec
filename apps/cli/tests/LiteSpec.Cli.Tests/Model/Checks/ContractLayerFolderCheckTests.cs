@@ -88,6 +88,31 @@ public sealed class ContractLayerFolderCheckTests
         Assert.Null(finding.Subject);
     }
 
+    /// <summary>A separate .Contracts project holding a declared read-model DTO and reader interface reports no placement drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</proves>
+    [Fact]
+    public void SeparateContractsProjectReadModelAndReaderInterfacePass()
+    {
+        using var temp = TestCli.Temp("placement");
+        File.WriteAllText(
+            Path.Combine(temp.Path, ".litespec/project.yaml"),
+            "{\"owners\": [\"spending-team\"], \"marks\": \"xml\", \"paths\": {\"testRoots\": [\"apps/api/tests\"]}, \"stackConfig\": {\"dotnet\": {\"modules\": [\"apps/api/src/Modules/Library.Spending\", \"apps/api/src/Modules/Library.Spending.Contracts\"], \"kernel\": \"apps/api/src/Library.Kernel\", \"webapi\": \"apps/api/src/Library.WebApi\"}}}");
+        var model = new ProjectModel { Config = ConsumerConfig.Load(temp.Path) };
+        model.Records.Add(Rec("module", "module/spending", "spending", "", """{"summary": "Spending tracks employee expenses."}""", temp.Path));
+        model.Records.Add(Rec("read-model", "read-model/spending.reimbursed-expense", "spending", "read-models/reimbursed-expense", """{"summary": "Reimbursed expenses."}""", temp.Path));
+
+        var readModelDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Spending.Contracts", "ReimbursedExpenses");
+        Directory.CreateDirectory(readModelDir);
+        File.WriteAllText(
+            Path.Combine(readModelDir, "ReimbursedExpense.generated.cs"),
+            "namespace Library.Spending.Contracts.ReimbursedExpenses;\n\ninternal sealed partial record ReimbursedExpense(Guid ExpenseId);\n");
+        File.WriteAllText(
+            Path.Combine(readModelDir, "IReimbursedExpenseReader.generated.cs"),
+            "namespace Library.Spending.Contracts.ReimbursedExpenses;\n\ninternal interface IReimbursedExpenseReader { }\n");
+
+        Assert.Empty(Run(model));
+    }
+
     /// <summary>Runs the closed folder check and keeps the code placement findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The code placement findings.</returns>

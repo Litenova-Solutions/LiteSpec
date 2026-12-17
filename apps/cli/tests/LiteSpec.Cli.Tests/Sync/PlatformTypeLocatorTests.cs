@@ -92,6 +92,25 @@ public sealed class PlatformTypeLocatorTests
             PlatformTypeLocator.ResolveNamespace(model, "AbsentType", "Claimwick.Platform.Fallback"));
     }
 
+    /// <summary>Discovers nested Kernel namespaces on disk under *.Kernel when SourceTrees does not contain them.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ResolvesIntegrationEventNamespaceFromKernelRootOnDisk()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var kernelMessagingDir = Path.Combine(temp.Path, "apps", "api", "src", "Claimwick.Kernel", "Messaging", "Events");
+        Directory.CreateDirectory(kernelMessagingDir);
+        File.WriteAllText(
+            Path.Combine(kernelMessagingDir, "IIntegrationEvent.cs"),
+            "namespace Claimwick.Kernel.Messaging.Events;\n\npublic interface IIntegrationEvent { }\n");
+
+        var model = TestModel.Model(TestModel.Config(temp.Path));
+
+        Assert.Equal(
+            "Claimwick.Kernel.Messaging.Events",
+            PlatformTypeLocator.ResolveNamespace(model, "IIntegrationEvent", "Claimwick.Kernel.Messaging"));
+    }
+
     /// <summary>NotificationsRenderer resolves and deduplicates nested messenger and NotificationEnvelope namespaces in both Dispatcher and JournalAssertions, including when messengerInterface is qualified.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

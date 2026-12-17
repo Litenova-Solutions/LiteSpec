@@ -198,7 +198,7 @@ public sealed class MarkRulesTests
     [InlineData(CodeKind.AggregateState, "aggregate")]
     [InlineData(CodeKind.AggregatePart, "aggregate")]
     [InlineData(CodeKind.Repository, "aggregate")]
-    [InlineData(CodeKind.PersistencePart, "aggregate")]
+    [InlineData(CodeKind.PersistencePart, "aggregate,read-model")]
     [InlineData(CodeKind.PortPart, "external-system")]
     [InlineData(CodeKind.RuleTable, "rule-table,rulebook")]
     [InlineData(CodeKind.RuleTableRow, "rule-table,rulebook")]
@@ -351,6 +351,8 @@ public sealed class MarkRulesTests
         Assert.True(MarkRules.AcceptsFacet(CodeKind.Repository, "aggregate/spending.expense", "repository"));
         Assert.True(MarkRules.AcceptsFacet(CodeKind.PersistencePart, "aggregate/spending.expense", "persistence"));
         Assert.True(MarkRules.AcceptsFacet(CodeKind.PersistencePart, "aggregate/spending.expense", "snapshot"));
+        Assert.True(MarkRules.AcceptsFacet(CodeKind.PersistencePart, "read-model/spending.reimbursed-expenses", "persistence"));
+        Assert.False(MarkRules.AcceptsFacet(CodeKind.PersistencePart, "read-model/spending.reimbursed-expenses", "snapshot"));
         Assert.True(MarkRules.AcceptsFacet(CodeKind.PortPart, "external-system/payments", "model"));
         Assert.True(MarkRules.AcceptsFacet(CodeKind.PortPart, "external-system/payments", "options"));
         Assert.True(MarkRules.AcceptsFacet(CodeKind.PortPart, "external-system/payments", "exception"));

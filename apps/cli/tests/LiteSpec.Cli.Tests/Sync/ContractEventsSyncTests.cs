@@ -433,4 +433,51 @@ public sealed class ContractEventsSyncTests
 
         return text[start..end];
     }
+
+    /// <summary>An integration event discovers IIntegrationEvent's declared namespace from Kernel instead of hardcoding Kernel.Messaging.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IntegrationEventResolvesIIntegrationEventNamespaceFromKernel()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var kernelContractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Kernel", "Messaging", "Contracts");
+        Directory.CreateDirectory(kernelContractsDir);
+        File.WriteAllText(
+            Path.Combine(kernelContractsDir, "IIntegrationEvent.cs"),
+            "namespace Library.Kernel.Messaging.Contracts;\n\npublic interface IIntegrationEvent { }\n");
+
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: contract-events
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var integrationEvent = TestModel.Record(
+            "integration-event",
+            "integration-event/lending.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "integration-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """
+            {
+              "title": "Loan borrowed",
+              "summary": "A copy was lent out.",
+              "direction": "send",
+              "eventType": "lending.loan.borrowed.v1",
+              "fields": [
+                {"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}
+              ]
+            }
+            """);
+        var model = TestModel.Model(TestModel.Config(temp.Path), integrationEvent);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var rendered = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Kernel.Messaging.Contracts;", rendered.Content);
+        Assert.DoesNotContain("using Library.Kernel.Messaging;", rendered.Content);
+    }
 }

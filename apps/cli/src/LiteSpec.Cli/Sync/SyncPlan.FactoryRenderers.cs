@@ -1,6 +1,7 @@
 using System.Text.Json;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
 
@@ -220,6 +221,27 @@ static partial class SyncPlan
         return Directory.Exists(trimmed + ".Contracts");
     }
 
+    /// <summary>Whether a module in the project model uses a separate <c>{Module}.Contracts</c> project directory.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="module">The kebab-case module name.</param>
+    /// <returns>True when a sibling <c>.Contracts</c> directory or configured contracts project exists for the module; otherwise false.</returns>
+    internal static bool HasSeparateContractsProject(ProjectModel model, string module)
+    {
+        var dotnetTarget = model.Config.Sync.FirstOrDefault(item =>
+            string.Equals(item.Stack, "dotnet", StringComparison.Ordinal) && item.Path.Length > 0);
+
+        if (dotnetTarget is not null && HasSeparateContractsProject(ResolveDotnetFolder(model.Config.Root, dotnetTarget, module)))
+        {
+            return true;
+        }
+
+        var modulePascal = SyncNaming.ModulePascal(module);
+
+        return model.Config.ModulesRoots.Any(root =>
+            SourceRoots.IsContractsProject(root)
+            && string.Equals(SourceRoots.ModuleNameOf(root), modulePascal, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>Resolves the Contracts output root for a module: the sibling <c>{Module}.Contracts</c> project when it exists on disk, otherwise the <c>Contracts</c> subfolder inside the module.</summary>
     /// <param name="moduleFolder">The resolved module project directory.</param>
     /// <returns>The Contracts root directory path.</returns>
@@ -231,6 +253,51 @@ static partial class SyncPlan
             ? sibling
             : Path.Combine(moduleFolder, "Contracts");
     }
+
+    /// <summary>
+    ///     Resolves the output folder, namespace, and Contracts namespace of a read-model
+    ///     document: when a separate <c>{Module}.Contracts</c> project exists, the read-model
+    ///     DTO sits beside its reader interface under <c>{Module}.Contracts/{Plural}</c> in
+    ///     <c>{BaseModule}.Contracts.{Plural}</c>; otherwise it sits under
+    ///     <c>{Module}/ReadModels/{Plural}</c> in <c>{BaseModule}.ReadModels.{Plural}</c>.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The active sync target.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="readModelName">The read-model name in kebab-case.</param>
+    /// <returns>The resolved read-model folder, read-model namespace, Contracts namespace, and whether a separate Contracts project is used.</returns>
+    internal static (string Folder, string Namespace, string ContractsNamespace, bool SeparateContracts) ReadModelHomeOf(
+        ProjectModel model,
+        SyncTarget target,
+        string module,
+        string readModelName)
+    {
+        var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+        var baseNamespace = moduleNamespace.EndsWith(".Contracts", StringComparison.Ordinal)
+            ? moduleNamespace[..^".Contracts".Length]
+            : moduleNamespace;
+        var plural = Naming.PluralPascal(readModelName);
+        var moduleFolder = ResolveDotnetFolder(model.Config.Root, target, module);
+        var separateContracts = HasSeparateContractsProject(moduleFolder) || HasSeparateContractsProject(model, module);
+        var contractsNamespace = baseNamespace + ".Contracts." + plural;
+        var readModelNamespace = separateContracts
+            ? contractsNamespace
+            : baseNamespace + ".ReadModels." + plural;
+        var folder = separateContracts
+            ? Path.Combine(ResolveContractsFolder(moduleFolder), plural)
+            : Path.Combine(moduleFolder, "ReadModels", plural);
+
+        return (folder, readModelNamespace, contractsNamespace, separateContracts);
+    }
+
+    /// <summary>Whether an input or output entry name is a valid top-level property name rather than a flattened child-field documentation entry (containing <c>[</c>, <c>]</c>, or <c>.</c>).</summary>
+    /// <param name="name">The field name as written in the record.</param>
+    /// <returns>True when the name is non-empty and names no bracket or dot notation path; otherwise false.</returns>
+    internal static bool IsTopLevelFieldName([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? name) =>
+        name is { Length: > 0 }
+        && !name.Contains('[', StringComparison.Ordinal)
+        && !name.Contains(']', StringComparison.Ordinal)
+        && !name.Contains('.', StringComparison.Ordinal);
 
     /// <summary>
     ///     Resolves the C# <c>Inputs</c> and <c>Outputs</c> namespaces holding a use case's

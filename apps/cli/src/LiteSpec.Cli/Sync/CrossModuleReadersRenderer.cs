@@ -53,6 +53,7 @@ static class CrossModuleReadersRenderer
     /// <param name="DbContextType">The EF Core DbContext type name when <paramref name="UseEfCore" /> is true.</param>
     /// <param name="DbContextNamespace">The namespace holding <paramref name="DbContextType" />, or null when none is needed.</param>
     /// <param name="ReadModelNamespace">The namespace of the read-model document type.</param>
+    /// <param name="ContractsNamespace">Optional explicit Contracts namespace holding the reader interface, overriding namespace-segment inference.</param>
     public sealed record CrossModuleReader(
         string RecordId,
         string Name,
@@ -65,7 +66,8 @@ static class CrossModuleReadersRenderer
         bool UseEfCore,
         string? DbContextType,
         string? DbContextNamespace,
-        string ReadModelNamespace);
+        string ReadModelNamespace,
+        string? ContractsNamespace = null);
 
     /// <summary>
     ///     Renders the reader interface as C#: an internal interface in the module
@@ -74,8 +76,10 @@ static class CrossModuleReadersRenderer
     /// </summary>
     /// <param name="reader">The resolved reader specification.</param>
     /// <param name="namespace">The Contracts namespace of the synced interface.</param>
+    /// <param name="model">Optional project model resolving typed identifier placement.</param>
+    /// <param name="target">Optional active sync target resolving typed identifier placement.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderInterfaceDotnet(CrossModuleReader reader, string @namespace)
+    public static string RenderInterfaceDotnet(CrossModuleReader reader, string @namespace, ProjectModel? model = null, SyncTarget? target = null)
     {
         ArgumentNullException.ThrowIfNull(reader);
         var pascal = SyncNaming.ModulePascal(reader.Name);
@@ -93,9 +97,12 @@ static class CrossModuleReadersRenderer
             "System.Threading",
             "System.Threading.Tasks",
         };
-        usings.UnionWith(SyncPlan.FieldUsingsOf(reader.Fields, @namespace));
+        usings.UnionWith(model is not null
+            ? SyncPlan.FieldUsingsOf(reader.Fields, @namespace, model, target)
+            : SyncPlan.FieldUsingsOf(reader.Fields, @namespace));
 
-        if (reader.KeyNamespace is { Length: > 0 })
+        if (reader.KeyNamespace is { Length: > 0 }
+            && !string.Equals(reader.KeyNamespace, @namespace, StringComparison.Ordinal))
         {
             usings.Add(reader.KeyNamespace);
         }
@@ -147,14 +154,18 @@ static class CrossModuleReadersRenderer
     /// </summary>
     /// <param name="reader">The resolved reader specification.</param>
     /// <param name="namespace">The Infrastructure namespace of the synced implementation.</param>
+    /// <param name="model">Optional project model resolving typed identifier placement.</param>
+    /// <param name="target">Optional active sync target resolving typed identifier placement.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderImplementationDotnet(CrossModuleReader reader, string @namespace)
+    public static string RenderImplementationDotnet(CrossModuleReader reader, string @namespace, ProjectModel? model = null, SyncTarget? target = null)
     {
         ArgumentNullException.ThrowIfNull(reader);
         var pascal = SyncNaming.ModulePascal(reader.Name);
         var kebab = Naming.Kebab(reader.Name);
         var className = (reader.UseEfCore ? "EfCore" : "Marten") + pascal + "Reader";
-        var interfacesNamespace = ContractsNamespaceOf(reader, @namespace);
+        var interfacesNamespace = reader.ContractsNamespace is { Length: > 0 } explicitContracts
+            ? explicitContracts
+            : ContractsNamespaceOf(reader, @namespace);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -170,9 +181,12 @@ static class CrossModuleReadersRenderer
             "System.Threading.Tasks",
             reader.UseEfCore ? "Microsoft.EntityFrameworkCore" : "Marten",
         };
-        usings.UnionWith(SyncPlan.FieldUsingsOf(reader.Fields, @namespace));
+        usings.UnionWith(model is not null
+            ? SyncPlan.FieldUsingsOf(reader.Fields, @namespace, model, target)
+            : SyncPlan.FieldUsingsOf(reader.Fields, @namespace));
 
-        if (reader.KeyNamespace is { Length: > 0 })
+        if (reader.KeyNamespace is { Length: > 0 }
+            && !string.Equals(reader.KeyNamespace, @namespace, StringComparison.Ordinal))
         {
             usings.Add(reader.KeyNamespace);
         }
@@ -350,7 +364,7 @@ static class CrossModuleReadersRenderer
             var plural = Naming.PluralPascal(name);
             var pascal = SyncNaming.ModulePascal(name);
             var fields = DomainEventsRenderer.FieldsOf(record.Objects(RecordFields.Fields), pascal);
-            var (keyType, keyNamespace, keyFields) = ReadModelsRenderer.KeyOf(record, module, moduleNamespace, fields);
+            var (keyType, keyNamespace, keyFields) = ReadModelsRenderer.KeyOf(record, module, moduleNamespace, fields, model, target);
             string? readerKeyType;
             string? readerKeyNamespace;
 
@@ -375,8 +389,7 @@ static class CrossModuleReadersRenderer
                 continue;
             }
 
-            var readModelNamespace = moduleNamespace + ".ReadModels." + plural;
-            var contractsNamespace = moduleNamespace + ".Contracts." + plural;
+            var (_, readModelNamespace, contractsNamespace, _) = SyncPlan.ReadModelHomeOf(model, target, module, name);
             var infrastructureNamespace = moduleNamespace + ".Infrastructure.Readers." + plural;
             var (dbContextType, dbContextNamespace) = useEfCore
                 ? DbContextOf(target, module, moduleNamespace)
@@ -393,16 +406,17 @@ static class CrossModuleReadersRenderer
                 useEfCore,
                 dbContextType,
                 dbContextNamespace,
-                readModelNamespace);
+                readModelNamespace,
+                contractsNamespace);
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var className = (useEfCore ? "EfCore" : "Marten") + pascal + "Reader";
 
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(SyncPlan.ResolveContractsFolder(moduleFolder), plural, $"I{pascal}Reader.generated.cs"),
-                RenderInterfaceDotnet(reader, contractsNamespace)));
+                RenderInterfaceDotnet(reader, contractsNamespace, model, target)));
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(moduleFolder, "Infrastructure", "Readers", plural, $"{className}.generated.cs"),
-                RenderImplementationDotnet(reader, infrastructureNamespace)));
+                RenderImplementationDotnet(reader, infrastructureNamespace, model, target)));
         }
     }
 
