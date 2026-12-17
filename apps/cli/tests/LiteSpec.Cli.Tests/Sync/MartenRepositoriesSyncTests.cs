@@ -471,6 +471,8 @@ public sealed class MartenRepositoriesSyncTests
         File.WriteAllText(
             Path.Combine(kernelValuesDir, "TenantId.cs"),
             "namespace Library.Kernel.Values;\n\npublic readonly record struct TenantId(Guid Value);\n");
+        WriteDomainAggregateAndRepository(temp.Path, "Tenancy", "Tenant", "Tenants");
+        WriteDomainRepositoryInterface(temp.Path, "Lending", "Copy", "Copies");
         File.AppendAllText(
             Path.Combine(temp.Path, ".litespec", "project.yaml"),
             """
@@ -500,6 +502,121 @@ public sealed class MartenRepositoriesSyncTests
 
         Assert.Contains("using Library.Lending.Contracts.Copies.Identifiers;", copyRepo.Content);
         Assert.DoesNotContain("Lending.Domain.Copies.Identifiers", copyRepo.Content);
+    }
+
+    /// <summary>An aggregate without a Domain aggregate class or without a repository interface in Domain or Ports is skipped silently.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void MissingAggregateOrRepositoryInterfaceSkipsSilently()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: marten-repositories
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        // Copy has Copy.cs in Domain/Copies, but no ICopyRepository anywhere -> skipped.
+        // Ghost has IGhostRepository in Domain/Ghosts, but no Ghost class -> skipped.
+        WriteDomainRepositoryInterface(temp.Path, "Lending", "Ghost", "Ghosts");
+        // PortBacked has PortBacked.cs in Domain and IPortBackedRepository in Ports -> emitted.
+        var portDomain = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "PortBackeds");
+        var portsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Ports");
+        Directory.CreateDirectory(portDomain);
+        Directory.CreateDirectory(portsDir);
+        File.WriteAllText(
+            Path.Combine(portDomain, "PortBacked.cs"),
+            "namespace Library.Lending.Domain.PortBackeds;\n\ninternal sealed class PortBacked;\n");
+        File.WriteAllText(
+            Path.Combine(portsDir, "IPortBackedRepository.cs"),
+            "namespace Library.Lending.Ports;\n\ninternal interface IPortBackedRepository;\n");
+
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"),
+            AggregateRecord("aggregate/lending.ghost", "lending"),
+            AggregateRecord("aggregate/lending.port-backed", "lending"));
+
+        var files = MartenFiles(model);
+        var rendered = Assert.Single(files);
+
+        Assert.EndsWith("MartenPortBackedRepository.generated.cs", rendered.AbsolutePath);
+        Assert.Contains("using Library.Lending.Ports;", rendered.Content);
+        Assert.Contains(": MartenDocumentRepository<PortBacked, PortBackedId>(session, collector), IPortBackedRepository", rendered.Content);
+    }
+
+    /// <summary>Indirect interface implementation and case-insensitive acronym type/folder names suppress duplicate repository generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IndirectInterfaceAndCaseInsensitiveNamesSuppressDuplicateRepository()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: marten-repositories
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        // 1. Copy has an indirect interface ICopyRepositories : ICopyRepository implemented by CustomCopyStore.
+        WriteDomainRepositoryInterface(temp.Path, "Lending", "Copy", "Copies");
+        var customDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Persistence", "copies");
+        Directory.CreateDirectory(customDir);
+        File.WriteAllText(
+            Path.Combine(customDir, "CustomCopyStore.cs"),
+            """
+            using Library.Lending.Domain.Copies;
+
+            namespace Library.Lending.Infrastructure.Persistence.Copies;
+
+            internal interface ICopyRepositories : ICopyRepository;
+
+            internal sealed class CustomCopyStore : ICopyRepositories;
+            """);
+
+        // 2. Acronym-cased WhatsAppConnection with case-insensitive partial MartenWhatsAppConnectionRepository declaring Store.
+        var waDomain = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "WhatsAppConnections");
+        Directory.CreateDirectory(waDomain);
+        File.WriteAllText(
+            Path.Combine(waDomain, "WhatsAppConnection.cs"),
+            "namespace Library.Lending.Domain.WhatsAppConnections;\n\ninternal sealed class WhatsAppConnection;\n");
+        File.WriteAllText(
+            Path.Combine(waDomain, "IWhatsAppConnectionRepository.cs"),
+            "namespace Library.Lending.Domain.WhatsAppConnections;\n\ninternal interface IWhatsAppConnectionRepository;\n");
+        var waInfra = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Persistence", "WhatsAppConnections");
+        Directory.CreateDirectory(waInfra);
+        File.WriteAllText(
+            Path.Combine(waInfra, "MartenWhatsAppConnectionRepository.cs"),
+            """
+            using Library.Lending.Domain.WhatsAppConnections;
+
+            namespace Library.Lending.Infrastructure.Persistence.WhatsAppConnections;
+
+            internal sealed partial class MartenWhatsAppConnectionRepository
+            {
+                public void Store(WhatsAppConnection connection) { }
+            }
+            """);
+
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"),
+            AggregateRecord("aggregate/lending.whatsapp-connection", "lending"));
+
+        var files = MartenFiles(model);
+
+        Assert.DoesNotContain(files, f => f.AbsolutePath.EndsWith("MartenCopyRepository.generated.cs", StringComparison.OrdinalIgnoreCase));
+        var waFile = Assert.Single(files);
+        Assert.EndsWith(Path.Combine("WhatsAppConnections", "MartenWhatsAppConnectionRepository.generated.cs"), waFile.AbsolutePath);
+        Assert.DoesNotContain("public void Store(", waFile.Content);
+        Assert.Contains("public new void Stage(WhatsAppConnection", waFile.Content);
     }
 
     /// <summary>The repository files of one sync plan, in plan order.</summary>
@@ -537,9 +654,13 @@ public sealed class MartenRepositoriesSyncTests
         Raw = JsonElement.Parse($$"""{"kind": "{{kind}}", "writes": ["{{writes}}"]}"""),
     };
 
-    /// <summary>Appends the marten-repositories sync target of the fixture module folders to the prepared project declaration.</summary>
+    /// <summary>Appends the marten-repositories sync target of the fixture module folders and ensures domain repository interfaces exist on disk.</summary>
     /// <param name="root">The prepared fixture folder.</param>
-    private static void AppendMartenTarget(string root) =>
+    private static void AppendMartenTarget(string root)
+    {
+        WriteDomainRepositoryInterface(root, "Lending", "Copy", "Copies");
+        WriteDomainRepositoryInterface(root, "Lending", "Hold", "Holds");
+        WriteDomainRepositoryInterface(root, "Lending", "Loan", "Loans");
         File.AppendAllText(
             Path.Combine(root, ".litespec", "project.yaml"),
             """
@@ -549,6 +670,36 @@ public sealed class MartenRepositoriesSyncTests
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
             """);
+    }
+
+    /// <summary>Writes a minimal aggregate class and repository interface pair into a module's Domain folder.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="modulePascal">The PascalCase module name.</param>
+    /// <param name="aggregatePascal">The PascalCase aggregate name.</param>
+    /// <param name="pluralPascal">The plural PascalCase folder segment.</param>
+    private static void WriteDomainAggregateAndRepository(string root, string modulePascal, string aggregatePascal, string pluralPascal)
+    {
+        var domainDir = Path.Combine(root, "apps", "api", "src", "Modules", $"Library.{modulePascal}", "Domain", pluralPascal);
+        Directory.CreateDirectory(domainDir);
+        File.WriteAllText(
+            Path.Combine(domainDir, $"{aggregatePascal}.cs"),
+            $"namespace Library.{modulePascal}.Domain.{pluralPascal};\n\ninternal sealed class {aggregatePascal};\n");
+        WriteDomainRepositoryInterface(root, modulePascal, aggregatePascal, pluralPascal);
+    }
+
+    /// <summary>Writes a minimal repository interface into a module's Domain folder.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="modulePascal">The PascalCase module name.</param>
+    /// <param name="aggregatePascal">The PascalCase aggregate name.</param>
+    /// <param name="pluralPascal">The plural PascalCase folder segment.</param>
+    private static void WriteDomainRepositoryInterface(string root, string modulePascal, string aggregatePascal, string pluralPascal)
+    {
+        var domainDir = Path.Combine(root, "apps", "api", "src", "Modules", $"Library.{modulePascal}", "Domain", pluralPascal);
+        Directory.CreateDirectory(domainDir);
+        File.WriteAllText(
+            Path.Combine(domainDir, $"I{aggregatePascal}Repository.cs"),
+            $"namespace Library.{modulePascal}.Domain.{pluralPascal};\n\ninternal interface I{aggregatePascal}Repository;\n");
+    }
 
     /// <summary>Declares SQLite with EF Core as the fixture .NET persistence choice.</summary>
     /// <param name="root">The prepared fixture folder.</param>

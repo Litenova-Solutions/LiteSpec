@@ -493,6 +493,10 @@ public sealed class CommandHandlersSyncTests
               outcome: success
               meaning: The copy is removed.
             """);
+        WriteCode(
+            Path.Combine(HandlerFolder(temp.Path, "Copies", "RemoveCopy"), "Inputs"),
+            "RemoveCopyCommand.cs",
+            "namespace Library.Lending.Application.UseCases.Copies.RemoveCopy.Inputs;\n\npublic sealed record RemoveCopyCommand();\n");
 
         var text = GeneratedText(BuildPlan(temp.Path), "RemoveCopyCommandHandler.generated.cs");
 
@@ -548,6 +552,10 @@ public sealed class CommandHandlersSyncTests
               outcome: success
               meaning: The copy is catalogued.
             """);
+        WriteCode(
+            Path.Combine(HandlerFolder(temp.Path, "Copies", "CatalogCopy"), "Inputs"),
+            "CatalogCopyCommand.cs",
+            "namespace Library.Lending.Application.UseCases.Copies.CatalogCopy.Inputs;\n\npublic sealed record CatalogCopyCommand(string Shelf);\n");
 
         var text = GeneratedText(BuildPlan(temp.Path), "CatalogCopyCommandHandler.generated.cs");
 
@@ -1332,6 +1340,87 @@ public sealed class CommandHandlersSyncTests
         Assert.Contains("using Library.Lending.Contracts.Loans.ExtendLoan.Outputs;", text);
         Assert.DoesNotContain("Application.UseCases.Loans.ExtendLoan.Inputs", text);
         Assert.DoesNotContain("Application.UseCases.Loans.ExtendLoan.Outputs", text);
+    }
+
+    /// <summary>Case-insensitive use-case folder matching suppresses duplicate handlers when acronyms differ in casing, and missing messages skip emitting dangling handlers.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Case-insensitive folder matching suppresses acronym handlers and missing messages skip")]
+    public void CaseInsensitiveFolderSuppressesAndMissingMessageSkips()
+    {
+        using var temp = Prepare();
+        var aggDir = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "whatsapp-connections");
+        Directory.CreateDirectory(aggDir);
+        File.WriteAllText(
+            Path.Combine(aggDir, "aggregate.yaml"),
+            """
+            type: aggregate
+            id: aggregate/lending.whatsapp-connection
+            title: WhatsApp Connection
+            """);
+
+        var connectDir = Path.Combine(aggDir, "use-cases", "connect-whatsapp");
+        Directory.CreateDirectory(connectDir);
+        File.WriteAllText(
+            Path.Combine(connectDir, "connect-whatsapp.yaml"),
+            """
+            type: use-case
+            id: use-case/lending.connect-whatsapp
+            title: Connect WhatsApp
+            kind: command
+            writes:
+            - aggregate/lending.whatsapp-connection
+            inputs:
+            - name: phoneNumber
+              meaning: The phone number.
+              type: text
+              required: true
+              origin: caller
+            """);
+
+        var disconnectDir = Path.Combine(aggDir, "use-cases", "disconnect-whatsapp");
+        Directory.CreateDirectory(disconnectDir);
+        File.WriteAllText(
+            Path.Combine(disconnectDir, "disconnect-whatsapp.yaml"),
+            """
+            type: use-case
+            id: use-case/lending.disconnect-whatsapp
+            title: Disconnect WhatsApp
+            kind: command
+            writes:
+            - aggregate/lending.whatsapp-connection
+            """);
+
+        // Hand-written ConnectWhatsAppCommandHandler in acronym-cased folder suppresses ConnectWhatsappCommandHandler.
+        var handFolder = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Library.Lending",
+            "Application",
+            "UseCases",
+            "WhatsAppConnections",
+            "ConnectWhatsApp");
+        Directory.CreateDirectory(Path.Combine(handFolder, "Inputs"));
+        File.WriteAllText(
+            Path.Combine(handFolder, "Inputs", "ConnectWhatsAppCommand.cs"),
+            "namespace Library.Lending.Application.UseCases.WhatsAppConnections.ConnectWhatsApp.Inputs;\n\npublic sealed record ConnectWhatsAppCommand(string PhoneNumber);\n");
+        File.WriteAllText(
+            Path.Combine(handFolder, "ConnectWhatsAppCommandHandler.cs"),
+            """
+            namespace Library.Lending.Application.UseCases.WhatsAppConnections.ConnectWhatsApp;
+
+            internal sealed class ConnectWhatsAppCommandHandler
+            {
+            }
+            """);
+
+        var plan = BuildPlan(temp.Path);
+
+        Assert.True(NoFile(plan, "ConnectWhatsappCommandHandler.generated.cs"));
+        Assert.True(NoFile(plan, "ConnectWhatsAppCommandHandler.generated.cs"));
+        Assert.True(NoFile(plan, "DisconnectWhatsappCommandHandler.generated.cs"));
     }
 
     /// <summary>Compiles the given sources against the trusted platform assemblies and requires zero warnings or errors.</summary>

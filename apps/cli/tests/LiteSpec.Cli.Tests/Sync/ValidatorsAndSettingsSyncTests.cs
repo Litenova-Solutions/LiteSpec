@@ -1251,6 +1251,114 @@ public sealed class ValidatorsAndSettingsSyncTests
         Assert.DoesNotContain("Application.UseCases.Loans.ManualCheck.Inputs", validatorFile.Content);
     }
 
+    [Fact]
+    public void CaseInsensitiveUseCaseFolderSuppressesAndMissingMessageSkipsValidator()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: validators
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var aggDir = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "whatsapp-connections");
+        Directory.CreateDirectory(aggDir);
+        File.WriteAllText(
+            Path.Combine(aggDir, "aggregate.yaml"),
+            """
+            type: aggregate
+            id: aggregate/lending.whatsapp-connection
+            title: WhatsApp Connection
+            """);
+
+        void WriteCommand(string stem, string id)
+        {
+            var dir = Path.Combine(aggDir, "use-cases", stem);
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(
+                Path.Combine(dir, $"{stem}.yaml"),
+                $$"""
+                type: use-case
+                id: {{id}}
+                title: {{stem}}
+                kind: command
+                inputs:
+                - name: phoneNumber
+                  meaning: The phone number.
+                  type: text
+                  required: true
+                  origin: caller
+                  classification: internal
+                """);
+        }
+
+        WriteCommand("connect-whatsapp", "use-case/lending.connect-whatsapp");
+        WriteCommand("disconnect-whatsapp", "use-case/lending.disconnect-whatsapp");
+        WriteCommand("missing-whatsapp", "use-case/lending.missing-whatsapp");
+
+        // 1. Hand-written ConnectWhatsAppCommandValidator in acronym-cased folder suppresses ConnectWhatsappCommandValidator.
+        var connectDir = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Library.Lending",
+            "Application",
+            "UseCases",
+            "WhatsAppConnections",
+            "ConnectWhatsApp");
+        Directory.CreateDirectory(Path.Combine(connectDir, "Inputs"));
+        File.WriteAllText(
+            Path.Combine(connectDir, "Inputs", "ConnectWhatsAppCommand.cs"),
+            "namespace Library.Lending.Application.UseCases.WhatsAppConnections.ConnectWhatsApp.Inputs;\n\npublic sealed record ConnectWhatsAppCommand(string PhoneNumber);\n");
+        File.WriteAllText(
+            Path.Combine(connectDir, "ConnectWhatsAppCommandValidator.cs"),
+            """
+            namespace Library.Lending.Application.UseCases.WhatsAppConnections.ConnectWhatsApp;
+
+            internal sealed class ConnectWhatsAppCommandValidator
+            {
+            }
+            """);
+
+        // 2. Hand-written DisconnectWhatsAppCommand (acronym casing) without hand-written validator -> emits validator targeting DisconnectWhatsAppCommand.
+        var disconnectInputs = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Library.Lending",
+            "Application",
+            "UseCases",
+            "WhatsAppConnections",
+            "DisconnectWhatsApp",
+            "Inputs");
+        Directory.CreateDirectory(disconnectInputs);
+        File.WriteAllText(
+            Path.Combine(disconnectInputs, "DisconnectWhatsAppCommand.cs"),
+            "namespace Library.Lending.Application.UseCases.WhatsAppConnections.DisconnectWhatsApp.Inputs;\n\npublic sealed record DisconnectWhatsAppCommand(string PhoneNumber);\n");
+
+        // 3. MissingWhatsappCommand has neither hand-written message nor use-case-messages -> skipped.
+        var model = ModelBuilder.Build(TestModel.Config(temp.Path));
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, f => Path.GetFileName(f.AbsolutePath).StartsWith("ConnectWhatsappCommandValidator", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(plan.Files, f => Path.GetFileName(f.AbsolutePath).StartsWith("MissingWhatsappCommandValidator", StringComparison.OrdinalIgnoreCase));
+
+        var disconnectValidator = Assert.Single(
+            plan.Files,
+            f => f.AbsolutePath.EndsWith("DisconnectWhatsAppCommandValidator.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("ICommandValidator<DisconnectWhatsAppCommand>", disconnectValidator.Content);
+        Assert.Contains("using Library.Lending.Application.UseCases.WhatsAppConnections.DisconnectWhatsApp.Inputs;", disconnectValidator.Content);
+    }
+
     private static void WriteSetting(string root, string name, string yaml)
     {
         var folder = Path.Combine(root, ".litespec", "behavior", "modules", "lending", "settings", name);

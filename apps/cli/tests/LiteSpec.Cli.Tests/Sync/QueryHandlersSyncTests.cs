@@ -1241,6 +1241,67 @@ public sealed class QueryHandlersSyncTests
         }
         """;
 
+    /// <summary>Case-insensitive use-case folder matching suppresses duplicate query handlers when acronyms differ in casing.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Case-insensitive folder matching suppresses acronym query handlers")]
+    public void CaseInsensitiveUseCaseFolderSuppressesDuplicateQueryHandler()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+
+        var handFolder = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Library.Lending",
+            "Application",
+            "UseCases",
+            "WhatsAppConnections",
+            "ReadWhatsAppConnection");
+        Directory.CreateDirectory(handFolder);
+        File.WriteAllText(
+            Path.Combine(handFolder, "ReadWhatsAppConnectionQueryHandler.cs"),
+            """
+            namespace Library.Lending.Application.UseCases.WhatsAppConnections.ReadWhatsAppConnection;
+
+            internal sealed class ReadWhatsAppConnectionQueryHandler
+            {
+            }
+            """);
+
+        var aggRecord = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.whatsapp-connection",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "whatsapp-connections", "aggregate.yaml"),
+            """
+            {
+              "title": "WhatsApp Connection",
+              "members": [{"name": "connectionId", "type": "id", "identifies": "aggregate/lending.whatsapp-connection"}]
+            }
+            """);
+        var queryRecord = TestModel.Record(
+            "use-case",
+            "use-case/lending.read-whatsapp-connection",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "whatsapp-connections", "use-cases", "read-whatsapp-connection", "read-whatsapp-connection.yaml"),
+            """
+            {
+              "title": "Read WhatsApp Connection",
+              "kind": "query",
+              "paging": {"mode": "none"},
+              "inputs": [{"name": "connectionId", "type": "id", "identifies": "aggregate/lending.whatsapp-connection", "required": true}],
+              "output": {"include": [{"reads": ["aggregate/lending.whatsapp-connection"], "fields": [{"name": "connectionId", "type": "id", "identifies": "aggregate/lending.whatsapp-connection"}]}]}
+            }
+            """);
+
+        var model = TestModel.Model(TestModel.Config(temp.Path), aggRecord, queryRecord);
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, f => f.AbsolutePath.Contains("ReadWhatsappConnectionQueryHandler", StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>Compiles the given sources against the trusted platform assemblies and reports success with each diagnostic at warning severity or above.</summary>
     /// <param name="name">The probe assembly name.</param>
     /// <param name="sources">The C# sources to compile.</param>

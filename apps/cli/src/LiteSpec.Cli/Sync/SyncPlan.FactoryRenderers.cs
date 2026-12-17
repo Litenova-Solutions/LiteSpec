@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Xml.Linq;
 using LiteSpec.Cli.Model;
@@ -5,6 +7,9 @@ using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -329,8 +334,8 @@ static partial class SyncPlan
         if (!isPublic && model.Config.Root is { Length: > 0 })
         {
             var moduleFolder = ResolveDotnetFolder(model.Config.Root, effectiveTarget, module);
-            var contractsInputs = Path.Combine(ResolveContractsFolder(moduleFolder), segment, stem, "Inputs");
-            var appInputs = Path.Combine(moduleFolder, "Application", "UseCases", segment, stem, "Inputs");
+            var contractsInputs = ResolveCaseInsensitivePath(ResolveContractsFolder(moduleFolder), segment, stem, "Inputs");
+            var appInputs = ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", segment, stem, "Inputs");
             isPublic = Directory.Exists(contractsInputs) && !Directory.Exists(appInputs);
         }
 
@@ -631,6 +636,447 @@ static partial class SyncPlan
         }
 
         return (directories, names);
+    }
+
+    /// <summary>Per-model cache of scanned non-generated and generated type declarations keyed by module and contracts folder paths.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, ConcurrentDictionary<string, ModuleTypeIndex>> ModuleTypeCache = new();
+
+    /// <summary>Indexed top-level C# type declarations discovered across a module folder and its contracts folder.</summary>
+    /// <param name="ExactDeclared">Exact type-name to namespace map for non-generated files.</param>
+    /// <param name="InsensitiveDeclared">Case-insensitive type-name to actual name and namespace map for non-generated files.</param>
+    /// <param name="ExactGenerated">Exact type-name to namespace map for <c>*.generated.cs</c> files.</param>
+    /// <param name="InsensitiveGenerated">Case-insensitive type-name to actual name and namespace map for <c>*.generated.cs</c> files.</param>
+    /// <param name="HasCode">Whether either folder exists on disk or holds parsed source trees.</param>
+    private sealed record ModuleTypeIndex(
+        Dictionary<string, string> ExactDeclared,
+        Dictionary<string, (string TypeName, string Namespace)> InsensitiveDeclared,
+        Dictionary<string, string> ExactGenerated,
+        Dictionary<string, (string TypeName, string Namespace)> InsensitiveGenerated,
+        bool HasCode);
+
+    /// <summary>
+    ///     Resolves a nested folder path from <paramref name="root" /> by matching each existing
+    ///     directory segment case-insensitively when an exact-cased folder does not exist.
+    /// </summary>
+    /// <param name="root">The base directory path.</param>
+    /// <param name="segments">The relative path segments to walk.</param>
+    /// <returns>The resolved path.</returns>
+    internal static string ResolveCaseInsensitivePath(string root, params string[] segments)
+    {
+        var current = root;
+
+        for (var index = 0; index < segments.Length; index++)
+        {
+            var segment = segments[index];
+
+            if (segment.Length == 0)
+            {
+                continue;
+            }
+
+            var exact = Path.Combine(current, segment);
+
+            if (Directory.Exists(exact))
+            {
+                current = exact;
+                continue;
+            }
+
+            if (!Directory.Exists(current))
+            {
+                for (var remaining = index; remaining < segments.Length; remaining++)
+                {
+                    if (segments[remaining].Length > 0)
+                    {
+                        current = Path.Combine(current, segments[remaining]);
+                    }
+                }
+
+                break;
+            }
+
+            string? matched = null;
+
+            try
+            {
+                matched = Directory.EnumerateDirectories(current)
+                    .OrderBy(path => path, StringComparer.Ordinal)
+                    .FirstOrDefault(path => string.Equals(Path.GetFileName(path), segment, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Keep exact fallback when directory listing fails.
+            }
+
+            current = matched ?? exact;
+        }
+
+        return current;
+    }
+
+    /// <summary>
+    ///     Finds the declared namespace of a hand-written <c>record</c>, <c>class</c>, <c>struct</c>,
+    ///     or <c>interface</c> in non-<c>*.generated.cs</c> files under <paramref name="moduleFolder" />
+    ///     or <paramref name="contractsFolder" />.
+    /// </summary>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="contractsFolder">The optional Contracts directory.</param>
+    /// <param name="typeName">The C# type name to locate.</param>
+    /// <returns>The declared namespace when found; otherwise null.</returns>
+    internal static string? FindDeclaredTypeNamespace(string moduleFolder, string? contractsFolder, string typeName) =>
+        FindDeclaredTypeNamespace(model: null, moduleFolder, contractsFolder, typeName, ignoreCase: false);
+
+    /// <summary>
+    ///     Finds the declared namespace of a hand-written <c>record</c>, <c>class</c>, <c>struct</c>,
+    ///     or <c>interface</c> in non-<c>*.generated.cs</c> files under <paramref name="moduleFolder" />
+    ///     or <paramref name="contractsFolder" />, cached per <see cref="ProjectModel" />.
+    /// </summary>
+    /// <param name="model">The optional built project model whose source trees and cache are reused.</param>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="contractsFolder">The optional Contracts directory.</param>
+    /// <param name="typeName">The C# type name to locate.</param>
+    /// <param name="ignoreCase">Whether to match <paramref name="typeName" /> case-insensitively.</param>
+    /// <returns>The declared namespace when found; otherwise null.</returns>
+    internal static string? FindDeclaredTypeNamespace(
+        ProjectModel? model,
+        string moduleFolder,
+        string? contractsFolder,
+        string typeName,
+        bool ignoreCase = false) =>
+        FindDeclaredType(model, moduleFolder, contractsFolder, typeName, ignoreCase)?.Namespace;
+
+    /// <summary>
+    ///     Finds the actual declared C# type name and namespace of a hand-written type in
+    ///     non-<c>*.generated.cs</c> files under <paramref name="moduleFolder" /> or
+    ///     <paramref name="contractsFolder" />, cached per <see cref="ProjectModel" />.
+    /// </summary>
+    /// <param name="model">The optional built project model whose source trees and cache are reused.</param>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="contractsFolder">The optional Contracts directory.</param>
+    /// <param name="typeName">The C# type name to locate.</param>
+    /// <param name="ignoreCase">Whether to match <paramref name="typeName" /> case-insensitively.</param>
+    /// <returns>The actual declared type name and namespace when found; otherwise null.</returns>
+    internal static (string TypeName, string Namespace)? FindDeclaredType(
+        ProjectModel? model,
+        string moduleFolder,
+        string? contractsFolder,
+        string typeName,
+        bool ignoreCase = false)
+    {
+        if (string.IsNullOrWhiteSpace(typeName))
+        {
+            return null;
+        }
+
+        var index = GetModuleTypeIndex(model, moduleFolder, contractsFolder);
+
+        if (index.ExactDeclared.TryGetValue(typeName, out var exactNs))
+        {
+            return (typeName, exactNs);
+        }
+
+        if (ignoreCase && index.InsensitiveDeclared.TryGetValue(typeName, out var insensitive))
+        {
+            return insensitive;
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether any <c>*.generated.cs</c> file on disk under <paramref name="moduleFolder" /> or <paramref name="contractsFolder" /> declares <paramref name="typeName" />.</summary>
+    /// <param name="model">The optional built project model.</param>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="contractsFolder">The optional Contracts directory.</param>
+    /// <param name="typeName">The C# type name to locate.</param>
+    /// <param name="ignoreCase">Whether to match <paramref name="typeName" /> case-insensitively.</param>
+    /// <returns>True when a generated file on disk declares the type; otherwise false.</returns>
+    internal static bool HasGeneratedTypeOnDisk(
+        ProjectModel? model,
+        string moduleFolder,
+        string? contractsFolder,
+        string typeName,
+        bool ignoreCase = false)
+    {
+        if (string.IsNullOrWhiteSpace(typeName))
+        {
+            return false;
+        }
+
+        var index = GetModuleTypeIndex(model, moduleFolder, contractsFolder);
+
+        return index.ExactGenerated.ContainsKey(typeName)
+            || (ignoreCase && index.InsensitiveGenerated.ContainsKey(typeName));
+    }
+
+    /// <summary>Whether the module or contracts directory exists on disk or holds parsed source trees.</summary>
+    /// <param name="model">The optional built project model.</param>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="contractsFolder">The optional Contracts directory.</param>
+    /// <returns>True when source folders or source trees exist for the module; otherwise false.</returns>
+    internal static bool HasModuleCode(ProjectModel? model, string moduleFolder, string? contractsFolder) =>
+        GetModuleTypeIndex(model, moduleFolder, contractsFolder).HasCode;
+
+    /// <summary>
+    ///     Whether a use-case message type exists either as a hand-written type (matched
+    ///     case-insensitively) or as a generated message emitted by <c>use-case-messages</c>
+    ///     (and optionally already present in a <c>*.generated.cs</c> file on disk).
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="useCase">The use-case record.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="contractsFolder">The optional Contracts directory.</param>
+    /// <param name="messageName">The expected message type name.</param>
+    /// <param name="includeGeneratedOnDisk">Whether existing <c>*.generated.cs</c> files on disk satisfy the check when <c>use-case-messages</c> is absent.</param>
+    /// <returns>True when the message type exists or will be emitted; otherwise false.</returns>
+    internal static bool UseCaseMessageExists(
+        ProjectModel model,
+        Record useCase,
+        string module,
+        string moduleFolder,
+        string? contractsFolder,
+        string messageName,
+        bool includeGeneratedOnDisk = false)
+    {
+        if (FindDeclaredType(model, moduleFolder, contractsFolder, messageName, ignoreCase: true) is not null)
+        {
+            return true;
+        }
+
+        if (UseCaseMessagesRenderer.WillEmitMessage(model, useCase, module, messageName))
+        {
+            return true;
+        }
+
+        return includeGeneratedOnDisk
+            && HasGeneratedTypeOnDisk(model, moduleFolder, contractsFolder, messageName, ignoreCase: true);
+    }
+
+    /// <summary>Gets or builds the module type index, cached on <paramref name="model" /> when supplied.</summary>
+    /// <param name="model">The optional built project model.</param>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="contractsFolder">The optional Contracts directory.</param>
+    /// <returns>The scanned <see cref="ModuleTypeIndex" />.</returns>
+    private static ModuleTypeIndex GetModuleTypeIndex(ProjectModel? model, string moduleFolder, string? contractsFolder)
+    {
+        if (model is null)
+        {
+            return BuildModuleTypeIndex(model: null, moduleFolder, contractsFolder);
+        }
+
+        var cache = ModuleTypeCache.GetOrCreateValue(model);
+        var normalizedModule = NormalizeFolderKey(moduleFolder);
+        var normalizedContracts = string.IsNullOrWhiteSpace(contractsFolder) ? "" : NormalizeFolderKey(contractsFolder);
+        var key = normalizedModule + "|" + normalizedContracts;
+
+        return cache.GetOrAdd(key, _ => BuildModuleTypeIndex(model, moduleFolder, contractsFolder));
+    }
+
+    /// <summary>Scans C# files under <paramref name="moduleFolder" /> and <paramref name="contractsFolder" /> using Roslyn.</summary>
+    /// <param name="model">The optional built project model whose source trees are reused.</param>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="contractsFolder">The optional Contracts directory.</param>
+    /// <returns>The built <see cref="ModuleTypeIndex" />.</returns>
+    private static ModuleTypeIndex BuildModuleTypeIndex(ProjectModel? model, string moduleFolder, string? contractsFolder)
+    {
+        var exactDeclared = new Dictionary<string, string>(StringComparer.Ordinal);
+        var insensitiveDeclared = new Dictionary<string, (string TypeName, string Namespace)>(StringComparer.OrdinalIgnoreCase);
+        var exactGenerated = new Dictionary<string, string>(StringComparer.Ordinal);
+        var insensitiveGenerated = new Dictionary<string, (string TypeName, string Namespace)>(StringComparer.OrdinalIgnoreCase);
+
+        var roots = new List<string>();
+        var seenRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var hasCode = false;
+
+        void AddRoot(string? candidate)
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                return;
+            }
+
+            var full = Path.GetFullPath(candidate);
+
+            if (seenRoots.Add(full))
+            {
+                roots.Add(full);
+
+                if (Directory.Exists(full))
+                {
+                    hasCode = true;
+                }
+            }
+        }
+
+        AddRoot(moduleFolder);
+        AddRoot(contractsFolder);
+
+        var treeLookup = new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
+
+        if (model is not null)
+        {
+            foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            {
+                var normalized = Path.IsPathFullyQualified(file)
+                    ? Path.GetFullPath(file)
+                    : file.Replace('/', Path.DirectorySeparatorChar);
+                treeLookup.TryAdd(normalized, tree);
+            }
+        }
+
+        var inspectedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void IndexTree(string filePath, SyntaxTree tree)
+        {
+            var isGenerated = Path.GetFileName(filePath).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase);
+            var root = tree.GetRoot();
+
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax)
+                {
+                    continue;
+                }
+
+                var name = declaration.Identifier.ValueText;
+
+                if (name.Length == 0)
+                {
+                    continue;
+                }
+
+                var parts = declaration.Ancestors()
+                    .OfType<BaseNamespaceDeclarationSyntax>()
+                    .Select(space => space.Name.ToString())
+                    .Reverse()
+                    .Where(part => part.Length > 0)
+                    .ToList();
+
+                if (parts.Count == 0)
+                {
+                    continue;
+                }
+
+                var ns = string.Join('.', parts);
+
+                if (isGenerated)
+                {
+                    exactGenerated.TryAdd(name, ns);
+                    insensitiveGenerated.TryAdd(name, (name, ns));
+                }
+                else
+                {
+                    exactDeclared.TryAdd(name, ns);
+                    insensitiveDeclared.TryAdd(name, (name, ns));
+                }
+            }
+        }
+
+        foreach (var root in roots)
+        {
+            if (!Directory.Exists(root))
+            {
+                continue;
+            }
+
+            IEnumerable<string> files;
+
+            try
+            {
+                files = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var file in files.OrderBy(path => path, StringComparer.Ordinal))
+            {
+                var full = Path.GetFullPath(file);
+
+                if (IsBuildOutputUnder(root, full) || !inspectedFiles.Add(full))
+                {
+                    continue;
+                }
+
+                if (treeLookup.TryGetValue(full, out var cachedTree))
+                {
+                    IndexTree(full, cachedTree);
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(full);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                IndexTree(full, CSharpSyntaxTree.ParseText(text));
+            }
+        }
+
+        if (model is not null)
+        {
+            foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            {
+                var normalized = Path.IsPathFullyQualified(file)
+                    ? Path.GetFullPath(file)
+                    : file.Replace('/', Path.DirectorySeparatorChar);
+
+                if (!roots.Any(root => IsPathUnderRoot(root, normalized)))
+                {
+                    continue;
+                }
+
+                hasCode = true;
+
+                if (!inspectedFiles.Add(normalized))
+                {
+                    continue;
+                }
+
+                IndexTree(normalized, tree);
+            }
+        }
+
+        return new ModuleTypeIndex(exactDeclared, insensitiveDeclared, exactGenerated, insensitiveGenerated, hasCode);
+    }
+
+    /// <summary>Normalizes a directory path key for type-index cache lookups.</summary>
+    /// <param name="folder">The directory path to normalize.</param>
+    /// <returns>The normalized full path without a trailing separator.</returns>
+    private static string NormalizeFolderKey(string folder) =>
+        Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+    /// <summary>Whether a file lies under a <c>bin</c> or <c>obj</c> build output folder beneath <paramref name="root" />.</summary>
+    /// <param name="root">The root directory path.</param>
+    /// <param name="file">The full file path.</param>
+    /// <returns>True when any relative path segment is <c>bin</c> or <c>obj</c>; otherwise false.</returns>
+    private static bool IsBuildOutputUnder(string root, string file) =>
+        Path.GetRelativePath(root, file)
+            .Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries)
+            .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Whether a candidate file path sits under a normalized root directory.</summary>
+    /// <param name="root">The normalized root directory path.</param>
+    /// <param name="file">The candidate file path.</param>
+    /// <returns>True when <paramref name="file" /> is inside <paramref name="root" />; otherwise false.</returns>
+    private static bool IsPathUnderRoot(string root, string file)
+    {
+        if (!Path.IsPathFullyQualified(file))
+        {
+            return false;
+        }
+
+        var normalizedRoot = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        return Path.GetFullPath(file).StartsWith(normalizedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 }
 #pragma warning restore SA1649

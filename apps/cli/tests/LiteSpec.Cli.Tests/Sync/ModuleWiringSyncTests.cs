@@ -1233,6 +1233,199 @@ public sealed class ModuleWiringSyncTests
         return temp;
     }
 
+    /// <summary>
+    ///     SyncPlan.FindDeclaredTypeNamespace locates hand-written records and classes in module and contracts folders while ignoring generated files.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FindDeclaredTypeNamespaceFindsHandWrittenTypesAndIgnoresGeneratedFiles()
+    {
+        using var temp = new TempFolder("find-declared-ns");
+        var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Claimwick.Spending");
+        var contractsFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Claimwick.Spending.Contracts");
+        Directory.CreateDirectory(Path.Combine(moduleFolder, "Application", "Custom"));
+        Directory.CreateDirectory(Path.Combine(contractsFolder, "Custom"));
+
+        File.WriteAllText(
+            Path.Combine(moduleFolder, "Application", "Custom", "HandClass.cs"),
+            "namespace Claimwick.Spending.Application.Custom;\n\npublic sealed class HandClass;\n");
+        File.WriteAllText(
+            Path.Combine(contractsFolder, "Custom", "HandRecord.cs"),
+            "namespace Claimwick.Spending.Contracts.Custom;\n\npublic sealed record HandRecord(string Value);\n");
+        File.WriteAllText(
+            Path.Combine(moduleFolder, "Application", "Custom", "OnlyGenerated.generated.cs"),
+            "namespace Claimwick.Spending.GeneratedOnly;\n\npublic sealed record OnlyGenerated;\n");
+
+        Assert.Equal("Claimwick.Spending.Application.Custom", SyncPlan.FindDeclaredTypeNamespace(moduleFolder, contractsFolder, "HandClass"));
+        Assert.Equal("Claimwick.Spending.Contracts.Custom", SyncPlan.FindDeclaredTypeNamespace(moduleFolder, contractsFolder, "HandRecord"));
+        Assert.Null(SyncPlan.FindDeclaredTypeNamespace(moduleFolder, contractsFolder, "OnlyGenerated"));
+        Assert.Null(SyncPlan.FindDeclaredTypeNamespace(moduleFolder, contractsFolder, "MissingType"));
+    }
+
+    /// <summary>
+    ///     OutboxWiringRenderer prefers the actual declared namespace of a hand-written command message
+    ///     and skips registering command contracts and usings when no hand-written or generated message exists.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void OutboxWiringUsesDeclaredCommandNamespaceAndSkipsMissingCommandMessages()
+    {
+        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: true);
+        var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Claimwick.Spending");
+        var customDir = Path.Combine(moduleFolder, "Application", "CustomCommands");
+        Directory.CreateDirectory(customDir);
+        File.WriteAllText(
+            Path.Combine(customDir, "SubmitExpenseCommand.cs"),
+            "namespace Claimwick.Spending.Application.CustomCommands;\n\npublic sealed record SubmitExpenseCommand;\n");
+
+        var missingUseCaseDir = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "spending", "aggregates", "expenses", "use-cases", "ghost-action");
+        Directory.CreateDirectory(missingUseCaseDir);
+        File.WriteAllText(
+            Path.Combine(missingUseCaseDir, "ghost-action.yaml"),
+            """
+            type: use-case
+            id: use-case/spending.ghost-action
+            title: Ghost Action
+            kind: command
+            """);
+
+        var config = ConsumerRoot.Open(temp.Path, json: false, out _)!;
+        var model = ModelBuilder.Build(config);
+        var target = model.Config.Sync.First(item => item.Kind == "outbox-wiring");
+        var files = new List<SyncPlan.SyncedFile>();
+        var errors = new List<string>();
+
+        OutboxWiringRenderer.Collect(model, target, files, errors);
+
+        Assert.Empty(errors);
+        var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingOutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("using Claimwick.Spending.Application.CustomCommands;", wiring);
+        Assert.DoesNotContain("SubmitExpense.Inputs", wiring);
+        Assert.Contains("commands.Contracts.Register<SubmitExpenseCommand>(\"spending.submit-expense\", 1);", wiring);
+        Assert.DoesNotContain("GhostActionCommand", wiring);
+        Assert.DoesNotContain("GhostAction.Inputs", wiring);
+    }
+
+    /// <summary>
+    ///     When a hand-written contract event replaces generation without a matching static From(domainEvent)
+    ///     method (missing or wrong parameter count), OutboxWiringRenderer skips emitting the translator.
+    /// </summary>
+    /// <param name="fromMember">The member declaration inside the hand-written contract event record.</param>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Theory]
+    [InlineData("// no From method")]
+    [InlineData("public static ExpenseSubmittedModuleEvent From() => new(\"\", \"\");")]
+    [InlineData("public static ExpenseSubmittedModuleEvent From(Claimwick.Spending.Domain.Expenses.Events.ExpenseSubmittedDomainEvent e, string extra) => new(e.ExpenseId, extra);")]
+    public void TranslatorSkipsHandWrittenContractEventWithoutMatchingFromFactory(string fromMember)
+    {
+        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: true);
+        var eventsDir = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Claimwick.Spending",
+            "Contracts",
+            "Expenses",
+            "Events");
+        Directory.CreateDirectory(eventsDir);
+        File.WriteAllText(
+            Path.Combine(eventsDir, "ExpenseSubmittedModuleEvent.cs"),
+            $$"""
+            namespace Claimwick.Spending.Contracts.Expenses.Events;
+
+            public sealed partial record ExpenseSubmittedModuleEvent(string ExpenseId, string SubmitterId)
+            {
+                {{fromMember}}
+            }
+            """);
+
+        var config = ConsumerRoot.Open(temp.Path, json: false, out _)!;
+        var model = ModelBuilder.Build(config);
+        var target = model.Config.Sync.First(item => item.Kind == "outbox-wiring");
+        var files = new List<SyncPlan.SyncedFile>();
+        var errors = new List<string>();
+
+        OutboxWiringRenderer.Collect(model, target, files, errors);
+
+        Assert.Empty(errors);
+        Assert.DoesNotContain(files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedTranslator.generated.cs", StringComparison.Ordinal));
+        var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingOutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.DoesNotContain("ExpenseSubmittedTranslator", wiring);
+    }
+
+    /// <summary>
+    ///     When a hand-written contract event (or separate-Contracts generated event) receives a matching
+    ///     static From(domainEvent) method in a ModuleEventMapping extension block, OutboxWiringRenderer
+    ///     emits the translator and imports the mapping namespace.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void TranslatorEmitsWhenModuleEventMappingExtensionBlockDeclaresMatchingFrom()
+    {
+        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: true);
+        var eventsDir = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Claimwick.Spending",
+            "Contracts",
+            "Expenses",
+            "Events");
+        Directory.CreateDirectory(eventsDir);
+        File.WriteAllText(
+            Path.Combine(eventsDir, "ExpenseSubmittedModuleEvent.cs"),
+            """
+            namespace Claimwick.Spending.Contracts.Expenses.Events;
+
+            public sealed partial record ExpenseSubmittedModuleEvent(string ExpenseId, string SubmitterId);
+            """);
+
+        var mappingDir = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Claimwick.Spending",
+            "Application",
+            "Mappings");
+        Directory.CreateDirectory(mappingDir);
+        File.WriteAllText(
+            Path.Combine(mappingDir, "ModuleEventMapping.cs"),
+            """
+            using Claimwick.Spending.Contracts.Expenses.Events;
+            using Claimwick.Spending.Domain.Expenses.Events;
+
+            namespace Claimwick.Spending.Application.Mappings;
+
+            internal static class ModuleEventMapping
+            {
+                extension(ExpenseSubmittedModuleEvent)
+                {
+                    public static ExpenseSubmittedModuleEvent From(ExpenseSubmittedDomainEvent domainEvent) =>
+                        new(domainEvent.ExpenseId, domainEvent.SubmitterId);
+                }
+            }
+            """);
+
+        var config = ConsumerRoot.Open(temp.Path, json: false, out _)!;
+        var model = ModelBuilder.Build(config);
+        var target = model.Config.Sync.First(item => item.Kind == "outbox-wiring");
+        var files = new List<SyncPlan.SyncedFile>();
+        var errors = new List<string>();
+
+        OutboxWiringRenderer.Collect(model, target, files, errors);
+
+        Assert.Empty(errors);
+        var translator = Assert.Single(files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedTranslator.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("using Claimwick.Spending.Application.Mappings;", translator);
+        Assert.Contains("ExpenseSubmittedModuleEvent.From(domainEvent)", translator);
+    }
+
     private static Assembly CompileProbe(string name, params string[] sources)
     {
         var parseOptions = CSharpParseOptions.Default.WithDocumentationMode(DocumentationMode.Diagnose);

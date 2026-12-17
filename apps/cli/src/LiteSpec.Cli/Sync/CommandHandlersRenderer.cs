@@ -155,8 +155,9 @@ static class CommandHandlersRenderer
             var appNamespace = $"{moduleNamespace}.Application.UseCases.{segment}.{stem}";
             var (inputsNamespace, outputsNamespace) = SyncPlan.MessageNamespacesOf(model, target, record, module, segment, stem);
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
-            var useCaseFolder = Path.Combine(moduleFolder, "Application", "UseCases", segment, stem);
-            var domainFolder = Path.Combine(moduleFolder, "Domain", segment);
+            var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+            var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", segment, stem);
+            var domainFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Domain", segment);
             var inspection = InspectUseCaseFolder(useCaseFolder, messageName);
 
             if (inspection.Suppressed)
@@ -168,6 +169,23 @@ static class CommandHandlersRenderer
             {
                 errors.Add($"Use case '{record.Id}' has a hand-written message parser; command-handlers leaves parsed commands hand-written.");
                 continue;
+            }
+
+            if (!SyncPlan.UseCaseMessageExists(model, record, module, moduleFolder, contractsFolder, messageName))
+            {
+                continue;
+            }
+
+            if (SyncPlan.FindDeclaredType(model, moduleFolder, contractsFolder, messageName, ignoreCase: true) is { } declaredMessage)
+            {
+                messageName = declaredMessage.TypeName;
+                inputsNamespace = declaredMessage.Namespace;
+            }
+
+            if (SyncPlan.FindDeclaredType(model, moduleFolder, contractsFolder, resultName, ignoreCase: true) is { } declaredResult)
+            {
+                resultName = declaredResult.TypeName;
+                outputsNamespace = declaredResult.Namespace;
             }
 
             var writes = record.Ids(RecordFields.Writes);
@@ -933,8 +951,8 @@ static class CommandHandlersRenderer
         string[] candidates =
         [
             Path.Combine(useCaseFolder, "Outputs", fileName),
-            Path.Combine(SyncPlan.ResolveContractsFolder(moduleFolder), segment, stem, "Outputs", fileName),
-            Path.Combine(moduleFolder, "Contracts", segment, stem, "Outputs", fileName),
+            Path.Combine(SyncPlan.ResolveCaseInsensitivePath(SyncPlan.ResolveContractsFolder(moduleFolder), segment, stem, "Outputs"), fileName),
+            Path.Combine(SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Contracts", segment, stem, "Outputs"), fileName),
         ];
 
         foreach (var candidate in candidates)
@@ -958,7 +976,7 @@ static class CommandHandlersRenderer
             var root = CSharpSyntaxTree.ParseText(text).GetRoot();
             var declaration = root.DescendantNodes()
                 .OfType<TypeDeclarationSyntax>()
-                .FirstOrDefault(type => string.Equals(type.Identifier.ValueText, resultName, StringComparison.Ordinal));
+                .FirstOrDefault(type => string.Equals(type.Identifier.ValueText, resultName, StringComparison.OrdinalIgnoreCase));
 
             if (declaration is null)
             {
@@ -1158,14 +1176,14 @@ static class CommandHandlersRenderer
                         if (string.Equals(simple, "ICommandHandler", StringComparison.Ordinal)
                             && GenericNameOf(baseType.Type) is { } generic
                             && generic.TypeArgumentList.Arguments.FirstOrDefault() is { } commandArgument
-                            && string.Equals(SimpleNameOf(commandArgument), messageName, StringComparison.Ordinal))
+                            && string.Equals(SimpleNameOf(commandArgument), messageName, StringComparison.OrdinalIgnoreCase))
                         {
                             suppressed = true;
                         }
                     }
                 }
 
-                if (!string.Equals(declaration.Identifier.ValueText, messageName + "Handler", StringComparison.Ordinal))
+                if (!string.Equals(declaration.Identifier.ValueText, messageName + "Handler", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -1217,7 +1235,7 @@ static class CommandHandlersRenderer
         {
             foreach (var declaration in root.DescendantNodes().OfType<InterfaceDeclarationSyntax>())
             {
-                if (!string.Equals(declaration.Identifier.ValueText, interfaceName, StringComparison.Ordinal))
+                if (!string.Equals(declaration.Identifier.ValueText, interfaceName, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -1236,7 +1254,7 @@ static class CommandHandlersRenderer
 
                     for (var index = 0; index < parameters.Count; index++)
                     {
-                        if (string.Equals(NormalizeType(parameters[index].Type), identityType, StringComparison.Ordinal))
+                        if (string.Equals(NormalizeType(parameters[index].Type), identityType, StringComparison.OrdinalIgnoreCase))
                         {
                             identityIndex = index;
                             break;
@@ -1283,7 +1301,7 @@ static class CommandHandlersRenderer
         {
             foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
-                if (!string.Equals(declaration.Identifier.ValueText, aggregatePascal, StringComparison.Ordinal))
+                if (!string.Equals(declaration.Identifier.ValueText, aggregatePascal, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }

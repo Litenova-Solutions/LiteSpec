@@ -117,19 +117,32 @@ static class ValidatorsRenderer
             var appNamespace = $"{moduleNamespace}.Application.UseCases.{layerSegment}.{stem}";
             var (inputsNamespace, _) = SyncPlan.MessageNamespacesOf(model, target, record, module, segment, stem);
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
-            var useCaseFolder = Path.Combine(moduleFolder, "Application", "UseCases", layerSegment, stem);
-            var handFile = Path.Combine(useCaseFolder, $"{messageName}Validator.cs");
-            var (overridesAll, hasAdditionalHook) = InspectHandWrittenValidator(handFile, $"{messageName}Validator");
+            var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+            var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", layerSegment, stem);
+            var (overridesAll, hasAdditionalHook) = InspectHandWrittenValidator(useCaseFolder, $"{messageName}Validator", messageName);
 
             if (overridesAll)
             {
                 continue;
             }
 
+            var declaredMessage = SyncPlan.FindDeclaredType(model, moduleFolder, contractsFolder, messageName, ignoreCase: true);
+
+            if (declaredMessage is not null)
+            {
+                messageName = declaredMessage.Value.TypeName;
+                inputsNamespace = declaredMessage.Value.Namespace;
+            }
+
             var fields = ReadValidatorFields(record, messageName, errors);
             var hasRules = fields.Any(HasStructuralRule);
 
             if (!hasRules && !hasAdditionalHook)
+            {
+                continue;
+            }
+
+            if (!SyncPlan.UseCaseMessageExists(model, record, module, moduleFolder, contractsFolder, messageName))
             {
                 continue;
             }
@@ -1315,60 +1328,129 @@ static class ValidatorsRenderer
         return resolved;
     }
 
-    /// <summary>Inspects a hand-written validator file to check whether it replaces generation or only contributes <c>ValidateAdditional</c>.</summary>
-    /// <param name="handFile">The path to the hand-written validator file.</param>
+    /// <summary>Inspects non-generated C# files in a use-case folder to check whether a hand-written validator replaces generation or only contributes <c>ValidateAdditional</c>.</summary>
+    /// <param name="useCaseFolder">The resolved Application use-case folder.</param>
     /// <param name="validatorClassName">The expected validator class name.</param>
+    /// <param name="messageName">The message type name validated by the validator.</param>
     /// <returns>Flags indicating full override and presence of a <c>ValidateAdditional</c> hook.</returns>
-    private static (bool OverridesAll, bool HasAdditionalHook) InspectHandWrittenValidator(string handFile, string validatorClassName)
+    private static (bool OverridesAll, bool HasAdditionalHook) InspectHandWrittenValidator(
+        string useCaseFolder,
+        string validatorClassName,
+        string messageName)
     {
-        if (!File.Exists(handFile))
+        if (!Directory.Exists(useCaseFolder))
         {
             return (false, false);
         }
 
-        string text;
-
-        try
-        {
-            text = File.ReadAllText(handFile);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return (false, false);
-        }
-
-        var root = CSharpSyntaxTree.ParseText(text).GetRoot();
         var overridesAll = false;
         var hasAdditional = false;
 
-        foreach (var type in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+        try
         {
-            if (!string.Equals(type.Identifier.ValueText, validatorClassName, StringComparison.Ordinal))
+            foreach (var file in Directory.EnumerateFiles(useCaseFolder, "*.cs", SearchOption.AllDirectories)
+                .OrderBy(path => path, StringComparer.Ordinal))
             {
-                continue;
-            }
-
-            var isPartial = type.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
-
-            if (!isPartial)
-            {
-                overridesAll = true;
-            }
-
-            foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
-            {
-                if (string.Equals(method.Identifier.ValueText, "ValidateAsync", StringComparison.Ordinal))
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
                 {
-                    overridesAll = true;
+                    continue;
                 }
-                else if (string.Equals(method.Identifier.ValueText, "ValidateAdditional", StringComparison.Ordinal))
+
+                string text;
+
+                try
                 {
-                    hasAdditional = true;
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+
+                foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (type.Parent is TypeDeclarationSyntax)
+                    {
+                        continue;
+                    }
+
+                    var isExpectedName = string.Equals(type.Identifier.ValueText, validatorClassName, StringComparison.OrdinalIgnoreCase);
+
+                    if (type.BaseList is not null)
+                    {
+                        foreach (var baseType in type.BaseList.Types)
+                        {
+                            if (ImplementsValidatorFor(baseType.Type, messageName) && !isExpectedName)
+                            {
+                                overridesAll = true;
+                            }
+                        }
+                    }
+
+                    if (!isExpectedName)
+                    {
+                        continue;
+                    }
+
+                    var isPartial = type.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
+
+                    if (!isPartial)
+                    {
+                        overridesAll = true;
+                    }
+
+                    foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
+                    {
+                        if (string.Equals(method.Identifier.ValueText, "ValidateAsync", StringComparison.Ordinal))
+                        {
+                            overridesAll = true;
+                        }
+                        else if (string.Equals(method.Identifier.ValueText, "ValidateAdditional", StringComparison.Ordinal))
+                        {
+                            hasAdditional = true;
+                        }
+                    }
                 }
             }
         }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return (overridesAll, hasAdditional);
+        }
 
         return (overridesAll, hasAdditional);
+    }
+
+    /// <summary>Whether <paramref name="type" /> names <c>ICommandValidator&lt;T&gt;</c> or <c>IQueryValidator&lt;T&gt;</c> for <paramref name="messageName" />.</summary>
+    /// <param name="type">The base type syntax.</param>
+    /// <param name="messageName">The message type name to match case-insensitively.</param>
+    /// <returns>True when the base type validates the message; otherwise false.</returns>
+    private static bool ImplementsValidatorFor(TypeSyntax type, string messageName)
+    {
+        var generic = type switch
+        {
+            GenericNameSyntax direct => direct,
+            QualifiedNameSyntax qualified => qualified.Right as GenericNameSyntax,
+            _ => null,
+        };
+
+        if (generic is null
+            || generic.Identifier.ValueText is not ("ICommandValidator" or "IQueryValidator")
+            || generic.TypeArgumentList.Arguments.Count != 1)
+        {
+            return false;
+        }
+
+        var arg = generic.TypeArgumentList.Arguments[0] switch
+        {
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+            QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+            _ => generic.TypeArgumentList.Arguments[0].ToString(),
+        };
+
+        return string.Equals(arg, messageName, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Parses a <c>file</c> input's <c>maxSize</c> into bytes and records a sync error on invalid text.</summary>

@@ -910,6 +910,42 @@ static class UseCaseMessagesRenderer
         }
     }
 
+    /// <summary>Whether the active <c>use-case-messages</c> sync target emits a generated message file for the given use case.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="useCase">The command or query use-case record.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="messageName">The message type name, such as <c>BorrowCopyCommand</c>.</param>
+    /// <returns>True when a <c>use-case-messages</c> target is configured and does not find a suppressing hand-written file; otherwise false.</returns>
+    internal static bool WillEmitMessage(ProjectModel model, Record useCase, string module, string messageName)
+    {
+        var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
+
+        if (messagesTarget is null
+            || !Identifiers.TrySplit(useCase.Id, out _, out _, out var useCaseName)
+            || useCaseName.Length == 0)
+        {
+            return false;
+        }
+
+        var stem = Naming.Pascal(useCaseName);
+        var (segment, _) = AggregateFolderOf(model, useCase);
+        var isPublic = IsPublic(messagesTarget, useCase);
+        var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, messagesTarget, module);
+        var contractsRoot = SyncPlan.ResolveContractsFolder(moduleFolder);
+        var homeFolder = isPublic
+            ? segment is null
+                ? Path.Combine(contractsRoot, "Module", stem)
+                : Path.Combine(contractsRoot, segment, stem)
+            : segment is null
+                ? Path.Combine(moduleFolder, "Application", "UseCases", "Module", stem)
+                : Path.Combine(moduleFolder, "Application", "UseCases", segment, stem);
+        var inputsFolder = Path.Combine(homeFolder, "Inputs");
+        var applicationRoot = Path.Combine(moduleFolder, "Application");
+        var moduleContractsRoot = Path.Combine(moduleFolder, "Contracts");
+
+        return !HasHandWrittenTypeFile(inputsFolder, messageName + ".cs", applicationRoot, contractsRoot, moduleContractsRoot);
+    }
+
     /// <summary>Whether one use case renders public in Contracts: false when the target declares internal visibility or domain placement, otherwise true when the target declares public visibility or contracts placement, or when its via names a consuming module.</summary>
     /// <param name="target">The validated use-case-messages sync target.</param>
     /// <param name="record">The use case record.</param>

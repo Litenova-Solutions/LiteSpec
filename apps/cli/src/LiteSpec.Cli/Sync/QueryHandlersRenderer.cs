@@ -225,7 +225,8 @@ static class QueryHandlersRenderer
             var appNamespace = $"{moduleNamespace}.Application.UseCases.{layerSegment}.{stem}";
             var (inputsNamespace, outputsNamespace) = SyncPlan.MessageNamespacesOf(model, target, record, module, segment, stem);
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
-            var useCaseFolder = Path.Combine(moduleFolder, "Application", "UseCases", layerSegment, stem);
+            var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+            var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", layerSegment, stem);
             var inspection = InspectUseCaseFolder(useCaseFolder, handlerName, messageName);
 
             if (inspection.Suppressed)
@@ -237,6 +238,18 @@ static class QueryHandlersRenderer
             {
                 errors.Add($"Query '{record.Id}' is parser-backed: a hand-written IParsedMessage parser stands in its use-case folder, so no query handler is generated.");
                 continue;
+            }
+
+            if (SyncPlan.FindDeclaredType(model, moduleFolder, contractsFolder, messageName, ignoreCase: true) is { } declaredMessage)
+            {
+                messageName = declaredMessage.TypeName;
+                inputsNamespace = declaredMessage.Namespace;
+            }
+
+            if (SyncPlan.FindDeclaredType(model, moduleFolder, contractsFolder, resultName, ignoreCase: true) is { } declaredResult)
+            {
+                resultName = declaredResult.TypeName;
+                outputsNamespace = declaredResult.Namespace;
             }
 
             if (!TryBuildSpec(
@@ -1351,12 +1364,14 @@ static class QueryHandlersRenderer
                         && typeDeclaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
                     var typeName = declaration.Identifier.ValueText;
 
-                    if (!isPartial && typeName == handlerName)
+                    if (!isPartial && string.Equals(typeName, handlerName, StringComparison.OrdinalIgnoreCase))
                     {
                         suppressed = true;
                     }
 
-                    if (isPartial && typeName == handlerName && declaration is TypeDeclarationSyntax handlerType)
+                    if (isPartial
+                        && string.Equals(typeName, handlerName, StringComparison.OrdinalIgnoreCase)
+                        && declaration is TypeDeclarationSyntax handlerType)
                     {
                         if (HasMethod(handlerType, "HandleAsync"))
                         {
@@ -1385,7 +1400,8 @@ static class QueryHandlersRenderer
 
                         if (simpleName == "IQueryHandler"
                             && FirstArgumentOf(baseType.Type) is { } argument
-                            && (argument == messageName || argument.EndsWith("." + messageName, StringComparison.Ordinal)))
+                            && (string.Equals(argument, messageName, StringComparison.OrdinalIgnoreCase)
+                                || argument.EndsWith("." + messageName, StringComparison.OrdinalIgnoreCase)))
                         {
                             suppressed = true;
                         }

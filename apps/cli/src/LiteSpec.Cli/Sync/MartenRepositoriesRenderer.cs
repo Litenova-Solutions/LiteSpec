@@ -34,13 +34,25 @@ static class MartenRepositoriesRenderer
     /// <param name="NotFoundException">The aggregate's declared not-found refusal exception class name, such as CopyNotFoundDomainException.</param>
     /// <param name="SuppressedMethods">The standard method names a hand-written partial sibling already declares, so the generated partial leaves them out; null when no sibling declares any.</param>
     /// <param name="IdNamespace">Optional resolved namespace of the aggregate's typed identifier; defaults to the module domain Identifiers folder when null.</param>
+    /// <param name="AggregateType">Optional resolved C# aggregate class/record name; defaults to PascalCase of <paramref name="Aggregate"/>.</param>
+    /// <param name="RepositoryInterface">Optional resolved C# repository interface name; defaults to <c>I{Aggregate}Repository</c>.</param>
+    /// <param name="DomainNamespace">Optional resolved C# namespace declaring the aggregate type.</param>
+    /// <param name="RepositoryInterfaceNamespace">Optional resolved C# namespace declaring the repository interface.</param>
+    /// <param name="IdType">Optional resolved typed identifier type name; defaults to <c>{Aggregate}Id</c>.</param>
+    /// <param name="ExceptionsNamespace">Optional resolved C# namespace declaring the not-found domain exception.</param>
     public sealed record MartenRepository(
         string AggregateId,
         string Aggregate,
         bool DeclaresDeletion,
         string NotFoundException,
         IReadOnlyList<string>? SuppressedMethods = null,
-        string? IdNamespace = null);
+        string? IdNamespace = null,
+        string? AggregateType = null,
+        string? RepositoryInterface = null,
+        string? DomainNamespace = null,
+        string? RepositoryInterfaceNamespace = null,
+        string? IdType = null,
+        string? ExceptionsNamespace = null);
 
     /// <summary>The standard method signatures the generated partial declares, each of which a hand-written partial sibling may declare instead.</summary>
     private static readonly (string Name, int ParameterCount)[] CrudMethods =
@@ -64,13 +76,27 @@ static class MartenRepositoriesRenderer
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderDotnet(MartenRepository repository, string @namespace)
     {
-        var pascal = SyncNaming.ModulePascal(repository.Aggregate);
+        var pascal = repository.AggregateType is { Length: > 0 } explicitAggregate
+            ? explicitAggregate
+            : SyncNaming.ModulePascal(repository.Aggregate);
+        var repoInterface = repository.RepositoryInterface is { Length: > 0 } explicitInterface
+            ? explicitInterface
+            : $"I{pascal}Repository";
+        var idType = repository.IdType is { Length: > 0 } explicitIdType
+            ? explicitIdType
+            : $"{pascal}Id";
         var kebab = Naming.Kebab(repository.Aggregate);
         var variable = char.ToLowerInvariant(pascal[0]) + pascal[1..];
-        var domain = @namespace + ".Domain." + Naming.PluralPascal(repository.Aggregate);
+        var defaultDomain = @namespace + ".Domain." + Naming.PluralPascal(repository.Aggregate);
+        var domain = repository.DomainNamespace is { Length: > 0 } explicitDomain
+            ? explicitDomain
+            : defaultDomain;
+        var exceptionsNamespace = repository.ExceptionsNamespace is { Length: > 0 } explicitExceptions
+            ? explicitExceptions
+            : defaultDomain + ".Exceptions";
         var idNamespace = repository.IdNamespace is { Length: > 0 } explicitIdNamespace
             ? explicitIdNamespace
-            : domain + ".Identifiers";
+            : defaultDomain + ".Identifiers";
         var suppressed = new HashSet<string>(repository.SuppressedMethods ?? [], StringComparer.Ordinal);
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
@@ -79,9 +105,15 @@ static class MartenRepositoriesRenderer
             "System.Threading",
             "System.Threading.Tasks",
             domain,
-            domain + ".Exceptions",
+            exceptionsNamespace,
             idNamespace,
         };
+
+        if (repository.RepositoryInterfaceNamespace is { Length: > 0 } interfaceNamespace)
+        {
+            usings.Add(interfaceNamespace);
+        }
+
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -101,7 +133,7 @@ static class MartenRepositoriesRenderer
         lines.Add($"/// <summary>The generated Marten repository of the {SyncNaming.EscapeXml(kebab)} aggregate ({SyncNaming.EscapeXml(repository.AggregateId)}).</summary>");
         lines.Add(SyncNaming.ImplementsLine(repository.AggregateId, "repository"));
         lines.Add($"internal sealed partial class Marten{pascal}Repository(IDocumentSession session, IChangedAggregateCollector collector)");
-        lines.Add($"    : MartenDocumentRepository<{pascal}, {pascal}Id>(session, collector), I{pascal}Repository");
+        lines.Add($"    : MartenDocumentRepository<{pascal}, {idType}>(session, collector), {repoInterface}");
         lines.Add("{");
 
         var emitted = false;
@@ -124,7 +156,7 @@ static class MartenRepositoriesRenderer
             lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
             lines.Add($"    /// <returns>The stored {SyncNaming.EscapeXml(kebab)}.</returns>");
             lines.Add($"    /// <exception cref=\"{SyncNaming.EscapeXml(repository.NotFoundException)}\">No {SyncNaming.EscapeXml(kebab)} carries the identity.</exception>");
-            lines.Add($"    public Task<{pascal}> GetByIdAsync({pascal}Id id, CancellationToken cancellationToken) =>");
+            lines.Add($"    public Task<{pascal}> GetByIdAsync({idType} id, CancellationToken cancellationToken) =>");
             lines.Add($"        LoadRequiredAsync<{repository.NotFoundException}>(id, cancellationToken);");
         }
 
@@ -135,7 +167,7 @@ static class MartenRepositoriesRenderer
             lines.Add($"    /// <param name=\"id\">The identity of the {SyncNaming.EscapeXml(kebab)}.</param>");
             lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
             lines.Add($"    /// <returns>The stored {SyncNaming.EscapeXml(kebab)}, or null when none carries the identity.</returns>");
-            lines.Add($"    public Task<{pascal}?> FindByIdAsync({pascal}Id id, CancellationToken cancellationToken) =>");
+            lines.Add($"    public Task<{pascal}?> FindByIdAsync({idType} id, CancellationToken cancellationToken) =>");
             lines.Add("        LoadOptionalAsync(id, cancellationToken);");
         }
 
@@ -366,27 +398,48 @@ static class MartenRepositoriesRenderer
             var pascal = SyncNaming.ModulePascal(name);
             var module = record.Module!;
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
-            var generatedName = "Marten" + pascal + "Repository";
-            var suppressed = SuppressedMethodsOf(model, pascal, generatedName, moduleFolder, out var blocked);
+
+            if (!TryFindAggregateAndRepository(model, moduleFolder, pascal, out var aggregateType, out var aggregateNs, out var repoInterface, out var repoInterfaceNs))
+            {
+                continue;
+            }
+
+            var generatedName = "Marten" + aggregateType + "Repository";
+            var suppressed = SuppressedMethodsOf(model, pascal, repoInterface, generatedName, moduleFolder, out var blocked);
 
             if (blocked)
             {
                 continue;
             }
 
-            var folder = Path.Combine(
+            var folder = SyncPlan.ResolveCaseInsensitivePath(
                 moduleFolder,
                 "Infrastructure",
                 "Persistence",
                 Naming.PluralPascal(name));
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            var idType = aggregateType + "Id";
             var defaultIdNamespace = SyncPlan.TypedIdNamespaceOf(model, target, module, name);
-            var idNamespace = PlatformTypeLocator.ResolveNamespace(model, pascal + "Id", defaultIdNamespace);
+            var idNamespace = PlatformTypeLocator.ResolveNamespace(model, idType, defaultIdNamespace);
+            var notFoundException = NotFoundExceptionName(model, record, name);
+            var exceptionsNamespace = SyncPlan.FindDeclaredTypeNamespace(model, moduleFolder, contractsFolder: null, notFoundException, ignoreCase: true);
 
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(folder, $"{generatedName}.generated.cs"),
                 RenderDotnet(
-                    new MartenRepository(record.Id, name, DeclaresDeletion(model, record), NotFoundExceptionName(model, record, name), suppressed, idNamespace),
+                    new MartenRepository(
+                        record.Id,
+                        name,
+                        DeclaresDeletion(model, record),
+                        notFoundException,
+                        suppressed,
+                        idNamespace,
+                        aggregateType,
+                        repoInterface,
+                        aggregateNs,
+                        repoInterfaceNs,
+                        idType,
+                        exceptionsNamespace),
                     moduleNamespace)));
 
             if (emittedBases.Add(module))
@@ -402,36 +455,117 @@ static class MartenRepositoriesRenderer
     private static readonly HashSet<string> DeletionVerbs = new(StringComparer.Ordinal) { "remove", "delete", "erase" };
 
     /// <summary>
+    ///     Verifies via Roslyn that both the domain aggregate type (<c>class</c> or <c>record</c> under
+    ///     <c>{moduleFolder}/Domain/</c>) and its repository interface (<c>I{Aggregate}Repository</c> under
+    ///     <c>{moduleFolder}/Domain/</c> or <c>{moduleFolder}/Ports/</c>) exist, matching names case-insensitively.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="pascal">The PascalCase aggregate name.</param>
+    /// <param name="aggregateType">The actual declared aggregate type name.</param>
+    /// <param name="aggregateNamespace">The declared namespace of the aggregate type.</param>
+    /// <param name="repositoryInterface">The actual declared repository interface name.</param>
+    /// <param name="repositoryInterfaceNamespace">The declared namespace of the repository interface.</param>
+    /// <returns>True when both the aggregate type and repository interface exist; otherwise false.</returns>
+    private static bool TryFindAggregateAndRepository(
+        ProjectModel model,
+        string moduleFolder,
+        string pascal,
+        out string aggregateType,
+        out string? aggregateNamespace,
+        out string repositoryInterface,
+        out string? repositoryInterfaceNamespace)
+    {
+        aggregateType = "";
+        aggregateNamespace = null;
+        repositoryInterface = "";
+        repositoryInterfaceNamespace = null;
+
+        var domainRoot = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Domain");
+        var portsRoot = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Ports");
+        var expectedInterface = "I" + pascal + "Repository";
+
+        foreach (var (_, root) in EnumerateFolderSyntaxTrees(model, domainRoot, includeGenerated: false))
+        {
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax)
+                {
+                    continue;
+                }
+
+                if (declaration is ClassDeclarationSyntax or RecordDeclarationSyntax
+                    && string.Equals(declaration.Identifier.ValueText, pascal, StringComparison.OrdinalIgnoreCase))
+                {
+                    aggregateType = declaration.Identifier.ValueText;
+                    aggregateNamespace = EnclosingNamespaceOf(declaration);
+                }
+                else if (declaration is InterfaceDeclarationSyntax
+                    && string.Equals(declaration.Identifier.ValueText, expectedInterface, StringComparison.OrdinalIgnoreCase))
+                {
+                    repositoryInterface = declaration.Identifier.ValueText;
+                    repositoryInterfaceNamespace = EnclosingNamespaceOf(declaration);
+                }
+            }
+        }
+
+        if (aggregateType.Length == 0)
+        {
+            return false;
+        }
+
+        if (repositoryInterface.Length == 0)
+        {
+            foreach (var (_, root) in EnumerateFolderSyntaxTrees(model, portsRoot, includeGenerated: false))
+            {
+                foreach (var declaration in root.DescendantNodes().OfType<InterfaceDeclarationSyntax>())
+                {
+                    if (declaration.Parent is TypeDeclarationSyntax
+                        || !string.Equals(declaration.Identifier.ValueText, expectedInterface, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    repositoryInterface = declaration.Identifier.ValueText;
+                    repositoryInterfaceNamespace = EnclosingNamespaceOf(declaration);
+                    break;
+                }
+
+                if (repositoryInterface.Length > 0)
+                {
+                    break;
+                }
+            }
+        }
+
+        return repositoryInterface.Length > 0;
+    }
+
+    /// <summary>
     ///     The standard methods a hand-written partial sibling of the generated repository
     ///     already declares, or a block when a hand-written repository replaces the standard
-    ///     one: a class under another name, a same-name class that is not a partial sibling,
-    ///     or a sibling whose file cannot be read to tell the two apart.
+    ///     one: a class under another name (directly or indirectly implementing <c>I{Aggregate}Repository</c>),
+    ///     a same-name class that is not a partial sibling, or a sibling whose file cannot be read.
     /// </summary>
     /// <param name="model">The built project model holding the code read.</param>
     /// <param name="pascal">The aggregate name in PascalCase.</param>
+    /// <param name="actualInterface">The declared repository interface name.</param>
     /// <param name="generatedName">The generated repository class name.</param>
     /// <param name="moduleFolder">The resolved folder of the aggregate's module.</param>
     /// <param name="blocked">True when a hand-written repository replaces the standard one.</param>
     /// <returns>The standard method names the hand-written partial sibling declares.</returns>
-    private static List<string> SuppressedMethodsOf(ProjectModel model, string pascal, string generatedName, string moduleFolder, out bool blocked)
+    private static List<string> SuppressedMethodsOf(
+        ProjectModel model,
+        string pascal,
+        string actualInterface,
+        string generatedName,
+        string moduleFolder,
+        out bool blocked)
     {
         blocked = false;
         var suppressed = new List<string>();
+        var parsedTrees = new List<(string File, SyntaxNode Root)>();
         var candidateFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var implementation in model.Code.RepositoryImplementations.Where(implementation =>
-            string.Equals(implementation.Interface, "I" + pascal + "Repository", StringComparison.Ordinal)
-            && !Path.GetFileName(implementation.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-            && IsUnderFolder(implementation.File, moduleFolder)))
-        {
-            if (!string.Equals(implementation.Class, generatedName, StringComparison.Ordinal))
-            {
-                blocked = true;
-                return [];
-            }
-
-            candidateFiles.Add(Path.GetFullPath(implementation.File));
-        }
 
         if (Directory.Exists(moduleFolder))
         {
@@ -449,8 +583,37 @@ static class MartenRepositoriesRenderer
             }
         }
 
+        foreach (var implementation in model.Code.RepositoryImplementations.Where(implementation =>
+            !Path.GetFileName(implementation.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+            && IsUnderFolder(implementation.File, moduleFolder)))
+        {
+            candidateFiles.Add(Path.GetFullPath(implementation.File));
+        }
+
+        var treeLookup = new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            var normalized = Path.IsPathFullyQualified(file)
+                ? Path.GetFullPath(file)
+                : file.Replace('/', Path.DirectorySeparatorChar);
+            treeLookup.TryAdd(normalized, tree);
+
+            if (!Path.GetFileName(normalized).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                && IsUnderFolder(normalized, moduleFolder))
+            {
+                candidateFiles.Add(normalized);
+            }
+        }
+
         foreach (var file in candidateFiles.OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
         {
+            if (treeLookup.TryGetValue(file, out var cachedTree))
+            {
+                parsedTrees.Add((file, cachedTree.GetRoot()));
+                continue;
+            }
+
             if (!File.Exists(file))
             {
                 continue;
@@ -464,7 +627,7 @@ static class MartenRepositoriesRenderer
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                if (string.Equals(Path.GetFileNameWithoutExtension(file), generatedName, StringComparison.Ordinal))
+                if (string.Equals(Path.GetFileNameWithoutExtension(file), generatedName, StringComparison.OrdinalIgnoreCase))
                 {
                     blocked = true;
                     return [];
@@ -473,11 +636,78 @@ static class MartenRepositoriesRenderer
                 continue;
             }
 
-            foreach (var type in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            parsedTrees.Add((file, CSharpSyntaxTree.ParseText(text).GetRoot()));
+        }
+
+        var targetInterfaces = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "I" + pascal + "Repository",
+            actualInterface,
+        };
+        var interfaces = new List<(string Name, List<string> BaseNames)>();
+
+        foreach (var (_, root) in parsedTrees)
+        {
+            foreach (var iface in root.DescendantNodes().OfType<InterfaceDeclarationSyntax>())
+            {
+                if (iface.Parent is TypeDeclarationSyntax || iface.BaseList is null)
+                {
+                    continue;
+                }
+
+                interfaces.Add((
+                    iface.Identifier.ValueText,
+                    [.. iface.BaseList.Types.Select(entry => SimpleTypeNameOf(entry.Type)).Where(name => name.Length > 0)]));
+            }
+        }
+
+        var expanded = true;
+
+        while (expanded)
+        {
+            expanded = false;
+
+            foreach (var (ifaceName, baseNames) in interfaces)
+            {
+                if (baseNames.Any(baseName => targetInterfaces.Contains(baseName))
+                    && targetInterfaces.Add(ifaceName))
+                {
+                    expanded = true;
+                }
+            }
+        }
+
+        foreach (var implementation in model.Code.RepositoryImplementations.Where(implementation =>
+            targetInterfaces.Contains(implementation.Interface)
+            && !Path.GetFileName(implementation.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+            && IsUnderFolder(implementation.File, moduleFolder)))
+        {
+            if (!string.Equals(implementation.Class, generatedName, StringComparison.OrdinalIgnoreCase))
+            {
+                blocked = true;
+                return [];
+            }
+        }
+
+        foreach (var (_, root) in parsedTrees)
+        {
+            foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
                 if (type.Parent is TypeDeclarationSyntax
-                    || !string.Equals(type.Identifier.ValueText, generatedName, StringComparison.Ordinal))
+                    || type is not (ClassDeclarationSyntax or RecordDeclarationSyntax))
                 {
+                    continue;
+                }
+
+                if (!string.Equals(type.Identifier.ValueText, generatedName, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (type.BaseList is not null
+                        && type.BaseList.Types.Any(entry => targetInterfaces.Contains(SimpleTypeNameOf(entry.Type))))
+                    {
+                        blocked = true;
+                        return [];
+                    }
+
                     continue;
                 }
 
@@ -509,6 +739,121 @@ static class MartenRepositoriesRenderer
         return suppressed;
     }
 
+    /// <summary>Enumerates syntax roots for all C# files under <paramref name="folder" /> and matching <see cref="ProjectModel.SourceTrees" />.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="folder">The directory to scan.</param>
+    /// <param name="includeGenerated">Whether to include <c>*.generated.cs</c> files.</param>
+    /// <returns>The parsed file path and root syntax node pairs in deterministic order.</returns>
+    private static List<(string File, SyntaxNode Root)> EnumerateFolderSyntaxTrees(ProjectModel model, string folder, bool includeGenerated)
+    {
+        var results = new List<(string File, SyntaxNode Root)>();
+        var treeLookup = new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            var normalized = Path.IsPathFullyQualified(file)
+                ? Path.GetFullPath(file)
+                : file.Replace('/', Path.DirectorySeparatorChar);
+            treeLookup.TryAdd(normalized, tree);
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (Directory.Exists(folder))
+        {
+            IEnumerable<string> files;
+
+            try
+            {
+                files = Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                files = [];
+            }
+
+            foreach (var file in files.OrderBy(path => path, StringComparer.Ordinal))
+            {
+                var full = Path.GetFullPath(file);
+
+                if ((!includeGenerated && Path.GetFileName(full).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                    || !seen.Add(full))
+                {
+                    continue;
+                }
+
+                var relative = Path.GetRelativePath(folder, full);
+                var segments = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+
+                if (segments.Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                if (treeLookup.TryGetValue(full, out var cachedTree))
+                {
+                    results.Add((full, cachedTree.GetRoot()));
+                    continue;
+                }
+
+                try
+                {
+                    results.Add((full, CSharpSyntaxTree.ParseText(File.ReadAllText(full)).GetRoot()));
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // Ignore unreadable files.
+                }
+            }
+        }
+
+        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            var normalized = Path.IsPathFullyQualified(file)
+                ? Path.GetFullPath(file)
+                : file.Replace('/', Path.DirectorySeparatorChar);
+
+            if ((!includeGenerated && Path.GetFileName(normalized).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                || !IsUnderFolder(normalized, folder)
+                || !seen.Add(normalized))
+            {
+                continue;
+            }
+
+            results.Add((normalized, tree.GetRoot()));
+        }
+
+        return results;
+    }
+
+    /// <summary>Extracts the simple identifier from a type syntax node.</summary>
+    /// <param name="type">The type syntax node.</param>
+    /// <returns>The simple type name, or an empty string.</returns>
+    private static string SimpleTypeNameOf(TypeSyntax type) => type switch
+    {
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        QualifiedNameSyntax qualified => SimpleTypeNameOf(qualified.Right),
+        AliasQualifiedNameSyntax alias => SimpleTypeNameOf(alias.Name),
+        _ => "",
+    };
+
+    /// <summary>Returns the dotted namespace enclosing <paramref name="node" />, or null when none wraps it.</summary>
+    /// <param name="node">The syntax node to inspect.</param>
+    /// <returns>The enclosing namespace text, or null.</returns>
+    private static string? EnclosingNamespaceOf(SyntaxNode node)
+    {
+        var parts = node.Ancestors()
+            .OfType<BaseNamespaceDeclarationSyntax>()
+            .Select(space => space.Name.ToString())
+            .Reverse()
+            .Where(part => part.Length > 0)
+            .ToList();
+
+        return parts.Count > 0 ? string.Join('.', parts) : null;
+    }
+
     /// <summary>Enumerates non-generated C# source files under a module folder, skipping build output folders.</summary>
     /// <param name="moduleFolder">The resolved module folder.</param>
     /// <returns>The non-generated C# file paths under the module folder.</returns>
@@ -524,7 +869,8 @@ static class MartenRepositoriesRenderer
             var relative = Path.GetRelativePath(moduleFolder, file);
             var segments = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
 
-            if (segments.Any(segment => segment is "bin" or "obj"))
+            if (segments.Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }

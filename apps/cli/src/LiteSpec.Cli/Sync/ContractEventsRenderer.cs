@@ -349,6 +349,295 @@ static class ContractEventsRenderer
 
         lines.Add("    }");
     }
+
+    /// <summary>
+    ///     Inspects non-generated C# files under the module and contracts directories via Roslyn
+    ///     to verify whether a hand-written <paramref name="targetEventType" /> declares a matching
+    ///     static <c>From</c> factory method directly or inside a <c>ModuleEventMapping</c> extension block.
+    /// </summary>
+    /// <param name="model">The built project model whose source trees may be reused.</param>
+    /// <param name="moduleFolder">The owning module directory.</param>
+    /// <param name="contractsFolder">The optional Contracts directory.</param>
+    /// <param name="extraModuleFolder">An optional second module directory (for example, the domain-event module).</param>
+    /// <param name="targetEventType">The simple C# name of the contract event type.</param>
+    /// <param name="argumentCount">The number of arguments the translator passes to <c>From(...)</c>.</param>
+    /// <param name="mappingNamespace">The enclosing namespace when <c>From</c> is declared in a <c>ModuleEventMapping</c> extension block; otherwise null.</param>
+    /// <returns>True when a matching static <c>From</c> method exists; otherwise false.</returns>
+    internal static bool HasMatchingFromFactory(
+        ProjectModel model,
+        string moduleFolder,
+        string? contractsFolder,
+        string? extraModuleFolder,
+        string targetEventType,
+        int argumentCount,
+        out string? mappingNamespace)
+    {
+        mappingNamespace = null;
+
+        if (string.IsNullOrWhiteSpace(targetEventType))
+        {
+            return false;
+        }
+
+        var roots = new List<string>();
+        var seenRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddRoot(string? candidate)
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                return;
+            }
+
+            var full = Path.GetFullPath(candidate);
+
+            if (seenRoots.Add(full))
+            {
+                roots.Add(full);
+            }
+        }
+
+        AddRoot(moduleFolder);
+        AddRoot(contractsFolder);
+        AddRoot(extraModuleFolder);
+
+        var treeLookup = new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            var normalized = Path.IsPathFullyQualified(file)
+                ? Path.GetFullPath(file)
+                : file.Replace('/', Path.DirectorySeparatorChar);
+            treeLookup.TryAdd(normalized, tree);
+        }
+
+        var inspectedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var trees = new List<SyntaxTree>();
+
+        foreach (var root in roots)
+        {
+            if (!Directory.Exists(root))
+            {
+                continue;
+            }
+
+            IEnumerable<string> files;
+
+            try
+            {
+                files = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var file in files.OrderBy(path => path, StringComparer.Ordinal))
+            {
+                var full = Path.GetFullPath(file);
+
+                if (Path.GetFileName(full).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || IsBuildOutputPath(root, full)
+                    || !inspectedFiles.Add(full))
+                {
+                    continue;
+                }
+
+                if (treeLookup.TryGetValue(full, out var cachedTree))
+                {
+                    trees.Add(cachedTree);
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(full);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                if (!text.Contains("From", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                trees.Add(CSharpSyntaxTree.ParseText(text));
+            }
+        }
+
+        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            var normalized = Path.IsPathFullyQualified(file)
+                ? Path.GetFullPath(file)
+                : file.Replace('/', Path.DirectorySeparatorChar);
+
+            if (Path.GetFileName(normalized).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                || !roots.Any(root => IsUnderNormalizedRoot(root, normalized))
+                || !inspectedFiles.Add(normalized))
+            {
+                continue;
+            }
+
+            trees.Add(tree);
+        }
+
+        foreach (var tree in trees)
+        {
+            var root = tree.GetRoot();
+
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax
+                    || !string.Equals(declaration.Identifier.ValueText, targetEventType, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (HasMatchingStaticFromMethod(declaration.Members, argumentCount))
+                {
+                    return true;
+                }
+            }
+
+            foreach (var extensionBlock in root.DescendantNodes().OfType<ExtensionBlockDeclarationSyntax>())
+            {
+                if (extensionBlock.Parent is not TypeDeclarationSyntax owner
+                    || (!string.Equals(owner.Identifier.ValueText, "ModuleEventMapping", StringComparison.Ordinal)
+                        && !owner.Identifier.ValueText.EndsWith("ModuleEventMapping", StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+
+                var receiverParam = extensionBlock.ParameterList?.Parameters.FirstOrDefault();
+
+                if (receiverParam is null)
+                {
+                    continue;
+                }
+
+                var receiverName = receiverParam.Type is not null
+                    ? SimpleTypeNameOf(receiverParam.Type)
+                    : receiverParam.Identifier.ValueText;
+
+                if (!string.Equals(receiverName, targetEventType, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (HasMatchingStaticFromMethod(extensionBlock.Members, argumentCount))
+                {
+                    mappingNamespace = EnclosingNamespaceOf(extensionBlock);
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether any member in <paramref name="members" /> is an accessible static <c>From</c> method accepting <paramref name="argumentCount" /> arguments.</summary>
+    /// <param name="members">The member list to inspect.</param>
+    /// <param name="argumentCount">The expected argument count.</param>
+    /// <returns>True when a matching <c>From</c> overload exists; otherwise false.</returns>
+    private static bool HasMatchingStaticFromMethod(SyntaxList<MemberDeclarationSyntax> members, int argumentCount)
+    {
+        foreach (var method in members.OfType<MethodDeclarationSyntax>())
+        {
+            if (!string.Equals(method.Identifier.ValueText, "From", StringComparison.Ordinal)
+                || !method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword))
+                || method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PrivateKeyword)))
+            {
+                continue;
+            }
+
+            if (MatchesArgumentCount(method.ParameterList, argumentCount))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether <paramref name="parameterList" /> can be invoked with <paramref name="argumentCount" /> positional arguments.</summary>
+    /// <param name="parameterList">The method parameter list.</param>
+    /// <param name="argumentCount">The positional argument count.</param>
+    /// <returns>True when the parameter list accepts <paramref name="argumentCount" /> arguments; otherwise false.</returns>
+    private static bool MatchesArgumentCount(ParameterListSyntax parameterList, int argumentCount)
+    {
+        var parameters = parameterList.Parameters;
+        var hasParams = parameters.Count > 0
+            && parameters[^1].Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.ParamsKeyword));
+        var requiredCount = 0;
+
+        foreach (var parameter in parameters)
+        {
+            if (parameter.Default is null
+                && !parameter.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.ParamsKeyword)))
+            {
+                requiredCount++;
+            }
+        }
+
+        return argumentCount >= requiredCount && (hasParams || argumentCount <= parameters.Count);
+    }
+
+    /// <summary>Extracts the simple type name from a syntax type node, stripping namespaces and generic arguments.</summary>
+    /// <param name="type">The syntax type node.</param>
+    /// <returns>The simple type identifier, or an empty string.</returns>
+    private static string SimpleTypeNameOf(TypeSyntax type) => type switch
+    {
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        QualifiedNameSyntax qualified => SimpleTypeNameOf(qualified.Right),
+        AliasQualifiedNameSyntax alias => SimpleTypeNameOf(alias.Name),
+        _ => "",
+    };
+
+    /// <summary>Returns the dotted namespace enclosing <paramref name="node" />, or null when none wraps it.</summary>
+    /// <param name="node">The syntax node to inspect.</param>
+    /// <returns>The enclosing namespace text, or null.</returns>
+    private static string? EnclosingNamespaceOf(SyntaxNode node)
+    {
+        var parts = node.Ancestors()
+            .OfType<BaseNamespaceDeclarationSyntax>()
+            .Select(space => space.Name.ToString())
+            .Reverse()
+            .Where(part => part.Length > 0)
+            .ToList();
+
+        return parts.Count > 0 ? string.Join('.', parts) : null;
+    }
+
+    /// <summary>Whether <paramref name="file" /> lies under a <c>bin</c> or <c>obj</c> directory beneath <paramref name="root" />.</summary>
+    /// <param name="root">The root directory path.</param>
+    /// <param name="file">The full file path.</param>
+    /// <returns>True when inside <c>bin</c> or <c>obj</c>; otherwise false.</returns>
+    private static bool IsBuildOutputPath(string root, string file) =>
+        Path.GetRelativePath(root, file)
+            .Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries)
+            .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Whether a candidate file path sits under a normalized root directory.</summary>
+    /// <param name="root">The normalized root directory path.</param>
+    /// <param name="file">The candidate file path.</param>
+    /// <returns>True when <paramref name="file" /> is inside <paramref name="root" />; otherwise false.</returns>
+    private static bool IsUnderNormalizedRoot(string root, string file)
+    {
+        if (!Path.IsPathFullyQualified(file))
+        {
+            return false;
+        }
+
+        var normalizedRoot = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        return Path.GetFullPath(file).StartsWith(normalizedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
 }
 
 /// <summary>The contract event part of the sync plan: collects one generated contract event file per module-event and integration-event record.</summary>

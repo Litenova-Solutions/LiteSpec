@@ -58,6 +58,7 @@ static class OutboxWiringRenderer
     /// <param name="MessageIdIsTypedId">Whether <paramref name="MessageIdProperty"/> is a typed identifier exposing <c>.Value</c>.</param>
     /// <param name="OccurredAtProperty">The PascalCase <c>DateTimeOffset</c> timestamp property on the domain event, or null.</param>
     /// <param name="Targets">The translated contract events emitted when the domain event is translated.</param>
+    /// <param name="ExtraUsings">Optional extra namespaces required by <c>ModuleEventMapping</c> extension blocks.</param>
     public sealed record TranslatorSpec(
         string DomainEventId,
         string Module,
@@ -68,7 +69,8 @@ static class OutboxWiringRenderer
         string? MessageIdProperty,
         bool MessageIdIsTypedId,
         string? OccurredAtProperty,
-        IReadOnlyList<TranslationTarget> Targets);
+        IReadOnlyList<TranslationTarget> Targets,
+        IReadOnlyList<string>? ExtraUsings = null);
 
     /// <summary>
     ///     Collects generated <c>IDomainEventTranslator&lt;T&gt;</c> files and per-module
@@ -124,6 +126,17 @@ static class OutboxWiringRenderer
             if (target.Namespace.Length > 0)
             {
                 usings.Add(target.Namespace);
+            }
+        }
+
+        if (spec.ExtraUsings is { Count: > 0 })
+        {
+            foreach (var extra in spec.ExtraUsings)
+            {
+                if (extra.Length > 0)
+                {
+                    usings.Add(extra);
+                }
             }
         }
 
@@ -264,10 +277,11 @@ static class OutboxWiringRenderer
         List<string> errors)
     {
         var translators = new Dictionary<string, TranslatorSpec>(StringComparer.Ordinal);
-        var groupedTargets = new Dictionary<string, (Record DomainEvent, string Module, string Aggregate, string EventName, List<TranslationTarget> Targets)>(StringComparer.Ordinal);
+        var groupedTargets = new Dictionary<string, (Record DomainEvent, string Module, string Aggregate, string EventName, List<(TranslationTarget Target, string ContractModule, string Plural)> Targets)>(StringComparer.Ordinal);
 
-        var contractTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "contract-events" && item.Stack == "dotnet")
-            ?? target;
+        var explicitContractTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "contract-events" && item.Stack == "dotnet");
+        var hasContractEventsTarget = explicitContractTarget is not null;
+        var contractTarget = explicitContractTarget ?? target;
         var domainTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "domain-events" && item.Stack == "dotnet")
             ?? target;
 
@@ -314,7 +328,8 @@ static class OutboxWiringRenderer
             var domainFields = DomainEventsRenderer.FieldsOf(domainEvent.Objects(RecordFields.Fields), domainEventType);
             var contractModuleNs = SyncNaming.ResolveModule(contractTarget.Namespace, contractModule);
             var plural = Naming.PluralPascal(eventHome);
-            var contractNs = $"{contractModuleNs}.Contracts.{plural}.Events";
+            var contractModuleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, contractTarget, contractModule);
+            var contractContractsFolder = SyncPlan.ResolveContractsFolder(contractModuleFolder);
             string contractTypeName;
             bool matchedAll;
             int fieldCount;
@@ -335,6 +350,9 @@ static class OutboxWiringRenderer
                 matchedAll = listed.Count > 0 && listed.All(fieldName => domainFields.Any(domain => SameField(domain.Name, fieldName)));
             }
 
+            var contractNs = SyncPlan.FindDeclaredTypeNamespace(model, contractModuleFolder, contractContractsFolder, contractTypeName)
+                ?? $"{contractModuleNs}.Contracts.{plural}.Events";
+
             var contractWireModule = contractHome is { Length: > 0 } ? contractHome : contractModule;
             var wireContractName = isIntegration
                 ? $"{contractWireModule}.{contractNameSegment}"
@@ -342,11 +360,11 @@ static class OutboxWiringRenderer
 
             if (!groupedTargets.TryGetValue(bareDomainId, out var group))
             {
-                group = (domainEvent, domainModule, eventHome, eventName, new List<TranslationTarget>());
+                group = (domainEvent, domainModule, eventHome, eventName, new List<(TranslationTarget, string, string)>());
                 groupedTargets[bareDomainId] = group;
             }
 
-            group.Targets.Add(new TranslationTarget(
+            group.Targets.Add((new TranslationTarget(
                 record.Id,
                 contractTypeName,
                 contractNs,
@@ -354,7 +372,7 @@ static class OutboxWiringRenderer
                 isIntegration,
                 HasFromFactory: matchedAll && fieldCount > 0,
                 HasZeroFields: fieldCount == 0,
-                MatchedAllFields: matchedAll || fieldCount == 0));
+                MatchedAllFields: matchedAll || fieldCount == 0), contractModule, plural));
         }
 
         foreach (var (_, group) in groupedTargets.OrderBy(entry => entry.Key, StringComparer.Ordinal))
@@ -363,25 +381,77 @@ static class OutboxWiringRenderer
             var module = group.Module;
             var domainEventType = DomainEventsRenderer.TypeNameOf(group.Aggregate, group.EventName);
             var domainModuleNs = SyncNaming.ResolveModule(domainTarget.Namespace, module);
-            var domainEventNs = $"{domainModuleNs}.Domain.{Naming.PluralPascal(group.Aggregate)}.Events";
-            var translatorTypeName = SyncNaming.ModulePascal(group.Aggregate) + SyncNaming.ModulePascal(group.EventName) + "Translator";
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+            var domainModuleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, domainTarget, module);
+            var domainEventNs = SyncPlan.FindDeclaredTypeNamespace(model, domainModuleFolder, SyncPlan.ResolveContractsFolder(domainModuleFolder), domainEventType)
+                ?? $"{domainModuleNs}.Domain.{Naming.PluralPascal(group.Aggregate)}.Events";
+            var translatorTypeName = SyncNaming.ModulePascal(group.Aggregate) + SyncNaming.ModulePascal(group.EventName) + "Translator";
             var moduleNs = SyncNaming.ResolveModule(target.Namespace, module);
             var translatorNs = $"{moduleNs}.Infrastructure.Messaging";
             var dir = Path.Combine(moduleFolder, "Infrastructure", "Messaging");
             var handFile = Path.Combine(dir, translatorTypeName + ".cs");
             var handOverrides = ReactionDispatchRenderer.HandWrittenTypeOverrides(handFile, translatorTypeName, ["TranslateAsync"]);
 
-            var unmatched = group.Targets.Where(item => !item.MatchedAllFields).ToList();
+            var unmatched = group.Targets.Where(item => !item.Target.MatchedAllFields).ToList();
 
             if (unmatched.Count > 0 && !handOverrides)
             {
                 foreach (var bad in unmatched)
                 {
                     errors.Add(
-                        $"Contract event '{bad.RecordId}' translates '{domainEvent.Id}', but carries unmatched fields that require a hand-written '{translatorTypeName}.cs' or matching domain-event fields.");
+                        $"Contract event '{bad.Target.RecordId}' translates '{domainEvent.Id}', but carries unmatched fields that require a hand-written '{translatorTypeName}.cs' or matching domain-event fields.");
                 }
 
+                continue;
+            }
+
+            var extraUsings = new SortedSet<string>(StringComparer.Ordinal);
+            var missingFromFactory = false;
+
+            if (!handOverrides)
+            {
+                foreach (var entry in group.Targets)
+                {
+                    if (!entry.Target.HasFromFactory)
+                    {
+                        continue;
+                    }
+
+                    var contractModuleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, contractTarget, entry.ContractModule);
+                    var contractContractsFolder = SyncPlan.ResolveContractsFolder(contractModuleFolder);
+                    var separateContracts = SyncPlan.HasSeparateContractsProject(contractModuleFolder)
+                        || SyncPlan.HasSeparateContractsProject(model, entry.ContractModule);
+                    var eventsFolder = SyncPlan.ResolveCaseInsensitivePath(contractContractsFolder, entry.Plural, "Events");
+                    var hasHandWrittenEventFile = File.Exists(Path.Combine(eventsFolder, $"{entry.Target.TypeName}.cs"));
+                    var isGeneratedWithFrom = hasContractEventsTarget && !separateContracts && !hasHandWrittenEventFile;
+
+                    if (isGeneratedWithFrom)
+                    {
+                        continue;
+                    }
+
+                    if (!ContractEventsRenderer.HasMatchingFromFactory(
+                        model,
+                        contractModuleFolder,
+                        contractContractsFolder,
+                        moduleFolder,
+                        entry.Target.TypeName,
+                        argumentCount: 1,
+                        out var mappingNamespace))
+                    {
+                        missingFromFactory = true;
+                        break;
+                    }
+
+                    if (mappingNamespace is { Length: > 0 })
+                    {
+                        extraUsings.Add(mappingNamespace);
+                    }
+                }
+            }
+
+            if (missingFromFactory)
+            {
                 continue;
             }
 
@@ -399,7 +469,8 @@ static class OutboxWiringRenderer
                 msgIdProp,
                 msgIdIsTyped,
                 occurredAtProp,
-                group.Targets);
+                [.. group.Targets.Select(item => item.Target)],
+                extraUsings.Count > 0 ? [.. extraUsings] : null);
 
             translators[domainEvent.Id] = spec;
 
@@ -575,6 +646,9 @@ static class OutboxWiringRenderer
         string module)
     {
         var contracts = new List<ModuleWiringRenderer.CommandContractEntry>();
+        var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, messagesTarget, module);
+        var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+        var hasModuleCode = SyncPlan.HasModuleCode(model, moduleFolder, contractsFolder);
 
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.UseCase
@@ -590,32 +664,28 @@ static class OutboxWiringRenderer
 
             var stem = Naming.Pascal(useCaseName);
             var messageName = UseCaseMessagesRenderer.MessageNameOf(stem, "command");
+            var declaredNs = SyncPlan.FindDeclaredTypeNamespace(model, moduleFolder, contractsFolder, messageName);
+
+            if (declaredNs is null
+                && hasModuleCode
+                && !SyncPlan.UseCaseMessageExists(model, record, module, moduleFolder, contractsFolder, messageName, includeGeneratedOnDisk: true))
+            {
+                continue;
+            }
+
             var aggregate = UseCaseQueries.AggregateOf(model, record);
             string? segment = aggregate is not null
                 && Identifiers.TrySplit(aggregate.Id, out _, out _, out var holder)
                 && holder.Length > 0
                 ? Naming.PluralPascal(holder)
                 : null;
-            var isPublic = messagesTarget.Visibility != "internal"
-                && messagesTarget.Placement != "domain"
-                && (messagesTarget.Visibility == "public"
-                    || messagesTarget.Placement == "contracts"
-                    || record.Ids(RecordFields.Via).Any(id =>
-                        Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module));
-            var moduleNs = SyncNaming.ResolveModule(messagesTarget.Namespace, module);
-            var homeNs = isPublic
-                ? segment is null
-                    ? $"{moduleNs}.Contracts.Module.{stem}"
-                    : $"{moduleNs}.Contracts.{segment}.{stem}"
-                : segment is null
-                    ? $"{moduleNs}.Application.UseCases.Module.{stem}"
-                    : $"{moduleNs}.Application.UseCases.{segment}.{stem}";
+            var (yamlInputsNs, _) = SyncPlan.MessageNamespacesOf(model, messagesTarget, record, module, segment, stem);
 
             contracts.Add(new ModuleWiringRenderer.CommandContractEntry(
                 messageName,
                 UseCaseMessagesRenderer.ContractNameOf(record.Id),
                 Version: 1,
-                Namespace: homeNs + ".Inputs"));
+                Namespace: declaredNs ?? yamlInputsNs));
         }
 
         return contracts;
@@ -640,6 +710,8 @@ static class OutboxWiringRenderer
         var decisions = new List<ModuleWiringRenderer.OutboxDecisionEntry>();
         var harvests = new Dictionary<string, string>(StringComparer.Ordinal);
         var domainModuleNs = SyncNaming.ResolveModule(domainTarget.Namespace, module);
+        var domainModuleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, domainTarget, module);
+        var domainContractsFolder = SyncPlan.ResolveContractsFolder(domainModuleFolder);
 
         foreach (var domainEvent in model.Records
             .Where(candidate => candidate.Type == RecordTypes.DomainEvent && !candidate.Derived)
@@ -661,11 +733,13 @@ static class OutboxWiringRenderer
 
             var plural = Naming.PluralPascal(eventHome);
             var aggregateType = SyncNaming.ModulePascal(eventHome);
-            var aggregateNs = $"{domainModuleNs}.Domain.{plural}";
+            var aggregateNs = SyncPlan.FindDeclaredTypeNamespace(model, domainModuleFolder, domainContractsFolder, aggregateType)
+                ?? $"{domainModuleNs}.Domain.{plural}";
             harvests.TryAdd($"{aggregateNs}.{aggregateType}", aggregateNs);
 
             var eventType = DomainEventsRenderer.TypeNameOf(eventHome, eventName);
-            var eventNs = $"{aggregateNs}.Events";
+            var eventNs = SyncPlan.FindDeclaredTypeNamespace(model, domainModuleFolder, domainContractsFolder, eventType)
+                ?? $"{aggregateNs}.Events";
             var ignored = domainEvent.Flag(RecordFields.Ignored);
             var hasConsumer = consumers.TryGetValue(domainEvent.Id, out var named) && named.Count > 0;
 
@@ -711,6 +785,8 @@ static class OutboxWiringRenderer
     {
         var contracts = new List<ModuleWiringRenderer.ContractRegistrationEntry>();
         var inbound = new HashSet<string>(StringComparer.Ordinal);
+        var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, contractTarget, module);
+        var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
 
         foreach (var record in model.Records
             .Where(candidate => candidate.Type is RecordTypes.ModuleEvent or RecordTypes.IntegrationEvent && !candidate.Derived)
@@ -746,12 +822,13 @@ static class OutboxWiringRenderer
 
             var moduleNs = SyncNaming.ResolveModule(contractTarget.Namespace, ownerModule);
             var plural = Naming.PluralPascal(aggregate ?? name);
-            var eventNs = $"{moduleNs}.Contracts.{plural}.Events";
             var typeName = isIntegration
                 ? SyncNaming.ModulePascal(name) + "IntegrationEvent"
                 : aggregate is not null && domainEventName is not null
                     ? SyncNaming.ModulePascal(aggregate) + SyncNaming.ModulePascal(domainEventName) + "ModuleEvent"
                     : SyncNaming.ModulePascal(name) + "ModuleEvent";
+            var eventNs = SyncPlan.FindDeclaredTypeNamespace(model, moduleFolder, contractsFolder, typeName)
+                ?? $"{moduleNs}.Contracts.{plural}.Events";
             var wireModule = home is { Length: > 0 } ? home : ownerModule;
             var contractName = isIntegration ? $"{wireModule}.{name}" : $"{wireModule}.{name}.module";
 
@@ -1002,10 +1079,23 @@ static class OutboxWiringRenderer
                 && ReactionDispatchRenderer.TryResolveCommand(model, target, job.Id, runs, out var resolvedCmd, out _)
                 && resolvedCmd is not null)
             {
-                primaryCommandType = resolvedCmd.MessageName;
-                primaryCommandNs = resolvedCmd.InputsNamespace;
-                canInstantiate = resolvedCmd.Inputs.Count == 0
-                    && HasParameterlessCommandConstructor(model, target, resolvedCmd);
+                var cmdFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, resolvedCmd.Module);
+                var cmdContractsFolder = SyncPlan.ResolveContractsFolder(cmdFolder);
+                var declaredCmdNs = SyncPlan.FindDeclaredTypeNamespace(model, cmdFolder, cmdContractsFolder, resolvedCmd.MessageName);
+                var cmdHasCode = SyncPlan.HasModuleCode(model, cmdFolder, cmdContractsFolder);
+                var bareCommandId = Naming.StripFragment(runs);
+                var cmdExists = declaredCmdNs is not null
+                    || !cmdHasCode
+                    || (model.ById.TryGetValue(bareCommandId, out var cmdRecord)
+                        && SyncPlan.UseCaseMessageExists(model, cmdRecord, resolvedCmd.Module, cmdFolder, cmdContractsFolder, resolvedCmd.MessageName, includeGeneratedOnDisk: true));
+
+                if (cmdExists)
+                {
+                    primaryCommandType = resolvedCmd.MessageName;
+                    primaryCommandNs = declaredCmdNs ?? resolvedCmd.InputsNamespace;
+                    canInstantiate = resolvedCmd.Inputs.Count == 0
+                        && HasParameterlessCommandConstructor(model, target, resolvedCmd);
+                }
             }
 
             var batchSourcePath = Path.Combine(moduleFolder, "Application", "Jobs", folder, $"{folder}BatchSource.cs");

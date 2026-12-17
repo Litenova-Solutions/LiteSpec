@@ -78,11 +78,15 @@ static class PipelineDefinitionsRenderer
             var appNamespace = segment is null
                 ? $"{moduleNamespace}.Application.UseCases.Module.{stem}"
                 : $"{moduleNamespace}.Application.UseCases.{segment}.{stem}";
-            var (inputsNamespace, _) = SyncPlan.MessageNamespacesOf(model, target, record, module, segment, stem);
+            var (yamlInputsNamespace, yamlOutputsNamespace) = SyncPlan.MessageNamespacesOf(model, target, record, module, segment, stem);
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
-            var folder = segment is null
-                ? Path.Combine(moduleFolder, "Application", "UseCases", "Module", stem, "Definitions")
-                : Path.Combine(moduleFolder, "Application", "UseCases", segment, stem, "Definitions");
+            var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+            var inputsNamespace = SyncPlan.FindDeclaredTypeNamespace(model, moduleFolder, contractsFolder, message)
+                ?? yamlInputsNamespace;
+            var outputsNamespace = SyncPlan.FindDeclaredTypeNamespace(model, moduleFolder, contractsFolder, ResultTypeNameOf(message))
+                ?? yamlOutputsNamespace;
+            var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", segment ?? "Module", stem);
+            var folder = Path.Combine(useCaseFolder, "Definitions");
             var (handWritten, handWrittenHoldMethods) = InspectUseCaseFolder(message, folder);
             var accessPoliciesNamespace = SyncNaming.ResolveModule(
                 SyncPlan.AccessPoliciesNamespaceOf(target, moduleNamespace.Split('.')[0]),
@@ -95,7 +99,7 @@ static class PipelineDefinitionsRenderer
                     continue;
                 }
 
-                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, handWrittenHoldMethods) is { } content)
+                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, handWrittenHoldMethods, outputsNamespace) is { } content)
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         Path.Combine(folder, message + concern + "Definition.generated.cs"),
@@ -210,8 +214,9 @@ static class PipelineDefinitionsRenderer
     /// <param name="inputsNamespace">The C# namespace holding the message type.</param>
     /// <param name="accessPoliciesNamespace">The namespace holding the AccessPolicies helpers, or null to derive the platform access namespace from the definitions namespace root.</param>
     /// <param name="handWrittenHoldMethods">Optional hold selector method names already implemented in a hand-written partial hold definition.</param>
+    /// <param name="outputsNamespace">Optional resolved namespace holding the result type; defaults to the Outputs sibling of <paramref name="inputsNamespace" /> when null.</param>
     /// <returns>The file text with LF line endings, or null when the record declares no such concern.</returns>
-    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, IReadOnlySet<string>? handWrittenHoldMethods = null)
+    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, IReadOnlySet<string>? handWrittenHoldMethods = null, string? outputsNamespace = null)
     {
         var block = concern switch
         {
@@ -228,7 +233,7 @@ static class PipelineDefinitionsRenderer
             return null;
         }
 
-        var usings = UsingsOf(concern, string.Join('\n', block), inputsNamespace, definitionsNamespace, accessPoliciesNamespace);
+        var usings = UsingsOf(concern, string.Join('\n', block), inputsNamespace, definitionsNamespace, accessPoliciesNamespace, outputsNamespace);
 
         var lines = new List<string>
         {
@@ -257,14 +262,18 @@ static class PipelineDefinitionsRenderer
     /// <param name="inputsNamespace">The C# namespace holding the message type.</param>
     /// <param name="definitionsNamespace">The C# namespace of the synced file.</param>
     /// <param name="accessPoliciesNamespace">The namespace holding the AccessPolicies helpers, or null to derive the platform access namespace from the definitions namespace root.</param>
+    /// <param name="explicitOutputsNamespace">Optional resolved namespace holding the result type.</param>
     /// <returns>The using namespace names in sorted order.</returns>
-    private static SortedSet<string> UsingsOf(string concern, string blockText, string inputsNamespace, string definitionsNamespace, string? accessPoliciesNamespace = null)
+    private static SortedSet<string> UsingsOf(string concern, string blockText, string inputsNamespace, string definitionsNamespace, string? accessPoliciesNamespace = null, string? explicitOutputsNamespace = null)
     {
         var usings = new SortedSet<string>(StringComparer.Ordinal) { inputsNamespace };
+        var resolvedOutputs = explicitOutputsNamespace is { Length: > 0 }
+            ? explicitOutputsNamespace
+            : OutputsNamespaceOf(inputsNamespace);
 
-        if (OutputsNamespaceOf(inputsNamespace) is { } outputsNamespace)
+        if (resolvedOutputs is { Length: > 0 })
         {
-            usings.Add(outputsNamespace);
+            usings.Add(resolvedOutputs);
         }
 
         switch (concern)
@@ -728,7 +737,7 @@ static class PipelineDefinitionsRenderer
                     {
                         foreach (var concern in Concerns)
                         {
-                            if (declaration.Identifier.ValueText == message + concern + "Definition")
+                            if (string.Equals(declaration.Identifier.ValueText, message + concern + "Definition", StringComparison.OrdinalIgnoreCase))
                             {
                                 suppressed.Add(concern);
                             }
@@ -737,7 +746,7 @@ static class PipelineDefinitionsRenderer
 
                     if (isPartial
                         && declaration is TypeDeclarationSyntax holdType
-                        && declaration.Identifier.ValueText == message + "HoldDefinition")
+                        && string.Equals(declaration.Identifier.ValueText, message + "HoldDefinition", StringComparison.OrdinalIgnoreCase))
                     {
                         foreach (var method in holdType.Members.OfType<MethodDeclarationSyntax>())
                         {

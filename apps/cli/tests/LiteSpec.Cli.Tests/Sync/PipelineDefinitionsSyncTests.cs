@@ -289,6 +289,7 @@ public sealed class PipelineDefinitionsSyncTests
     public void ModuleLevelUseCaseCollectsUnderUseCasesModule()
     {
         using var temp = ModelFixture.Prepare("small");
+        DeleteFixtureLoansListFolder(temp.Path);
         File.AppendAllText(
             Path.Combine(temp.Path, ".litespec", "project.yaml"),
             """
@@ -334,6 +335,7 @@ public sealed class PipelineDefinitionsSyncTests
     public void ModuleLevelHandWrittenAuditDefinitionSuppressesOnlyThatConcern()
     {
         using var temp = ModelFixture.Prepare("small");
+        DeleteFixtureLoansListFolder(temp.Path);
         AppendPipelineSyncTarget(temp.Path);
         var record = TestModel.Record(
             "use-case",
@@ -1087,5 +1089,58 @@ public sealed class PipelineDefinitionsSyncTests
             message,
             $"Library.Lending.Application.UseCases.Loans.{stem}.Definitions",
             $"Library.Lending.Application.UseCases.Loans.{stem}.Inputs");
+    }
+
+    /// <summary>When hand-written message and result records live in non-default namespaces, pipeline definitions import those declared namespaces.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenMessageAndResultUseActualDeclaredNamespaces()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendPipelineSyncTarget(temp.Path);
+        var customDir = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Library.Lending",
+            "Application",
+            "CustomMessages");
+        Directory.CreateDirectory(customDir);
+        File.WriteAllText(
+            Path.Combine(customDir, "ManualCheckCommand.cs"),
+            "namespace Library.Lending.Application.CustomCommands;\n\npublic sealed record ManualCheckCommand(string Note);\n");
+        File.WriteAllText(
+            Path.Combine(customDir, "ManualCheckCommandResult.cs"),
+            "namespace Library.Lending.Application.CustomResults;\n\npublic sealed record ManualCheckCommandResult(bool Accepted);\n");
+        var record = UseCase(
+            "use-case/lending.manual-check",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "manual-check", "manual-check.yaml"),
+            """{"title": "Manual Check", "kind": "command", "access": {"grant": "permission/manual-check", "tenant": "own"}}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var auth = Assert.Single(
+            plan.Files,
+            candidate => candidate.AbsolutePath.EndsWith("ManualCheckCommandAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Application.CustomCommands;", auth.Content);
+        Assert.Contains("using Library.Lending.Application.CustomResults;", auth.Content);
+        Assert.DoesNotContain("Loans.ManualCheck.Inputs", auth.Content);
+        Assert.DoesNotContain("Loans.ManualCheck.Outputs", auth.Content);
+    }
+
+    /// <summary>Deletes the fixture's aggregate-scoped ListLoans folder so module-level ListLoans tests have no stale hand-written message on disk.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    private static void DeleteFixtureLoansListFolder(string root)
+    {
+        var folder = Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "ListLoans");
+
+        if (Directory.Exists(folder))
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 }
