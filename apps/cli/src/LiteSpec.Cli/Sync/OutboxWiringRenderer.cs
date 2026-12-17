@@ -1104,24 +1104,43 @@ static class OutboxWiringRenderer
             var isService = element.Kind == CodeKind.DomainService
                 || (element.Class.EndsWith("DomainService", StringComparison.Ordinal) && element.Class.Length > "DomainService".Length);
 
+            if (!isAdapter && !isReader && !isService)
+            {
+                continue;
+            }
+
+            var (isConcrete, baseTypes) = SyncPlan.InspectConcreteService(model, element.File, element.Class);
+            if (!isConcrete)
+            {
+                continue;
+            }
+
             if (isAdapter)
             {
-                var marks = element.Marks.Select(mark => mark.RecordId).ToHashSet(StringComparer.Ordinal);
-                var adapterText = File.Exists(element.File) ? File.ReadAllText(element.File) : "";
-                var portElement = ports.FirstOrDefault(candidate =>
-                    candidate.Marks.Any(mark => marks.Contains(mark.RecordId))
-                    && (adapterText.Length == 0 || adapterText.Contains(candidate.Class, StringComparison.Ordinal)));
-
+                var portElement = SyncPlan.MatchAdapterPort(element, ports, baseTypes);
                 if (portElement is not null)
                 {
                     AddService(ModuleOfFile(element.File, modules), portElement.Class, element.Class, portElement.File, element.File);
                 }
-                else if (ports.All(candidate => !candidate.Marks.Any(mark => marks.Contains(mark.RecordId))))
+                else
                 {
                     AddService(ModuleOfFile(element.File, modules), element.Class, element.Class, element.File, element.File);
                 }
             }
-            else if (isReader || isService)
+            else if (isReader)
+            {
+                var readerInterface = baseTypes.FirstOrDefault(name => name == $"I{element.Class}");
+                if (readerInterface is not null)
+                {
+                    var faceFile = model.Code.Elements.FirstOrDefault(candidate => !candidate.InTests && candidate.Class == readerInterface)?.File;
+                    AddService(ModuleOfFile(element.File, modules), readerInterface, element.Class, faceFile, element.File);
+                }
+                else
+                {
+                    AddService(ModuleOfFile(element.File, modules), element.Class, element.Class, element.File, element.File);
+                }
+            }
+            else if (isService)
             {
                 AddService(ModuleOfFile(element.File, modules), element.Class, element.Class, element.File, element.File);
             }

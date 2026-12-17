@@ -2318,13 +2318,43 @@ static partial class SyncPlan
             var isService = element.Kind == CodeKind.DomainService
                 || (element.Class.EndsWith("DomainService", StringComparison.Ordinal) && element.Class.Length > "DomainService".Length);
 
+            if (!isAdapter && !isReader && !isService)
+            {
+                continue;
+            }
+
+            var (isConcrete, baseTypes) = InspectConcreteService(model, element.File, element.Class);
+            if (!isConcrete)
+            {
+                continue;
+            }
+
             if (isAdapter)
             {
-                var port = PortOf(element, ports);
-                var portFile = ports.FirstOrDefault(candidate => candidate.Class == port)?.File;
-                AddService(ModuleOfFile(element.File, modules), port, element.Class, portFile, element.File);
+                var portElement = MatchAdapterPort(element, ports, baseTypes);
+                if (portElement is not null)
+                {
+                    AddService(ModuleOfFile(element.File, modules), portElement.Class, element.Class, portElement.File, element.File);
+                }
+                else
+                {
+                    AddService(ModuleOfFile(element.File, modules), element.Class, element.Class, element.File, element.File);
+                }
             }
-            else if (isReader || isService)
+            else if (isReader)
+            {
+                var readerInterface = baseTypes.FirstOrDefault(name => name == $"I{element.Class}");
+                if (readerInterface is not null)
+                {
+                    var faceFile = model.Code.Elements.FirstOrDefault(candidate => !candidate.InTests && candidate.Class == readerInterface)?.File;
+                    AddService(ModuleOfFile(element.File, modules), readerInterface, element.Class, faceFile, element.File);
+                }
+                else
+                {
+                    AddService(ModuleOfFile(element.File, modules), element.Class, element.Class, element.File, element.File);
+                }
+            }
+            else if (isService)
             {
                 AddService(ModuleOfFile(element.File, modules), element.Class, element.Class, element.File, element.File);
             }
@@ -2406,23 +2436,99 @@ static partial class SyncPlan
             .FirstOrDefault();
     }
 
-    /// <summary>The port interface an adapter implements: the port element sharing one of its marks, or the adapter itself when no port shares a mark.</summary>
-    /// <param name="adapter">The adapter element whose marks are read.</param>
-    /// <param name="ports">Every port element outside tests, in class name order.</param>
-    /// <returns>The port class name, or the adapter class name when no port shares a mark.</returns>
-    private static string PortOf(MarkedElement adapter, IReadOnlyList<MarkedElement> ports)
+    /// <summary>Inspects the C# declaration for a marked element to check whether it is a concrete instantiable type and collect its simple base-list type names.</summary>
+    /// <param name="model">The built project model holding cached syntax trees.</param>
+    /// <param name="file">The path of the C# source file.</param>
+    /// <param name="typeName">The simple name of the declared type.</param>
+    /// <returns>Whether the type is concrete (not an interface, abstract, or static type) and the set of simple type names in its base list.</returns>
+    internal static (bool IsConcrete, HashSet<string> BaseTypes) InspectConcreteService(ProjectModel model, string file, string typeName)
     {
-        var marks = adapter.Marks.Select(mark => mark.RecordId).ToHashSet(StringComparer.Ordinal);
-
-        foreach (var port in ports)
+        var baseTypes = new HashSet<string>(StringComparer.Ordinal);
+        if (!model.SourceTrees.TryGetValue(file, out var tree))
         {
-            if (port.Marks.Any(mark => marks.Contains(mark.RecordId)))
+            if (!File.Exists(file))
             {
-                return port.Class;
+                var looksLikeInterface = typeName.Length > 1 && typeName[0] == 'I' && char.IsUpper(typeName[1]);
+                return (!looksLikeInterface, baseTypes);
+            }
+
+            try
+            {
+                tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                var looksLikeInterface = typeName.Length > 1 && typeName[0] == 'I' && char.IsUpper(typeName[1]);
+                return (!looksLikeInterface, baseTypes);
             }
         }
 
-        return adapter.Class;
+        var declarations = tree.GetRoot()
+            .DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax>()
+            .Where(decl => decl.Identifier.ValueText == typeName)
+            .ToList();
+
+        if (declarations.Count == 0)
+        {
+            var looksLikeInterface = typeName.Length > 1 && typeName[0] == 'I' && char.IsUpper(typeName[1]);
+            return (!looksLikeInterface, baseTypes);
+        }
+
+        var isConcrete = true;
+        foreach (var decl in declarations)
+        {
+            if (decl is Microsoft.CodeAnalysis.CSharp.Syntax.InterfaceDeclarationSyntax
+                || decl.Modifiers.Any(token => token.Text is "abstract" or "static"))
+            {
+                isConcrete = false;
+            }
+
+            if (decl.BaseList is null)
+            {
+                continue;
+            }
+
+            foreach (var entry in decl.BaseList.Types)
+            {
+                var simple = entry.Type switch
+                {
+                    Microsoft.CodeAnalysis.CSharp.Syntax.QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+                    Microsoft.CodeAnalysis.CSharp.Syntax.AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+                    Microsoft.CodeAnalysis.CSharp.Syntax.SimpleNameSyntax name => name.Identifier.ValueText,
+                    _ => entry.Type.ToString(),
+                };
+                if (!string.IsNullOrEmpty(simple))
+                {
+                    baseTypes.Add(simple);
+                }
+            }
+        }
+
+        return (isConcrete, baseTypes);
+    }
+
+    /// <summary>Matches an adapter element to the port interface it actually implements, preferring ports sharing one of its marks.</summary>
+    /// <param name="adapter">The concrete adapter element.</param>
+    /// <param name="ports">Every port element outside tests, in class name order.</param>
+    /// <param name="baseTypes">The simple type names in the adapter's declared base list.</param>
+    /// <returns>The matched port element, or null when the adapter implements no known port interface.</returns>
+    internal static MarkedElement? MatchAdapterPort(
+        MarkedElement adapter,
+        IReadOnlyList<MarkedElement> ports,
+        IReadOnlySet<string> baseTypes)
+    {
+        var marks = adapter.Marks.Select(mark => mark.RecordId).ToHashSet(StringComparer.Ordinal);
+
+        if (baseTypes.Count > 0)
+        {
+            return ports.FirstOrDefault(candidate =>
+                    baseTypes.Contains(candidate.Class)
+                    && candidate.Marks.Any(mark => marks.Contains(mark.RecordId)))
+                ?? ports.FirstOrDefault(candidate => baseTypes.Contains(candidate.Class));
+        }
+
+        return ports.FirstOrDefault(candidate => candidate.Marks.Any(mark => marks.Contains(mark.RecordId)));
     }
 
     /// <summary>The module a code file belongs to: the record module whose PascalCase name ends the folder after the Modules folder, or null when the file names none of the modules.</summary>
