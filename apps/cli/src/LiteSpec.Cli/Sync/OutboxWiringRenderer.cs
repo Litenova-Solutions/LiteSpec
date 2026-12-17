@@ -379,12 +379,16 @@ static class OutboxWiringRenderer
         {
             var domainEvent = group.DomainEvent;
             var module = group.Module;
-            var domainEventType = DomainEventsRenderer.TypeNameOf(group.Aggregate, group.EventName);
             var domainModuleNs = SyncNaming.ResolveModule(domainTarget.Namespace, module);
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var domainModuleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, domainTarget, module);
-            var domainEventNs = SyncPlan.FindDeclaredTypeNamespace(model, domainModuleFolder, SyncPlan.ResolveContractsFolder(domainModuleFolder), domainEventType)
-                ?? $"{domainModuleNs}.Domain.{Naming.PluralPascal(group.Aggregate)}.Events";
+            var (domainEventType, domainEventNs) = SyncPlan.ResolveDomainEventType(
+                model,
+                domainModuleFolder,
+                domainEvent.Id,
+                group.Aggregate,
+                group.EventName,
+                $"{domainModuleNs}.Domain.{Naming.PluralPascal(group.Aggregate)}.Events");
             var translatorTypeName = SyncNaming.ModulePascal(group.Aggregate) + SyncNaming.ModulePascal(group.EventName) + "Translator";
             var moduleNs = SyncNaming.ResolveModule(target.Namespace, module);
             var translatorNs = $"{moduleNs}.Infrastructure.Messaging";
@@ -738,9 +742,13 @@ static class OutboxWiringRenderer
                 ?? $"{domainModuleNs}.Domain.{plural}";
             harvests.TryAdd($"{aggregateNs}.{aggregateType}", aggregateNs);
 
-            var eventType = DomainEventsRenderer.TypeNameOf(eventHome, eventName);
-            var eventNs = SyncPlan.FindDeclaredTypeNamespace(model, domainModuleFolder, domainContractsFolder, eventType)
-                ?? $"{aggregateNs}.Events";
+            var (eventType, eventNs) = SyncPlan.ResolveDomainEventType(
+                model,
+                domainModuleFolder,
+                domainEvent.Id,
+                eventHome,
+                eventName,
+                $"{aggregateNs}.Events");
             var ignored = domainEvent.Flag(RecordFields.Ignored);
             var hasConsumer = consumers.TryGetValue(domainEvent.Id, out var named) && named.Count > 0;
 

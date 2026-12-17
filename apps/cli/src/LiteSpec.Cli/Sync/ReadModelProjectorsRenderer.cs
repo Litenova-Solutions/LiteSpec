@@ -860,7 +860,7 @@ static class ReadModelProjectorsRenderer
 
             foreach (var eventId in eventIds)
             {
-                var (resolved, resolveError) = ResolveEvent(model, rootNamespace, module, eventId, record.Id);
+                var (resolved, resolveError) = ResolveEvent(model, target, rootNamespace, module, eventId, record.Id);
 
                 if (resolveError is not null)
                 {
@@ -1058,6 +1058,7 @@ static class ReadModelProjectorsRenderer
 
     /// <summary>Resolves one source event identifier to its contract type, namespace and typed fields.</summary>
     /// <param name="model">The built project model.</param>
+    /// <param name="target">The active sync target.</param>
     /// <param name="rootNamespace">The root namespace segment of the sync target.</param>
     /// <param name="readModelModule">The kebab-case module of the read model.</param>
     /// <param name="eventId">The source event identifier.</param>
@@ -1065,6 +1066,7 @@ static class ReadModelProjectorsRenderer
     /// <returns>The resolved event, or the error naming why it cannot be resolved.</returns>
     private static (ResolvedEvent? Resolved, string? Error) ResolveEvent(
         ProjectModel model,
+        SyncTarget target,
         string rootNamespace,
         string readModelModule,
         string eventId,
@@ -1091,12 +1093,21 @@ static class ReadModelProjectorsRenderer
             }
 
             var aggregate = home ?? name;
-            var typeName = DomainEventsRenderer.TypeNameOf(aggregate, name);
+            var domainTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "domain-events" && item.Stack == "dotnet") ?? target;
+            var domainModuleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, domainTarget, eventModule);
+            var fallbackNamespace = rootNamespace + "." + SyncNaming.ModulePascal(eventModule)
+                + ".Domain." + Naming.PluralPascal(aggregate) + ".Events";
+            var (typeName, eventNamespace) = SyncPlan.ResolveDomainEventType(
+                model,
+                domainModuleFolder,
+                eventId,
+                aggregate,
+                name,
+                fallbackNamespace);
 
             return (new ResolvedEvent(
                 typeName,
-                rootNamespace + "." + SyncNaming.ModulePascal(eventModule)
-                    + ".Domain." + Naming.PluralPascal(aggregate) + ".Events",
+                eventNamespace,
                 DomainEventsRenderer.FieldsOf(eventRecord.Objects(RecordFields.Fields), typeName)), null);
         }
 

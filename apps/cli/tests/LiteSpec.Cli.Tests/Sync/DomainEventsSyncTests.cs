@@ -297,6 +297,7 @@ public sealed class DomainEventsSyncTests
         Assert.DoesNotContain("Classification", domainFile.Content);
 
         using var contractsTemp = ModelFixture.Prepare("small");
+        ClearFixtureDomainEvents(contractsTemp.Path);
         File.AppendAllText(
             Path.Combine(contractsTemp.Path, ".litespec", "project.yaml"),
             """
@@ -468,6 +469,76 @@ public sealed class DomainEventsSyncTests
         AssertCompiles("DomainEventsProbe", support, file.Content);
     }
 
+    /// <summary>
+    ///     A hand-written domain event carrying a bare <c>&lt;implements&gt;domain-event/...&lt;/implements&gt;</c>
+    ///     mark under a different class name or folder suppresses duplicate <c>*DomainEvent.generated.cs</c>
+    ///     generation, while a faceted translator mark does not.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenDomainEventUnderDifferentNameOrFolderSuppressesDuplicateGeneration()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendDomainEventsTarget(temp.Path);
+        var moduleRoot = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        var singularEventsDir = Path.Combine(moduleRoot, "Domain", "Loan", "Events");
+        var pluralEventsDir = Path.Combine(moduleRoot, "Domain", "Loans", "Events");
+        var messagingDir = Path.Combine(moduleRoot, "Infrastructure", "Messaging");
+        Directory.CreateDirectory(singularEventsDir);
+        Directory.CreateDirectory(pluralEventsDir);
+        Directory.CreateDirectory(messagingDir);
+
+        File.WriteAllText(
+            Path.Combine(singularEventsDir, "LoanLoanBorrowedDomainEvent.cs"),
+            """
+            namespace Library.Lending.Domain.Loan.Events;
+
+            /// <summary>A copy was lent.</summary>
+            /// <implements>domain-event/loan.loan-borrowed</implements>
+            public sealed record LoanLoanBorrowedDomainEvent(string LoanId);
+            """);
+        File.WriteAllText(
+            Path.Combine(pluralEventsDir, "ReturnedLoanDomainEvent.cs"),
+            """
+            namespace Library.Lending.Domain.Loans.Events;
+
+            /// <summary>A copy came back.</summary>
+            /// <implements>domain-event/loan.loan-returned</implements>
+            public sealed record ReturnedLoanDomainEvent(string LoanId);
+            """);
+        File.WriteAllText(
+            Path.Combine(messagingDir, "LoanRenewedTranslator.cs"),
+            """
+            namespace Library.Lending.Infrastructure.Messaging;
+
+            /// <summary>Translates a renewed loan event.</summary>
+            /// <implements>domain-event/loan.loan-renewed#translation</implements>
+            public sealed class LoanRenewedTranslator;
+            """);
+
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            EventRecord(
+                "domain-event/loan.loan-borrowed",
+                "lending",
+                """{"meaning": "A copy was lent.", "fields": [{"name": "loanId", "type": "text"}]}"""),
+            EventRecord(
+                "domain-event/loan.loan-returned",
+                "lending",
+                """{"meaning": "A copy came back.", "fields": [{"name": "loanId", "type": "text"}]}"""),
+            EventRecord(
+                "domain-event/loan.loan-renewed",
+                "lending",
+                """{"meaning": "A loan was renewed.", "fields": [{"name": "loanId", "type": "text"}]}"""));
+
+        Assert.Equal(("LoanLoanBorrowedDomainEvent", "Library.Lending.Domain.Loan.Events"), SyncPlan.FindDeclaredDomainEvent(model, moduleRoot, "domain-event/loan.loan-borrowed"));
+        Assert.Equal(("ReturnedLoanDomainEvent", "Library.Lending.Domain.Loans.Events"), SyncPlan.FindDeclaredDomainEvent(model, moduleRoot, "domain-event/loan.loan-returned"));
+        Assert.Null(SyncPlan.FindDeclaredDomainEvent(model, moduleRoot, "domain-event/loan.loan-renewed"));
+
+        var file = Assert.Single(DomainEventFiles(model));
+        Assert.EndsWith("LoanLoanRenewedDomainEvent.generated.cs", file.AbsolutePath);
+    }
+
     /// <summary>Compiles C# sources with nullable reference types and warnings-as-errors, asserting zero diagnostics.</summary>
     /// <param name="assemblyName">The probe assembly name.</param>
     /// <param name="sources">The C# source texts to compile.</param>
@@ -543,7 +614,10 @@ public sealed class DomainEventsSyncTests
 
     /// <summary>Appends the domain-events sync target of the fixture module folders to the prepared project declaration.</summary>
     /// <param name="root">The prepared fixture folder.</param>
-    private static void AppendDomainEventsTarget(string root) =>
+    private static void AppendDomainEventsTarget(string root)
+    {
+        ClearFixtureDomainEvents(root);
+
         File.AppendAllText(
             Path.Combine(root, ".litespec", "project.yaml"),
             """
@@ -553,4 +627,17 @@ public sealed class DomainEventsSyncTests
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
             """);
+    }
+
+    /// <summary>Removes pre-existing lending domain event files from a prepared fixture root.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    private static void ClearFixtureDomainEvents(string root)
+    {
+        var fixtureEvents = Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Events");
+
+        if (Directory.Exists(fixtureEvents))
+        {
+            Directory.Delete(fixtureEvents, recursive: true);
+        }
+    }
 }

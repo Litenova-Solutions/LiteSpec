@@ -8,6 +8,7 @@ using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -654,6 +655,7 @@ static partial class SyncPlan
     /// <param name="ExactGenerated">Exact type-name to namespace map for <c>*.generated.cs</c> files.</param>
     /// <param name="InsensitiveGenerated">Case-insensitive type-name to actual name and namespace map for <c>*.generated.cs</c> files.</param>
     /// <param name="MessageContracts">Case-insensitive contract-name to hand-written type declaration map for non-generated files.</param>
+    /// <param name="DomainEvents">Case-insensitive domain-event record identifier to hand-written type name and namespace map for non-generated files.</param>
     /// <param name="HasCode">Whether either folder exists on disk or holds parsed source trees.</param>
     private sealed record ModuleTypeIndex(
         Dictionary<string, string> ExactDeclared,
@@ -661,6 +663,7 @@ static partial class SyncPlan
         Dictionary<string, string> ExactGenerated,
         Dictionary<string, (string TypeName, string Namespace)> InsensitiveGenerated,
         Dictionary<string, MessageContractDeclaration> MessageContracts,
+        Dictionary<string, (string TypeName, string Namespace)> DomainEvents,
         bool HasCode);
 
     /// <summary>
@@ -821,6 +824,65 @@ static partial class SyncPlan
             : null;
     }
 
+    /// <summary>
+    ///     Finds the declared C# type name and namespace of a hand-written domain event in
+    ///     non-<c>*.generated.cs</c> files under <paramref name="moduleFolder" /> carrying
+    ///     <c>&lt;implements&gt;<paramref name="recordId" />&lt;/implements&gt;</c>, matched
+    ///     case-insensitively and cached per <see cref="ProjectModel" />.
+    /// </summary>
+    /// <param name="model">The optional built project model whose source trees and cache are reused.</param>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="recordId">The domain-event record identifier to locate.</param>
+    /// <returns>The declared type name and namespace when found; otherwise null.</returns>
+    internal static (string TypeName, string Namespace)? FindDeclaredDomainEvent(
+        ProjectModel? model,
+        string moduleFolder,
+        string recordId)
+    {
+        if (string.IsNullOrWhiteSpace(moduleFolder) || string.IsNullOrWhiteSpace(recordId))
+        {
+            return null;
+        }
+
+        var index = GetModuleTypeIndex(model, moduleFolder, contractsFolder: null);
+
+        return index.DomainEvents.TryGetValue(recordId, out var declared)
+            ? declared
+            : null;
+    }
+
+    /// <summary>
+    ///     Resolves the C# type name and namespace of a <c>domain-event/*</c> record, preferring
+    ///     a hand-written type in <paramref name="moduleFolder" /> declaring
+    ///     <c>&lt;implements&gt;<paramref name="recordId" />&lt;/implements&gt;</c>, then a
+    ///     hand-written type matching the default name, and finally <paramref name="fallbackNamespace" />.
+    /// </summary>
+    /// <param name="model">The optional built project model whose source trees and cache are reused.</param>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="recordId">The domain-event record identifier.</param>
+    /// <param name="aggregate">The aggregate name segment in kebab-case.</param>
+    /// <param name="eventName">The event name segment in kebab-case.</param>
+    /// <param name="fallbackNamespace">The fallback namespace when no hand-written declaration exists.</param>
+    /// <returns>The resolved C# type name and namespace.</returns>
+    internal static (string TypeName, string Namespace) ResolveDomainEventType(
+        ProjectModel? model,
+        string moduleFolder,
+        string recordId,
+        string aggregate,
+        string eventName,
+        string fallbackNamespace)
+    {
+        if (FindDeclaredDomainEvent(model, moduleFolder, recordId) is { } declared)
+        {
+            return declared;
+        }
+
+        var defaultType = DomainEventsRenderer.TypeNameOf(aggregate, eventName);
+        var declaredNs = FindDeclaredTypeNamespace(model, moduleFolder, ResolveContractsFolder(moduleFolder), defaultType);
+
+        return (defaultType, declaredNs ?? fallbackNamespace);
+    }
+
     /// <summary>Whether any <c>*.generated.cs</c> file on disk under <paramref name="moduleFolder" /> or <paramref name="contractsFolder" /> declares <paramref name="typeName" />.</summary>
     /// <param name="model">The optional built project model.</param>
     /// <param name="moduleFolder">The resolved module project directory.</param>
@@ -922,6 +984,7 @@ static partial class SyncPlan
         var exactGenerated = new Dictionary<string, string>(StringComparer.Ordinal);
         var insensitiveGenerated = new Dictionary<string, (string TypeName, string Namespace)>(StringComparer.OrdinalIgnoreCase);
         var messageContracts = new Dictionary<string, MessageContractDeclaration>(StringComparer.OrdinalIgnoreCase);
+        var domainEvents = new Dictionary<string, (string TypeName, string Namespace)>(StringComparer.OrdinalIgnoreCase);
 
         var roots = new List<string>();
         var seenRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1012,6 +1075,16 @@ static partial class SyncPlan
                     {
                         messageContracts.TryAdd(contractName, new MessageContractDeclaration(name, ns, version));
                     }
+
+                    foreach (var mark in MarkReader.Read(declaration))
+                    {
+                        if (mark.Verb == MarkVerb.Implements
+                            && mark.ProvesImplementation
+                            && mark.RecordId.StartsWith("domain-event/", StringComparison.OrdinalIgnoreCase))
+                        {
+                            domainEvents.TryAdd(mark.RecordId, (name, ns));
+                        }
+                    }
                 }
             }
         }
@@ -1088,7 +1161,7 @@ static partial class SyncPlan
             }
         }
 
-        return new ModuleTypeIndex(exactDeclared, insensitiveDeclared, exactGenerated, insensitiveGenerated, messageContracts, hasCode);
+        return new ModuleTypeIndex(exactDeclared, insensitiveDeclared, exactGenerated, insensitiveGenerated, messageContracts, domainEvents, hasCode);
     }
 
     /// <summary>Extracts a <c>[MessageContract(name, version)]</c> attribute applied to <paramref name="declaration" />.</summary>

@@ -683,6 +683,7 @@ static partial class SyncPlan
             var translates = record.Field(RecordFields.Translates);
             DomainEventsRenderer.DomainEventField[] domainFields = [];
             string? aggregate = null;
+            string? defaultDomainEventType = null;
             string? domainEventType = null;
             string? domainEventNamespace = null;
             Record? domainEvent = null;
@@ -694,15 +695,20 @@ static partial class SyncPlan
                 && eventName.Length > 0)
             {
                 aggregate = eventHome;
-                domainEventType = DomainEventsRenderer.TypeNameOf(eventHome, eventName);
-                var domainModule = domainEvent.Module ?? module;
-                domainEventNamespace = moduleNamespace.Split('.')[0] + "." + SyncNaming.ModulePascal(domainModule)
-                    + ".Domain." + Naming.PluralPascal(eventHome) + ".Events";
-                domainFields = [.. DomainEventsRenderer.FieldsOf(domainEvent.Objects(RecordFields.Fields), domainEventType)];
+                defaultDomainEventType = DomainEventsRenderer.TypeNameOf(eventHome, eventName);
+                (domainEventType, domainEventNamespace, domainFields) = ResolveTranslatedDomainEvent(
+                    model,
+                    target,
+                    module,
+                    moduleNamespace,
+                    domainEvent,
+                    translates,
+                    eventHome,
+                    eventName);
             }
 
-            var typeName = aggregate is not null && domainEventType is not null
-                ? SyncNaming.ModulePascal(aggregate) + SyncNaming.ModulePascal(NameSegmentOf(domainEventType, aggregate)) + "ModuleEvent"
+            var typeName = aggregate is not null && defaultDomainEventType is not null
+                ? SyncNaming.ModulePascal(aggregate) + SyncNaming.ModulePascal(NameSegmentOf(defaultDomainEventType, aggregate)) + "ModuleEvent"
                 : SyncNaming.ModulePascal(name) + "ModuleEvent";
             var (listed, fields) = ModuleFieldsOf(record, domainFields, typeName);
             var translated = domainEvent is not null && listed.Count > 0
@@ -764,29 +770,35 @@ static partial class SyncPlan
             var translates = record.Field(RecordFields.Translates);
             Record? domainEvent = null;
             string? aggregate = null;
+            string? eventName = null;
             string? domainEventType = null;
             string? domainEventNamespace = null;
             DomainEventsRenderer.DomainEventField[] domainFields = [];
 
             if (translates is not null
                 && model.ById.TryGetValue(translates, out domainEvent)
-                && Identifiers.TrySplit(translates, out _, out var eventHome, out var eventName)
+                && Identifiers.TrySplit(translates, out _, out var eventHome, out var parsedEventName)
                 && eventHome is { Length: > 0 }
-                && eventName.Length > 0)
+                && parsedEventName.Length > 0)
             {
                 aggregate = eventHome;
-                domainEventType = DomainEventsRenderer.TypeNameOf(eventHome, eventName);
-                domainFields = [.. DomainEventsRenderer.FieldsOf(domainEvent.Objects(RecordFields.Fields), domainEventType)];
+                eventName = parsedEventName;
             }
 
             var module = record.Module ?? domainEvent?.Module ?? home ?? name;
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
 
-            if (domainEventType is not null && aggregate is not null)
+            if (domainEvent is not null && aggregate is not null && eventName is not null)
             {
-                var domainModule = domainEvent!.Module ?? module;
-                domainEventNamespace = moduleNamespace.Split('.')[0] + "." + SyncNaming.ModulePascal(domainModule)
-                    + ".Domain." + Naming.PluralPascal(aggregate) + ".Events";
+                (domainEventType, domainEventNamespace, domainFields) = ResolveTranslatedDomainEvent(
+                    model,
+                    target,
+                    module,
+                    moduleNamespace,
+                    domainEvent,
+                    translates!,
+                    aggregate,
+                    eventName);
             }
 
             var typeName = SyncNaming.ModulePascal(name) + "IntegrationEvent";
@@ -830,6 +842,45 @@ static partial class SyncPlan
                 Path.Combine(folder, $"{typeName}.generated.cs"),
                 ContractEventsRenderer.RenderDotnet(contractEvent, eventNamespace, model, target)));
         }
+    }
+
+    /// <summary>Resolves the C# type, namespace, and fields of a translated domain event.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="contractTarget">The contract-events sync target.</param>
+    /// <param name="contractModule">The contract event's owning module.</param>
+    /// <param name="contractModuleNamespace">The contract event's module namespace.</param>
+    /// <param name="domainEvent">The translated domain-event record.</param>
+    /// <param name="domainEventId">The domain-event record identifier.</param>
+    /// <param name="aggregate">The aggregate name segment in kebab-case.</param>
+    /// <param name="eventName">The event name segment in kebab-case.</param>
+    /// <returns>The resolved domain-event C# type name, namespace, and typed fields.</returns>
+    private static (string TypeName, string Namespace, DomainEventsRenderer.DomainEventField[] Fields) ResolveTranslatedDomainEvent(
+        ProjectModel model,
+        SyncTarget contractTarget,
+        string contractModule,
+        string contractModuleNamespace,
+        Record domainEvent,
+        string domainEventId,
+        string aggregate,
+        string eventName)
+    {
+        var domainModule = domainEvent.Module ?? contractModule;
+        var domainTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "domain-events" && item.Stack == "dotnet");
+        var domainModuleFolder = ResolveDotnetFolder(model.Config.Root, domainTarget ?? contractTarget, domainModule);
+        var fallbackDomainNs = (domainTarget is not null
+            ? SyncNaming.ResolveModule(domainTarget.Namespace, domainModule)
+            : contractModuleNamespace.Split('.')[0] + "." + SyncNaming.ModulePascal(domainModule))
+            + ".Domain." + Naming.PluralPascal(aggregate) + ".Events";
+        var (domainEventType, domainEventNamespace) = ResolveDomainEventType(
+            model,
+            domainModuleFolder,
+            domainEventId,
+            aggregate,
+            eventName,
+            fallbackDomainNs);
+        var domainFields = DomainEventsRenderer.FieldsOf(domainEvent.Objects(RecordFields.Fields), domainEventType).ToArray();
+
+        return (domainEventType, domainEventNamespace, domainFields);
     }
 
     /// <summary>Returns the event name segment of one domain event type name: the type name without its aggregate prefix and DomainEvent suffix.</summary>

@@ -1467,7 +1467,15 @@ public sealed class ReactionProcessJobSyncTests
         Assert.Contains(plan.Errors, error => error.Contains("process/lending.loan-follow-up", StringComparison.Ordinal) && error.Contains("tenant", StringComparison.Ordinal));
     }
 
-    private static void EnableReactionDispatchSync(string root) =>
+    private static void EnableReactionDispatchSync(string root)
+    {
+        var fixtureEvents = Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Events");
+
+        if (Directory.Exists(fixtureEvents))
+        {
+            Directory.Delete(fixtureEvents, recursive: true);
+        }
+
         SyncCommandTests.AppendGenerate(
             root,
             """
@@ -1477,6 +1485,7 @@ public sealed class ReactionProcessJobSyncTests
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
             """);
+    }
 
     private static LiteSpec.Cli.Model.Records.Record LoanAggregateRecord(string root) =>
         TestModel.Record(

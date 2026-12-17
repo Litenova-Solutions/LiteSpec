@@ -1189,4 +1189,126 @@ public sealed class ReadModelsSyncTests
         Assert.DoesNotContain("internal ShelfCount(", efCoreClass);
         Assert.DoesNotContain("internal void ApplyUpdate(", efCoreClass);
     }
+
+    /// <summary>
+    ///     When domain events are hand-written under custom class names or folders with
+    ///     <c>&lt;implements&gt;domain-event/...&lt;/implements&gt;</c>, the generated read-model
+    ///     projector subscribes to those hand-written domain events for <c>from</c>, <c>accumulate</c>,
+    ///     <c>erasedBy</c>, and <c>removedBy</c>.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ProjectorSubscribesToHandWrittenDomainEventUnderCustomNameOrFolder()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: domain-events
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: read-model-projectors
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var moduleRoot = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        var singularEventsDir = Path.Combine(moduleRoot, "Domain", "Loan", "Events");
+        var pluralEventsDir = Path.Combine(moduleRoot, "Domain", "Loans", "Events");
+        Directory.CreateDirectory(singularEventsDir);
+        Directory.CreateDirectory(pluralEventsDir);
+
+        File.WriteAllText(
+            Path.Combine(singularEventsDir, "LoanRecordedCustomEvent.cs"),
+            """
+            namespace Library.Lending.Domain.Loan.Events;
+
+            /// <summary>A loan was recorded.</summary>
+            /// <implements>domain-event/loan.recorded</implements>
+            public sealed record LoanRecordedCustomEvent(string LoanId, string ReaderName);
+            """);
+        File.WriteAllText(
+            Path.Combine(pluralEventsDir, "NoteAddedEvent.cs"),
+            """
+            namespace Library.Lending.Domain.Loans.Events;
+
+            /// <summary>A note was added.</summary>
+            /// <implements>domain-event/loan.noted</implements>
+            public sealed record NoteAddedEvent(string LoanId, int NoteCount);
+            """);
+        File.WriteAllText(
+            Path.Combine(singularEventsDir, "LoanRedactedEvent.cs"),
+            """
+            namespace Library.Lending.Domain.Loan.Events;
+
+            /// <summary>Reader details were erased.</summary>
+            /// <implements>domain-event/loan.redacted</implements>
+            public sealed record LoanRedactedEvent(string LoanId);
+            """);
+        File.WriteAllText(
+            Path.Combine(pluralEventsDir, "VoidedLoanEvent.cs"),
+            """
+            namespace Library.Lending.Domain.Loans.Events;
+
+            /// <summary>A loan was voided.</summary>
+            /// <implements>domain-event/loan.voided</implements>
+            public sealed record VoidedLoanEvent(string LoanId);
+            """);
+
+        var recordedEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.recorded",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "loan-recorded.yaml"),
+            """{"title": "Loan recorded", "summary": "A loan was recorded.", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}, {"name": "readerName", "meaning": "The reader name.", "type": "text", "required": true}]}""");
+        var notedEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.noted",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "loan-noted.yaml"),
+            """{"title": "Loan noted", "summary": "A note was added.", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}, {"name": "noteCount", "meaning": "Note increment.", "type": "integer", "required": true}]}""");
+        var redactedEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.redacted",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "loan-redacted.yaml"),
+            """{"title": "Loan redacted", "summary": "Reader details were erased.", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+        var voidedEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.voided",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "loan-voided.yaml"),
+            """{"title": "Loan voided", "summary": "A loan was voided.", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+        var readModel = TestModel.Record(
+            "read-model",
+            "read-model/lending.loan-ledger",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "loan-ledger", "loan-ledger.yaml"),
+            """{"title": "Loan ledger", "summary": "Tracks loan notes.", "keyedBy": "aggregate/lending.loan", "removedBy": ["domain-event/loan.voided"], "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "domain-event/loan.recorded#loanId", "classification": "public"}, {"name": "readerName", "meaning": "The reader name.", "type": "text", "required": true, "from": "domain-event/loan.recorded#readerName", "classification": "personal", "erasedBy": "domain-event/loan.redacted"}, {"name": "noteCount", "meaning": "Total notes.", "type": "integer", "required": true, "from": "domain-event/loan.noted#noteCount", "accumulate": "count", "classification": "public"}]}""");
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            recordedEvent,
+            notedEvent,
+            redactedEvent,
+            voidedEvent,
+            readModel);
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("DomainEvent.generated.cs", StringComparison.Ordinal));
+        var projector = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanLedgerProjector.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("using Library.Lending.Domain.Loan.Events;", projector);
+        Assert.Contains("using Library.Lending.Domain.Loans.Events;", projector);
+        Assert.Contains("IEventHandler<LoanRecordedCustomEvent>", projector);
+        Assert.Contains("IEventHandler<NoteAddedEvent>", projector);
+        Assert.Contains("IEventHandler<LoanRedactedEvent>", projector);
+        Assert.Contains("IEventHandler<VoidedLoanEvent>", projector);
+        Assert.Contains("HandleAsync(LoanRecordedCustomEvent @event, CancellationToken cancellationToken)", projector);
+        Assert.Contains("HandleAsync(NoteAddedEvent @event, CancellationToken cancellationToken)", projector);
+        Assert.Contains("HandleAsync(LoanRedactedEvent @event, CancellationToken cancellationToken)", projector);
+        Assert.Contains("HandleAsync(VoidedLoanEvent @event, CancellationToken cancellationToken)", projector);
+        Assert.DoesNotContain("LoanRecordedDomainEvent", projector);
+        Assert.DoesNotContain("LoanNotedDomainEvent", projector);
+        Assert.DoesNotContain("LoanRedactedDomainEvent", projector);
+        Assert.DoesNotContain("LoanVoidedDomainEvent", projector);
+    }
 }

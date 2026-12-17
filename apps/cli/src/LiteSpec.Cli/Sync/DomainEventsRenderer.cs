@@ -389,9 +389,10 @@ static partial class SyncPlan
             }
 
             var module = record.Module!;
+            var moduleFolder = ResolveDotnetFolder(model.Config.Root, target, module);
             var plural = Naming.PluralPascal(aggregate);
             var folder = Path.Combine(
-                ResolveDotnetFolder(model.Config.Root, target, module),
+                moduleFolder,
                 "Domain",
                 plural,
                 "Events");
@@ -399,7 +400,8 @@ static partial class SyncPlan
                 SyncNaming.ResolveModule(target.Namespace, module) + ".Domain." + plural + ".Events";
             var typeName = DomainEventsRenderer.TypeNameOf(aggregate, eventName);
 
-            if (File.Exists(Path.Combine(folder, $"{typeName}.cs")))
+            if (File.Exists(Path.Combine(folder, $"{typeName}.cs"))
+                || FindDeclaredDomainEvent(model, moduleFolder, record.Id) is not null)
             {
                 continue;
             }

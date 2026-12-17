@@ -1709,6 +1709,85 @@ public sealed class ModuleWiringSyncTests
         Assert.DoesNotContain("ExpenseSubmittedIntegrationEvent", wiring);
     }
 
+    /// <summary>
+    ///     When domain events are hand-written under a different class name or folder with
+    ///     <c>&lt;implements&gt;domain-event/...&lt;/implements&gt;</c>, sync suppresses duplicate
+    ///     <c>*DomainEvent.generated.cs</c> files and routes outbox staging, translators, and contract
+    ///     event factories to the hand-written domain event types and namespaces.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenDomainEventsUnderCustomNameOrFolderDriveOutboxStagingAndTranslation()
+    {
+        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: true);
+        var singularEventsDir = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Claimwick.Spending",
+            "Domain",
+            "Expense",
+            "Events");
+        Directory.CreateDirectory(singularEventsDir);
+        File.WriteAllText(
+            Path.Combine(singularEventsDir, "ExpenseSubmittedEvent.cs"),
+            """
+            using Claimwick.Kernel.Domain;
+
+            namespace Claimwick.Spending.Domain.Expense.Events;
+
+            /// <summary>An expense was submitted.</summary>
+            /// <implements>domain-event/expense.submitted</implements>
+            public sealed record ExpenseSubmittedEvent(string ExpenseId, decimal Amount, System.Guid EventId) : IDomainEvent;
+            """);
+        File.WriteAllText(
+            Path.Combine(singularEventsDir, "ApprovedExpenseDomainEvent.cs"),
+            """
+            using Claimwick.Kernel.Domain;
+
+            namespace Claimwick.Spending.Domain.Expense.Events;
+
+            /// <summary>An expense was approved.</summary>
+            /// <implements>domain-event/expense.approved</implements>
+            public sealed record ApprovedExpenseDomainEvent(string ExpenseId) : IDomainEvent;
+            """);
+
+        var config = ConsumerRoot.Open(temp.Path, json: false, out _)!;
+        var model = ModelBuilder.Build(config);
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedDomainEvent.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseApprovedDomainEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseArchivedDomainEvent.generated.cs", StringComparison.Ordinal));
+
+        var translator = Assert.Single(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedTranslator.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("using Claimwick.Spending.Domain.Expense.Events;", translator);
+        Assert.Contains("internal sealed partial class ExpenseSubmittedTranslator : IDomainEventTranslator<ExpenseSubmittedEvent>", translator);
+        Assert.Contains("ExpenseSubmittedEvent domainEvent,", translator);
+        Assert.DoesNotContain("ExpenseSubmittedDomainEvent", translator);
+
+        var wiring = Assert.Single(plan.Files, f => f.AbsolutePath.EndsWith("SpendingOutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("using Claimwick.Spending.Domain.Expense.Events;", wiring);
+        Assert.Contains("outbox.TranslateDomainEvent<ExpenseSubmittedEvent, ExpenseSubmittedTranslator>();", wiring);
+        Assert.Contains("outbox.StageDomainEvent<ApprovedExpenseDomainEvent>();", wiring);
+        Assert.Contains("outbox.IgnoreDomainEvent<ExpenseArchivedDomainEvent>();", wiring);
+        Assert.DoesNotContain("ExpenseSubmittedDomainEvent", wiring);
+        Assert.DoesNotContain("ExpenseApprovedDomainEvent", wiring);
+
+        var moduleEvent = Assert.Single(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedModuleEvent.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("using Claimwick.Spending.Domain.Expense.Events;", moduleEvent);
+        Assert.Contains("internal static ExpenseSubmittedModuleEvent From(ExpenseSubmittedEvent domainEvent)", moduleEvent);
+        Assert.DoesNotContain("ExpenseSubmittedDomainEvent", moduleEvent);
+
+        var integrationEvent = Assert.Single(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedIntegrationEvent.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("using Claimwick.Spending.Domain.Expense.Events;", integrationEvent);
+        Assert.Contains("internal static ExpenseSubmittedIntegrationEvent From(ExpenseSubmittedEvent domainEvent)", integrationEvent);
+        Assert.DoesNotContain("ExpenseSubmittedDomainEvent", integrationEvent);
+    }
+
     private static Assembly CompileProbe(string name, params string[] sources)
     {
         var parseOptions = CSharpParseOptions.Default.WithDocumentationMode(DocumentationMode.Diagnose);

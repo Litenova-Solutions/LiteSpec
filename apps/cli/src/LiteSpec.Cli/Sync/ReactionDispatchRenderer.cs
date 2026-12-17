@@ -906,9 +906,18 @@ static class ReactionDispatchRenderer
         if (kind == RecordTypes.DomainEvent)
         {
             var domainModule = ResolveDomainEventModule(model, trigger, home);
-            var eventNamespace = ResolveDomainModuleNamespace(model, target, domainModule)
+            var domainTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "domain-events" && item.Stack == "dotnet")
+                ?? target;
+            var domainModuleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, domainTarget, domainModule);
+            var fallbackNamespace = ResolveDomainModuleNamespace(model, target, domainModule)
                 + ".Domain." + Naming.PluralPascal(home) + ".Events";
-            var eventType = DomainEventsRenderer.TypeNameOf(home, eventName);
+            var (eventType, eventNamespace) = SyncPlan.ResolveDomainEventType(
+                model,
+                domainModuleFolder,
+                bare,
+                home,
+                eventName,
+                fallbackNamespace);
             var fields = ReadTriggerObjectFields(trigger.Objects(RecordFields.Fields));
 
             resolved = new ResolvedTrigger(bare, eventType, eventNamespace, factFolder, fields);
