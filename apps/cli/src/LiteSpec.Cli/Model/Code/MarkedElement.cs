@@ -10,4 +10,5 @@ namespace LiteSpec.Cli.Model.Code;
 /// </summary>
 sealed record MarkedElement(
     CodeKind Kind, string Class, string? Member, string File, int Line,
-    IReadOnlyList<CodeMark> Marks, bool InTests, string? RuntimeValue = null);
+    IReadOnlyList<CodeMark> Marks, bool InTests, string? RuntimeValue = null,
+    string? QualifiedName = null);

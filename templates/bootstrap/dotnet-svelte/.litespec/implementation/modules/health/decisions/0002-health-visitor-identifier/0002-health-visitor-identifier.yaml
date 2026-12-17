@@ -1,0 +1,18 @@
+type: decision
+id: decision/0002-health-visitor-identifier
+title: Health Visitor Identifier In Kernel
+summary: The HealthVisitorId identifier stands in the Kernel Values folder.
+kind: boundary
+context: Notification audiences name the health-visitor actor from the Health module, and the typed notification record the records determine carries that identifier. Placing the identifier in the module Contracts folder would make the Kernel notification contract cycle back into the module.
+options:
+- name: kernel values
+  pros: The notification record reads the identifier from the Kernel with no cycle.
+  cons: One actor identifier stands beside the shared Kernel values.
+- name: module contracts
+  pros: The identifier stands with the module that sends the notice.
+  cons: The Kernel notification contract would name a module type and cycle.
+choice: kernel values
+consequences: HealthVisitorId stands in the Kernel Values folder as a public typed identifier. The Health module notification audience uses it without a Contracts cycle.
+reopenedWhen: The notification contract stops naming actor identifiers from the Kernel.
+basedOn:
+- requirement/check-in-trail

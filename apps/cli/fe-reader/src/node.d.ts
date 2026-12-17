@@ -32,4 +32,8 @@ declare module "node:crypto" {
 
 declare module "node:process" {
   export function exit(code: number): never;
+  export interface ProcessStdout {
+    write(payload: string, encoding: "utf8", callback: (error?: Error) => void): void;
+  }
+  export const stdout: ProcessStdout;
 }

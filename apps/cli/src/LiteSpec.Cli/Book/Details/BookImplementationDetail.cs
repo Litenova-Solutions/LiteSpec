@@ -8,13 +8,13 @@ namespace LiteSpec.Cli.Book.Details;
 ///     The implementation detail of one record: the code implementing it, the tests
 ///     proving it, what it expects, and what it lacks.
 /// </summary>
-/// <follows>litespec/core/model#show-only-computed-judgements-in-the-book</follows>
+/// <follows>litespec/core/model#show-only-computed-judgments-in-the-book</follows>
 static class BookImplementationDetail
 {
     /// <summary>Gets the record types that expect code.</summary>
     static HashSet<string> ImplExpected { get; } = new(StringComparer.Ordinal)
     {
-        "aggregate", "reaction", "job", "external-system", "use-case", "screen",
+        "aggregate", "reaction", "job", "external-system", "use-case", "screen", "read-model",
     };
 
     /// <summary>Gets the record types that expect proof.</summary>
@@ -51,25 +51,32 @@ static class BookImplementationDetail
         var impl = new JsonArray();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var paths = new HashSet<string>(StringComparer.Ordinal);
-        void Add(string kind, string? path, int? line)
+        void Add(string kind, string? path, int? line, string? facet = null)
         {
             if (string.IsNullOrEmpty(path))
             {
                 return;
             }
 
-            if (!seen.Add(kind + "\0" + path + "\0" + (line?.ToString(CultureInfo.InvariantCulture) ?? "null")))
+            if (!seen.Add(kind + "\0" + path + "\0" + (line?.ToString(CultureInfo.InvariantCulture) ?? "null") + "\0" + (facet ?? "")))
             {
                 return;
             }
 
             paths.Add(path);
-            impl.Add((JsonNode)new JsonObject
+            var entry = new JsonObject
             {
                 ["kind"] = kind,
                 ["path"] = path,
                 ["line"] = BookDetailValues.IntNode(line),
-            });
+            };
+
+            if (facet is not null)
+            {
+                entry["facet"] = facet;
+            }
+
+            impl.Add((JsonNode)entry);
         }
 
         if (handlers.TryGetValue(id, out var ownHandlers))
@@ -101,6 +108,7 @@ static class BookImplementationDetail
         {
             var path = BookRender.StrProp(link, "path");
             var kind = BookRender.StrProp(link, "kind") ?? "";
+            var facet = BookRender.StrProp(link, "facet");
             if (string.IsNullOrEmpty(path) || paths.Contains(path))
             {
                 continue;
@@ -108,11 +116,11 @@ static class BookImplementationDetail
 
             if (kind is BookImplKinds.Automation or BookImplKinds.Reaction or BookImplKinds.Job && runnersByPath.TryGetValue(path, out var runner))
             {
-                Add(kind, path, BookDetailValues.IntProp(runner, "line"));
+                Add(kind, path, BookDetailValues.IntProp(runner, "line"), facet);
             }
             else
             {
-                Add(kind.Length > 0 ? kind : BookImplKinds.Handler, path, null);
+                Add(kind.Length > 0 ? kind : BookImplKinds.Handler, path, null, facet);
             }
         }
 
@@ -153,8 +161,8 @@ static class BookImplementationDetail
         {
             var fields = BookRender.Fields(record);
             var links = BookRender.Links(record);
-            impl = (fields?["reachedThrough"] as JsonArray)?.Count > 0
-                || (links?["reachedThrough"] as JsonArray)?.Count > 0;
+            impl = (fields?["via"] as JsonArray)?.Count > 0
+                || (links?["via"] as JsonArray)?.Count > 0;
         }
 
         return new JsonObject

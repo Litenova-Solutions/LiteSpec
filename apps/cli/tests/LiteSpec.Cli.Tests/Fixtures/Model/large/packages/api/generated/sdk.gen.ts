@@ -15,6 +15,10 @@ export const listLoans = (options) => (options.client ?? client).get({
     url: '/api/lending/list-loans',
 });
 
+export const readLoan = (options) => (options.client ?? client).get({
+    url: '/api/lending/loans/{loanId}',
+});
+
 export const registerCopy = (options) => (options.client ?? client).post({
     url: '/api/lending/register-copy',
 });

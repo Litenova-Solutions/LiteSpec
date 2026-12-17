@@ -1,4 +1,3 @@
-using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Model;
 using LiteSpec.Model.Roslyn;
@@ -28,57 +27,132 @@ static class KindClosure
     ///     without a method reads through its name. Collected once per read.
     /// </summary>
     /// <param name="config">The consumer configuration naming the source roots.</param>
-    /// <param name="trees">The parsed syntax trees by file path.</param>
+    /// <param name="summaries">The parsed file summaries by file path.</param>
+    /// <param name="files">The files of the read, in the order the read enumerated its roots.</param>
+    /// <param name="portRoots">Whether each file sits in a modules root, aligned with <paramref name="files" />.</param>
     /// <returns>The kind context and the namespace-qualified names of the read.</returns>
     public static (KindContext Context, QualifiedKinds Qualified) Of(
-        ConsumerConfig config, IReadOnlyDictionary<string, SyntaxTree> trees)
+        ConsumerConfig config,
+        IReadOnlyDictionary<string, SyntaxTreeCache.FileSummary> summaries,
+        IReadOnlyList<string> files,
+        IReadOnlyList<bool> portRoots)
     {
-        var backends = SourceRoots.BackendRoots(config);
-        var bySimple = new Dictionary<string, List<DeclaredType>>(StringComparer.Ordinal);
-        var declaredTypes = new List<(TypeDeclarationSyntax Declared, string Qualified, bool PortRoot, bool TechnicalRoot, string File)>();
+        // Each entry reads its summary in parallel into its own slot; the merge
+        // below applies the slots in entry order, so candidate order matches
+        // the sequential walk exactly.
+        var collected = new List<(TypeDeclarationSyntax Declared, string Qualified, bool PortRoot, string File, DeclaredType Candidate)>[files.Count];
 
-        foreach (var root in backends)
-        {
-            var portRoot = root == config.ModulesRoot
-                || root == config.ModulesRoot + ".Abstractions"
-                || root == config.InfrastructureRoot;
-            var technicalRoot = root != config.DomainRoot;
-
-            foreach (var file in SourceTree.Files(root, ".cs"))
+        System.Threading.Tasks.Parallel.For(
+            0,
+            files.Count,
+            index =>
             {
-                if (!trees.TryGetValue(file, out var tree))
-                {
-                    continue;
-                }
+                var file = files[index];
+                var portRoot = portRoots[index];
+                var found = new List<(TypeDeclarationSyntax Declared, string Qualified, bool PortRoot, string File, DeclaredType Candidate)>();
 
-                foreach (var declared in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                if (summaries.TryGetValue(file, out var summary))
                 {
-                    var qualified = DotnetNames.QualifiedNameOf(declared);
-                    var simple = declared.Identifier.ValueText;
-
-                    if (!bySimple.TryGetValue(simple, out var candidates))
+                    foreach (var declared in summary.TypeDeclarations)
                     {
-                        candidates = [];
-                        bySimple[simple] = candidates;
+                        var qualified = DotnetNames.QualifiedNameOf(declared);
+                        found.Add((declared, qualified, portRoot, file, new DeclaredType(qualified, DotnetNames.NamespaceOf(declared), file)));
                     }
-
-                    candidates.Add(new DeclaredType(qualified, DotnetNames.NamespaceOf(declared), file));
-                    declaredTypes.Add((declared, qualified, portRoot, technicalRoot, file));
                 }
+
+                collected[index] = found;
+            });
+
+        var bySimple = new Dictionary<string, List<DeclaredType>>(StringComparer.Ordinal);
+        var declaredTypes = new List<(TypeDeclarationSyntax Declared, string Qualified, bool PortRoot, string File)>();
+
+        foreach (var found in collected)
+        {
+            foreach (var (declared, qualified, portRoot, file, candidate) in found)
+            {
+                var simple = declared.Identifier.ValueText;
+
+                if (!bySimple.TryGetValue(simple, out var candidates))
+                {
+                    candidates = [];
+                    bySimple[simple] = candidates;
+                }
+
+                candidates.Add(candidate);
+                declaredTypes.Add((declared, qualified, portRoot, file));
             }
         }
 
         var qualifiedKinds = new QualifiedKinds(bySimple);
 
-        foreach (var (declared, qualified, portRoot, technicalRoot, file) in declaredTypes)
+        // Each declaration's bases, port mark and state shape are read in
+        // parallel into its own slot; the merges below apply the slots in
+        // declaration order, so base lists keep their order.
+        var analyzed = new (
+            IReadOnlyList<string> Faces,
+            bool IsPort,
+            bool IsTechnical,
+            bool IsAbstractRecord,
+            bool HasAggregateMark,
+            string? StateName)[declaredTypes.Count];
+
+        System.Threading.Tasks.Parallel.For(
+            0,
+            declaredTypes.Count,
+            index =>
+            {
+                var (declared, _, portRoot, file) = declaredTypes[index];
+                var isInterface = declared is InterfaceDeclarationSyntax;
+                var needsPort = portRoot && isInterface;
+                var needsAggregate = config.ReadsCode && !isInterface;
+                var marks = needsPort || needsAggregate ? MarksOf(declared) : [];
+
+                // A port is an interface that implements the external system: a
+                // follows-only mark names no port, as DeclaredPortMarks reads it.
+                var isPort = needsPort
+                    && marks.Any(mark =>
+                        mark.Verb != MarkVerb.Follows
+                        && mark.RecordId.StartsWith("external-system/", StringComparison.Ordinal));
+                var hasAggregateMark = needsAggregate
+                    && marks.Any(mark =>
+                        mark.Verb == MarkVerb.Implements
+                        && mark.RecordId.StartsWith("aggregate/", StringComparison.Ordinal));
+                string? stateName = null;
+
+                if (config.ReadsCode && !isInterface)
+                {
+                    var state = declared.Members.OfType<PropertyDeclarationSyntax>()
+                        .FirstOrDefault(property => property.Identifier.ValueText == "State");
+
+                    if (state is not null)
+                    {
+                        stateName = DotnetNames.SimpleName(DotnetNames.SimpleTypeName(state.Type));
+                    }
+                }
+
+                analyzed[index] = (
+                    qualifiedKinds.ResolvedBases(declared),
+                    isPort,
+                    IsTechnicalCandidate(file, declared),
+                    config.ReadsCode
+                        && declared is RecordDeclarationSyntax
+                        && declared.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.AbstractKeyword)),
+                    hasAggregateMark,
+                    stateName);
+            });
+
+        for (var index = 0; index < declaredTypes.Count; index++)
         {
+            var (_, qualified, _, _) = declaredTypes[index];
+            var (faces, isPort, isTechnical, _, _, _) = analyzed[index];
+
             if (!qualifiedKinds.Bases.TryGetValue(qualified, out var known))
             {
                 known = [];
                 qualifiedKinds.Bases[qualified] = known;
             }
 
-            foreach (var face in qualifiedKinds.ResolvedBases(declared))
+            foreach (var face in faces)
             {
                 if (face.Length > 0 && !known.Contains(face, StringComparer.Ordinal))
                 {
@@ -86,15 +160,12 @@ static class KindClosure
                 }
             }
 
-            if (portRoot
-                && declared is InterfaceDeclarationSyntax faceType
-                && MarkReader.Read(faceType).Any(mark =>
-                    mark.RecordId.StartsWith("external-system/", StringComparison.Ordinal)))
+            if (isPort)
             {
                 qualifiedKinds.MarkedPorts.Add(qualified);
             }
 
-            if (technicalRoot && IsTechnicalCandidate(file, declared))
+            if (isTechnical)
             {
                 qualifiedKinds.TechnicalClasses.Add(qualified);
             }
@@ -105,11 +176,11 @@ static class KindClosure
             var stateRecords = new HashSet<string>(StringComparer.Ordinal);
             var stateRecordNames = new HashSet<string>(StringComparer.Ordinal);
 
-            foreach (var (declared, qualified, _, _, _) in declaredTypes)
+            for (var index = 0; index < declaredTypes.Count; index++)
             {
-                if (declared is RecordDeclarationSyntax
-                    && declared.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.AbstractKeyword)))
+                if (analyzed[index].IsAbstractRecord)
                 {
+                    var (declared, qualified, _, _) = declaredTypes[index];
                     stateRecords.Add(qualified);
                     stateRecordNames.Add(declared.Identifier.ValueText);
                 }
@@ -118,32 +189,19 @@ static class KindClosure
             var marked = new HashSet<string>(StringComparer.Ordinal);
             var stated = new HashSet<string>(StringComparer.Ordinal);
 
-            foreach (var (declared, qualified, _, _, _) in declaredTypes)
+            for (var index = 0; index < declaredTypes.Count; index++)
             {
-                if (declared is InterfaceDeclarationSyntax)
-                {
-                    continue;
-                }
+                var (declared, qualified, _, _) = declaredTypes[index];
+                var (_, _, _, _, hasAggregateMark, stateName) = analyzed[index];
 
-                if (MarkReader.Read(declared).Any(mark =>
-                        mark.Verb == MarkVerb.Implements
-                        && mark.RecordId.StartsWith("aggregate/", StringComparison.Ordinal)))
+                if (hasAggregateMark)
                 {
                     marked.Add(qualified);
                 }
 
-                var state = declared.Members.OfType<PropertyDeclarationSyntax>()
-                    .FirstOrDefault(property => property.Identifier.ValueText == "State");
-
-                if (state is null)
-                {
-                    continue;
-                }
-
-                var stateName = DotnetNames.SimpleName(DotnetNames.SimpleTypeName(state.Type));
-
-                if (stateRecords.Contains(qualifiedKinds.ResolveName(declared, stateName))
-                    || stateRecordNames.Contains(stateName))
+                if (stateName is not null
+                    && (stateRecords.Contains(qualifiedKinds.ResolveName(declared, stateName))
+                        || stateRecordNames.Contains(stateName)))
                 {
                     stated.Add(qualified);
                 }
@@ -173,9 +231,44 @@ static class KindClosure
             SimpleNames(qualifiedKinds.EventHandlers),
             SimpleNames(qualifiedKinds.JobHosts),
             SimpleNames(qualifiedKinds.DomainEvents),
-            SimpleNames(qualifiedKinds.TechnicalClasses));
+            SimpleNames(qualifiedKinds.TechnicalClasses),
+            validators: SimpleNames(qualifiedKinds.Validators),
+            parsers: SimpleNames(qualifiedKinds.Parsers),
+            pipelineDefinitions: SimpleNames(qualifiedKinds.PipelineDefinitions),
+            mcpTools: SimpleNames(qualifiedKinds.McpTools),
+            repositories: SimpleNames(qualifiedKinds.Repositories),
+            stateTypes: SimpleNames(qualifiedKinds.StateTypes));
 
         return (context, qualifiedKinds);
+    }
+
+    /// <summary>
+    ///     The marks of one declaration, or none when it carries neither an
+    ///     attribute list nor a comment in its leading trivia: marks come only
+    ///     from those two places, so a declaration with neither reads no marks
+    ///     without parsing trivia that holds none.
+    /// </summary>
+    /// <param name="declared">The type declaration.</param>
+    /// <returns>The marks the declaration carries.</returns>
+    static IReadOnlyList<Mark> MarksOf(TypeDeclarationSyntax declared)
+    {
+        if (declared.AttributeLists.Count > 0)
+        {
+            return MarkReader.Read(declared);
+        }
+
+        foreach (var trivia in declared.GetLeadingTrivia())
+        {
+            if (trivia.Kind() is SyntaxKind.SingleLineCommentTrivia
+                or SyntaxKind.MultiLineCommentTrivia
+                or SyntaxKind.SingleLineDocumentationCommentTrivia
+                or SyntaxKind.MultiLineDocumentationCommentTrivia)
+            {
+                return MarkReader.Read(declared);
+            }
+        }
+
+        return [];
     }
 
     /// <summary>
@@ -195,6 +288,15 @@ static class KindClosure
             return false;
         }
 
-        return !GeneratedCode.IsGeneratedFileName(file) && !GeneratedCode.HasGeneratedCodeAttribute(declared) && !GeneratedCode.IsMigration(declared);
+        if (!GeneratedCode.IsGeneratedFileName(file) && !GeneratedCode.HasGeneratedCodeAttribute(declared) && !GeneratedCode.IsMigration(declared))
+        {
+            return true;
+        }
+
+        return declared.Identifier.ValueText.EndsWith("SettingAccessor", StringComparison.Ordinal)
+            && !GeneratedCode.IsMigration(declared)
+            && MarksOf(declared).Any(mark =>
+                mark.ProvesImplementation
+                && mark.RecordId.StartsWith("setting/", StringComparison.Ordinal));
     }
 }

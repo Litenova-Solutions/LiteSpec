@@ -244,7 +244,7 @@ public static class MarkReader
                 return null;
             }
 
-            foreach (var verb in new[] { MarkVerb.Implements, MarkVerb.Proves, MarkVerb.Follows })
+            foreach (var verb in new[] { MarkVerb.Implements, MarkVerb.Proves, MarkVerb.Follows, MarkVerb.Seeds })
             {
                 var name = verb.ToTagName();
                 if (StartsAt(text, next + 1, name) && IsTagBoundary(text, next + 1 + name.Length))

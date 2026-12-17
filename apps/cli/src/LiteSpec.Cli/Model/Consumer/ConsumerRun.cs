@@ -12,7 +12,7 @@ namespace LiteSpec.Cli.Model.Consumer;
 ///     of the pass, and the caller reports the collected findings in the one finding
 ///     shape.
 /// </summary>
-/// <follows>litespec/core/model#declare-structured-specification-metadata</follows>
+/// <follows>litespec/core/model#hold-every-record-file-and-frontmatter-block-to-the-schema</follows>
 /// <follows>litespec/core/authoring#record-the-reviewed-litespec-release</follows>
 sealed class ConsumerRun
 {
@@ -31,6 +31,9 @@ sealed class ConsumerRun
     /// <summary>Gets the findings the checks reported.</summary>
     public List<Finding> Errors { get; } = [];
 
+    /// <summary>Gets or sets a value indicating whether schema errors list every rejected shape instead of the selected one.</summary>
+    public bool Verbose { get; set; }
+
     /// <summary>Gets the file texts read so far, by file.</summary>
     public Dictionary<string, string> TextCache { get; } = new(StringComparer.Ordinal);
 
@@ -38,6 +41,9 @@ sealed class ConsumerRun
     // The file read stays outside the lock; a race re-reads one file.
     /// <summary>The lock guarding <see cref="TextCache"/>.</summary>
     readonly object TextLock = new();
+
+    /// <summary>The lock guarding <see cref="Errors"/>.</summary>
+    readonly object ErrorLock = new();
 
     /// <summary>Gets or sets the LiteSpec release root.</summary>
     public string StandardsRoot { get; set; } = "";
@@ -154,20 +160,29 @@ sealed class ConsumerRun
         }
 
 
-        PageChecks.CheckPages(this);
-        ManifestSelectionChecks.CheckStageDeferrals(this);
-        GlossaryChecks.CheckGlossary(this);
+        // The controlled UI pass reads the frontends on its own, so it starts here and
+        // runs while the pages and the glossary are checked; its findings join last,
+        // in the order they always had.
+        var controlledUi = ControlledUiChecks.Start(this);
 
-        ControlledUiChecks.CheckControlledUi(this);
+        PageChecks.CheckPages(this);
+        GlossaryChecks.CheckGlossary(this);
+        ControlledUiChecks.Finish(this, controlledUi);
     }
 
     /// <summary>
     ///     Records one finding. Every finding carries its code, level, path, line
-    ///     and subject, the one finding shape the model check reports. Consumer
-    ///     findings read pages only and always block, so G.
+    ///     and subject, the one finding shape the model check reports. The level
+    ///     is the one the finding code table states for the code.
     /// </summary>
     /// <param name="finding">The finding to record.</param>
-    public void Err(Finding finding) => Errors.Add(finding);
+    public void Err(Finding finding)
+    {
+        lock (ErrorLock)
+        {
+            Errors.Add(finding);
+        }
+    }
 
     /// <summary>
     ///     Records one schema problem list as findings of one code. The schema

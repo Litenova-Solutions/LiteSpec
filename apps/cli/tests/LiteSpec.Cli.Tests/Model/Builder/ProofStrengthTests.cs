@@ -229,7 +229,7 @@ public sealed class ProofStrengthTests
             public Task Borrowing_with_its_rule() => Runner.RunScenarioAsync(
                 given => new RegisterCopySteps().RegisterACopy("copy-1"),
                 when => new BorrowCopySteps().BorrowACopy("reader-1", "copy-1"),
-                then => new BorrowCopySteps().TheLoanIsActive());
+                then => new BorrowCopySteps().RefusedWith("lending.copy-not-available"));
         }
         """;
 }

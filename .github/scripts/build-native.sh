@@ -26,7 +26,7 @@ dotnet pack "$project" --configuration Release --runtime "$rid" ${PACKAGE_VERSIO
 name="litespec-$version-$rid"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
-cp -R "$project/bin/Release/net10.0/$rid/publish" "$stage/$name"
+cp -R "$project/bin/Release/net11.0/$rid/publish" "$stage/$name"
 cp "$repository/LICENSE" "$stage/$name/LICENSE"
 cp "$repository/THIRD-PARTY-NOTICES.md" "$stage/$name/THIRD-PARTY-NOTICES.md"
 mkdir -p "$out/archives"

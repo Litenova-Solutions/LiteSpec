@@ -1,16 +1,16 @@
 using System.Text.Json;
+using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
 using static LiteSpec.Cli.Model.Checks.FindingText;
 using static LiteSpec.Cli.Model.Checks.RecordEntries;
 
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
-/// <summary>The effect-loop check: the effect graph that use cases, reactions, jobs and events declare holds no loop without a stated end.</summary>
-/// <follows>litespec/core/use-cases#keep-the-effect-graph-free-of-cycles</follows>
+/// <summary>The effect-loop check: the unified async effect graph that use cases, reactions, jobs, processes, read models and events declare holds no loop without a stated bound.</summary>
 /// <follows>litespec/core/principles#end-every-effect-cycle-in-a-domain-event</follows>
 internal static class EffectLoopChecks
 {
-    /// <summary>Reports an effect loop with no stated end.</summary>
+    /// <summary>Reports an effect loop with no stated bound.</summary>
     /// <param name="model">The loaded project model that holds every record and its effect edges.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
@@ -28,8 +28,10 @@ internal static class EffectLoopChecks
     }
 
     /// <summary>
-    ///     The declared effect edges: use-case effects and raises, reaction triggers
-    ///     reversed into event edges with the reaction effects, and job effects.
+    ///     The unified async effect edges: use-case effects and raises, each raised event into the module
+    ///     events and integration events that translate it, reaction triggers reversed into event edges with
+    ///     the reaction effects, job effects, process triggers with each step run and the completion run,
+    ///     and read-model source events into the read model.
     /// </summary>
     /// <param name="model">The loaded project model that holds every record and its effect edges.</param>
     /// <returns>The effect graph by source identifier, with each target list in ordinal order.</returns>
@@ -64,7 +66,7 @@ internal static class EffectLoopChecks
             {
                 foreach (var entry in EffectEntries(record))
                 {
-                    if (EffectTarget(entry) is { } target)
+                    foreach (var target in EffectTargets(entry))
                     {
                         Edge(record.Id, target);
                     }
@@ -82,7 +84,7 @@ internal static class EffectLoopChecks
                     var baseId = Identifiers.BaseId(trigger);
 
                     if (model.ById.TryGetValue(baseId, out var resolved)
-                        && resolved.Type is RecordTypes.Event or RecordTypes.IntegrationEvent)
+                        && resolved.Type is RecordTypes.DomainEvent or RecordTypes.ModuleEvent or RecordTypes.IntegrationEvent)
                     {
                         Edge(baseId, record.Id);
                     }
@@ -90,7 +92,7 @@ internal static class EffectLoopChecks
 
                 foreach (var entry in EffectEntries(record))
                 {
-                    if (EffectTarget(entry) is { } target)
+                    foreach (var target in EffectTargets(entry))
                     {
                         Edge(record.Id, target);
                     }
@@ -100,11 +102,66 @@ internal static class EffectLoopChecks
             {
                 foreach (var entry in EffectEntries(record))
                 {
-                    if (EffectTarget(entry) is { } target)
+                    foreach (var target in EffectTargets(entry))
                     {
                         Edge(record.Id, target);
                     }
                 }
+            }
+            else if (record.Type == RecordTypes.Process && !record.Derived)
+            {
+                foreach (var trigger in record.Ids(RecordFields.TriggeredBy))
+                {
+                    var baseId = Identifiers.BaseId(trigger);
+
+                    if (model.ById.TryGetValue(baseId, out var resolved)
+                        && resolved.Type is RecordTypes.DomainEvent or RecordTypes.ModuleEvent or RecordTypes.IntegrationEvent)
+                    {
+                        Edge(baseId, record.Id);
+                    }
+                }
+
+                foreach (var step in ProcessStepChecks.StepsOf(record))
+                {
+                    if (step.Runs.Length > 0)
+                    {
+                        Edge(record.Id, step.Runs);
+                    }
+                }
+
+                if (ProcessStepChecks.CompletesWithRunOf(record) is { } completes)
+                {
+                    Edge(record.Id, completes);
+                }
+            }
+            else if (record.Type == RecordTypes.ReadModel)
+            {
+                foreach (var field in record.Objects(RecordFields.Fields))
+                {
+                    if (Str(field, RecordFields.From) is { Length: > 0 } from)
+                    {
+                        Edge(Identifiers.BaseId(from), record.Id);
+                    }
+
+                    if (Str(field, RecordFields.ErasedBy) is { Length: > 0 } erasedBy)
+                    {
+                        Edge(Identifiers.BaseId(erasedBy), record.Id);
+                    }
+                }
+
+                foreach (var removedBy in record.Ids(RecordFields.RemovedBy))
+                {
+                    Edge(removedBy, record.Id);
+                }
+            }
+        }
+
+        // A raised domain event reaches each module event and each outbound integration event that translates it.
+        foreach (var published in model.Records.Where(record => record.Type is RecordTypes.ModuleEvent or RecordTypes.IntegrationEvent))
+        {
+            foreach (var translated in published.Ids(RecordFields.Translates))
+            {
+                Edge(Identifiers.BaseId(translated), published.Id);
             }
         }
 
@@ -154,7 +211,7 @@ internal static class EffectLoopChecks
         }
     }
 
-    /// <summary>Reports one found effect loop once, unless a domain event and a skipping reaction exempt it.</summary>
+    /// <summary>Reports one found effect loop once, unless a domain event and a stated bound on a reaction or job in the loop exempt it.</summary>
     /// <param name="model">The loaded project model that resolves each record in the loop.</param>
     /// <param name="path">The nodes on the walk that closes the loop.</param>
     /// <param name="reported">The loop keys already reported, so each loop reports once.</param>
@@ -171,31 +228,158 @@ internal static class EffectLoopChecks
             return;
         }
 
-        var holder = rotated
+        var holders = rotated
+            .Where(id => model.ById.ContainsKey(id))
             .Select(id => model.ById[id])
-            .First(record => record.Type is RecordTypes.UseCase or RecordTypes.Reaction or RecordTypes.Job);
+            .ToList();
 
-        findings.Add(new Finding("effect-loop-invalid", $"{Label(holder.Type)} '{holder.Id}' holds an effect loop with no stated end: {key} -> {rotated[0]}.", holder.File, holder.Line, holder.Id));
+        if (holders.Count == 0)
+        {
+            return;
+        }
+
+        var holder = holders.FirstOrDefault(record => record.Type is RecordTypes.UseCase or RecordTypes.Reaction or RecordTypes.Job or RecordTypes.Process)
+            ?? holders[0];
+
+        findings.Add(new Finding("effect-loop-invalid", $"{Label(holder.Type)} '{holder.Id}' holds an effect loop with no stated bound: {key} -> {rotated[0]}.", holder.File, holder.Line, holder.Id));
     }
 
     /// <summary>
-    ///     Whether the loop is allowed: it passes through a domain event, and a
-    ///     reaction in the loop states its skip condition as the end condition.
+    ///     Whether the loop is allowed: it passes through a domain event, and a reaction or job in the loop
+    ///     states a bound, either a skip condition naming a field of its trigger event or a retry
+    ///     maximum attempt count in its failure handling. Prose alone is no bound.
     /// </summary>
     /// <param name="model">The loaded project model that resolves each record in the loop.</param>
     /// <param name="rotated">The loop nodes in canonical order, starting at the smallest identifier.</param>
-    /// <returns>True when the loop passes through a domain event and a reaction that states its skip condition; otherwise false.</returns>
+    /// <returns>True when the loop passes through a domain event and a reaction or job in it states a bound; otherwise false.</returns>
     private static bool LoopExempt(ProjectModel model, IReadOnlyList<string> rotated) =>
-        rotated.Any(id => model.ById.TryGetValue(id, out var record) && record.Type == RecordTypes.Event)
+        rotated.Any(id => model.ById.TryGetValue(id, out var record) && record.Type == RecordTypes.DomainEvent)
         && rotated.Any(id => model.ById.TryGetValue(id, out var record)
-            && record.Type == RecordTypes.Reaction
-            && record.Field(RecordFields.SkippedWhen) is { Length: > 0 });
+            && record.Type is RecordTypes.Reaction or RecordTypes.Job
+            && HasStatedBound(model, record));
 
-    /// <summary>The one target an effect entry names, across its four verbs.</summary>
-    /// <param name="entry">The effect entry whose target is read.</param>
-    /// <returns>The first non-empty target across the four edge verbs, or null when the entry names none.</returns>
-    private static string? EffectTarget(JsonElement entry) =>
-        (Str(entry, RecordFields.Runs) ?? Str(entry, RecordFields.Sends) ?? Str(entry, RecordFields.Emits) ?? Str(entry, RecordFields.Calls)) is { Length: > 0 } target
-            ? target
-            : null;
+    /// <summary>Whether one reaction or job states the bound that ends a loop.</summary>
+    /// <param name="model">The loaded project model that resolves the trigger events of the record.</param>
+    /// <param name="record">The reaction or job whose bound is read.</param>
+    /// <returns>True when a reaction skip condition names a field of its trigger event, or its failure handling states a retry maximum attempt count; otherwise false.</returns>
+    private static bool HasStatedBound(ProjectModel model, Record record)
+    {
+        if (record.Type == RecordTypes.Reaction
+            && record.Field(RecordFields.SkippedWhen) is { Length: > 0 } skipped
+            && NamesTriggerField(model, record, skipped))
+        {
+            return true;
+        }
+
+        if (record.Raw.ValueKind == JsonValueKind.Object
+            && record.Raw.TryGetProperty(RecordFields.OnFailure, out var failure)
+            && failure.ValueKind == JsonValueKind.Object
+            && failure.TryGetProperty(RecordFields.Retry, out var retry)
+            && retry.ValueKind == JsonValueKind.Object
+            && PositiveCount(retry, RecordFields.MaxAttempts))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether a skip condition names a field the reaction trigger events declare.</summary>
+    /// <param name="model">The loaded project model that resolves each trigger event.</param>
+    /// <param name="reaction">The reaction whose skip condition is read.</param>
+    /// <param name="skipped">The skip condition text.</param>
+    /// <returns>True when a word of the condition is a field name of a trigger event; otherwise false.</returns>
+    private static bool NamesTriggerField(ProjectModel model, Record reaction, string skipped)
+    {
+        var fields = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var trigger in ReactionEventTriggers(reaction))
+        {
+            if (model.ById.TryGetValue(Identifiers.BaseId(trigger), out var resolved))
+            {
+                fields.UnionWith(EventFieldNames(resolved));
+            }
+        }
+
+        return fields.Count > 0 && WordsOf(skipped).Any(word => fields.Contains(word));
+    }
+
+    /// <summary>The field names one event declares, in string or object form.</summary>
+    /// <param name="record">The event record whose fields are read.</param>
+    /// <returns>Each declared field name.</returns>
+    private static HashSet<string> EventFieldNames(Record record)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+
+        if (record.Raw.ValueKind != JsonValueKind.Object
+            || !record.Raw.TryGetProperty(RecordFields.Fields, out var fields)
+            || fields.ValueKind != JsonValueKind.Array)
+        {
+            return names;
+        }
+
+        foreach (var entry in fields.EnumerateArray())
+        {
+            if (entry.ValueKind == JsonValueKind.String && entry.GetString() is { Length: > 0 } named)
+            {
+                names.Add(named);
+            }
+            else if (Str(entry, RecordFields.Name) is { Length: > 0 } name)
+            {
+                names.Add(name);
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary>The words of one condition text.</summary>
+    /// <param name="text">The condition text whose words are read.</param>
+    /// <returns>Each word in order, split on characters that are no letter, digit or underscore.</returns>
+    private static IEnumerable<string> WordsOf(string text)
+    {
+        var word = new System.Text.StringBuilder();
+
+        foreach (var character in text)
+        {
+            if (char.IsLetterOrDigit(character) || character == '_')
+            {
+                word.Append(character);
+            }
+            else if (word.Length > 0)
+            {
+                yield return word.ToString();
+                word.Clear();
+            }
+        }
+
+        if (word.Length > 0)
+        {
+            yield return word.ToString();
+        }
+    }
+
+    /// <summary>Whether one object states a positive whole-number count under one field name.</summary>
+    /// <param name="element">The JSON object whose count is read.</param>
+    /// <param name="name">The count field name.</param>
+    /// <returns>True when the field holds a whole number of at least one; otherwise false.</returns>
+    private static bool PositiveCount(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var count)
+        && count.ValueKind == JsonValueKind.Number
+        && count.TryGetInt32(out var value)
+        && value >= 1;
+
+    /// <summary>Every target one effect entry names, across its verbs: runs, sends, calls, queries and onRefusal.</summary>
+    /// <param name="entry">The effect entry whose targets are read.</param>
+    /// <returns>Each non-empty target across the edge verbs, in verb order.</returns>
+    private static IEnumerable<string> EffectTargets(JsonElement entry)
+    {
+        foreach (var verb in new[] { RecordFields.Runs, RecordFields.Sends, RecordFields.Calls, RecordFields.Queries, RecordFields.OnRefusal })
+        {
+            if (Str(entry, verb) is { Length: > 0 } target)
+            {
+                yield return target;
+            }
+        }
+    }
 }

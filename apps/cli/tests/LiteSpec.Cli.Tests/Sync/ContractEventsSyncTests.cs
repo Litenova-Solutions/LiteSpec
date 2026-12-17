@@ -1,0 +1,683 @@
+using LiteSpec.Cli.Sync;
+using LiteSpec.Cli.Tests.Model;
+using LiteSpec.Cli.Tests.Model.Checks;
+using LiteSpec.Cli.Tests.Support;
+
+namespace LiteSpec.Cli.Tests.Sync;
+
+/// <summary>Proves <c>litespec sync</c> writes one public contract event record per module-event and integration-event record.</summary>
+public sealed class ContractEventsSyncTests
+{
+    /// <summary>A module event renders as a public sealed partial record with one positional parameter per carried field.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ModuleEventRendersAsAPublicSealedPartialRecord()
+    {
+        var text = ContractEventsRenderer.RenderDotnet(
+            new ContractEventsRenderer.ContractEvent(
+                "module-event/lending.loan-borrowed",
+                "LoanBorrowedModuleEvent",
+                "A copy was lent to a reader.",
+                [
+                    new DomainEventsRenderer.DomainEventField("loanId", "LoanId", "aggregate/lending.loan"),
+                    new DomainEventsRenderer.DomainEventField("copyId", "CopyId", "aggregate/lending.copy"),
+                ],
+                EventType: null,
+                Source: null,
+                Subject: null,
+                DomainEventType: null,
+                DomainEventNamespace: null,
+                TranslatedFields: []),
+            "Library.Lending.Contracts.Loans.Events");
+
+        Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", text);
+        Assert.Contains("using LiteBus.Events.Abstractions;", text);
+        Assert.Contains("using LiteBus.Messaging.Abstractions;", text);
+        Assert.Contains("namespace Library.Lending.Contracts.Loans.Events;", text);
+        Assert.Contains("/// <implements>module-event/lending.loan-borrowed</implements>", text);
+        Assert.Contains("[MessageContract(\"lending.loan-borrowed.module\", 1)]", text);
+        Assert.Contains(
+            "public sealed partial record LoanBorrowedModuleEvent(\n"
+            + "    LoanId LoanId,\n"
+            + "    CopyId CopyId) : IEvent\n"
+            + "{\n",
+            text);
+        Assert.Contains("public const string SchemaFingerprint = \"", text);
+        Assert.Equal(64, FingerprintOf(text).Length);
+        Assert.DoesNotContain("IIntegrationEvent", text);
+        Assert.DoesNotContain("MessageId", text);
+        Assert.DoesNotContain("EventType", text);
+        Assert.DoesNotContain('\r', text);
+        Assert.EndsWith("}\n", text);
+    }
+
+    /// <summary>An integration event renders its CloudEvents constants and its deterministic From factory over the translated domain event.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IntegrationEventRendersCloudEventsConstantsAndFromFactory()
+    {
+        var text = ContractEventsRenderer.RenderDotnet(
+            new ContractEventsRenderer.ContractEvent(
+                "integration-event/lending.loan-borrowed",
+                "LoanBorrowedIntegrationEvent",
+                "A copy was lent to a reader, published to other contexts.",
+                [
+                    new DomainEventsRenderer.DomainEventField("loanId", "LoanId", "aggregate/lending.loan"),
+                ],
+                EventType: "loan.borrowed",
+                Source: "/lending/loans",
+                Subject: null,
+                DomainEventType: "LoanBorrowedDomainEvent",
+                DomainEventNamespace: "Library.Lending.Domain.Loans.Events",
+                TranslatedFields: ["loanId"],
+                IsIntegrationEvent: true),
+            "Library.Lending.Contracts.Loans.Events");
+
+        Assert.Contains("[MessageContract(\"lending.loan-borrowed\", 1)]", text);
+        Assert.DoesNotContain("lending.loan-borrowed.module", text);
+        Assert.Contains("using Library.Kernel.Messaging;", text);
+        Assert.Contains(") : IEvent, IIntegrationEvent\n", text);
+        Assert.Contains("public const string EventType = \"loan.borrowed\";", text);
+        Assert.Contains("public const string Source = \"/lending/loans\";", text);
+        Assert.Contains("public const string SchemaFingerprint = \"", text);
+        Assert.Contains("public Guid MessageId { get; init; } = Guid.CreateVersion7();", text);
+        Assert.Contains("public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;", text);
+        Assert.Contains("public string PublishedName => EventType;", text);
+        Assert.Contains("internal static LoanBorrowedIntegrationEvent From(LoanBorrowedDomainEvent domainEvent)", text);
+        Assert.Contains("return new LoanBorrowedIntegrationEvent(domainEvent.LoanId);", text);
+    }
+
+    /// <summary>The schema fingerprint is stable for one contract event and changes when a carried field changes.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SchemaFingerprintIsStableAndChangesWithFields()
+    {
+        ContractEventsRenderer.ContractEvent EventWith(params DomainEventsRenderer.DomainEventField[] fields) =>
+            new(
+                "module-event/lending.loan-borrowed",
+                "LoanBorrowedModuleEvent",
+                "A copy was lent to a reader.",
+                fields,
+                EventType: null,
+                Source: null,
+                Subject: null,
+                DomainEventType: null,
+                DomainEventNamespace: null,
+                TranslatedFields: []);
+
+        var first = ContractEventsRenderer.RenderDotnet(
+            EventWith(new DomainEventsRenderer.DomainEventField("loanId", "LoanId", "aggregate/lending.loan")),
+            "Library.Lending.Contracts.Loans.Events");
+        var again = ContractEventsRenderer.RenderDotnet(
+            EventWith(new DomainEventsRenderer.DomainEventField("loanId", "LoanId", "aggregate/lending.loan")),
+            "Library.Lending.Contracts.Loans.Events");
+        var changed = ContractEventsRenderer.RenderDotnet(
+            EventWith(
+                new DomainEventsRenderer.DomainEventField("loanId", "LoanId", "aggregate/lending.loan"),
+                new DomainEventsRenderer.DomainEventField("note", "string?")),
+            "Library.Lending.Contracts.Loans.Events");
+
+        Assert.Equal(first, again);
+        Assert.Equal(FingerprintOf(first), FingerprintOf(again));
+        Assert.NotEqual(FingerprintOf(first), FingerprintOf(changed));
+    }
+
+    /// <summary>The sync plan collects one contract event file per module-event record under the module Contracts Events folder.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanCollectsOneFilePerModuleEvent()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: contract-events
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+        var record = TestModel.Record(
+            "module-event",
+            "module-event/lending.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "module-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """{"title": "Loan borrowed", "summary": "A copy was lent to a reader.", "fields": ["loanId", "copyId"]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        var file = Assert.Single(plan.Files);
+        Assert.EndsWith("LoanBorrowedModuleEvent.generated.cs", file.AbsolutePath);
+        Assert.Contains("public sealed partial record LoanBorrowedModuleEvent(", file.Content);
+        Assert.Contains("[MessageContract(\"lending.loan-borrowed.module\", 1)]", file.Content);
+        Assert.Contains(") : IEvent\n", file.Content);
+        Assert.Contains("/// <implements>module-event/lending.loan-borrowed</implements>", file.Content);
+    }
+
+    /// <summary>A module event whose fields are typed entries renders their declared types, with an optional field nullable.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanRendersTypedModuleEventFieldsWithNullableOptional()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: contract-events
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+        var record = TestModel.Record(
+            "module-event",
+            "module-event/lending.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "module-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """{"title": "Loan borrowed", "summary": "A copy was lent to a reader.", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "note", "type": "text", "required": false}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains("    LoanId LoanId,\n", file.Content);
+        Assert.Contains("    string? Note) : IEvent\n", file.Content);
+        Assert.DoesNotContain("string LoanId", file.Content);
+    }
+
+    /// <summary>An integration event record renders its CloudEvents contract, its envelope members, and a nullable marker on its optional field.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanRendersIntegrationEventWithEnvelopeAndNullableOptionalField()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: contract-events
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+        var record = TestModel.Record(
+            "integration-event",
+            "integration-event/lending.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "integration-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """{"title": "Loan borrowed", "summary": "A copy was lent to a reader, published to other contexts.", "direction": "send", "eventType": "loan.borrowed", "source": "/lending/loans", "subject": "loans", "fields": [{"name": "loanId", "meaning": "The loan.", "classification": "business", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "note", "meaning": "The note.", "classification": "business", "type": "text", "required": false}], "via": "entry-point/library-app", "compatibility": "v1"}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.EndsWith("LoanBorrowedIntegrationEvent.generated.cs", file.AbsolutePath);
+        Assert.Contains("[MessageContract(\"lending.loan-borrowed\", 1)]", file.Content);
+        Assert.Contains(") : IEvent, IIntegrationEvent\n", file.Content);
+        Assert.Contains("    string? Note)", file.Content);
+        Assert.Contains("public string PublishedName => EventType;", file.Content);
+        Assert.Contains("public const string SchemaFingerprint = \"", file.Content);
+    }
+
+    /// <summary>When typed-ids has contracts placement, contract events import typed identifiers from Contracts instead of Domain.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanUsesContractsTypedIdUsingsWhenTypedIdsPlacementIsContracts()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: typed-ids
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              placement: contracts
+              visibility: public
+            - kind: contract-events
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+        var moduleEvent = TestModel.Record(
+            "module-event",
+            "module-event/lending.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "module-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """{"title": "Loan borrowed", "summary": "A copy was lent to a reader.", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "expenseId", "type": "id", "identifies": "aggregate/spending.expense"}]}""");
+        var integrationEvent = TestModel.Record(
+            "integration-event",
+            "integration-event/lending.loan-settled",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "integration-events", "loan-settled", "loan-settled.yaml"),
+            """{"title": "Loan settled", "summary": "A loan settled.", "direction": "send", "eventType": "loan.settled", "source": "/lending/loans", "subject": "loans", "fields": [{"name": "loanId", "meaning": "The loan.", "classification": "business", "type": "id", "identifies": "aggregate/lending.loan"}], "via": "entry-point/library-app", "compatibility": "v1"}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), moduleEvent, integrationEvent);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var renderedModuleEvent = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedModuleEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts.Loans.Identifiers;", renderedModuleEvent.Content);
+        Assert.Contains("using Library.Spending.Contracts.Expenses.Identifiers;", renderedModuleEvent.Content);
+        Assert.DoesNotContain(".Domain.", renderedModuleEvent.Content);
+
+        var renderedIntegrationEvent = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanSettledIntegrationEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts.Loans.Identifiers;", renderedIntegrationEvent.Content);
+        Assert.DoesNotContain(".Domain.", renderedIntegrationEvent.Content);
+    }
+
+    /// <summary>Optional leaf fields inside nested object and list-row records render with nullable markers on both integration and module events.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanRendersNestedOptionalFieldsWithNullableMarker()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: contract-events
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+        var integrationEvent = TestModel.Record(
+            "integration-event",
+            "integration-event/lending.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "integration-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """
+            {
+              "title": "Loan borrowed",
+              "summary": "A copy was lent.",
+              "direction": "send",
+              "eventType": "loan.borrowed",
+              "source": "/lending/loans",
+              "subject": "loans",
+              "fields": [
+                {
+                  "name": "borrower",
+                  "meaning": "The borrower details.",
+                  "classification": "business",
+                  "type": "object",
+                  "fields": [
+                    {"name": "displayName", "type": "text", "required": true},
+                    {"name": "nickname", "type": "text", "required": false}
+                  ]
+                },
+                {
+                  "name": "lines",
+                  "meaning": "The loan lines.",
+                  "classification": "business",
+                  "type": "list",
+                  "items": {
+                    "fields": [
+                      {"name": "copyId", "type": "id", "identifies": "aggregate/lending.copy", "required": true},
+                      {"name": "note", "type": "text", "required": false},
+                      {
+                        "name": "condition",
+                        "type": "object",
+                        "fields": [
+                          {"name": "grade", "type": "text", "required": true},
+                          {"name": "comment", "type": "text", "required": false}
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ],
+              "via": "entry-point/library-app",
+              "compatibility": "v1"
+            }
+            """);
+        var moduleEvent = TestModel.Record(
+            "module-event",
+            "module-event/lending.loan-returned",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "module-events", "loan-returned", "loan-returned.yaml"),
+            """
+            {
+              "title": "Loan returned",
+              "summary": "A copy was returned.",
+              "fields": [
+                {
+                  "name": "inspection",
+                  "type": "object",
+                  "fields": [
+                    {"name": "passed", "type": "boolean", "required": true},
+                    {"name": "remarks", "type": "text", "required": false}
+                  ]
+                }
+              ]
+            }
+            """);
+        var model = TestModel.Model(TestModel.Config(temp.Path), integrationEvent, moduleEvent);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var renderedIntegration = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("        string DisplayName,\n        string? Nickname);", renderedIntegration.Content);
+        Assert.Contains("        CopyId CopyId,\n        string? Note,\n        LineRow.Condition Condition)", renderedIntegration.Content);
+        Assert.Contains("            string Grade,\n            string? Comment);", renderedIntegration.Content);
+
+        var renderedModule = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanReturnedModuleEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("        bool Passed,\n        string? Remarks);", renderedModule.Content);
+    }
+
+    /// <summary>The schema fingerprint changes whenever EventType, Source, Subject, or any nested record field changes.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SchemaFingerprintChangesWithEventTypeSourceSubjectAndNestedFields()
+    {
+        ContractEventsRenderer.ContractEvent EventWith(
+            string eventType = "loan.borrowed",
+            string source = "/lending/loans",
+            string subject = "loans",
+            DomainEventsRenderer.DomainEventField[]? nestedFields = null) =>
+            new(
+                "integration-event/lending.loan-borrowed",
+                "LoanBorrowedIntegrationEvent",
+                "A copy was lent.",
+                [
+                    new DomainEventsRenderer.DomainEventField(
+                        "borrower",
+                        "LoanBorrowedIntegrationEvent.Borrower",
+                        NestedFields: nestedFields ??
+                        [
+                            new DomainEventsRenderer.DomainEventField("displayName", "string"),
+                            new DomainEventsRenderer.DomainEventField("nickname", "string?"),
+                        ],
+                        NestedTypeName: "Borrower"),
+                ],
+                EventType: eventType,
+                Source: source,
+                Subject: subject,
+                DomainEventType: null,
+                DomainEventNamespace: null,
+                TranslatedFields: [],
+                IsIntegrationEvent: true);
+
+        var baseline = FingerprintOf(ContractEventsRenderer.RenderDotnet(EventWith(), "Library.Lending.Contracts.Loans.Events"));
+        var changedEventType = FingerprintOf(ContractEventsRenderer.RenderDotnet(EventWith(eventType: "loan.issued"), "Library.Lending.Contracts.Loans.Events"));
+        var changedSource = FingerprintOf(ContractEventsRenderer.RenderDotnet(EventWith(source: "/lending/checkouts"), "Library.Lending.Contracts.Loans.Events"));
+        var changedSubject = FingerprintOf(ContractEventsRenderer.RenderDotnet(EventWith(subject: "checkouts"), "Library.Lending.Contracts.Loans.Events"));
+        var changedNestedType = FingerprintOf(ContractEventsRenderer.RenderDotnet(
+            EventWith(nestedFields:
+            [
+                new DomainEventsRenderer.DomainEventField("displayName", "string"),
+                new DomainEventsRenderer.DomainEventField("nickname", "string"),
+            ]),
+            "Library.Lending.Contracts.Loans.Events"));
+        var changedNestedName = FingerprintOf(ContractEventsRenderer.RenderDotnet(
+            EventWith(nestedFields:
+            [
+                new DomainEventsRenderer.DomainEventField("displayName", "string"),
+                new DomainEventsRenderer.DomainEventField("handle", "string?"),
+            ]),
+            "Library.Lending.Contracts.Loans.Events"));
+
+        Assert.Equal(64, baseline.Length);
+        Assert.NotEqual(baseline, changedEventType);
+        Assert.NotEqual(baseline, changedSource);
+        Assert.NotEqual(baseline, changedSubject);
+        Assert.NotEqual(baseline, changedNestedType);
+        Assert.NotEqual(baseline, changedNestedName);
+    }
+
+    /// <summary>The schema fingerprint constant value written in one rendered contract event.</summary>
+    /// <param name="text">The rendered file text.</param>
+    /// <returns>The fingerprint hex text.</returns>
+    private static string FingerprintOf(string text)
+    {
+        const string marker = "SchemaFingerprint = \"";
+        var start = text.IndexOf(marker, StringComparison.Ordinal) + marker.Length;
+        var end = text.IndexOf('"', start);
+
+        return text[start..end];
+    }
+
+    /// <summary>An integration event discovers IIntegrationEvent's declared namespace from Kernel instead of hardcoding Kernel.Messaging.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IntegrationEventResolvesIIntegrationEventNamespaceFromKernel()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var kernelContractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Kernel", "Messaging", "Contracts");
+        Directory.CreateDirectory(kernelContractsDir);
+        File.WriteAllText(
+            Path.Combine(kernelContractsDir, "IIntegrationEvent.cs"),
+            "namespace Library.Kernel.Messaging.Contracts;\n\npublic interface IIntegrationEvent { }\n");
+
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: contract-events
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var integrationEvent = TestModel.Record(
+            "integration-event",
+            "integration-event/lending.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "integration-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """
+            {
+              "title": "Loan borrowed",
+              "summary": "A copy was lent out.",
+              "direction": "send",
+              "eventType": "lending.loan.borrowed.v1",
+              "fields": [
+                {"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}
+              ]
+            }
+            """);
+        var model = TestModel.Model(TestModel.Config(temp.Path), integrationEvent);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var rendered = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Kernel.Messaging.Contracts;", rendered.Content);
+        Assert.DoesNotContain("using Library.Kernel.Messaging;", rendered.Content);
+    }
+
+    /// <summary>
+    ///     When a separate <c>{Module}.Contracts.csproj</c> exists on disk, unreferenced cross-module typed IDs
+    ///     fall back to their underlying scalar type (<c>Guid</c> or <c>string</c>), while referenced cross-module
+    ///     <c>.Contracts</c> typed IDs keep their typed ID and namespace using.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SeparateContractsProjectDowngradesUnreferencedCrossModuleTypedIdsToScalar()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: typed-ids
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              placement: contracts
+              visibility: public
+            - kind: contract-events
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var lendingContractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts");
+        var admissionContractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Admission.Contracts");
+        var billingContractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Billing.Contracts");
+        var catalogContractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Catalog.Contracts");
+        Directory.CreateDirectory(lendingContractsDir);
+        Directory.CreateDirectory(admissionContractsDir);
+        Directory.CreateDirectory(Path.Combine(billingContractsDir, "Accounts", "Identifiers"));
+        Directory.CreateDirectory(catalogContractsDir);
+
+        File.WriteAllText(
+            Path.Combine(lendingContractsDir, "Library.Lending.Contracts.csproj"),
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup>
+                <ProjectReference Include="../Library.Admission.Contracts/Library.Admission.Contracts.csproj" />
+              </ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(
+            Path.Combine(admissionContractsDir, "Library.Admission.Contracts.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        File.WriteAllText(
+            Path.Combine(billingContractsDir, "Library.Billing.Contracts.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        File.WriteAllText(
+            Path.Combine(billingContractsDir, "Accounts", "Identifiers", "AccountId.cs"),
+            "namespace Library.Billing.Contracts.Accounts.Identifiers;\n\npublic readonly record struct AccountId(string Value);\n");
+        File.WriteAllText(
+            Path.Combine(catalogContractsDir, "Library.Catalog.Contracts.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+
+        var integrationEvent = TestModel.Record(
+            "integration-event",
+            "integration-event/lending.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "integration-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """
+            {
+              "title": "Loan borrowed",
+              "summary": "A copy was lent.",
+              "direction": "send",
+              "eventType": "lending.loan-borrowed.v1",
+              "source": "/lending/loans",
+              "subject": "loans",
+              "fields": [
+                {"name": "loanId", "meaning": "Same-module loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true},
+                {"name": "ticketId", "meaning": "Referenced cross-module ticket.", "type": "id", "identifies": "aggregate/admission.ticket", "required": true},
+                {"name": "accountId", "meaning": "Unreferenced string-backed account.", "type": "id", "identifies": "aggregate/billing.account", "required": true},
+                {"name": "editionIds", "meaning": "Unreferenced guid-backed editions.", "type": "list", "items": {"type": "id", "identifies": "aggregate/catalog.edition"}, "required": false}
+              ],
+              "via": "entry-point/library-app",
+              "compatibility": "v1"
+            }
+            """);
+
+        var model = TestModel.Model(TestModel.Config(temp.Path), integrationEvent);
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var rendered = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts.Loans.Identifiers;", rendered.Content);
+        Assert.Contains("using Library.Admission.Contracts.Tickets.Identifiers;", rendered.Content);
+        Assert.DoesNotContain("Library.Billing.Contracts", rendered.Content);
+        Assert.DoesNotContain("Library.Catalog.Contracts", rendered.Content);
+        Assert.Contains("    LoanId LoanId,\n", rendered.Content);
+        Assert.Contains("    TicketId TicketId,\n", rendered.Content);
+        Assert.Contains("    string AccountId,\n", rendered.Content);
+        Assert.Contains("    IReadOnlyList<Guid>? EditionIds)", rendered.Content);
+    }
+
+    /// <summary>
+    ///     A hand-written contract event carrying <c>[MessageContract]</c> under a different class name
+    ///     and subfolder suppresses emitting a duplicate <c>*.generated.cs</c> event for that contract.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenMessageContractSuppressesDuplicateContractEventGeneration()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: contract-events
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var lendingContractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts", "Notices");
+        var lendingModuleDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Contracts", "Loans", "Events");
+        Directory.CreateDirectory(lendingContractsDir);
+        Directory.CreateDirectory(lendingModuleDir);
+
+        File.WriteAllText(
+            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts", "Library.Lending.Contracts.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        File.WriteAllText(
+            Path.Combine(lendingContractsDir, "LoanCheckedOutNotice.cs"),
+            """
+            using LiteBus.Messaging.Abstractions;
+
+            namespace Library.Lending.Contracts.Notices;
+
+            [MessageContract("lending.loan-borrowed", 1)]
+            public sealed record LoanCheckedOutNotice(string LoanId);
+            """);
+
+        // A generated file on disk must never suppress regenerating its own or another contract event.
+        File.WriteAllText(
+            Path.Combine(lendingContractsDir, "LoanReturnedIntegrationEvent.generated.cs"),
+            """
+            using LiteBus.Messaging.Abstractions;
+
+            namespace Library.Lending.Contracts.Notices;
+
+            [MessageContract("lending.loan-returned", 1)]
+            public sealed record LoanReturnedIntegrationEvent(string LoanId);
+            """);
+
+        // Case-insensitive match on a module event contract inside the module folder.
+        var moduleNoticesDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Notices");
+        Directory.CreateDirectory(moduleNoticesDir);
+        File.WriteAllText(
+            Path.Combine(moduleNoticesDir, "LoanCheckedOutInternalNotice.cs"),
+            """
+            using LiteBus.Messaging.Abstractions;
+
+            namespace Library.Lending.Application.Notices;
+
+            [MessageContract("Lending.Loan-Borrowed.Module", 2)]
+            public sealed record LoanCheckedOutInternalNotice(string LoanId);
+            """);
+
+        var borrowedIntegration = TestModel.Record(
+            "integration-event",
+            "integration-event/lending.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "integration-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """
+            {
+              "title": "Loan borrowed",
+              "summary": "A copy was lent.",
+              "direction": "send",
+              "eventType": "lending.loan-borrowed.v1",
+              "fields": [{"name": "loanId", "type": "text", "required": true}]
+            }
+            """);
+        var returnedIntegration = TestModel.Record(
+            "integration-event",
+            "integration-event/lending.loan-returned",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "integration-events", "loan-returned", "loan-returned.yaml"),
+            """
+            {
+              "title": "Loan returned",
+              "summary": "A copy was returned.",
+              "direction": "send",
+              "eventType": "lending.loan-returned.v1",
+              "fields": [{"name": "loanId", "type": "text", "required": true}]
+            }
+            """);
+        var borrowedModule = TestModel.Record(
+            "module-event",
+            "module-event/lending.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "module-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """{"title": "Loan borrowed", "summary": "A copy was lent.", "fields": ["loanId"]}""");
+
+        var model = TestModel.Model(TestModel.Config(temp.Path), borrowedIntegration, returnedIntegration, borrowedModule);
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEvent.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedModuleEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("LoanReturnedIntegrationEvent.generated.cs", StringComparison.Ordinal));
+    }
+}

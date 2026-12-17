@@ -23,6 +23,7 @@ internal sealed class ValidationContext
         Add = add;
         Pages = new PageValidator(this);
         Provisions = new ProvisionValidator(this);
+        CheckScopes = new CheckScopeValidator(this);
         Manifest = new ManifestValidator(this);
         Repository = new RepositoryValidator(this);
         Templates = new TemplateValidator(this);
@@ -30,7 +31,11 @@ internal sealed class ValidationContext
         Marks = new MarksValidator(this);
         Records = new RecordsValidator(this);
         Fields = new FieldValidator(this);
+        Registry = new RegistryValidator(this);
         ValueStyle = new ValueStyleValidator(this);
+        AnalyzerMetadata = new AnalyzerMetadataValidator(this);
+        SkillSurface = new SkillSurfaceValidator(this);
+        BootstrapContract = new BootstrapContractValidator(this);
     }
 
     /// <summary>Gets the resolved repository root.</summary>
@@ -54,6 +59,9 @@ internal sealed class ValidationContext
     /// <summary>Gets the provision contract validator.</summary>
     public ProvisionValidator Provisions { get; }
 
+    /// <summary>Gets the provision check-scope validator.</summary>
+    public CheckScopeValidator CheckScopes { get; }
+
     /// <summary>Gets the manifest and schema validator.</summary>
     public ManifestValidator Manifest { get; }
 
@@ -75,6 +83,18 @@ internal sealed class ValidationContext
     /// <summary>Gets the field-naming validator.</summary>
     public FieldValidator Fields { get; }
 
+    /// <summary>Gets the published block registry validator.</summary>
+    public RegistryValidator Registry { get; }
+
     /// <summary>Gets the value-style validator.</summary>
     public ValueStyleValidator ValueStyle { get; }
+
+    /// <summary>Gets the analyzer metadata validator.</summary>
+    public AnalyzerMetadataValidator AnalyzerMetadata { get; }
+
+    /// <summary>Gets the skill surface validator.</summary>
+    public SkillSurfaceValidator SkillSurface { get; }
+
+    /// <summary>Gets the bootstrap contract validator.</summary>
+    public BootstrapContractValidator BootstrapContract { get; }
 }

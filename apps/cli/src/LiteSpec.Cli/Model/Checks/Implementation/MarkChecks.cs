@@ -1,12 +1,17 @@
 using LiteSpec.Cli.Model.Checks.Implementation.Handlers;
+using LiteSpec.Cli.Model.Checks.RecordShape.Schema;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Dotnet;
+using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Screens;
 using LiteSpec.Cli.Rules;
 using LiteSpec.Model;
 using LiteSpec.Standards;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using static LiteSpec.Cli.Model.Checks.FindingText;
 using static LiteSpec.Cli.Model.Checks.RecordEntries;
 
@@ -14,14 +19,16 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 
 /// <summary>
 ///     The mark checks: every element carries the marks its kind takes, each mark names
-///     a record of the type its kind takes in the declared style of its language, each
-///     backend mark sits in its record's module folder, hand-written runtime values match
-///     their records, each command handler calls its marked act, each marked act raises its
-///     use case's events, and every mapped record is named by a mark.
+///     a record of the type its kind takes, each frontend element carries the marks its
+///     kind takes, each backend mark sits in its record's module folder, each command
+///     handler calls its marked act, each marked act raises its use case's events, each
+///     use-case folder, event handler and job host with no record is reported once, and
+///     every mapped record is named by a mark. The analyzers own the C# mark style,
+///     count, runtime values and partial types, which one compilation shows; this
+///     check owns what needs the records.
 /// </summary>
 /// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 /// <follows>litespec/core/system#point-every-technical-class-up-to-its-record-or-choice</follows>
-/// <follows>litespec/core/model#declare-one-mark-style</follows>
 /// <follows>litespec/core/model#match-each-backend-mark-to-its-folder</follows>
 /// <follows>litespec/core/model#implement-each-mapped-behavior-record-behind-a-mark</follows>
 internal static class MarkChecks
@@ -31,38 +38,250 @@ internal static class MarkChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
-        CheckMarkPresence(model, findings);
-        CheckMarkLinks(model, findings);
-        CheckMarkFolderDrift(model, findings);
-        CheckStrayMarks(model, findings);
-        CheckDecisionsFollowed(model, findings);
-        CheckRuntimeValueDrift(model, findings);
-        CheckUseCaseActCalled(model, findings);
-        CheckActEvents(model, findings);
-        CheckRecordsImplemented(model, findings);
-        CheckUseCaseExposed(model, findings);
-        CheckEffectsImplemented(model, findings);
-        CheckUseCaseReached(model, findings);
+        // Warm the lazy indexes before the parallel sub-checks read them;
+        // their builds are not safe to race.
+        _ = model.ById;
+        _ = model.RecordsByType;
+
+        var unrecorded = UnrecordedCode.Find(model);
+
+        Action<List<Finding>>[] checks =
+        [
+            local => CheckMarkPresence(model, unrecorded, local),
+            local => CheckMarkLinks(model, unrecorded, local),
+            local => CheckMarkFolderDrift(model, local),
+            local => CheckStrayMarks(model, unrecorded, local),
+            local => CheckDecisionsFollowed(model, local),
+            local => CheckUseCaseActCalled(model, local),
+            local => CheckActEvents(model, local),
+            local => CheckRecordsImplemented(model, local),
+            local => CheckUseCaseExposed(model, local),
+            local => CheckEffectsImplemented(model, local),
+            local => CheckUseCaseReached(model, local),
+            local => CheckUnrecorded(unrecorded, local),
+        ];
+        var slots = new List<Finding>[checks.Length];
+
+        if (model.Code.Elements.Count + model.Records.Count > 64)
+        {
+            Parallel.For(
+                0,
+                checks.Length,
+                index =>
+                {
+                    var local = new List<Finding>();
+                    checks[index](local);
+                    slots[index] = local;
+                });
+        }
+        else
+        {
+            for (var index = 0; index < checks.Length; index++)
+            {
+                var local = new List<Finding>();
+                checks[index](local);
+                slots[index] = local;
+            }
+        }
+
+        foreach (var slot in slots)
+        {
+            findings.AddRange(slot);
+        }
     }
 
-    /// <summary>Reports each code element that carries no mark its kind takes.</summary>
+    /// <summary>Reports each code element that carries no mark its kind takes, except the ones an unrecorded folder or trigger covers.</summary>
     /// <param name="model">The loaded project model that holds each marked code element.</param>
+    /// <param name="unrecorded">The unrecorded folders and triggers whose classes keep no per-class mark finding.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckMarkPresence(ProjectModel model, List<Finding> findings)
+    private static void CheckMarkPresence(ProjectModel model, UnrecordedCode unrecorded, List<Finding> findings)
     {
+        var genericRefusals = new HashSet<(string File, string? Class)>();
+
+        foreach (var literal in model.Code.Literals)
+        {
+            if (literal.Declares && SchemaRefusalRules.IsGenericRefusal(literal.Value))
+            {
+                genericRefusals.Add((literal.File, literal.Class));
+            }
+        }
+
+        var markedByType = new Dictionary<string, List<MarkedElement>>(StringComparer.Ordinal);
+
+        foreach (var candidate in model.Code.Elements)
+        {
+            if (candidate.Member is not null)
+            {
+                continue;
+            }
+
+            if (!candidate.Marks.Any(mark => MarkRules.TakesVerb(candidate.Kind, mark.Verb))
+                && !IsGenericRefusalFollowing(candidate, genericRefusals))
+            {
+                continue;
+            }
+
+            var key = candidate.QualifiedName ?? candidate.Class;
+
+            if (!markedByType.TryGetValue(key, out var list))
+            {
+                list = [];
+                markedByType[key] = list;
+            }
+
+            list.Add(candidate);
+        }
+
         foreach (var element in model.Code.Elements)
         {
-            if (!element.Marks.Any(mark => MarkRules.TakesVerb(element.Kind, mark.Verb)))
+            if (unrecorded.Covers(element))
             {
+                continue;
+            }
+
+            // Test support plumbing (a Support folder, a Steps, Fixture or Harness
+            // name) is never a production kind, so it carries no mark obligation.
+            if (TestSupportNames.IsExemptTestSupport(element.File, element.Class))
+            {
+                continue;
+            }
+
+            if (!element.Marks.Any(mark => MarkRules.TakesVerb(element.Kind, mark.Verb)) && !IsGenericRefusalFollowing(element, genericRefusals))
+            {
+                // An optional supporting kind is present only when the record calls
+                // for that part, so an unmarked one needs no mark; a marked one is
+                // held to its facet by the link check.
+                if (IsOptionalSupportingKind(element.Kind))
+                {
+                    continue;
+                }
+
+                if (HasMarkedPartialCompanion(model, element, markedByType))
+                {
+                    continue;
+                }
+
                 findings.Add(new Finding("mark-missing", $"{KindName(element.Kind)} '{DisplayName(element)}' carries no mark.", element.File, element.Line, null));
             }
         }
     }
 
-    /// <summary>Reports each mark that names no record of the kind it takes, uses the wrong style or verb, or breaks its kind count.</summary>
+    /// <summary>
+    ///     Whether an unmarked type element is a <c>partial</c> declaration that has another <c>partial</c>
+    ///     companion of the same class and namespace in the scanned code that already carries a mark.
+    /// </summary>
+    /// <param name="model">The loaded project model holding source trees and elements.</param>
+    /// <param name="element">The unmarked type element under check.</param>
+    /// <param name="markedByType">Marked type elements indexed by qualified (or simple) name.</param>
+    /// <returns>True when a marked partial companion exists for the same type.</returns>
+    private static bool HasMarkedPartialCompanion(
+        ProjectModel model,
+        MarkedElement element,
+        Dictionary<string, List<MarkedElement>> markedByType)
+    {
+        if (element.Member is not null)
+        {
+            return false;
+        }
+
+        var key = element.QualifiedName ?? element.Class;
+
+        if (!markedByType.TryGetValue(key, out var companions))
+        {
+            return false;
+        }
+
+        if (!IsPartialDeclaration(model, element))
+        {
+            return false;
+        }
+
+        foreach (var companion in companions)
+        {
+            if (string.Equals(companion.File, element.File, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (element.QualifiedName is null
+                && !string.Equals(Path.GetDirectoryName(companion.File), Path.GetDirectoryName(element.File), StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (IsPartialDeclaration(model, companion))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether the scanned type element is declared with the <c>partial</c> modifier in its source file.</summary>
+    /// <param name="model">The loaded project model holding cached syntax trees.</param>
+    /// <param name="element">The type element to inspect.</param>
+    /// <returns>True when a matching <c>partial</c> type declaration exists in the element's source tree.</returns>
+    private static bool IsPartialDeclaration(ProjectModel model, MarkedElement element)
+    {
+        SyntaxTree? tree = null;
+
+        if (model.SourceTrees.TryGetValue(element.File, out var cached))
+        {
+            tree = cached;
+        }
+        else if (File.Exists(element.File))
+        {
+            tree = Placement.ClosedFolderChecks.TreeOf(model, element.File);
+        }
+
+        if (tree is null)
+        {
+            return false;
+        }
+
+        foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (!string.Equals(declaration.Identifier.ValueText, element.Class, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (element.QualifiedName is { Length: > 0 } qualified
+                && !string.Equals(DotnetNames.QualifiedNameOf(declaration), qualified, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Whether a rule exception declares a generic refusal (not-found, conflict, and the others LiteSpec derives) and
+    ///     names the provision it follows: a generic refusal has no rule record to implement, so its follows mark stands
+    ///     in for the rule mark. Any other rule exception still implements its rule.
+    /// </summary>
+    /// <param name="element">The marked code element.</param>
+    /// <param name="genericRefusals">The files and classes declaring a generic refusal.</param>
+    /// <returns>True when the element is a generic refusal exception with a follows mark.</returns>
+    private static bool IsGenericRefusalFollowing(MarkedElement element, HashSet<(string File, string? Class)> genericRefusals)
+    {
+        return element.Kind == CodeKind.RuleException
+            && element.Marks.Any(mark => mark.Verb == MarkVerb.Follows)
+            && genericRefusals.Contains((element.File, element.Class));
+    }
+
+    /// <summary>Reports each mark that names no record of the kind it takes or uses the wrong verb, and each frontend element that breaks its kind count, except on the elements an unrecorded folder or trigger covers.</summary>
     /// <param name="model">The loaded project model that holds every record and each marked code element.</param>
+    /// <param name="unrecorded">The unrecorded folders and triggers whose classes keep no per-class mark finding.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckMarkLinks(ProjectModel model, List<Finding> findings)
+    private static void CheckMarkLinks(ProjectModel model, UnrecordedCode unrecorded, List<Finding> findings)
     {
         var conventions = ConventionFiles.Load(model.Config)
             .Select(entry => entry.Id)
@@ -70,6 +289,11 @@ internal static class MarkChecks
 
         foreach (var element in model.Code.Elements)
         {
+            if (unrecorded.Covers(element))
+            {
+                continue;
+            }
+
             foreach (var mark in element.Marks)
             {
                 if (mark.Verb == MarkVerb.Follows)
@@ -80,42 +304,27 @@ internal static class MarkChecks
                 {
                     CheckServesMark(model, element, mark, conventions, findings);
                 }
-
-                if (UsesDeclaredStyle(element.Kind) && mark.Style != model.Config.Marks)
-                {
-                    var subject = mark.RecordId.Length > 0 ? mark.RecordId : null;
-
-                    findings.Add(new Finding("mark-style-invalid", $"{KindName(element.Kind)} '{DisplayName(element)}' writes its mark '{mark.RecordId}' in the {mark.Style.ToProjectValue()} style, but the project declares {model.Config.Marks.ToProjectValue()}.", mark.File, mark.Line, subject));
-                }
             }
 
-            var counted = element.Marks
-                .Where(mark => element.Kind == CodeKind.Technical
-                    ? mark.Verb == MarkVerb.Implements || mark.Verb == MarkVerb.Follows
-                    : mark.Verb != MarkVerb.Follows)
-                .Select(mark => mark.RecordId)
-                .ToList();
-            var count = MarkRules.CheckCount(element.Kind, counted);
-
-            if (count.Violated)
+            // A C# element's count is LS5003's, from the compilation; only the
+            // frontend kinds no analyzer reads are counted here.
+            if (element.Kind is CodeKind.FrontendModule or CodeKind.FrontendRoute or CodeKind.BrowserTest)
             {
-                findings.Add(count.Duplicate is not null
-                    ? new Finding("mark-count-invalid", $"{KindName(element.Kind)} '{DisplayName(element)}' names '{count.Duplicate}' twice.", element.File, element.Line, null)
-                    : new Finding("mark-count-invalid", $"{KindName(element.Kind)} '{DisplayName(element)}' carries {counted.Count} marks, but its kind takes one.", element.File, element.Line, null));
+                var counted = element.Marks
+                    .Where(mark => mark.Verb != MarkVerb.Follows)
+                    .Select(mark => mark.RecordId)
+                    .ToList();
+                var count = MarkRules.CheckCount(element.Kind, counted);
+
+                if (count.Violated)
+                {
+                    findings.Add(count.Duplicate is not null
+                        ? new Finding("mark-count-invalid", $"{KindName(element.Kind)} '{DisplayName(element)}' names '{count.Duplicate}' twice.", element.File, element.Line, null)
+                        : new Finding("mark-count-invalid", $"{KindName(element.Kind)} '{DisplayName(element)}' carries {counted.Count} marks, but its kind takes one.", element.File, element.Line, null));
+                }
             }
         }
     }
-
-    /// <summary>
-    ///     Whether the kind writes its marks in the style the project declares: the C#
-    ///     elements. A frontend kind writes the typed constant whatever the project
-    ///     declares, so its style is compared within its own language, never against
-    ///     the declaration.
-    /// </summary>
-    /// <param name="kind">The scanned code element kind.</param>
-    /// <returns>True for the C sharp element kinds whose mark style follows the project declaration; otherwise false.</returns>
-    private static bool UsesDeclaredStyle(CodeKind kind) =>
-        kind is not (CodeKind.FrontendModule or CodeKind.FrontendRoute or CodeKind.BrowserTest);
 
     /// <summary>
     ///     Reports every backend mark naming a use case, reaction, job or aggregate outside
@@ -129,6 +338,8 @@ internal static class MarkChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckMarkFolderDrift(ProjectModel model, List<Finding> findings)
     {
+        var segmentsByFile = new Dictionary<string, string[]?>(StringComparer.Ordinal);
+
         foreach (var element in model.Code.Elements)
         {
             // An aggregate method and a technical class take the mark of the use case
@@ -166,7 +377,13 @@ internal static class MarkChecks
                     continue;
                 }
 
-                if (ModuleSegments(model.Config, element.File) is not { } segments)
+                if (!segmentsByFile.TryGetValue(element.File, out var cached))
+                {
+                    cached = ModuleSegments(model.Config, element.File);
+                    segmentsByFile[element.File] = cached;
+                }
+
+                if (cached is not { } segments)
                 {
                     continue;
                 }
@@ -184,6 +401,12 @@ internal static class MarkChecks
                 {
                     findings.Add(new Finding("mark-folder-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folder}', but marks '{mark.RecordId}'.", mark.File, mark.Line, mark.RecordId));
                 }
+
+                if (mark.Facet is { Length: > 0 } facet
+                    && FacetFolderMismatch(segments, facet) is { } wrongFolder)
+                {
+                    findings.Add(new Finding("mark-folder-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{wrongFolder}', but marks '{mark.RawId}'.", mark.File, mark.Line, mark.RecordId));
+                }
             }
         }
     }
@@ -191,18 +414,139 @@ internal static class MarkChecks
     /// <summary>
     ///     The path segments of the file under its module layout, with the module first and
     ///     the file name last, or null when the file sits outside any module. Layer folders
-    ///     state no module segment, so they are left out in either layout.
+    ///     state no module segment, so they are left out.
     /// </summary>
-    /// <param name="config">The project configuration that holds each layer root and the shared kernel path.</param>
+    /// <param name="config">The project configuration that holds each module root and the shared kernel path.</param>
     /// <param name="file">The full path of the file whose segments are wanted.</param>
     /// <returns>The path segments with the module first, or null when the file sits outside the module layout.</returns>
     private static string[]? ModuleSegments(ConsumerConfig config, string file) =>
         SourceRoots.ModulePath(config, file);
 
     /// <summary>
+    ///     Whether a read model mark sits on a type inside a module's <c>ReadModels</c> folder
+    ///     or a separate <c>{Module}.Contracts/{ReadModel}/</c> folder. A read model is built
+    ///     by several types, such as its document, its reader and its projections, and a projection
+    ///     implements an event handler, so the folder names the read model's code rather than the kind.
+    ///     Several types may carry the same read model mark.
+    /// </summary>
+    /// <param name="model">The loaded project model that holds the consumer configuration.</param>
+    /// <param name="element">The marked code element that carries the mark.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <returns>True when the mark names a read model and the element sits in a module ReadModels or Contracts read-model folder.</returns>
+    /// <follows>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</follows>
+    private static bool IsViewMarkInViewsFolder(ProjectModel model, MarkedElement element, CodeMark mark)
+    {
+        if (!mark.RecordId.StartsWith(RecordTypes.ReadModel + "/", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // The folders above the file name, read from the path as written: a ReadModels folder below
+        // another folder is a module's ReadModels folder. The module layout drops layer folders, so
+        // the raw path is read rather than the module segments.
+        var folders = element.File.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+        if (folders.Length > 2
+            && folders[1..^1].Any(folder => string.Equals(folder, "ReadModels", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        return IsReadModelMarkInContractsFolder(model, folders, mark, requireKnownRecord: false);
+    }
+
+    /// <summary>
+    ///     Whether a read-model mark sits on a file placed under a module's separate
+    ///     <c>{Module}.Contracts/{ReadModel}/</c> folder, where <c>ReadModelsRenderer</c> and
+    ///     <c>CrossModuleReadersRenderer</c> emit read-model contracts and readers.
+    /// </summary>
+    /// <param name="model">The loaded project model holding the read-model records.</param>
+    /// <param name="file">The full path of the marked file.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <returns>True when the mark names a known read-model record (with no facet or a valid read-model part facet) inside its module Contracts read-model folder.</returns>
+    private static bool IsReadModelMarkInContractsFolder(ProjectModel model, string file, CodeMark mark)
+    {
+        var folders = file.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return IsReadModelMarkInContractsFolder(model, folders, mark, requireKnownRecord: true);
+    }
+
+    /// <summary>
+    ///     Whether a read-model mark matches a <c>{Module}.Contracts/{ReadModel}/</c> path layout.
+    /// </summary>
+    /// <param name="model">The loaded project model holding the read-model records.</param>
+    /// <param name="folders">The non-empty path segments of the marked file.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <param name="requireKnownRecord">Whether the mark must resolve to a declared read-model record and carry a valid read-model facet.</param>
+    /// <returns>True when the file sits under <c>{Module}.Contracts/{ReadModel}/</c> matching the read-model mark.</returns>
+    private static bool IsReadModelMarkInContractsFolder(
+        ProjectModel model,
+        string[] folders,
+        CodeMark mark,
+        bool requireKnownRecord)
+    {
+        if (!mark.RecordId.StartsWith(RecordTypes.ReadModel + "/", StringComparison.Ordinal)
+            || !Identifiers.TrySplit(mark.RecordId, out _, out var home, out var readModelName)
+            || readModelName.Length == 0
+            || folders.Length < 3)
+        {
+            return false;
+        }
+
+        string? expectedModule = home;
+
+        if (requireKnownRecord)
+        {
+            if (!model.ById.TryGetValue(mark.RecordId, out var record)
+                || record.Type != RecordTypes.ReadModel)
+            {
+                return false;
+            }
+
+            if (mark.Facet is not null
+                && !MarkRules.AcceptsFacet(CodeKind.ReadModelPart, mark.RecordId, mark.Facet))
+            {
+                return false;
+            }
+
+            expectedModule = record.Module ?? home;
+        }
+
+        var plural = Naming.PluralPascal(readModelName);
+
+        for (var index = 0; index <= folders.Length - 3; index++)
+        {
+            var segment = folders[index];
+
+            if (!segment.EndsWith(".Contracts", StringComparison.OrdinalIgnoreCase)
+                || segment.Length <= ".Contracts".Length)
+            {
+                continue;
+            }
+
+            var prefix = segment[..^".Contracts".Length];
+            var dot = prefix.LastIndexOf('.');
+            var contractsModule = dot >= 0 && dot + 1 < prefix.Length ? prefix[(dot + 1)..] : prefix;
+
+            if (expectedModule is { Length: > 0 } && !SameName(contractsModule, expectedModule))
+            {
+                continue;
+            }
+
+            var readModelFolder = folders[index + 1];
+
+            if (SameName(readModelFolder, readModelName) || SameName(readModelFolder, plural))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     ///     The use-case folder of a handler or endpoint: the third segment of module,
-    ///     aggregate and use case, or the second of a flat module and use case. Null when
-    ///     the file sits directly in its module folder, where no use-case folder names it.
+    ///     aggregate and use case, or the second of a module and its module-level use case.
+    ///     Null when the file sits directly in its module folder, where no use-case folder names it.
     /// </summary>
     /// <param name="segments">The file path segments with the module folder first and the file name last.</param>
     /// <returns>The use case folder segment, or null when the file sits directly in its module folder.</returns>
@@ -235,9 +579,22 @@ internal static class MarkChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckServesMark(ProjectModel model, MarkedElement element, CodeMark mark, IReadOnlySet<string> conventions, List<Finding> findings)
     {
+        // The readers hand over the bare identifier and the facet apart. A mark
+        // assembled by hand may still carry the facet in its identifier text, so
+        // it is split here before every record lookup.
+        if (Identifiers.TrySplitFacet(mark.RawId, mark.Verb, out var bareId, out var splitFacet)
+            && (bareId != mark.RecordId || (mark.Facet is null && splitFacet is not null)))
+        {
+            mark = mark with { RecordId = bareId, Facet = mark.Facet ?? splitFacet };
+        }
+
         var subject = mark.RecordId.Length > 0 ? mark.RecordId : null;
 
-        if (element.Kind == CodeKind.Test && mark.RecordId.StartsWith("litespec/", StringComparison.Ordinal))
+        if (mark.HasMalformedFacet)
+        {
+            findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which carries a malformed facet.", mark.File, mark.Line, subject));
+        }
+        else if (element.Kind == CodeKind.Test && mark.RecordId.StartsWith("litespec/", StringComparison.Ordinal))
         {
             CheckProvisionMark(model, element, mark, "marks", findings);
         }
@@ -245,13 +602,33 @@ internal static class MarkChecks
         {
             CheckConventionMark(element, mark, "marks", conventions, findings);
         }
+        else if (AnchoredFacetOf(element, mark) is { } anchored)
+        {
+            // An anchored member facet names one declared member of the record the
+            // bare identifier names: a port operation, or a process step. The facet
+            // is not a type-level facet, so no closed facet vocabulary judges it.
+            if (!AnchoredFacetValid(model, anchored, mark))
+            {
+                findings.Add(new Finding("mark-unknown", anchored == AnchoredMemberFacet.ProcessStep
+                    ? $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which names no step its process declares."
+                    : $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which names no operation its external system declares.", mark.File, mark.Line, subject));
+            }
+        }
         else if (!model.ById.TryGetValue(mark.RecordId, out var record))
         {
-            findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RecordId}', which matches no record.", mark.File, mark.Line, subject));
+            findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which matches no record.", mark.File, mark.Line, subject));
         }
-        else if (!MarkRules.Accepts(element.Kind, mark.RecordId))
+        else if (!MarkRules.AcceptsFacet(element.Kind, mark.RecordId, null) && !IsViewMarkInViewsFolder(model, element, mark))
         {
-            findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RecordId}', which is a {record.Type} record, not a {ExpectedTypes(element.Kind)} record.", mark.File, mark.Line, subject));
+            findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which is a {record.Type} record, not a {ExpectedTypes(element.Kind)} record.", mark.File, mark.Line, subject));
+        }
+        else if (mark.Facet is not null && !MarkRules.AcceptsFacet(element.Kind, mark.RecordId, mark.Facet))
+        {
+            findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which carries facet '#{mark.Facet}', not a facet its kind takes.", mark.File, mark.Line, subject));
+        }
+        else if (mark.Facet is null && RequiresFacetOnMark(element.Kind))
+        {
+            findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which carries no facet, but its kind takes a facet mark.", mark.File, mark.Line, subject));
         }
         else if (element.Kind == CodeKind.Test && record.Type == RecordTypes.Requirement && record.Field(RecordFields.Kind) != "quality")
         {
@@ -279,7 +656,7 @@ internal static class MarkChecks
     /// <summary>
     ///     Checks one <c>follows</c> mark on an element of any kind: it names a
     ///     provision of the carried release on an applied page, a decision, a
-    ///     departure, or a project convention.
+    ///     waiver, or a project convention.
     /// </summary>
     /// <param name="model">The loaded project model that resolves the followed record.</param>
     /// <param name="element">The marked code element that carries the mark.</param>
@@ -298,11 +675,23 @@ internal static class MarkChecks
             return;
         }
 
-        if (id.StartsWith("decision/", StringComparison.Ordinal) || id.StartsWith("departure/", StringComparison.Ordinal))
+        if (id.StartsWith("decision/", StringComparison.Ordinal) || id.StartsWith("waiver/", StringComparison.Ordinal))
         {
-            if (!model.ById.TryGetValue(id, out var record) || (record.Type != RecordTypes.Decision && record.Type != RecordTypes.Departure))
+            if (!model.ById.TryGetValue(id, out var record) || (record.Type != RecordTypes.Decision && record.Type != RecordTypes.Waiver))
             {
-                findings.Add(new Finding("mark-unknown", $"{name} follows '{id}', which matches no decision or departure.", mark.File, mark.Line, id));
+                findings.Add(new Finding("mark-unknown", $"{name} follows '{id}', which matches no decision or waiver.", mark.File, mark.Line, id));
+            }
+
+            return;
+        }
+
+        if (id.StartsWith("migration/", StringComparison.Ordinal))
+        {
+            // A migration follows mark links a schema migration to its record; the
+            // SQL migration check reads the same marks from SQL comments.
+            if (!MarkRules.AcceptsFollows(id))
+            {
+                findings.Add(new Finding("mark-unknown", $"{name} follows '{id}', which matches no migration.", mark.File, mark.Line, id));
             }
 
             return;
@@ -319,11 +708,11 @@ internal static class MarkChecks
 
         if (!model.ById.TryGetValue(id, out var other))
         {
-            findings.Add(new Finding("mark-unknown", $"{name} follows '{id}', which matches no provision, decision, departure, or convention.", mark.File, mark.Line, subject));
+            findings.Add(new Finding("mark-unknown", $"{name} follows '{id}', which matches no provision, decision, waiver, or convention.", mark.File, mark.Line, subject));
         }
         else
         {
-            findings.Add(new Finding("mark-unknown", $"{name} follows '{id}', which is a {other.Type} record, not a provision, decision, departure, or convention.", mark.File, mark.Line, subject));
+            findings.Add(new Finding("mark-unknown", $"{name} follows '{id}', which is a {other.Type} record, not a provision, decision, waiver, or convention.", mark.File, mark.Line, subject));
         }
     }
 
@@ -390,13 +779,20 @@ internal static class MarkChecks
     ///     Reports every mark on an element that takes no mark: a reading method, a
     ///     private helper, or an unrecognized class carrying a mark, or a proves mark
     ///     on a method with no test attribute. A <c>follows</c> mark is never stray.
+    ///     A stray mark an unrecorded folder or trigger covers stays silent.
     /// </summary>
     /// <param name="model">The loaded project model that holds each stray mark read from the code.</param>
+    /// <param name="unrecorded">The unrecorded folders and triggers whose classes keep no per-class mark finding.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckStrayMarks(ProjectModel model, List<Finding> findings)
+    private static void CheckStrayMarks(ProjectModel model, UnrecordedCode unrecorded, List<Finding> findings)
     {
         foreach (var stray in model.Code.StrayMarks)
         {
+            if (unrecorded.Covers(stray))
+            {
+                continue;
+            }
+
             foreach (var mark in stray.Marks)
             {
                 if (mark.Verb == MarkVerb.Follows)
@@ -404,9 +800,23 @@ internal static class MarkChecks
                     continue;
                 }
 
+                // A method of a port, adapter, or process orchestrator anchors one
+                // declared member of its record: the facet names the operation or
+                // the process step it declares.
+                if (AnchoredFacetOf(model, stray, mark) is { } anchored
+                    && AnchoredFacetValid(model, anchored, mark))
+                {
+                    continue;
+                }
+
+                if (IsReadModelMarkInContractsFolder(model, stray.File, mark))
+                {
+                    continue;
+                }
+
                 var subject = mark.RecordId.Length > 0 ? mark.RecordId : null;
 
-                findings.Add(new Finding("mark-unknown", $"{StrayName(stray)} takes no mark, but marks '{mark.RecordId}'.", mark.File, mark.Line, subject));
+                findings.Add(new Finding("mark-unknown", $"{StrayName(stray)} takes no mark, but marks '{mark.RawId}'.", mark.File, mark.Line, subject));
             }
         }
     }
@@ -452,9 +862,9 @@ internal static class MarkChecks
             }
         }
 
-        foreach (var record in model.Records)
+        foreach (var record in model.RecordsOfType(RecordTypes.Decision))
         {
-            if (record.Type != RecordTypes.Decision || !UnderImplementationDecisions(model.Config, record.File))
+            if (!UnderImplementationDecisions(model.Config, record.File))
             {
                 continue;
             }
@@ -502,55 +912,7 @@ internal static class MarkChecks
         return false;
     }
 
-    /// <summary>Reports each domain event classification or rule exception code that differs from its record.</summary>
-    /// <param name="model">The loaded project model that resolves each marked record.</param>
-    /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckRuntimeValueDrift(ProjectModel model, List<Finding> findings)
-    {
-        foreach (var element in model.Code.Elements)
-        {
-            if (element.RuntimeValue is not { } actual)
-            {
-                continue;
-            }
-
-            if (element.Kind == CodeKind.DomainEvent)
-            {
-                var record = element.Marks
-                    .Select(mark => model.ById.TryGetValue(mark.RecordId, out var found) ? found : null)
-                    .FirstOrDefault(found => found?.Type == RecordTypes.Event);
-
-                if (record is null || actual == record.Id)
-                {
-                    continue;
-                }
-
-                findings.Add(new Finding("runtime-value-drift", $"Domain event '{element.Class}' declares Classification '{actual}', but its record states '{record.Id}'.", element.File, element.Line, SubjectOf(record)));
-            }
-            else if (element.Kind == CodeKind.RuleException)
-            {
-                var rule = element.Marks
-                    .Select(mark => model.ById.TryGetValue(mark.RecordId, out var found) ? found : null)
-                    .FirstOrDefault(found => found is { Type: RecordTypes.Rule } candidate && RefusalCodeOf(model, candidate) is not null);
-
-                if (rule is null || actual == RefusalCodeOf(model, rule))
-                {
-                    continue;
-                }
-
-                findings.Add(new Finding("runtime-value-drift", $"Rule exception '{element.Class}' declares Code '{actual}', but its record states '{RefusalCodeOf(model, rule)}'.", element.File, element.Line, SubjectOf(rule)));
-            }
-        }
-    }
-
-    /// <summary>The refusal code of the rule through the shared rule over the model.</summary>
-    /// <param name="model">The loaded project model that resolves the result records the rule refusal names.</param>
-    /// <param name="rule">The rule record whose refusal code is wanted.</param>
-    /// <returns>The refusal code the rule states, or null when it states none.</returns>
-    private static string? RefusalCodeOf(ProjectModel model, Record rule) =>
-        RefusalCode.Of(rule, id => model.ById.TryGetValue(id, out var result) ? result : null);
-
-    /// <summary>Reports each guarded use case whose handler calls no aggregate method marked with the use case.</summary>
+    /// <summary>Reports each guarded use case whose handler calls no aggregate method marked with the use case, except a use case that a step of the tenant-erasure process runs, whose handler erases through the repository instead.</summary>
     /// <param name="model">The loaded project model that holds each handler and aggregate method.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckUseCaseActCalled(ProjectModel model, List<Finding> findings)
@@ -559,6 +921,22 @@ internal static class MarkChecks
             .Where(element => element.Kind == CodeKind.AggregateRoot)
             .Select(element => element.Class)
             .ToHashSet(StringComparer.Ordinal);
+        var tenantErasureSteps = Behavior.ProcessStepChecks.TenantErasureSteps(model);
+        var actsByCall = new Dictionary<(string Method, string UseCase), List<AggregateMethod>>();
+
+        foreach (var method in model.Code.AggregateMethods)
+        {
+            foreach (var marked in method.UseCases)
+            {
+                if (!actsByCall.TryGetValue((method.Method, marked), out var acts))
+                {
+                    acts = [];
+                    actsByCall[(method.Method, marked)] = acts;
+                }
+
+                acts.Add(method);
+            }
+        }
 
         foreach (var handler in model.Code.Handlers)
         {
@@ -572,6 +950,11 @@ internal static class MarkChecks
                 continue;
             }
 
+            if (tenantErasureSteps.Contains(handler.UseCaseId))
+            {
+                continue;
+            }
+
             if (!ChangesGuardedAggregate(model, useCase))
             {
                 continue;
@@ -579,7 +962,7 @@ internal static class MarkChecks
 
             var called = (handler.AggregateCalls ?? [])
                 .Concat(handler.FactoryCalls ?? [])
-                .Any(call => ActCarries(model, roots, call, handler.UseCaseId));
+                .Any(call => ActCarries(actsByCall, roots, call, handler.UseCaseId));
 
             if (!called)
             {
@@ -588,20 +971,12 @@ internal static class MarkChecks
         }
     }
 
-    /// <summary>
-    ///     Whether the use case changes an entity aggregate: one
-    ///     <c>changes</c> entry naming an aggregate whose kind is not
-    ///     <c>store</c>. An aggregate with no declared kind is an entity; a
-    ///     pass running other commands lists nothing in <c>changes</c>.
-    /// </summary>
-    /// <param name="model">The loaded project model that resolves each changed aggregate.</param>
-    /// <param name="useCase">The use case record whose changes field is inspected.</param>
-    /// <returns>True when the use case changes an aggregate that is no store; otherwise false.</returns>
+    /// <summary>Whether the use case changes an aggregate: one <c>writes</c> entry.</summary>
+    /// <param name="model">The loaded project model.</param>
+    /// <param name="useCase">The use case record whose writes field is inspected.</param>
+    /// <returns>True when the use case writes an aggregate; otherwise false.</returns>
     private static bool ChangesGuardedAggregate(ProjectModel model, Record useCase) =>
-        useCase.Ids(RecordFields.Changes).Any(id =>
-            !model.ById.TryGetValue(id, out var changed)
-            || changed.Type != RecordTypes.Aggregate
-            || changed.Field(RecordFields.Kind) is not "store");
+        useCase.Ids(RecordFields.Writes).Count > 0;
 
     /// <summary>
     ///     Whether an aggregate call reaches the use case's act: the called method name
@@ -609,21 +984,24 @@ internal static class MarkChecks
     ///     type is a static call on that root; any other receiver is a held root whose
     ///     type the call does not name, so the method match stands on its own.
     /// </summary>
-    /// <param name="model">The loaded project model that holds each aggregate method.</param>
+    /// <param name="actsByCall">The aggregate methods by method name and marked use case.</param>
     /// <param name="roots">The aggregate root class names known to the code scan.</param>
     /// <param name="call">The aggregate call made by the handler.</param>
     /// <param name="useCase">The use case identifier the called method must carry.</param>
     /// <returns>True when a method matching the call is marked with the use case; otherwise false.</returns>
-    private static bool ActCarries(ProjectModel model, HashSet<string> roots, CodeCall call, string useCase)
+    private static bool ActCarries(
+        Dictionary<(string Method, string UseCase), List<AggregateMethod>> actsByCall,
+        HashSet<string> roots,
+        CodeCall call,
+        string useCase)
     {
-        foreach (var method in model.Code.AggregateMethods)
+        if (!actsByCall.TryGetValue((call.Method, useCase), out var methods))
         {
-            if (method.Method != call.Method
-                || !method.UseCases.Contains(useCase, StringComparer.Ordinal))
-            {
-                continue;
-            }
+            return false;
+        }
 
+        foreach (var method in methods)
+        {
             if (!roots.Contains(call.Receiver) || method.Aggregate == call.Receiver)
             {
                 return true;
@@ -648,16 +1026,25 @@ internal static class MarkChecks
             }
         }
 
-        foreach (var useCase in model.Records)
-        {
-            if (useCase.Type != RecordTypes.UseCase)
-            {
-                continue;
-            }
+        var methodsByUseCase = new Dictionary<string, List<AggregateMethod>>(StringComparer.Ordinal);
 
-            var marked = model.Code.AggregateMethods
-                .Where(method => method.UseCases.Contains(useCase.Id, StringComparer.Ordinal))
-                .ToList();
+        foreach (var method in model.Code.AggregateMethods)
+        {
+            foreach (var markedId in method.UseCases.Distinct(StringComparer.Ordinal))
+            {
+                if (!methodsByUseCase.TryGetValue(markedId, out var held))
+                {
+                    held = [];
+                    methodsByUseCase[markedId] = held;
+                }
+
+                held.Add(method);
+            }
+        }
+
+        foreach (var useCase in model.RecordsOfType(RecordTypes.UseCase))
+        {
+            var marked = methodsByUseCase.GetValueOrDefault(useCase.Id) ?? [];
             var methods = marked
                 .Select(method => new ActMethodRaises(RaisedIds(eventsByClass, method)))
                 .ToList();
@@ -685,10 +1072,11 @@ internal static class MarkChecks
     private static List<string> RaisedIds(Dictionary<string, string> eventsByClass, AggregateMethod method)
     {
         var ids = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var raisedClass in method.Events)
         {
-            if (eventsByClass.TryGetValue(raisedClass, out var id) && !ids.Contains(id, StringComparer.Ordinal))
+            if (eventsByClass.TryGetValue(raisedClass, out var id) && seen.Add(id))
             {
                 ids.Add(id);
             }
@@ -697,12 +1085,51 @@ internal static class MarkChecks
         return ids;
     }
 
+    /// <summary>The records in model order: the by-type lists hold each type in model order, so merging several types sorts by position.</summary>
+    /// <param name="model">The loaded project model that holds every record.</param>
+    /// <param name="records">The records of the types being merged.</param>
+    /// <returns>The records in the order the model holds them.</returns>
+    private static List<Record> InModelOrder(ProjectModel model, IEnumerable<Record> records)
+    {
+        var positions = new Dictionary<Record, int>(ReferenceEqualityComparer.Instance);
+
+        for (var index = 0; index < model.Records.Count; index++)
+        {
+            positions.TryAdd(model.Records[index], index);
+        }
+
+        var merged = records.ToList();
+        merged.Sort((left, right) => positions[left].CompareTo(positions[right]));
+
+        return merged;
+    }
+
     /// <summary>Reports each aggregate, reaction, job or external system record that no code element marks.</summary>
     /// <param name="model">The loaded project model that holds every record and each marked code element.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckRecordsImplemented(ProjectModel model, List<Finding> findings)
     {
-        foreach (var record in model.Records)
+        var marked = new HashSet<(CodeKind Kind, string RecordId)>();
+
+        foreach (var element in model.Code.Elements)
+        {
+            foreach (var mark in element.Marks)
+            {
+                if (mark.ProvesImplementation && MarkRules.ProvesImplementation(element.Kind))
+                {
+                    marked.Add((element.Kind, mark.RecordId));
+                }
+            }
+        }
+
+        var subjects = InModelOrder(
+            model,
+            model.RecordsOfType(RecordTypes.Aggregate)
+                .Concat(model.RecordsOfType(RecordTypes.Reaction))
+                .Concat(model.RecordsOfType(RecordTypes.Job))
+                .Concat(model.RecordsOfType(RecordTypes.ExternalSystem)));
+
+        foreach (var record in subjects)
         {
             var code = record.Type switch
             {
@@ -714,11 +1141,6 @@ internal static class MarkChecks
             };
 
             if (code is null)
-            {
-                continue;
-            }
-
-            if (record.Type == RecordTypes.Aggregate && record.Field(RecordFields.Kind) == "store")
             {
                 continue;
             }
@@ -745,32 +1167,47 @@ internal static class MarkChecks
                 _ => "port",
             };
 
-            if (!model.Code.Elements.Any(candidate => candidate.Kind == kind && candidate.Marks.Any(mark => mark.Verb != MarkVerb.Follows && mark.RecordId == record.Id)))
+            if (!marked.Contains((kind, record.Id)))
             {
                 findings.Add(new Finding(code, $"{label} '{record.Id}' has no {element} carrying its mark.", record.File, record.Line, SubjectOf(record)));
             }
         }
     }
 
-    /// <summary>Reports each browser or API use case that no endpoint element marks.</summary>
+    /// <summary>Reports each browser or API use case that no endpoint element or pipeline handler marks.</summary>
     /// <param name="model">The loaded project model that holds every use case and each endpoint element.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckUseCaseExposed(ProjectModel model, List<Finding> findings)
     {
-        foreach (var useCase in model.Records)
+        // A use case is exposed when an endpoint element carries its mark, or
+        // a type under an Infrastructure/Pipeline/ folder does: a pipeline
+        // handler with the use case's implements mark serves as its endpoint.
+        var exposed = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var element in model.Code.Elements)
         {
-            if (useCase.Type != RecordTypes.UseCase)
+            if (element.Kind != CodeKind.Endpoint && !IsPipelineHandler(element.File))
             {
                 continue;
             }
 
-            var entry = useCase.Ids(RecordFields.ReachedThrough).FirstOrDefault(id =>
+            foreach (var mark in element.Marks)
+            {
+                if (mark.ProvesImplementation)
+                {
+                    exposed.Add(mark.RecordId);
+                }
+            }
+        }
+
+        foreach (var useCase in model.RecordsOfType(RecordTypes.UseCase))
+        {
+            var entry = useCase.Ids(RecordFields.Via).FirstOrDefault(id =>
                 model.ById.TryGetValue(id, out var point)
                 && point.Type == RecordTypes.EntryPoint
                 && point.Field(RecordFields.Kind) is "browser" or "api");
 
-            if (entry is null
-                || model.Code.Elements.Any(element => element.Kind == CodeKind.Endpoint && element.Marks.Any(mark => mark.Verb != MarkVerb.Follows && mark.RecordId == useCase.Id)))
+            if (entry is null || exposed.Contains(useCase.Id))
             {
                 continue;
             }
@@ -779,18 +1216,76 @@ internal static class MarkChecks
         }
     }
 
+    /// <summary>Whether the file sits under a module <c>Infrastructure/Pipeline/</c> folder: an <c>Infrastructure</c> folder holding a <c>Pipeline</c> folder above the file, at any depth.</summary>
+    /// <param name="file">The full path of the file under test.</param>
+    /// <returns>True when the file sits under an <c>Infrastructure/Pipeline/</c> folder.</returns>
+    private static bool IsPipelineHandler(string file)
+    {
+        var folders = file.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+        for (var index = 0; index + 2 < folders.Length; index++)
+        {
+            if (string.Equals(folders[index], "Infrastructure", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(folders[index + 1], "Pipeline", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Reports each declared effect edge of a use case, reaction or job that no handler or host dispatch takes.</summary>
     /// <param name="model">The loaded project model that holds every behavior record and each scanned dispatch.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckEffectsImplemented(ProjectModel model, List<Finding> findings)
     {
-        foreach (var record in model.Records)
+        var handlerDispatches = new Dictionary<string, List<CodeDispatch>>(StringComparer.Ordinal);
+        var hostDispatchesByUseCase = new Dictionary<string, List<CodeDispatch>>(StringComparer.Ordinal);
+        var hostDispatchesByRecord = new Dictionary<string, List<CodeDispatch>>(StringComparer.Ordinal);
+
+        void Hold(Dictionary<string, List<CodeDispatch>> into, string id, IEnumerable<CodeDispatch> dispatches)
         {
-            if (record.Type is not (RecordTypes.UseCase or RecordTypes.Reaction or RecordTypes.Job))
+            if (!into.TryGetValue(id, out var held))
+            {
+                held = [];
+                into[id] = held;
+            }
+
+            held.AddRange(dispatches);
+        }
+
+        foreach (var handler in model.Code.Handlers)
+        {
+            Hold(handlerDispatches, handler.UseCaseId, handler.Dispatches ?? []);
+        }
+
+        foreach (var host in HostRow.All(model))
+        {
+            if (host.Dispatches is null)
             {
                 continue;
             }
 
+            if (host.UseCaseId is not null)
+            {
+                Hold(hostDispatchesByUseCase, host.UseCaseId, host.Dispatches);
+            }
+
+            if (host.RecordId is not null)
+            {
+                Hold(hostDispatchesByRecord, host.RecordId, host.Dispatches);
+            }
+        }
+
+        var holders = InModelOrder(
+            model,
+            model.RecordsOfType(RecordTypes.UseCase)
+                .Concat(model.RecordsOfType(RecordTypes.Reaction))
+                .Concat(model.RecordsOfType(RecordTypes.Job)));
+
+        foreach (var record in holders)
+        {
             var edges = (record.Type == RecordTypes.UseCase ? EffectEdges.UseCaseEdges(record) : EffectEdges.HolderEdges(record))
                 .Distinct()
                 .ToList();
@@ -804,18 +1299,19 @@ internal static class MarkChecks
 
             if (record.Type == RecordTypes.UseCase)
             {
-                dispatches.AddRange(model.Code.Handlers
-                    .Where(handler => handler.UseCaseId == record.Id)
-                    .SelectMany(handler => handler.Dispatches ?? []));
-                dispatches.AddRange(HostRow.All(model)
-                    .Where(host => host.UseCaseId == record.Id)
-                    .SelectMany(host => host.Dispatches ?? []));
+                if (handlerDispatches.TryGetValue(record.Id, out var handled))
+                {
+                    dispatches.AddRange(handled);
+                }
+
+                if (hostDispatchesByUseCase.TryGetValue(record.Id, out var hosted))
+                {
+                    dispatches.AddRange(hosted);
+                }
             }
-            else
+            else if (hostDispatchesByRecord.TryGetValue(record.Id, out var held))
             {
-                dispatches.AddRange(HostRow.All(model)
-                    .Where(host => host.RecordId == record.Id)
-                    .SelectMany(host => host.Dispatches ?? []));
+                dispatches.AddRange(held);
             }
 
             var label = record.Type switch
@@ -825,9 +1321,41 @@ internal static class MarkChecks
                 _ => "Job",
             };
 
+            // A dispatch declares only an edge of its own verb, except a calls
+            // dispatch, which may declare a sends edge, and a dispatch of any
+            // other verb, which EdgeDeclared accepts for every edge. A
+            // publishes dispatch declares none.
+            var byVerb = new Dictionary<string, List<CodeDispatch>>(StringComparer.Ordinal);
+            var otherVerb = new List<CodeDispatch>();
+
+            foreach (var dispatch in dispatches)
+            {
+                if (dispatch.Verb is "runs" or "queries" or "sends" or "calls")
+                {
+                    if (!byVerb.TryGetValue(dispatch.Verb, out var sameVerb))
+                    {
+                        sameVerb = [];
+                        byVerb[dispatch.Verb] = sameVerb;
+                    }
+
+                    sameVerb.Add(dispatch);
+                }
+                else if (dispatch.Verb != "publishes")
+                {
+                    otherVerb.Add(dispatch);
+                }
+            }
+
+            bool Declared((string Verb, string Target) edge) =>
+                otherVerb.Any(dispatch => EffectEdges.EdgeDeclared(model, [edge], dispatch))
+                || (byVerb.TryGetValue(edge.Verb, out var sameVerb) && sameVerb.Any(dispatch => EffectEdges.EdgeDeclared(model, [edge], dispatch)))
+                || (edge.Verb == RecordFields.Sends
+                    && byVerb.TryGetValue(RecordFields.Calls, out var calls)
+                    && calls.Any(dispatch => EffectEdges.EdgeDeclared(model, [edge], dispatch)));
+
             foreach (var edge in edges)
             {
-                if (!dispatches.Any(dispatch => EffectEdges.EdgeDeclared(model, [edge], dispatch)))
+                if (!Declared(edge))
                 {
                     findings.Add(new Finding("effect-unimplemented", $"{label} '{record.Id}' declares '{edge.Verb} {edge.Target}', which no code takes.", record.File, record.Line, SubjectOf(record)));
                 }
@@ -835,42 +1363,120 @@ internal static class MarkChecks
         }
     }
 
-    /// <summary>Reports each browser or device use case that no screen calls on a frontend serving its entry point.</summary>
+    /// <summary>Reports each browser or device use case that no screen calls on a frontend serving its entry point, except a use case a provider callback runs through a pipeline handler.</summary>
     /// <param name="model">The loaded project model that holds every use case, screen and frontend.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckUseCaseReached(ProjectModel model, List<Finding> findings)
     {
-        foreach (var useCase in model.Records)
+        // A use case a provider callback runs needs no screen call: its
+        // pipeline handler is its endpoint.
+        var pipelineMarked = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var element in model.Code.Elements)
         {
-            if (useCase.Type != RecordTypes.UseCase)
+            if (!IsPipelineHandler(element.File))
             {
                 continue;
             }
 
-            var entries = useCase.Ids(RecordFields.ReachedThrough).Where(id =>
+            foreach (var mark in element.Marks)
+            {
+                if (mark.ProvesImplementation)
+                {
+                    pipelineMarked.Add(mark.RecordId);
+                }
+            }
+        }
+
+        var calledByFrontend = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var calledAnywhere = new HashSet<string>(StringComparer.Ordinal);
+        var servingByEntry = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var offersByFrontend = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var offersByEntry = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+        void Hold<TKey>(Dictionary<TKey, HashSet<string>> into, TKey key, string id)
+            where TKey : notnull
+        {
+            if (!into.TryGetValue(key, out var held))
+            {
+                held = new HashSet<string>(StringComparer.Ordinal);
+                into[key] = held;
+            }
+
+            held.Add(id);
+        }
+
+        foreach (var screen in model.Screens)
+        {
+            foreach (var called in screen.UseCases)
+            {
+                calledAnywhere.Add(called);
+                Hold(calledByFrontend, screen.Frontend, called);
+            }
+
+            if (screen.ScreenId is { } screenId
+                && model.ById.TryGetValue(screenId, out var screenRecord))
+            {
+                if (FrontendRecords.EntryPointOf(screenRecord) is { } entryOf)
+                {
+                    Hold(servingByEntry, entryOf, screen.Frontend);
+                }
+
+                foreach (var offered in screenRecord.Ids(RecordFields.Offers))
+                {
+                    Hold(offersByFrontend, screen.Frontend, offered);
+                }
+            }
+        }
+
+        foreach (var screenRecord in ScreenRecords(model))
+        {
+            if (FrontendRecords.EntryPointOf(screenRecord) is not { } entryOf)
+            {
+                continue;
+            }
+
+            foreach (var offered in screenRecord.Ids(RecordFields.Offers))
+            {
+                Hold(offersByEntry, entryOf, offered);
+            }
+        }
+
+        foreach (var useCase in model.RecordsOfType(RecordTypes.UseCase))
+        {
+            if (pipelineMarked.Contains(useCase.Id))
+            {
+                continue;
+            }
+
+            var entries = useCase.Ids(RecordFields.Via).Where(id =>
                 model.ById.TryGetValue(id, out var point)
                 && point.Type == RecordTypes.EntryPoint
                 && point.Field(RecordFields.Kind) is "browser" or "device").ToList();
 
             foreach (var entry in entries)
             {
+                // A use case the entry point's companion panel invokes needs no
+                // screen call: the companion stands beside every screen of the shell.
+                if (model.ById.TryGetValue(entry, out var point)
+                    && string.Equals(point.CompanionUseCase(), useCase.Id, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
                 // Per frontend: the frontends serving this entry point are those
                 // holding a route for a screen of it. When none is known, the
                 // project-wide screen set decides, as before.
                 var serving = model.Config.Frontends
-                    .Where(frontend => model.Screens.Any(screen =>
-                        screen.Frontend == frontend.Name
-                        && screen.ScreenId is { } screenId
-                        && model.ById.TryGetValue(screenId, out var screenRecord)
-                        && string.Equals(FrontendRecords.EntryPointOf(screenRecord), entry, StringComparison.Ordinal)))
+                    .Where(frontend => servingByEntry.TryGetValue(entry, out var servingSet) && servingSet.Contains(frontend.Name))
                     .ToList();
 
                 if (serving.Count == 0)
                 {
-                    if (!model.Screens.Any(screen => screen.UseCases.Contains(useCase.Id, StringComparer.Ordinal))
-                        && !ScreenRecords(model).Any(screen =>
-                            string.Equals(FrontendRecords.EntryPointOf(screen), entry, StringComparison.Ordinal)
-                            && screen.Ids(RecordFields.Offers).Contains(useCase.Id, StringComparer.Ordinal)))
+                    var reachedAnywhere = calledAnywhere.Contains(useCase.Id)
+                        || (offersByEntry.TryGetValue(entry, out var offeredAnywhere) && offeredAnywhere.Contains(useCase.Id));
+
+                    if (!reachedAnywhere)
                     {
                         findings.Add(new Finding("use-case-unreached", $"Use case '{useCase.Id}' is reached through '{entry}', but no screen calls it.", useCase.File, useCase.Line, SubjectOf(useCase)));
                     }
@@ -880,12 +1486,8 @@ internal static class MarkChecks
 
                 foreach (var frontend in serving)
                 {
-                    var reached = model.Screens
-                        .Where(screen => screen.Frontend == frontend.Name)
-                        .Any(screen => screen.UseCases.Contains(useCase.Id, StringComparer.Ordinal)
-                            || (screen.ScreenId is { } screenId
-                                && model.ById.TryGetValue(screenId, out var screenRecord)
-                                && screenRecord.Ids(RecordFields.Offers).Contains(useCase.Id, StringComparer.Ordinal)));
+                    var reached = (calledByFrontend.TryGetValue(frontend.Name, out var called) && called.Contains(useCase.Id))
+                        || (offersByFrontend.TryGetValue(frontend.Name, out var offered) && offered.Contains(useCase.Id));
 
                     if (!reached)
                     {
@@ -893,6 +1495,23 @@ internal static class MarkChecks
                     }
                 }
             }
+        }
+    }
+
+    /// <summary>Reports each use-case folder, event handler and job host with no record behind one finding each.</summary>
+    /// <param name="unrecorded">The unrecorded folders and triggers.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/core/layers#implement-only-declared-behavior</follows>
+    private static void CheckUnrecorded(UnrecordedCode unrecorded, List<Finding> findings)
+    {
+        foreach (var folder in unrecorded.Folders)
+        {
+            findings.Add(new Finding("use-case-unrecorded", folder.Message, folder.File, folder.Line, folder.RecordId));
+        }
+
+        foreach (var trigger in unrecorded.Triggers)
+        {
+            findings.Add(new Finding(trigger.Code, trigger.Message, trigger.File, trigger.Line, trigger.Subject));
         }
     }
 
@@ -907,4 +1526,217 @@ internal static class MarkChecks
     /// <returns>The record types a mark on the kind may name, joined as alternatives.</returns>
     private static string ExpectedTypes(CodeKind kind) =>
         string.Join(" or ", MarkRules.RecordTypes(kind));
+
+    /// <summary>
+    ///     Whether the kind is an optional supporting kind: present only when the
+    ///     record calls for that part, so an unmarked element of the kind needs no
+    ///     mark. A marked one must carry a valid facet, which the link check holds.
+    /// </summary>
+    /// <param name="kind">The scanned code element kind.</param>
+    /// <returns>True when the kind is an optional supporting kind.</returns>
+    private static bool IsOptionalSupportingKind(CodeKind kind) =>
+        kind is CodeKind.Parser or CodeKind.Mappings or CodeKind.InputPart or CodeKind.OutputPart
+            or CodeKind.TransportPart or CodeKind.AggregateState or CodeKind.AggregatePart
+            or CodeKind.TypedIdentifier or CodeKind.Repository or CodeKind.PersistencePart
+            or CodeKind.ReadModelPart or CodeKind.RuleTableRow or CodeKind.PortPart
+            or CodeKind.FrontendPart;
+
+    /// <summary>
+    ///     Whether a mark on the kind must carry a facet: every facet-bearing kind
+    ///     but the technical class, whose bare marks name whole Behavior records.
+    /// </summary>
+    /// <param name="kind">The scanned code element kind.</param>
+    /// <returns>True when a bare mark on the kind is not enough.</returns>
+    private static bool RequiresFacetOnMark(CodeKind kind) =>
+        kind != CodeKind.Technical && MarkRules.FacetsOf(kind).Count > 0;
+
+    /// <summary>
+    ///     The anchored member facet a mark carries, or null when the mark is
+    ///     no anchor. An anchor is an <c>implements</c> mark whose facet
+    ///     names one declared member of the record its bare identifier names: an
+    ///     <c>external-system/&lt;id&gt;#&lt;operation&gt;</c> mark on a method of a port or
+    ///     adapter, or a <c>process/&lt;id&gt;#step-&lt;act&gt;</c> mark on a process
+    ///     orchestrator, process part or technical class, at method level or on
+    ///     the type itself. The facet names the operation or
+    ///     step the element serves, judged against the record's declared members
+    ///     rather than any type-level facet vocabulary.
+    /// </summary>
+    /// <param name="element">The marked code element carrying the mark.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <returns>The anchored facet kind, or null when the mark anchors nothing.</returns>
+    private static AnchoredMemberFacet? AnchoredFacetOf(MarkedElement element, CodeMark mark)
+    {
+        if (mark.Verb != MarkVerb.Implements
+            || mark.Facet is not { Length: > 0 } facet)
+        {
+            return null;
+        }
+
+        if (element.Member is { Length: > 0 }
+            && element.Kind is CodeKind.Port or CodeKind.Adapter
+            && mark.RecordId.StartsWith("external-system/", StringComparison.Ordinal))
+        {
+            return AnchoredMemberFacet.ExternalOperation;
+        }
+
+        if (element.Kind is CodeKind.ProcessOrchestrator or CodeKind.ProcessPart or CodeKind.Technical
+            && mark.RecordId.StartsWith("process/", StringComparison.Ordinal)
+            && IsStepFacetText(facet))
+        {
+            return AnchoredMemberFacet.ProcessStep;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     The anchored member facet a stray method mark carries, or null when the
+    ///     mark is no anchor: its facet is present and the type holding the method
+    ///     is an element of the kind the anchor belongs to.
+    /// </summary>
+    /// <param name="model">The loaded project model holding every record and code element.</param>
+    /// <param name="stray">The stray mark holder read from a method or a type.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <returns>The anchored facet kind, or null when the stray mark anchors nothing.</returns>
+    private static AnchoredMemberFacet? AnchoredFacetOf(ProjectModel model, StrayMark stray, CodeMark mark)
+    {
+        if (mark.Verb != MarkVerb.Implements
+            || mark.Facet is not { Length: > 0 } facet
+            || stray.Member is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        foreach (var element in model.Code.Elements)
+        {
+            if (!string.Equals(element.Class, stray.Class, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (element.Kind is CodeKind.Port or CodeKind.Adapter
+                && mark.RecordId.StartsWith("external-system/", StringComparison.Ordinal))
+            {
+                return AnchoredMemberFacet.ExternalOperation;
+            }
+
+            if (element.Kind is CodeKind.ProcessOrchestrator or CodeKind.ProcessPart or CodeKind.Technical
+                && mark.RecordId.StartsWith("process/", StringComparison.Ordinal)
+                && IsStepFacetText(facet))
+            {
+                return AnchoredMemberFacet.ProcessStep;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether the facet text is a parameterized process step facet: <c>step-&lt;act&gt;</c> with a non-empty act.</summary>
+    /// <param name="facet">The facet under test.</param>
+    /// <returns>True when the facet names a process step act.</returns>
+    private static bool IsStepFacetText(string facet) =>
+        facet.StartsWith("step-", StringComparison.Ordinal) && facet.Length > "step-".Length;
+
+    /// <summary>
+    ///     Whether the anchored facet names a member the record its bare identifier
+    ///     names declares: an operation of the external system, or a step identifier
+    ///     of the process.
+    /// </summary>
+    /// <param name="model">The loaded project model that resolves the marked record.</param>
+    /// <param name="anchored">The anchored facet kind.</param>
+    /// <param name="mark">The anchor mark under test.</param>
+    /// <returns>True when the facet is one of the record's declared members.</returns>
+    private static bool AnchoredFacetValid(ProjectModel model, AnchoredMemberFacet anchored, CodeMark mark) =>
+        anchored == AnchoredMemberFacet.ProcessStep
+            ? ProcessStepValid(model, mark)
+            : ExternalOperationValid(model, mark);
+
+    /// <summary>
+    ///     Whether the mark's facet names a step the process record the bare
+    ///     identifier names declares in its steps: the act after <c>step-</c> is one
+    ///     of the declared step identifiers.
+    /// </summary>
+    /// <param name="model">The loaded project model that resolves the marked record.</param>
+    /// <param name="mark">The anchor mark under test.</param>
+    /// <returns>True when the facet is one of the process's declared steps.</returns>
+    private static bool ProcessStepValid(ProjectModel model, CodeMark mark) =>
+        mark.Facet is { } facet
+        && IsStepFacetText(facet)
+        && model.ById.TryGetValue(mark.RecordId, out var process)
+        && process.Type == RecordTypes.Process
+        && Behavior.ProcessStepChecks.StepsOf(process)
+            .Any(step => string.Equals(step.Id, facet.Substring("step-".Length), StringComparison.Ordinal));
+
+    /// <summary>
+    ///     Whether the mark's facet names an operation the external system record
+    ///     the bare identifier names declares in its operations.
+    /// </summary>
+    /// <param name="model">The loaded project model that resolves the marked record.</param>
+    /// <param name="mark">The anchor mark under test.</param>
+    /// <returns>True when the facet is one of the system's declared operations.</returns>
+    private static bool ExternalOperationValid(ProjectModel model, CodeMark mark) =>
+        mark.Facet is { } operation
+        && model.ById.TryGetValue(mark.RecordId, out var system)
+        && system.Type == RecordTypes.ExternalSystem
+        && SchemaLinkResolution.OperationNames(system).Contains(operation, StringComparer.Ordinal);
+
+    /// <summary>One anchored member facet: the declared member a method mark names.</summary>
+    private enum AnchoredMemberFacet
+    {
+        /// <summary>An external system operation anchor on a port or adapter method.</summary>
+        ExternalOperation,
+
+        /// <summary>A process step anchor on a process orchestrator or part method.</summary>
+        ProcessStep,
+    }
+
+    /// <summary>
+    ///     The facet folder the file sits in when that folder is the wrong sibling
+    ///     for the facet: the folder directly above the file is a known facet
+    ///     folder (Inputs, Outputs, Requests, Responses, Definitions, Contracts,
+    ///     Validators, Parsers, Mappings) that the facet does not belong in. A file
+    ///     directly in its use-case folder names no sibling, so it never mismatches.
+    /// </summary>
+    /// <param name="segments">The file path segments with the module folder first and the file name last.</param>
+    /// <param name="facet">The facet the mark carries.</param>
+    /// <returns>The wrong sibling folder, or null when the placement is gentle enough.</returns>
+    private static string? FacetFolderMismatch(string[] segments, string facet)
+    {
+        if (segments.Length < 2 || FacetFolders(facet) is not { } allowed)
+        {
+            return null;
+        }
+
+        var parent = segments[^2];
+
+        if (!IsFacetFolder(parent) || allowed.Any(folder => SameName(folder, parent)))
+        {
+            return null;
+        }
+
+        return parent;
+    }
+
+    /// <summary>Whether a folder name is one of the known facet subfolders.</summary>
+    /// <param name="folder">The folder name as written on disk.</param>
+    /// <returns>True when the folder is a known facet subfolder.</returns>
+    private static bool IsFacetFolder(string folder) =>
+        folder is "Inputs" or "Outputs" or "Contracts" or "Requests" or "Responses"
+            or "Definitions" or "Validators" or "Parsers" or "Mappings";
+
+    /// <summary>The subfolders a facet belongs in, or null when the facet names no subfolder rule.</summary>
+    /// <param name="facet">The facet the mark carries.</param>
+    /// <returns>The allowed subfolder names, or null for a facet with no folder rule.</returns>
+    private static string[]? FacetFolders(string facet) => facet switch
+    {
+        "inputs" => ["Inputs", "Contracts"],
+        "outputs" => ["Outputs", "Contracts"],
+        "request" or "route" or "query-string" => ["Requests"],
+        "response" => ["Responses"],
+        "authorization" or "audit" or "tenancy" or "idempotency" or "hold" => ["Definitions"],
+        "validation" => ["Validators"],
+        "parser" => ["Parsers"],
+        "mappings" => ["Mappings"],
+        _ => null,
+    };
 }

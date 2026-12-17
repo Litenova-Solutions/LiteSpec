@@ -2,7 +2,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
-/// <summary>Proves the term-missing phrase extraction skips sentence breaks, codes, paths, tables and section names against the large fixture.</summary>
+/// <summary>Proves the term-missing phrase extraction skips sentence breaks, codes, paths, tables, section names, openers, months, currency codes, acronym pairs, cast names and wireframes against the large fixture.</summary>
 public sealed class TermPhraseTests
 {
     /// <summary>A phrase spanning a sentence stop, a colon or a semicolon is no recurring phrase.</summary>
@@ -11,7 +11,7 @@ public sealed class TermPhraseTests
     public void SentenceBreakPhraseIsNotReported()
     {
         using var fixture = ModelFixture.Prepare("large");
-        ExplainShared(fixture.Path, """
+        TermPhraseSupport.ExplainShared(fixture.Path, """
             # Record
 
             Mara visited Berlin. The archive opens late.
@@ -25,7 +25,7 @@ public sealed class TermPhraseTests
             Paris; The desk reopens soon.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Berlin The'", result.Output);
         Assert.DoesNotContain("'VAT The'", result.Output);
@@ -63,7 +63,7 @@ public sealed class TermPhraseTests
                 """);
         }
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Berlin The'", result.Output);
     }
@@ -74,13 +74,13 @@ public sealed class TermPhraseTests
     public void DurationCodeIsNotReported()
     {
         using var fixture = ModelFixture.Prepare("large");
-        ExplainShared(fixture.Path, """
+        TermPhraseSupport.ExplainShared(fixture.Path, """
             # Record
 
             The retry waits PT5S between tries and holds state PT5M, with retention P7Y for reports and P1D for drafts.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'PT S'", result.Output);
         Assert.DoesNotContain("'PT M'", result.Output);
@@ -94,13 +94,13 @@ public sealed class TermPhraseTests
     public void TimeZoneNameIsNotReported()
     {
         using var fixture = ModelFixture.Prepare("large");
-        ExplainShared(fixture.Path, """
+        TermPhraseSupport.ExplainShared(fixture.Path, """
             # Record
 
             The window opens at nine Europe/Amsterdam time.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Europe Amsterdam'", result.Output);
     }
@@ -111,7 +111,7 @@ public sealed class TermPhraseTests
     public void TableHeaderRowIsNotReported()
     {
         using var fixture = ModelFixture.Prepare("large");
-        ExplainShared(fixture.Path, """
+        TermPhraseSupport.ExplainShared(fixture.Path, """
             # Record
 
             | Option | Gives | Costs |
@@ -119,7 +119,7 @@ public sealed class TermPhraseTests
             | Card | Entry | Nothing |
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Option Gives Costs'", result.Output);
     }
@@ -130,42 +130,14 @@ public sealed class TermPhraseTests
     public void SectionNameIsNotReported()
     {
         using var fixture = ModelFixture.Prepare("large");
-        ExplainShared(fixture.Path, """
+        TermPhraseSupport.ExplainShared(fixture.Path, """
             # Record
 
             The team logs Open Questions each week.
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Open Questions'", result.Output);
-    }
-
-    /// <summary>A real repeated multi-word term with no glossary entry is still reported.</summary>
-    /// <proves>litespec/core/intent#define-each-recurring-capitalized-phrase</proves>
-    [Fact]
-    public void RepeatedTermIsStillReported()
-    {
-        using var fixture = ModelFixture.Prepare("large");
-        ExplainShared(fixture.Path, """
-            # Record
-
-            The team reviews Archive Annex each quarter.
-            """);
-
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
-
-        Assert.Contains("term-missing", result.Output);
-        Assert.Contains("'Archive Annex'", result.Output);
-    }
-
-    /// <summary>Writes the same explanation body to the three shared records.</summary>
-    /// <param name="root">The prepared fixture folder.</param>
-    /// <param name="markdown">The explanation Markdown.</param>
-    static void ExplainShared(string root, string markdown)
-    {
-        TestRecords.Explain(root, ".litespec/intent/actors/librarian/librarian.md", markdown);
-        TestRecords.Explain(root, ".litespec/intent/actors/reader/reader.md", markdown);
-        TestRecords.Explain(root, ".litespec/intent/problems/overdue-loans-pile-up/overdue-loans-pile-up.md", markdown);
     }
 }

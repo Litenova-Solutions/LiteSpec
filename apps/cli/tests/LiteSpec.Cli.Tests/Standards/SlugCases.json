@@ -68,8 +68,8 @@
         "slug":  "6-add-the-checks-to-ci"
     },
     {
-        "heading":  "6. Record a Deliberate Departure",
-        "slug":  "6-record-a-deliberate-departure"
+        "heading":  "6. Record a Deliberate Waiver",
+        "slug":  "6-record-a-deliberate-waiver"
     },
     {
         "heading":  "A Complete Example",
@@ -306,10 +306,6 @@
     {
         "heading":  "Apply HTTP Version Preconditions",
         "slug":  "apply-http-version-preconditions"
-    },
-    {
-        "heading":  "Apply Insets from WindowInsets",
-        "slug":  "apply-insets-from-windowinsets"
     },
     {
         "heading":  "Apply Item-Read Authorization",
@@ -788,10 +784,6 @@
         "slug":  "build-the-server-query-cache-per-request"
     },
     {
-        "heading":  "Build with .NET for Android",
-        "slug":  "build-with-net-for-android"
-    },
-    {
         "heading":  "Building the Model",
         "slug":  "building-the-model"
     },
@@ -838,10 +830,6 @@
     {
         "heading":  "Call the Marked Act from Each Command Handler",
         "slug":  "call-the-marked-act-from-each-command-handler"
-    },
-    {
-        "heading":  "Call the Server Only Through the Generated Client",
-        "slug":  "call-the-server-only-through-the-generated-client"
     },
     {
         "heading":  "Caller",
@@ -1028,8 +1016,8 @@
         "slug":  "close-every-process-with-named-exits-and-a-driver"
     },
     {
-        "heading":  "Close Incident Deviations Within Seven Days",
-        "slug":  "close-incident-deviations-within-seven-days"
+        "heading":  "Close Incident Waivers Within Seven Days",
+        "slug":  "close-incident-waivers-within-seven-days"
     },
     {
         "heading":  "Close the Scope as Denied or Failed",
@@ -1172,8 +1160,8 @@
         "slug":  "compose-each-process-explicitly"
     },
     {
-        "heading":  "Compose Each Route from One Floorplan",
-        "slug":  "compose-each-route-from-one-floorplan"
+        "heading":  "Compose Each Route from One Page Type",
+        "slug":  "compose-each-route-from-one-page-type"
     },
     {
         "heading":  "Compute Nothing Above Implementation from Code",
@@ -1318,10 +1306,6 @@
     {
         "heading":  "Copy Only Runtime Files",
         "slug":  "copy-only-runtime-files"
-    },
-    {
-        "heading":  "Copy Picked Media into the App",
-        "slug":  "copy-picked-media-into-the-app"
     },
     {
         "heading":  "Core",
@@ -1492,10 +1476,6 @@
         "slug":  "declare-one-mark-style"
     },
     {
-        "heading":  "Declare Only Used Permissions",
-        "slug":  "declare-only-used-permissions"
-    },
-    {
         "heading":  "Declare Operation Metadata in the Contract",
         "slug":  "declare-operation-metadata-in-the-contract"
     },
@@ -1552,8 +1532,8 @@
         "slug":  "declare-dotnet-as-the-backend-stack"
     },
     {
-        "heading":  "Declare a Closed Floorplan Set",
-        "slug":  "declare-a-closed-floorplan-set"
+        "heading":  "Declare a Closed Page Type Set",
+        "slug":  "declare-a-closed-page-type-set"
     },
     {
         "heading":  "Declare a Consumer That Has No Backend",
@@ -1566,10 +1546,6 @@
     {
         "heading":  "Declare a Smaller Collection Maximum",
         "slug":  "declare-a-smaller-collection-maximum"
-    },
-    {
-        "heading":  "Declare the Android Stack",
-        "slug":  "declare-the-android-stack"
     },
     {
         "heading":  "Declare the Application Tree",
@@ -1598,10 +1574,6 @@
     {
         "heading":  "Declare the Kind of Every Aggregate",
         "slug":  "declare-the-kind-of-every-aggregate"
-    },
-    {
-        "heading":  "Declare the Mobile Solution Tree",
-        "slug":  "declare-the-mobile-solution-tree"
     },
     {
         "heading":  "Declare the Release Stage",
@@ -1752,12 +1724,12 @@
         "slug":  "deliver-one-complete-use-case"
     },
     {
-        "heading":  "Departures During Adoption",
-        "slug":  "departures-during-adoption"
+        "heading":  "Waivers During Adoption",
+        "slug":  "waivers-during-adoption"
     },
     {
-        "heading":  "Departures from the Rules",
-        "slug":  "departures-from-the-rules"
+        "heading":  "Waivers from the Rules",
+        "slug":  "waivers-from-the-rules"
     },
     {
         "heading":  "Dependencies",
@@ -1828,8 +1800,8 @@
         "slug":  "describe-every-external-system-operation"
     },
     {
-        "heading":  "Describe Every Integration Event for Its Direction",
-        "slug":  "describe-every-integration-event-for-its-direction"
+        "heading":  "Describe Every Integration Event the Product Sends or Receives",
+        "slug":  "describe-every-integration-event-the-product-sends-or-receives"
     },
     {
         "heading":  "Describe Every Notification with Audience Channel and Consent",
@@ -1908,8 +1880,8 @@
         "slug":  "dispatch-declared-effects-through-their-entry-points"
     },
     {
-        "heading":  "Dispatch Journey-Step Commands in a New Scope",
-        "slug":  "dispatch-journey-step-commands-in-a-new-scope"
+        "heading":  "Dispatch Flow-Step Commands in a New Scope",
+        "slug":  "dispatch-flow-step-commands-in-a-new-scope"
     },
     {
         "heading":  "Dispatch Only Declared Effect Edges",
@@ -1954,10 +1926,6 @@
     {
         "heading":  "Domain-Driven Design",
         "slug":  "domain-driven-design"
-    },
-    {
-        "heading":  "Draw Edge to Edge with Insets",
-        "slug":  "draw-edge-to-edge-with-insets"
     },
     {
         "heading":  "Drawer Beside the List",
@@ -2416,10 +2384,6 @@
         "slug":  "follow-the-local-pattern-before-the-model-query"
     },
     {
-        "heading":  "Follow the System Back Gesture",
-        "slug":  "follow-the-system-back-gesture"
-    },
-    {
         "heading":  "Follow the Validation Message Grammar",
         "slug":  "follow-the-validation-message-grammar"
     },
@@ -2436,8 +2400,8 @@
         "slug":  "founder-decisions-and-agent-drafts"
     },
     {
-        "heading":  "Freeze Every Commercial Data Value",
-        "slug":  "freeze-every-commercial-data-value"
+        "heading":  "Freeze Every Frozen Value",
+        "slug":  "freeze-every-frozen-value"
     },
     {
         "heading":  "Freshness",
@@ -2680,10 +2644,6 @@
         "slug":  "hold-approval-behind-open-questions"
     },
     {
-        "heading":  "Hold Audio Focus While Playing Sound",
-        "slug":  "hold-audio-focus-while-playing-sound"
-    },
-    {
         "heading":  "Hold Back Example Rows from the Implementing Worker",
         "slug":  "hold-back-example-rows-from-the-implementing-worker"
     },
@@ -2724,16 +2684,8 @@
         "slug":  "honest-opinion"
     },
     {
-        "heading":  "Honor Reduced Motion",
-        "slug":  "honor-reduced-motion"
-    },
-    {
         "heading":  "Honor the Declared Consistency Mode",
         "slug":  "honor-the-declared-consistency-mode"
-    },
-    {
-        "heading":  "Host Screens in One Activity",
-        "slug":  "host-screens-in-one-activity"
     },
     {
         "heading":  "How Intent Reaches Behavior",
@@ -2972,12 +2924,12 @@
         "slug":  "jobs-and-gates"
     },
     {
-        "heading":  "Journey",
-        "slug":  "journey"
+        "heading":  "Flow",
+        "slug":  "flow"
     },
     {
-        "heading":  "Journeys as Product Sentences",
-        "slug":  "journeys-as-product-sentences"
+        "heading":  "Flows as Product Sentences",
+        "slug":  "flows-as-product-sentences"
     },
     {
         "heading":  "Justify Every Wider Visibility",
@@ -3006,10 +2958,6 @@
     {
         "heading":  "Keep Aggregate Names Unique Across the Project",
         "slug":  "keep-aggregate-names-unique-across-the-project"
-    },
-    {
-        "heading":  "Keep Android Outside the UI Contract",
-        "slug":  "keep-android-outside-the-ui-contract"
     },
     {
         "heading":  "Keep Application Dependencies Narrow",
@@ -3108,10 +3056,6 @@
         "slug":  "keep-consumer-documentation-at-the-root"
     },
     {
-        "heading":  "Keep Core Projects Platform-Free",
-        "slug":  "keep-core-projects-platform-free"
-    },
-    {
         "heading":  "Keep Cross-Aggregate Rules on a Rule Page",
         "slug":  "keep-cross-aggregate-rules-on-a-rule-page"
     },
@@ -3134,10 +3078,6 @@
     {
         "heading":  "Keep Destructive Commands Out of the Primary Place",
         "slug":  "keep-destructive-commands-out-of-the-primary-place"
-    },
-    {
-        "heading":  "Keep Device Work in the Foreground",
-        "slug":  "keep-device-work-in-the-foreground"
     },
     {
         "heading":  "Keep Documentation Directories Out of Build-Artifact Ignore Rules",
@@ -3256,8 +3196,8 @@
         "slug":  "keep-intent-in-its-homes"
     },
     {
-        "heading":  "Keep Layout Inside Floorplans",
-        "slug":  "keep-layout-inside-floorplans"
+        "heading":  "Keep Layout Inside Page Types",
+        "slug":  "keep-layout-inside-page-types"
     },
     {
         "heading":  "Keep Layouts Stable",
@@ -3364,12 +3304,8 @@
         "slug":  "keep-orientation-documents-separate-from-canonical-records"
     },
     {
-        "heading":  "Keep Permission and Entry Point Lists to Entries",
-        "slug":  "keep-permission-and-entry-point-lists-to-entries"
-    },
-    {
-        "heading":  "Keep Persisted State in App-Private Storage",
-        "slug":  "keep-persisted-state-in-app-private-storage"
+        "heading":  "Keep Permission and Entry Point Sets to Entries",
+        "slug":  "keep-permission-and-entry-point-sets-to-entries"
     },
     {
         "heading":  "Keep Personal Data Out of Logs",
@@ -3828,10 +3764,6 @@
         "slug":  "load-nothing-from-a-third-party-origin"
     },
     {
-        "heading":  "Load Persisted State Once",
-        "slug":  "load-persisted-state-once"
-    },
-    {
         "heading":  "Load Route Data Before Rendering",
         "slug":  "load-route-data-before-rendering"
     },
@@ -4056,10 +3988,6 @@
         "slug":  "meet-release-readiness-gates"
     },
     {
-        "heading":  "Meet Touch and Text Accessibility",
-        "slug":  "meet-touch-and-text-accessibility"
-    },
-    {
         "heading":  "Menu of a Row\u0027s Commands",
         "slug":  "menu-of-a-rows-commands"
     },
@@ -4086,10 +4014,6 @@
     {
         "heading":  "Mirror the Backend Use Case Path in Kebab Case",
         "slug":  "mirror-the-backend-use-case-path-in-kebab-case"
-    },
-    {
-        "heading":  "Mobile Stacks",
-        "slug":  "mobile-stacks"
     },
     {
         "heading":  "Model Child Entities as Sealed Classes",
@@ -4460,8 +4384,8 @@
         "slug":  "one-change-from-start-to-finish"
     },
     {
-        "heading":  "One Journey End to End",
-        "slug":  "one-journey-end-to-end"
+        "heading":  "One Flow End to End",
+        "slug":  "one-flow-end-to-end"
     },
     {
         "heading":  "One Module End to End",
@@ -4520,8 +4444,8 @@
         "slug":  "options-binding"
     },
     {
-        "heading":  "Order Each Journey Toward One Goal",
-        "slug":  "order-each-journey-toward-one-goal"
+        "heading":  "Lead Each Flow Toward the Record It Exists For",
+        "slug":  "lead-each-flow-toward-the-record-it-exists-for"
     },
     {
         "heading":  "Order Every Refusal List by Precedence",
@@ -4556,10 +4480,6 @@
         "slug":  "organize-features-by-module-and-use-case"
     },
     {
-        "heading":  "Organize Screens by Module",
-        "slug":  "organize-screens-by-module"
-    },
-    {
         "heading":  "Organize a Frontend into Frame, Routes, and Modules",
         "slug":  "organize-a-frontend-into-frame-routes-and-modules"
     },
@@ -4586,10 +4506,6 @@
     {
         "heading":  "Own Each Layer\u0027s Contract Types",
         "slug":  "own-each-layers-contract-types"
-    },
-    {
-        "heading":  "Own Navigation in One Controller",
-        "slug":  "own-navigation-in-one-controller"
     },
     {
         "heading":  "Own Scenario Data",
@@ -4700,12 +4616,8 @@
         "slug":  "patterns"
     },
     {
-        "heading":  "Patterns and Floorplans",
-        "slug":  "patterns-and-floorplans"
-    },
-    {
-        "heading":  "Pause Media in the Background",
-        "slug":  "pause-media-in-the-background"
+        "heading":  "Patterns and Page Types",
+        "slug":  "patterns-and-page-types"
     },
     {
         "heading":  "Permission",
@@ -4740,16 +4652,8 @@
         "slug":  "phone-navigation"
     },
     {
-        "heading":  "Pickers, Permissions, and Focus",
-        "slug":  "pickers-permissions-and-focus"
-    },
-    {
         "heading":  "Picking a Period",
         "slug":  "picking-a-period"
-    },
-    {
-        "heading":  "Pin Every Android Binding Package",
-        "slug":  "pin-every-android-binding-package"
     },
     {
         "heading":  "Pin Every Dependency Centrally",
@@ -4812,10 +4716,6 @@
         "slug":  "place-one-component-per-file"
     },
     {
-        "heading":  "Place Platform Adapters in the Platform Project",
-        "slug":  "place-platform-adapters-in-the-platform-project"
-    },
-    {
         "heading":  "Place Realtime Code at Outer Boundaries",
         "slug":  "place-realtime-code-at-outer-boundaries"
     },
@@ -4848,8 +4748,8 @@
         "slug":  "place-a-type-at-the-lowest-folder-that-holds-its-consumers"
     },
     {
-        "heading":  "Place a Workspace AppHost Beside the Applications It Runs",
-        "slug":  "place-a-workspace-apphost-beside-the-applications-it-runs"
+        "heading":  "Keep the AppHost in the Deploy Folder",
+        "slug":  "keep-the-apphost-in-the-deploy-folder"
     },
     {
         "heading":  "Place the ID Under Every Provision Heading",
@@ -4914,10 +4814,6 @@
     {
         "heading":  "Prefer Local Code Until Reuse Is Real",
         "slug":  "prefer-local-code-until-reuse-is-real"
-    },
-    {
-        "heading":  "Prefer Permissionless System Pickers",
-        "slug":  "prefer-permissionless-system-pickers"
     },
     {
         "heading":  "Prefer UTC Schedules",
@@ -5136,10 +5032,6 @@
         "slug":  "prove-scenarios-with-tests"
     },
     {
-        "heading":  "Prove Screens on a Device or Emulator",
-        "slug":  "prove-screens-on-a-device-or-emulator"
-    },
-    {
         "heading":  "Prove UI Behavior and Appearance",
         "slug":  "prove-ui-behavior-and-appearance"
     },
@@ -5244,8 +5136,8 @@
         "slug":  "publish-label-only-sets-as-string-enums"
     },
     {
-        "heading":  "Publish One Registry Item per Floorplan",
-        "slug":  "publish-one-registry-item-per-floorplan"
+        "heading":  "Publish One Registry Item per Page Type",
+        "slug":  "publish-one-registry-item-per-page-type"
     },
     {
         "heading":  "Publish Precise, Complete Schemas",
@@ -5412,8 +5304,8 @@
         "slug":  "rate-limit"
     },
     {
-        "heading":  "Reach Every Inbound Integration Event Through a Webhook",
-        "slug":  "reach-every-inbound-integration-event-through-a-webhook"
+        "heading":  "Name How Every Inbound Integration Event Arrives",
+        "slug":  "name-how-every-inbound-integration-event-arrives"
     },
     {
         "heading":  "Reachable",
@@ -5788,8 +5680,8 @@
         "slug":  "record-a-package-size-budget"
     },
     {
-        "heading":  "Record a Project-Wide Lowering as a Deviation",
-        "slug":  "record-a-project-wide-lowering-as-a-deviation"
+        "heading":  "Record a Project-Wide Lowering as a Waiver",
+        "slug":  "record-a-project-wide-lowering-as-a-waiver"
     },
     {
         "heading":  "Record a Setting as Reference",
@@ -5806,10 +5698,6 @@
     {
         "heading":  "Record the Classification",
         "slug":  "record-the-classification"
-    },
-    {
-        "heading":  "Record the Minimum Android Version",
-        "slug":  "record-the-minimum-android-version"
     },
     {
         "heading":  "Record the Operation Trace Identity",
@@ -6100,10 +5988,6 @@
         "slug":  "release-indexes"
     },
     {
-        "heading":  "Release Media with Its Screen",
-        "slug":  "release-media-with-its-screen"
-    },
-    {
         "heading":  "Release Model",
         "slug":  "release-model"
     },
@@ -6170,10 +6054,6 @@
     {
         "heading":  "Render on the Client Only",
         "slug":  "render-on-the-client-only"
-    },
-    {
-        "heading":  "Render with the Platform\u0027s Own Views",
-        "slug":  "render-with-the-platforms-own-views"
     },
     {
         "heading":  "Rendering Bindings",
@@ -6254,10 +6134,6 @@
     {
         "heading":  "Represent Route States",
         "slug":  "represent-route-states"
-    },
-    {
-        "heading":  "Request a Permission at the Point of Use",
-        "slug":  "request-a-permission-at-the-point-of-use"
     },
     {
         "heading":  "Requeue Expired Claims",
@@ -6728,8 +6604,8 @@
         "slug":  "run-jobs-in-worker"
     },
     {
-        "heading":  "Run Journey Checks",
-        "slug":  "run-journey-checks"
+        "heading":  "Run Flow Checks",
+        "slug":  "run-flow-checks"
     },
     {
         "heading":  "Run LiteSpec.Analyzers in Every Application Project",
@@ -7004,8 +6880,8 @@
         "slug":  "serve-editors-from-the-model"
     },
     {
-        "heading":  "Serve Every Journey Step",
-        "slug":  "serve-every-journey-step"
+        "heading":  "Serve Every Flow Step",
+        "slug":  "serve-every-flow-step"
     },
     {
         "heading":  "Serve Static Content Through Served Content",
@@ -7084,10 +6960,6 @@
         "slug":  "share-one-production-faithful-integration-harness"
     },
     {
-        "heading":  "Shared Mobile Pages",
-        "slug":  "shared-mobile-pages"
-    },
-    {
         "heading":  "Shared Web Pages",
         "slug":  "shared-web-pages"
     },
@@ -7104,8 +6976,8 @@
         "slug":  "show-intent-counts-in-the-job-summary"
     },
     {
-        "heading":  "Show One Primary Action in a Page Frame",
-        "slug":  "show-one-primary-action-in-a-page-frame"
+        "heading":  "Show One Primary Action in a Page Type",
+        "slug":  "show-one-primary-action-in-a-page-type"
     },
     {
         "heading":  "Show One Primary Action in a Record Header",
@@ -7264,8 +7136,8 @@
         "slug":  "stacks"
     },
     {
-        "heading":  "Staff and System Journeys",
-        "slug":  "staff-and-system-journeys"
+        "heading":  "Staff and System Flows",
+        "slug":  "staff-and-system-flows"
     },
     {
         "heading":  "Stage After-Commit Effects in the Outbox",
@@ -7424,8 +7296,8 @@
         "slug":  "state-what-a-hook-may-rely-on"
     },
     {
-        "heading":  "State When Each Journey Finishes",
-        "slug":  "state-when-each-journey-finishes"
+        "heading":  "State When Each Flow Finishes",
+        "slug":  "state-when-each-flow-finishes"
     },
     {
         "heading":  "State an Unexpressible Transition as a Custom Method",
@@ -7756,10 +7628,6 @@
         "slug":  "test-the-core-without-a-browser"
     },
     {
-        "heading":  "Test the Core as Plain .NET",
-        "slug":  "test-the-core-as-plain-net"
-    },
-    {
         "heading":  "Test the Resource Authorization Matrix",
         "slug":  "test-the-resource-authorization-matrix"
     },
@@ -7792,8 +7660,8 @@
         "slug":  "the-analyzers"
     },
     {
-        "heading":  "The AppHost Placement",
-        "slug":  "the-apphost-placement"
+        "heading":  "Where the AppHost Lives",
+        "slug":  "where-the-apphost-lives"
     },
     {
         "heading":  "The Approach",
@@ -7916,8 +7784,8 @@
         "slug":  "the-five-projects"
     },
     {
-        "heading":  "The Floorplan Set",
-        "slug":  "the-floorplan-set"
+        "heading":  "The Page Type Set",
+        "slug":  "the-page-type-set"
     },
     {
         "heading":  "The Four Layers",
@@ -7976,8 +7844,8 @@
         "slug":  "the-jobs"
     },
     {
-        "heading":  "The Journey",
-        "slug":  "the-journey"
+        "heading":  "The Flow",
+        "slug":  "the-flow"
     },
     {
         "heading":  "The Known Gap for Export Expenses",
@@ -7990,10 +7858,6 @@
     {
         "heading":  "The LiteSpec Release",
         "slug":  "the-litespec-release"
-    },
-    {
-        "heading":  "The Mobile Tree",
-        "slug":  "the-mobile-tree"
     },
     {
         "heading":  "The Model Builder",
@@ -8122,10 +7986,6 @@
     {
         "heading":  "The Short Answer",
         "slug":  "the-short-answer"
-    },
-    {
-        "heading":  "The Single Activity",
-        "slug":  "the-single-activity"
     },
     {
         "heading":  "The Spec Wins Where Intent Has Spoken",
@@ -8712,10 +8572,6 @@
         "slug":  "use-a-shared-layout-for-a-shell"
     },
     {
-        "heading":  "Use the Android Back Dispatcher",
-        "slug":  "use-the-android-back-dispatcher"
-    },
-    {
         "heading":  "Use the Canonical Root Tree",
         "slug":  "use-the-canonical-root-tree"
     },
@@ -8762,10 +8618,6 @@
     {
         "heading":  "Use the Layer Status Vocabulary",
         "slug":  "use-the-layer-status-vocabulary"
-    },
-    {
-        "heading":  "Use the Mobile Solution Tree",
-        "slug":  "use-the-mobile-solution-tree"
     },
     {
         "heading":  "Use the Operation Folder Layout",
@@ -8864,8 +8716,8 @@
         "slug":  "verified"
     },
     {
-        "heading":  "Verified Behavior and Journey Evidence",
-        "slug":  "verified-behavior-and-journey-evidence"
+        "heading":  "Verified Behavior and Flow Evidence",
+        "slug":  "verified-behavior-and-flow-evidence"
     },
     {
         "heading":  "Verify Actor and Target Tenancy",
@@ -8876,8 +8728,8 @@
         "slug":  "verify-before-accepting-worker-output"
     },
     {
-        "heading":  "Verify Connected Journeys",
-        "slug":  "verify-connected-journeys"
+        "heading":  "Verify Connected Flows",
+        "slug":  "verify-connected-flows"
     },
     {
         "heading":  "Verify Inbound Provider Messages",
@@ -9096,8 +8948,8 @@
         "slug":  "write-every-scenario-in-given-when-then"
     },
     {
-        "heading":  "Write Journey Steps as Sentences with Ids",
-        "slug":  "write-journey-steps-as-sentences-with-ids"
+        "heading":  "Write Flow Steps as Sentences with Ids",
+        "slug":  "write-flow-steps-as-sentences-with-ids"
     },
     {
         "heading":  "Write Links on the Record That Points",

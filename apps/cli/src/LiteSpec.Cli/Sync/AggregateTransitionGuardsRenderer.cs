@@ -1,0 +1,1128 @@
+using System.Text.Json;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Scaffold;
+using LiteSpec.Model;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace LiteSpec.Cli.Sync;
+
+/// <summary>
+///     Renders the partial aggregate root companions the records determine: one internal
+///     sealed partial class per stateful aggregate beside its hand-written part, holding
+///     one typed property per typed <c>data</c> entry, the lifecycle <c>State</c> property
+///     initialized to the creation target, and one guard method per declared act. A guard
+///     refuses every state its transitions do not allow with the exact mapped domain
+///     exception, calls the hand-written <c>partial void {Act}Body</c> hook, and only then
+///     moves the root into the declared target state, so transition knowledge stays in the
+///     records while business behavior stays hand-written.
+/// </summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+static class AggregateTransitionGuardsRenderer
+{
+    /// <summary>One typed property of the generated root companion: one <c>data</c> entry whose record states a type.</summary>
+    /// <param name="Name">The data entry name as the record writes it, such as borrowerId.</param>
+    /// <param name="CSharpType">The C# type the entry renders as, such as Guid or a typed identifier.</param>
+    /// <param name="Required">Whether the record marks the entry required; an optional entry renders nullable.</param>
+    /// <param name="Meaning">What the entry means, from the record.</param>
+    /// <param name="NestedFields">The fields of the nested record an object or row-list entry carries, or null when the entry carries no nested record.</param>
+    /// <param name="NestedTypeName">The simple name of the nested record the entry carries, or null.</param>
+    public sealed record DataProperty(
+        string Name,
+        string CSharpType,
+        bool Required,
+        string Meaning,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField>? NestedFields = null,
+        string? NestedTypeName = null);
+
+    /// <summary>One argument of a transition guard: its name, its C# type, and what it means.</summary>
+    /// <param name="Name">The argument name as the moving use case writes it.</param>
+    /// <param name="CSharpType">The C# type of the argument.</param>
+    /// <param name="Meaning">What the argument means, from the moving use case record.</param>
+    /// <param name="Identifies">The identifies value behind a typed identifier argument, or null when it identifies nothing.</param>
+    public sealed record ActArgument(string Name, string CSharpType, string Meaning, string? Identifies = null);
+
+    /// <summary>One declared movement of a guard: the state it leaves and the state it enters, each by its PascalCase stem.</summary>
+    /// <param name="FromState">The PascalCase stem of the source state, such as Active, or the creation marker <c>-</c> for a creation move.</param>
+    /// <param name="ToState">The PascalCase stem of the target state, such as Returned.</param>
+    public sealed record StateMove(string FromState, string ToState);
+
+    /// <summary>One transition guard of the generated companion: its act, its arguments, its allowed movements, and the refusal it raises.</summary>
+    /// <param name="Act">The guard method name in PascalCase, such as ReturnCopy.</param>
+    /// <param name="Creation">Whether the act creates the aggregate, so its guard is a static factory.</param>
+    /// <param name="MovedBy">The trigger identifier, or empty when the transition names none.</param>
+    /// <param name="Arguments">The act arguments the moving use case states, in record order.</param>
+    /// <param name="AllowedFromStates">The PascalCase stems of every source state the act may leave, in declaration order.</param>
+    /// <param name="Moves">Every declared movement of the act, in declaration order.</param>
+    /// <param name="RefusalException">The exact mapped domain exception class name a disallowed movement raises, or null when no record maps one.</param>
+    /// <param name="IdExpression">The identity expression a creation factory passes to the root constructor: the identity argument, its fallback, or a minted identifier.</param>
+    /// <param name="Suppressed">Whether a hand-written partial already defines the act, so the guard method is left out and only its body declaration stands.</param>
+    public sealed record Guard(
+        string Act,
+        bool Creation,
+        string MovedBy,
+        IReadOnlyList<ActArgument> Arguments,
+        IReadOnlyList<string> AllowedFromStates,
+        IReadOnlyList<StateMove> Moves,
+        string? RefusalException,
+        string IdExpression,
+        bool Suppressed = false);
+
+    /// <summary>The generated companion of one aggregate root: its identity, title, initial state, typed properties, and guards.</summary>
+    /// <param name="AggregateId">The aggregate identifier, such as aggregate/lending.loan.</param>
+    /// <param name="Name">The aggregate name in kebab-case, the name segment of its record identifier, such as loan.</param>
+    /// <param name="Title">The aggregate title, or an empty string when the record states none.</param>
+    /// <param name="InitialState">The PascalCase stem of the state a new root starts in, or null when the aggregate declares no states.</param>
+    /// <param name="Data">Exactly the typed <c>data</c> entries of the aggregate, in declaration order.</param>
+    /// <param name="Guards">One guard per declared act, in declaration order, creation acts kept over instance acts of the same name.</param>
+    public sealed record Root(
+        string AggregateId,
+        string Name,
+        string Title,
+        string? InitialState,
+        IReadOnlyList<DataProperty> Data,
+        IReadOnlyList<Guard> Guards);
+
+    /// <summary>
+    ///     Renders one aggregate root companion as C#: an internal sealed partial class
+    ///     deriving from the kernel aggregate root over the typed identifier, holding the
+    ///     identity constructor a creation factory calls, the lifecycle state initialized
+    ///     to the creation target, one typed property per typed data entry, and one guard
+    ///     method per act followed by its hand-written body declaration. Every generated
+    ///     member carries a documentation comment, so a consumer with documentation
+    ///     generation and warnings as errors compiles the file without warnings.
+    /// </summary>
+    /// <param name="root">The aggregate root to render.</param>
+    /// <param name="namespace">The C# namespace of the synced file.</param>
+    /// <param name="usings">The using namespaces the file needs, in any order.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderDotnet(Root root, string @namespace, IReadOnlyList<string> usings)
+    {
+        var pascal = SyncNaming.ModulePascal(root.Name);
+        var kebab = Naming.Kebab(root.Name);
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings.Distinct(StringComparer.Ordinal).OrderBy(name => name, StringComparer.Ordinal))
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.Add(root.Title.Length > 0
+            ? $"/// <summary>{SyncNaming.EscapeXml(root.Title)}.</summary>"
+            : $"/// <summary>The {SyncNaming.EscapeXml(kebab)} aggregate.</summary>");
+        lines.Add(SyncNaming.ImplementsLine(root.AggregateId));
+        lines.Add($"internal sealed partial class {pascal} : AggregateRoot<{pascal}Id>");
+        lines.Add("{");
+        lines.AddRange(ConstructorLines(root, pascal, kebab));
+        lines.AddRange(StateLines(root, pascal, kebab));
+        lines.AddRange(DataLines(root, pascal, kebab));
+
+        foreach (var guard in root.Guards)
+        {
+            lines.AddRange(GuardLines(root, pascal, kebab, guard));
+            lines.AddRange(BodyDeclarationLines(kebab, guard));
+        }
+
+        lines.AddRange(NestedDataLines(root, pascal));
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Builds the nested record definitions for every typed data entry that carries an object or row-list shape.</summary>
+    /// <param name="root">The aggregate root being rendered.</param>
+    /// <param name="pascal">The root type name in PascalCase.</param>
+    /// <returns>The nested record lines preceded by one blank line, or an empty list when no data entry carries a nested record.</returns>
+    private static List<string> NestedDataLines(Root root, string pascal)
+    {
+        var nestedFields = root.Data
+            .Where(data => data.NestedFields is not null && data.NestedTypeName is not null)
+            .Select(data => new DomainEventsRenderer.DomainEventField(
+                data.Name,
+                data.CSharpType,
+                null,
+                data.NestedFields,
+                data.NestedTypeName,
+                data.Meaning.Length > 0 ? data.Meaning : null))
+            .ToList();
+
+        if (nestedFields.Count == 0)
+        {
+            return [];
+        }
+
+        var lines = new List<string> { "" };
+        SyncPlan.AddNestedFieldRecords(lines, nestedFields, "    ", pascal, "internal");
+        return lines;
+    }
+
+    /// <summary>Builds the lines of the identity constructor a creation factory calls, or no lines when no act creates the root.</summary>
+    /// <param name="root">The aggregate root being rendered.</param>
+    /// <param name="pascal">The root type name in PascalCase.</param>
+    /// <param name="kebab">The aggregate name in kebab-case.</param>
+    /// <returns>The lines of the constructor, or an empty list.</returns>
+    private static List<string> ConstructorLines(Root root, string pascal, string kebab)
+    {
+        if (!root.Guards.Any(guard => guard.Creation && !guard.Suppressed))
+        {
+            return [];
+        }
+
+        return
+        [
+            "",
+            $"    /// <summary>Initializes a new instance of the <see cref=\"{pascal}\"/> class with its identity.</summary>",
+            $"    /// <param name=\"id\">The identity of the {SyncNaming.EscapeXml(kebab)}.</param>",
+            $"    private {pascal}({pascal}Id id)",
+            "        : base(id)",
+            "    {",
+            "    }",
+        ];
+    }
+
+    /// <summary>Builds the lines of the lifecycle state property, initialized to the creation target state, or no lines when the aggregate declares no states.</summary>
+    /// <param name="root">The aggregate root being rendered.</param>
+    /// <param name="pascal">The root type name in PascalCase.</param>
+    /// <param name="kebab">The aggregate name in kebab-case.</param>
+    /// <returns>The lines of the state property, or an empty list.</returns>
+    private static List<string> StateLines(Root root, string pascal, string kebab)
+    {
+        if (root.InitialState is null)
+        {
+            return [];
+        }
+
+        return
+        [
+            "",
+            $"    /// <summary>The lifecycle state of the {SyncNaming.EscapeXml(kebab)}.</summary>",
+            $"    public {pascal}State State {{ get; private set; }} = new {pascal}{root.InitialState}State();",
+        ];
+    }
+
+    /// <summary>Builds the lines of the typed data properties of the root, one per typed data entry in declaration order.</summary>
+    /// <param name="root">The aggregate root being rendered.</param>
+    /// <param name="pascal">The root type name in PascalCase.</param>
+    /// <param name="kebab">The aggregate name in kebab-case.</param>
+    /// <returns>The lines of the data properties.</returns>
+    private static List<string> DataLines(Root root, string pascal, string kebab)
+    {
+        var lines = new List<string>();
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+
+        if (root.InitialState is not null)
+        {
+            taken.Add("State");
+        }
+
+        foreach (var data in root.Data)
+        {
+            var property = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(data.Name), taken);
+            var summary = data.Meaning.Length > 0
+                ? data.Meaning
+                : $"The {Naming.Kebab(data.Name)} of one {kebab}.";
+            var nullable = data.Required ? "" : "?";
+
+            lines.Add("");
+            lines.AddRange(SyncNaming.XmlDocLines(summary, "    "));
+            lines.Add($"    public {data.CSharpType}{nullable} {property} {{ get; private set; }}");
+        }
+
+        return lines;
+    }
+
+    /// <summary>The parameter documentation lines of one guard, one per argument.</summary>
+    /// <param name="guard">The guard whose arguments are documented.</param>
+    /// <returns>The documentation lines, indented one level.</returns>
+    private static List<string> ParamLines(Guard guard)
+    {
+        var lines = new List<string>();
+
+        foreach (var argument in guard.Arguments)
+        {
+            var meaning = argument.Meaning.Length > 0 ? argument.Meaning : $"The {argument.Name}.";
+            lines.Add($"    /// <param name=\"{SyncNaming.Camel(argument.Name)}\">{SyncNaming.EscapeXml(meaning)}</param>");
+        }
+
+        return lines;
+    }
+
+    /// <summary>The parameter list text of one guard signature.</summary>
+    /// <param name="guard">The guard to sign.</param>
+    /// <returns>The comma joined typed parameters.</returns>
+    private static string ParametersOf(Guard guard) =>
+        string.Join(", ", guard.Arguments.Select(argument => $"{argument.CSharpType} {SyncNaming.Camel(argument.Name)}"));
+
+    /// <summary>The argument list text of one guard body call.</summary>
+    /// <param name="guard">The guard whose arguments are passed.</param>
+    /// <returns>The comma joined argument names.</returns>
+    private static string ArgumentsOf(Guard guard) =>
+        string.Join(", ", guard.Arguments.Select(argument => SyncNaming.Camel(argument.Name)));
+
+    /// <summary>
+    ///     Builds the lines of one guard method: a static factory for a creation act, an
+    ///     instance method otherwise. An instance guard first refuses every state its
+    ///     declared transitions do not allow, then calls the hand-written body, then
+    ///     moves the root into the declared target state.
+    /// </summary>
+    /// <param name="root">The aggregate root being rendered.</param>
+    /// <param name="pascal">The root type name in PascalCase.</param>
+    /// <param name="kebab">The aggregate name in kebab-case.</param>
+    /// <param name="guard">The guard to render.</param>
+    /// <returns>The lines of the guard method, preceded by one blank line.</returns>
+    private static List<string> GuardLines(Root root, string pascal, string kebab, Guard guard)
+    {
+        if (guard.Suppressed)
+        {
+            return [];
+        }
+
+        var lines = new List<string> { "" };
+        var summary = guard.Creation && guard.Moves.Count > 0
+            ? $"Creates a new {kebab} and enters the {Naming.Kebab(guard.Moves[0].ToState)} state."
+            : guard.Moves.Count == 1
+                ? $"Moves the {kebab} from {Naming.Kebab(guard.Moves[0].FromState)} to {Naming.Kebab(guard.Moves[0].ToState)}."
+                : $"Moves the {kebab} through its declared transitions.";
+
+        lines.Add($"    /// <summary>{SyncNaming.EscapeXml(summary)}</summary>");
+        lines.AddRange(ParamLines(guard));
+
+        if (guard.Creation)
+        {
+            lines.Add($"    /// <returns>The new {SyncNaming.EscapeXml(kebab)}.</returns>");
+        }
+        else if (root.InitialState is not null && guard.AllowedFromStates.Count > 0)
+        {
+            lines.Add(guard.RefusalException is not null
+                ? $"    /// <exception cref=\"{guard.RefusalException}\">The {SyncNaming.EscapeXml(kebab)} refuses the transition from its current state.</exception>"
+                : $"    /// <exception cref=\"InvalidOperationException\">The {SyncNaming.EscapeXml(kebab)} is not in a state this transition allows.</exception>");
+        }
+
+        if (guard.MovedBy.Length > 0)
+        {
+            lines.Add("    " + SyncNaming.ImplementsLine(guard.MovedBy));
+        }
+
+        if (guard.Creation)
+        {
+            var variable = SyncNaming.Camel(pascal);
+
+            lines.Add($"    public static {pascal} {guard.Act}({ParametersOf(guard)})");
+            lines.Add("    {");
+            lines.Add($"        var {variable} = new {pascal}({guard.IdExpression});");
+            lines.Add("");
+            lines.Add($"        {variable}.{guard.Act}Body({ArgumentsOf(guard)});");
+
+            if (root.InitialState is not null && guard.Moves.Count > 0)
+            {
+                lines.Add($"        {variable}.State = new {pascal}{guard.Moves[0].ToState}State();");
+            }
+
+            lines.Add("");
+            lines.Add($"        return {variable};");
+            lines.Add("    }");
+
+            return lines;
+        }
+
+        lines.Add($"    public void {guard.Act}({ParametersOf(guard)})");
+        lines.Add("    {");
+
+        if (root.InitialState is not null && guard.AllowedFromStates.Count > 0)
+        {
+            var allowed = string.Join(" or ", guard.AllowedFromStates.Select(state => $"{pascal}{state}State"));
+            var pattern = guard.AllowedFromStates.Count == 1 ? allowed : $"({allowed})";
+
+            lines.Add($"        if (State is not {pattern})");
+            lines.Add("        {");
+            lines.Add(guard.RefusalException is not null
+                ? $"            throw new {guard.RefusalException}();"
+                : $"            throw new InvalidOperationException($\"The {SyncNaming.EscapeLiteral(kebab)} transition {SyncNaming.EscapeLiteral(Naming.Kebab(guard.Act))} is not allowed from the {{State.Code}} state.\");");
+            lines.Add("        }");
+            lines.Add("");
+        }
+
+        lines.Add($"        {guard.Act}Body({ArgumentsOf(guard)});");
+
+        if (root.InitialState is not null)
+        {
+            lines.AddRange(AssignmentLines(pascal, guard));
+        }
+
+        lines.Add("    }");
+
+        return lines;
+    }
+
+    /// <summary>Builds the lines that move the root into the target state of one guard, after its body ran.</summary>
+    /// <param name="pascal">The root type name in PascalCase.</param>
+    /// <param name="guard">The guard whose declared movements assign the state.</param>
+    /// <returns>The assignment lines, or no lines when the guard declares no movement.</returns>
+    private static List<string> AssignmentLines(string pascal, Guard guard)
+    {
+        var targets = guard.Moves.Select(move => move.ToState).Distinct(StringComparer.Ordinal).ToList();
+
+        if (targets.Count == 0)
+        {
+            return [];
+        }
+
+        if (targets.Count == 1)
+        {
+            return [$"        State = new {pascal}{targets[0]}State();"];
+        }
+
+        var lines = new List<string>
+        {
+            "        State = State switch",
+            "        {",
+        };
+        var seenFrom = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var move in guard.Moves)
+        {
+            if (seenFrom.Add(move.FromState))
+            {
+                lines.Add($"            {pascal}{move.FromState}State => new {pascal}{move.ToState}State(),");
+            }
+        }
+
+        lines.Add("            _ => State,");
+        lines.Add("        };");
+
+        return lines;
+    }
+
+    /// <summary>Builds the lines of the hand-written body declaration of one guard: the partial method the hand-written part implements.</summary>
+    /// <param name="kebab">The aggregate name in kebab-case.</param>
+    /// <param name="guard">The guard whose body is declared.</param>
+    /// <returns>The lines of the body declaration, preceded by one blank line.</returns>
+    private static List<string> BodyDeclarationLines(string kebab, Guard guard)
+    {
+        var lines = new List<string>
+        {
+            "",
+            $"    /// <summary>The hand-written body of the {SyncNaming.EscapeXml(kebab)} {SyncNaming.EscapeXml(Naming.Kebab(guard.Act))} transition.</summary>",
+        };
+
+        lines.AddRange(ParamLines(guard));
+        lines.Add($"    private partial void {guard.Act}Body({ParametersOf(guard)});");
+
+        return lines;
+    }
+}
+
+/// <summary>The aggregate transition guard part of the sync plan: collects one generated root companion file per aggregate record.</summary>
+#pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
+static partial class SyncPlan
+{
+    /// <summary>
+    ///     Collects generated aggregate transition guard files when linked: one partial
+    ///     root companion per aggregate with states, typed data, or transitions, in the
+    ///     Domain folder of the aggregate. An act a hand-written partial already defines
+    ///     keeps only its body declaration in the companion, and a disallowed transition whose trigger maps
+    ///     more than one refusal code reports an error and writes no companion for its
+    ///     aggregate, so no guard ever throws a guessed exception. A non-partial hand-written
+    ///     root of the same name in the folder also writes no companion, because a partial
+    ///     declaration beside it would not compile.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list that receives sync-time contract errors.</param>
+    static partial void CollectAggregateTransitionGuards(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors)
+    {
+        foreach (var record in model.Records
+            .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is { Length: > 0 })
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            if (!Identifiers.TrySplit(record.Id, out _, out _, out var name) || name.Length == 0)
+            {
+                continue;
+            }
+
+            var module = record.Module!;
+            var pascal = SyncNaming.ModulePascal(name);
+            var transitions = record.Transitions();
+            var stateNames = AggregateTransitionsRenderer.StateNamesOf(record.Objects(RecordFields.States));
+            var (dataProperties, dataFields) = DataOf(record, pascal, stateNames.Count > 0);
+
+            if (transitions.Count == 0 && stateNames.Count == 0 && dataProperties.Count == 0)
+            {
+                continue;
+            }
+
+            var codesByTrigger = RefusalCodesByTriggerOf(model, record, transitions);
+            var singleByTrigger = codesByTrigger
+                .Where(pair => pair.Value.Count == 1)
+                .ToDictionary(pair => pair.Key, pair => pair.Value[0], StringComparer.Ordinal);
+            var matrix = AggregateTransitionsRenderer.MatrixOf(name, stateNames, transitions, singleByTrigger);
+
+            var ambiguous = false;
+
+            foreach (var trigger in matrix.Disallowed
+                .Where(row => row.MovedBy.Length > 0)
+                .Select(row => row.MovedBy)
+                .Distinct(StringComparer.Ordinal))
+            {
+                if (codesByTrigger.TryGetValue(trigger, out var codes) && codes.Count > 1)
+                {
+                    errors.Add(
+                        $"Aggregate '{record.Id}' transition '{trigger}' has ambiguous refusal mapping ({string.Join(", ", codes)}); "
+                        + "map exactly one refusal code to the trigger, then run sync again.");
+                    ambiguous = true;
+                }
+            }
+
+            if (ambiguous)
+            {
+                continue;
+            }
+
+            var plural = Naming.PluralPascal(name);
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            var folder = Path.Combine(ResolveDotnetFolder(model.Config.Root, target, module), "Domain", plural);
+
+            if (CollidesWithHandWrittenRoot(folder, pascal))
+            {
+                continue;
+            }
+
+            var initialState = InitialStateOf(matrix);
+            var guards = GuardsOf(model, matrix, codesByTrigger, name, pascal, HandWrittenActsOf(folder, pascal));
+            var root = new AggregateTransitionGuardsRenderer.Root(
+                record.Id, name, record.Title, initialState, dataProperties, guards);
+            var usings = UsingsOf(model, target, module, name, moduleNamespace, plural, dataFields, guards, initialState);
+
+            files.Add(new SyncedFile(
+                Path.Combine(folder, $"{pascal}.generated.cs"),
+                AggregateTransitionGuardsRenderer.RenderDotnet(root, moduleNamespace + ".Domain." + plural, usings)));
+        }
+    }
+
+    /// <summary>The initial state stem of one aggregate: the creation target when a creation transition declares one, otherwise its first declared state, or null when it declares none.</summary>
+    /// <param name="matrix">The transition matrix of the aggregate.</param>
+    /// <returns>The PascalCase stem of the initial state, or null.</returns>
+    private static string? InitialStateOf(AggregateTransitionsRenderer.Matrix matrix)
+    {
+        var creation = matrix.Allowed.FirstOrDefault(row => row.From == "-");
+        var code = creation is not null && creation.To.Length > 0
+            ? creation.To
+            : matrix.States.Count > 0 ? matrix.States[0] : "";
+
+        return code.Length > 0 ? SyncNaming.SanitizeConstName(code) : null;
+    }
+
+    /// <summary>The PascalCase stem of one state code, as the sealed state record names it.</summary>
+    /// <param name="code">The state code in kebab-case.</param>
+    /// <returns>The PascalCase stem.</returns>
+    private static string StemOf(string code) => SyncNaming.SanitizeConstName(code);
+
+    /// <summary>The refusal name of one refusal code: the part after its module home, or the code itself when it names none.</summary>
+    /// <param name="code">The refusal code, such as lending.loan-not-active.</param>
+    /// <returns>The refusal name, such as loan-not-active.</returns>
+    private static string RefusalNameOf(string code) =>
+        code.Contains('.', StringComparison.Ordinal)
+            ? code[(code.IndexOf('.', StringComparison.Ordinal) + 1)..]
+            : code;
+
+    /// <summary>
+    ///     The typed data entries of one aggregate: one property per entry whose record
+    ///     states a type, with the rendered field beside it for using resolution and any
+    ///     nested record definitions for object or row-list entries. An entry with no type
+    ///     is untyped data and writes no property.
+    /// </summary>
+    /// <param name="record">The aggregate record.</param>
+    /// <param name="pascal">The root type name in PascalCase.</param>
+    /// <param name="hasStates">Whether the aggregate declares states, reserving the <c>State</c> member name.</param>
+    /// <returns>The data properties and their rendered fields, each in declaration order.</returns>
+    private static (List<AggregateTransitionGuardsRenderer.DataProperty> Properties, List<DomainEventsRenderer.DomainEventField> Fields) DataOf(
+        Record record,
+        string pascal,
+        bool hasStates)
+    {
+        var entries = record.Objects(RecordFields.Data)
+            .Where(entry => EntryText(entry, RecordFields.Name).Length > 0
+                && EntryText(entry, RecordFields.Type).Length > 0)
+            .ToList();
+        var takenProperties = new HashSet<string>(StringComparer.Ordinal);
+        var takenNested = new HashSet<string>(StringComparer.Ordinal) { pascal };
+
+        if (hasStates)
+        {
+            takenProperties.Add("State");
+            takenNested.Add("State");
+        }
+
+        foreach (var entry in entries)
+        {
+            takenNested.Add(SyncNaming.UniqueName(
+                SyncNaming.SanitizeConstName(EntryText(entry, RecordFields.Name)),
+                takenProperties));
+        }
+
+        var properties = new List<AggregateTransitionGuardsRenderer.DataProperty>();
+        var fields = new List<DomainEventsRenderer.DomainEventField>();
+
+        foreach (var entry in entries)
+        {
+            var field = DataFieldOf(entry, pascal, takenNested, topLevel: true);
+            fields.Add(field);
+            properties.Add(new AggregateTransitionGuardsRenderer.DataProperty(
+                field.Name,
+                field.CSharpType.TrimEnd('?'),
+                EntryFlag(entry, RecordFields.Required),
+                EntryText(entry, RecordFields.Meaning),
+                field.NestedFields,
+                field.NestedTypeName));
+        }
+
+        return (properties, fields);
+    }
+
+    /// <summary>
+    ///     The typed fields of nested object or list-row entries, qualified by their holding
+    ///     record: a scalar field as <see cref="DomainEventsRenderer.FieldTypeOf" /> states it,
+    ///     an object field as its nested <c>Data</c> record under the holding record, and a
+    ///     list of object rows as a list of its <c>Row</c> record under the holding record.
+    /// </summary>
+    /// <param name="nodes">The field nodes as written, in record order.</param>
+    /// <param name="ownerTypeName">The simple type name of the record holding these fields.</param>
+    /// <returns>The typed fields, in record order, with nameless nodes left out.</returns>
+    private static List<DomainEventsRenderer.DomainEventField> NestedDataFieldsOf(
+        IEnumerable<JsonElement> nodes,
+        string ownerTypeName)
+    {
+        var entries = nodes
+            .Where(node => EntryText(node, RecordFields.Name).Length > 0)
+            .ToList();
+        var takenParameters = new HashSet<string>(StringComparer.Ordinal);
+        var takenNested = new HashSet<string>(StringComparer.Ordinal) { ownerTypeName };
+
+        foreach (var entry in entries)
+        {
+            takenNested.Add(SyncNaming.UniqueName(
+                SyncNaming.SanitizeConstName(EntryText(entry, RecordFields.Name)),
+                takenParameters));
+        }
+
+        var fields = new List<DomainEventsRenderer.DomainEventField>();
+
+        foreach (var entry in entries)
+        {
+            fields.Add(DataFieldOf(entry, ownerTypeName, takenNested, topLevel: false));
+        }
+
+        return fields;
+    }
+
+    /// <summary>
+    ///     One typed data field for an aggregate property or nested record member: a nested
+    ///     <c>Data</c> record for an object entry, a nested <c>Row</c> record for a list of
+    ///     multi-field or object rows, or a scalar/scalar-list field otherwise.
+    /// </summary>
+    /// <param name="node">The field node as written.</param>
+    /// <param name="ownerTypeName">The simple type name of the holding class or record.</param>
+    /// <param name="takenNested">The nested type names already reserved in the holding type.</param>
+    /// <param name="topLevel">Whether the field sits directly on the aggregate root rather than inside a nested record.</param>
+    /// <returns>The typed field.</returns>
+    private static DomainEventsRenderer.DomainEventField DataFieldOf(
+        JsonElement node,
+        string ownerTypeName,
+        HashSet<string> takenNested,
+        bool topLevel)
+    {
+        var name = EntryText(node, RecordFields.Name);
+        var type = EntryText(node, RecordFields.Type);
+        var meaning = EntryText(node, RecordFields.Meaning);
+        var meaningOrNull = meaning.Length > 0 ? meaning : null;
+        var optional = topLevel
+            ? !EntryFlag(node, RecordFields.Required)
+            : node.TryGetProperty(RecordFields.Required, out var required) && required.ValueKind == JsonValueKind.False;
+        var suffix = optional ? "?" : "";
+
+        if (type == "object")
+        {
+            var nestedName = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(name) + "Data", takenNested);
+            var children = NestedDataFieldsOf(DataChildFieldNodesOf(node) ?? [], nestedName);
+
+            return new DomainEventsRenderer.DomainEventField(
+                name,
+                $"{ownerTypeName}.{nestedName}{suffix}",
+                null,
+                children,
+                nestedName,
+                meaningOrNull);
+        }
+
+        if (type == "list"
+            && node.TryGetProperty(RecordFields.Items, out var item)
+            && item.ValueKind == JsonValueKind.Object
+            && DataChildFieldNodesOf(item) is { } rows
+            && (rows.Count != 1 || EntryText(rows[0], RecordFields.Type) is "object" or "list"))
+        {
+            var nestedName = SyncNaming.UniqueName(
+                SyncNaming.SanitizeConstName(ScaffoldNaming.Singular(name)) + "Row",
+                takenNested);
+            var children = NestedDataFieldsOf(rows, nestedName);
+
+            return new DomainEventsRenderer.DomainEventField(
+                name,
+                $"IReadOnlyList<{ownerTypeName}.{nestedName}>{suffix}",
+                null,
+                children,
+                nestedName,
+                meaningOrNull);
+        }
+
+        return new DomainEventsRenderer.DomainEventField(
+            name,
+            DomainEventsRenderer.FieldTypeOf(node) + suffix,
+            DomainEventsRenderer.IdentifiesOf(node));
+    }
+
+    /// <summary>The object entries in the <c>fields</c> array of one node, or null when the node declares no fields array.</summary>
+    /// <param name="node">The object or list-item node as written.</param>
+    /// <returns>The child field nodes in record order, or null.</returns>
+    private static List<JsonElement>? DataChildFieldNodesOf(JsonElement node)
+    {
+        if (node.ValueKind != JsonValueKind.Object
+            || !node.TryGetProperty(RecordFields.Fields, out var fields)
+            || fields.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        return fields.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object).ToList();
+    }
+
+    /// <summary>
+    ///     The guards of one aggregate: one per act its allowed transitions name, in
+    ///     declaration order, a creation act kept over instance acts of the same name.
+    ///     An act a hand-written partial already defines is suppressed. The mapped
+    ///     exception of an act is the one refusal code its trigger maps, when exactly
+    ///     one code maps to it.
+    /// </summary>
+    /// <param name="model">The built project model holding the moving use case records.</param>
+    /// <param name="matrix">The transition matrix of the aggregate.</param>
+    /// <param name="codesByTrigger">Every distinct refusal code each trigger maps, by trigger identifier.</param>
+    /// <param name="name">The aggregate name in kebab-case.</param>
+    /// <param name="pascal">The root type name in PascalCase.</param>
+    /// <param name="suppressed">The act names a hand-written partial already defines.</param>
+    /// <returns>The guards in declaration order.</returns>
+    private static List<AggregateTransitionGuardsRenderer.Guard> GuardsOf(
+        ProjectModel model,
+        AggregateTransitionsRenderer.Matrix matrix,
+        Dictionary<string, List<string>> codesByTrigger,
+        string name,
+        string pascal,
+        HashSet<string> suppressed)
+    {
+        var order = new List<string>();
+        var rowsByAct = new Dictionary<string, List<AggregateTransitionsRenderer.Row>>(StringComparer.Ordinal);
+        var movedByByAct = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var row in matrix.Allowed)
+        {
+            var movedBy = Naming.StripFragment(row.MovedBy.Trim());
+            var act = movedBy.Length > 0
+                ? Naming.Pascal(Naming.UseCaseStem(movedBy))
+                : "MoveTo" + Naming.Pascal(row.To);
+
+            if (!rowsByAct.TryGetValue(act, out var rows))
+            {
+                rows = [];
+                rowsByAct.Add(act, rows);
+                movedByByAct.Add(act, movedBy);
+                order.Add(act);
+            }
+
+            rows.Add(row);
+        }
+
+        var guards = new List<AggregateTransitionGuardsRenderer.Guard>();
+
+        foreach (var act in order)
+        {
+            var rows = rowsByAct[act];
+            var movedBy = movedByByAct[act];
+            var creationRow = rows.FirstOrDefault(row => row.From == "-");
+            var creation = creationRow is not null;
+            var arguments = ActArgumentsOf(model, movedBy, pascal, creation);
+            string? exception = null;
+
+            if (!creation
+                && codesByTrigger.TryGetValue(rows[0].MovedBy.Trim(), out var codes)
+                && codes.Count == 1)
+            {
+                exception = DomainExceptionsRenderer.NameOf(name, RefusalNameOf(codes[0]));
+            }
+
+            guards.Add(new AggregateTransitionGuardsRenderer.Guard(
+                act,
+                creation,
+                movedBy,
+                arguments,
+                creation
+                    ? []
+                    : rows.Where(row => row.From != "-").Select(row => StemOf(row.From)).Distinct(StringComparer.Ordinal).ToList(),
+                creation
+                    ? [new AggregateTransitionGuardsRenderer.StateMove("-", StemOf(creationRow!.To))]
+                    : rows.Where(row => row.From != "-")
+                        .Select(row => new AggregateTransitionGuardsRenderer.StateMove(StemOf(row.From), StemOf(row.To)))
+                        .Distinct()
+                        .ToList(),
+                exception,
+                creation ? IdExpressionOf(arguments, pascal) : "",
+                suppressed.Contains(act)));
+        }
+
+        return guards;
+    }
+
+    /// <summary>The identity expression a creation factory passes to the root constructor: the identity argument when the moving use case states one for this aggregate, otherwise a minted identifier.</summary>
+    /// <param name="arguments">The act arguments of the creation.</param>
+    /// <param name="pascal">The root type name in PascalCase.</param>
+    /// <returns>The identity expression text.</returns>
+    private static string IdExpressionOf(IReadOnlyList<AggregateTransitionGuardsRenderer.ActArgument> arguments, string pascal)
+    {
+        var identity = arguments.FirstOrDefault(argument =>
+            string.Equals(argument.CSharpType, pascal + "Id", StringComparison.Ordinal)
+            || string.Equals(argument.CSharpType, pascal + "Id?", StringComparison.Ordinal));
+
+        if (identity is null)
+        {
+            return $"{pascal}Id.New()";
+        }
+
+        var camel = SyncNaming.Camel(identity.Name);
+
+        return identity.CSharpType.EndsWith('?')
+            ? $"{camel} ?? {pascal}Id.New()"
+            : camel;
+    }
+
+    /// <summary>The act arguments a moving use case states: every input of a creation, or every input but the loaded identity of an instance act.</summary>
+    /// <param name="model">The built project model holding the use case records.</param>
+    /// <param name="movedBy">The moving use case identifier, or empty when the transition names none.</param>
+    /// <param name="root">The aggregate root type name.</param>
+    /// <param name="creation">Whether the transition creates the aggregate.</param>
+    /// <returns>The act arguments in record order; empty when no use case record names them.</returns>
+    private static List<AggregateTransitionGuardsRenderer.ActArgument> ActArgumentsOf(ProjectModel model, string movedBy, string root, bool creation)
+    {
+        if (movedBy.Length == 0
+            || !model.ById.TryGetValue(movedBy, out var useCase)
+            || useCase.Derived
+            || useCase.Type != RecordTypes.UseCase)
+        {
+            return [];
+        }
+
+        var inputs = ScaffoldPlan.ReadInputs(useCase);
+
+        if (!creation)
+        {
+            var loader = inputs.FirstOrDefault(input => input.Type == "id" && input.Origin == "caller" && ScaffoldNaming.IdType(input.Identifies) == root + "Id")
+                ?? inputs.FirstOrDefault(input => input.Type == "id" && ScaffoldNaming.IdType(input.Identifies) == root + "Id");
+
+            inputs = inputs.Where(input => !ReferenceEquals(input, loader)).ToList();
+        }
+
+        return inputs
+            .Select(input => new AggregateTransitionGuardsRenderer.ActArgument(
+                input.Name, ArgumentTypeOf(input), input.Meaning, input.Identifies))
+            .ToList();
+    }
+
+    /// <summary>The C# type of one act argument, with identities as typed identifiers.</summary>
+    /// <param name="argument">The argument to type.</param>
+    /// <returns>The C# type name.</returns>
+    private static string ArgumentTypeOf(ScaffoldPlan.ScaffoldInput argument)
+    {
+        if (argument.Type == "id")
+        {
+            var id = ScaffoldNaming.IdType(argument.Identifies);
+
+            return argument.Required ? id : id + "?";
+        }
+
+        if (argument.Type == "list")
+        {
+            var item = ScaffoldNaming.FieldType(argument.ScalarItem ?? "string", true);
+
+            return ScaffoldNaming.FieldType("list", argument.Required, item);
+        }
+
+        return ScaffoldNaming.FieldType(argument.Type, argument.Required);
+    }
+
+    /// <summary>
+    ///     Every distinct refusal code each trigger of one aggregate maps, by trigger
+    ///     identifier: the written refusal results of a trigger use case, the refusal
+    ///     result a scenario of that use case ends in, and the refusal code of a rule
+    ///     that governs the trigger use case or the aggregate. A trigger with no mapped
+    ///     code is absent, so an unmapped trigger stays distinct from an ambiguous one.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="aggregate">The aggregate record.</param>
+    /// <param name="transitions">The transitions the aggregate declares.</param>
+    /// <returns>The distinct mapped refusal codes of each trigger that maps at least one.</returns>
+    private static Dictionary<string, List<string>> RefusalCodesByTriggerOf(
+        ProjectModel model,
+        Record aggregate,
+        IReadOnlyList<TransitionFact> transitions)
+    {
+        var byTrigger = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var triggers = new List<string>();
+        var seenTriggers = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var transition in transitions)
+        {
+            var trigger = transition.MovedBy.Trim();
+
+            if (trigger.Length > 0 && seenTriggers.Add(trigger))
+            {
+                triggers.Add(trigger);
+            }
+        }
+
+        foreach (var trigger in triggers)
+        {
+            var codes = new List<string>();
+            var seenCodes = new HashSet<string>(StringComparer.Ordinal);
+
+            void Add(string? code)
+            {
+                if (code is { Length: > 0 } && seenCodes.Add(code))
+                {
+                    codes.Add(code);
+                }
+            }
+
+            if (model.ById.TryGetValue(trigger, out var triggerRecord)
+                && triggerRecord.Type == RecordTypes.UseCase
+                && Identifiers.TrySplit(trigger, out _, out _, out var name)
+                && name is not null)
+            {
+                foreach (var homed in model.RecordsByHome[name])
+                {
+                    if (homed.Type == RecordTypes.Result
+                        && !homed.Derived
+                        && homed.Field(RecordFields.Outcome) == "refusal")
+                    {
+                        Add(RefusalCode.Of(homed));
+                    }
+                    else if (homed.Type == RecordTypes.Scenario)
+                    {
+                        var resultIds = homed.Ids(RecordFields.Result);
+
+                        if (resultIds.Count > 0
+                            && model.ById.TryGetValue(resultIds[0], out var result)
+                            && result.Field(RecordFields.Outcome) == "refusal")
+                        {
+                            Add(RefusalCode.Of(result));
+                        }
+                    }
+                }
+            }
+
+            foreach (var rule in model.RecordsOfType(RecordTypes.Rule))
+            {
+                var governs = rule.Ids(RecordFields.Governs);
+
+                if (governs.Contains(trigger, StringComparer.Ordinal)
+                    || governs.Contains(aggregate.Id, StringComparer.Ordinal))
+                {
+                    Add(RefusalCode.Of(rule));
+                }
+            }
+
+            if (codes.Count > 0)
+            {
+                byTrigger.Add(trigger, codes);
+            }
+        }
+
+        return byTrigger;
+    }
+
+    /// <summary>Whether a hand-written non-partial root collides with the generated partial companion: a top-level non-generated type in the aggregate folder carries the root name without <c>partial</c>, so the companion is left to the hand-written type.</summary>
+    /// <param name="folder">The Domain folder of the aggregate the companion lands in.</param>
+    /// <param name="pascal">The root type name in PascalCase.</param>
+    /// <returns>True when a hand-written non-partial root of the same name stands in the folder.</returns>
+    private static bool CollidesWithHandWrittenRoot(string folder, string pascal)
+    {
+        if (!Directory.Exists(folder))
+        {
+            return false;
+        }
+
+        try
+        {
+            foreach (var file in Directory.GetFiles(folder, "*.cs"))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (declaration.Parent is TypeDeclarationSyntax
+                        || declaration.Identifier.ValueText != pascal
+                        || declaration.Modifiers.Any(modifier => modifier.RawKind == (int)SyntaxKind.PartialKeyword))
+                    {
+                        continue;
+                    }
+
+                    return true;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        return false;
+    }
+
+    /// <summary>The act names a hand-written partial root already defines in the aggregate folder, so the companion suppresses them.</summary>
+    /// <param name="folder">The Domain folder of the aggregate the companion lands in.</param>
+    /// <param name="pascal">The root type name in PascalCase.</param>
+    /// <returns>The method names the hand-written part of the root declares.</returns>
+    private static HashSet<string> HandWrittenActsOf(string folder, string pascal)
+    {
+        var acts = new HashSet<string>(StringComparer.Ordinal);
+
+        if (!Directory.Exists(folder))
+        {
+            return acts;
+        }
+
+        try
+        {
+            foreach (var file in Directory.GetFiles(folder, "*.cs"))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (var type in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (type.Identifier.ValueText != pascal)
+                    {
+                        continue;
+                    }
+
+                    foreach (var method in type.DescendantNodes().OfType<MethodDeclarationSyntax>())
+                    {
+                        acts.Add(method.Identifier.ValueText);
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return acts;
+        }
+
+        return acts;
+    }
+
+    /// <summary>The using namespaces one root companion needs, in sorted order: the kernel domain contract, the identifier folder of the root, its states and exceptions folders when it uses them, and the namespaces its typed fields and act arguments need.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The active sync target.</param>
+    /// <param name="module">The kebab-case module name.</param>
+    /// <param name="name">The aggregate name in kebab-case.</param>
+    /// <param name="moduleNamespace">The namespace of the module the root belongs to.</param>
+    /// <param name="plural">The plural aggregate folder name in PascalCase.</param>
+    /// <param name="dataFields">The rendered typed data fields of the root.</param>
+    /// <param name="guards">The guards of the root.</param>
+    /// <param name="initialState">The initial state stem, or null when the aggregate declares no states.</param>
+    /// <returns>The using namespace names in sorted order.</returns>
+    private static List<string> UsingsOf(
+        ProjectModel model,
+        SyncTarget target,
+        string module,
+        string name,
+        string moduleNamespace,
+        string plural,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> dataFields,
+        IReadOnlyList<AggregateTransitionGuardsRenderer.Guard> guards,
+        string? initialState)
+    {
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            moduleNamespace.Split('.')[0] + ".Kernel.Domain",
+            TypedIdNamespaceOf(model, target, module, name),
+        };
+
+        if (initialState is not null)
+        {
+            usings.Add(moduleNamespace + ".Domain." + plural + ".States");
+        }
+
+        var active = guards.Where(guard => !guard.Suppressed).ToList();
+
+        if (active.Any(guard => guard.RefusalException is not null))
+        {
+            usings.Add(moduleNamespace + ".Domain." + plural + ".Exceptions");
+        }
+
+        if (active.Any(guard => !guard.Creation && guard.RefusalException is null && guard.AllowedFromStates.Count > 0 && initialState is not null))
+        {
+            usings.Add("System");
+        }
+
+        var fields = dataFields
+            .Concat(active.SelectMany(guard => guard.Arguments)
+                .Select(argument => new DomainEventsRenderer.DomainEventField(
+                    argument.Name,
+                    argument.CSharpType.TrimEnd('?'),
+                    argument.Identifies)))
+            .ToList();
+        usings.UnionWith(FieldUsingsOf(fields, moduleNamespace, model, target));
+
+        return [.. usings];
+    }
+}
+#pragma warning restore SA1402

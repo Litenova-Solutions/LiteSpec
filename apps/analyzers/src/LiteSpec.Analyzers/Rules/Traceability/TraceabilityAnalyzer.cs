@@ -1,10 +1,12 @@
 using System.Collections.Generic;
+using System.Threading;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Analyzers.Records;
 using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
 
 namespace LiteSpec.Analyzers.Rules.Traceability;
 
@@ -12,7 +14,9 @@ namespace LiteSpec.Analyzers.Rules.Traceability;
 ///     The base of every traceability rule: loads the consumer's records once per
 ///     compilation, stays silent without them, and hands the rule its context
 ///     with the record layers the project claims. The layer base gates the
-///     rule by that level before this base loads any record.
+///     rule by that level before this base loads any record. A compilation whose
+///     source holds no mark tag or mark attribute registers nothing, before any
+///     record file is read: every traceability rule reports only on marks.
 /// </summary>
 /// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 /// <follows>litespec/core/scope#claim-the-record-layers-the-project-uses</follows>
@@ -28,19 +32,22 @@ public abstract class TraceabilityAnalyzer : LayerAnalyzer
             return;
         }
 
-        var store = CompilationRecords.Load(context.Options, context.CancellationToken);
+        if (!CompilationHasMarks(context.Compilation, context.CancellationToken))
+        {
+            return;
+        }
 
-        if (store is null)
+        var records = CompilationRecords.Load(context.Options, context.CancellationToken);
+
+        if (records is null)
         {
             return;
         }
 
         var state = TraceabilityContext.GetOrCreate(
             context.Compilation,
-            FileScope.DeclaredLayout(context.Options),
-            FileScope.DeclaredLayer(context.Options),
             ClaimGate.Declared(context.Options),
-            store);
+            records);
 
         RegisterTraceability(context, state);
     }
@@ -50,6 +57,92 @@ public abstract class TraceabilityAnalyzer : LayerAnalyzer
     /// <param name="state">The compilation's traceability context.</param>
     private protected abstract void RegisterTraceability(
         CompilationStartAnalysisContext context, TraceabilityContext state);
+
+    /// <summary>Whether the compilation holds a mark tag or mark attribute in any source text.</summary>
+    /// <param name="compilation">The compilation whose types and references the check reads.</param>
+    /// <param name="cancellationToken">The analysis cancellation token.</param>
+    /// <returns>True when a source text holds a mark; otherwise false.</returns>
+    private static bool CompilationHasMarks(Compilation compilation, CancellationToken cancellationToken)
+    {
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (!tree.TryGetText(out var text))
+            {
+                return true;
+            }
+
+            if (TextHasMark(text))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether the source text holds a mark tag or mark attribute.</summary>
+    /// <param name="text">The source text to scan.</param>
+    /// <returns>True when the text holds a mark; otherwise false.</returns>
+    private static bool TextHasMark(SourceText text)
+    {
+        for (var index = 0; index < text.Length; index++)
+        {
+            var current = text[index];
+
+            if (current == '<'
+                ? IsMarkTag(text, index + 1)
+                : current is 'I' or 'P' or 'F' && IsMarkAttribute(text, index))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether a mark tag name starts at the offset: implements, proves, follows or seeds.</summary>
+    /// <param name="text">The source text to scan.</param>
+    /// <param name="offset">The offset just past the opening angle bracket.</param>
+    /// <returns>True when a mark tag name starts at the offset.</returns>
+    private static bool IsMarkTag(SourceText text, int offset) =>
+        MatchesAt(text, offset, "implements")
+        || MatchesAt(text, offset, "proves")
+        || MatchesAt(text, offset, "follows")
+        || MatchesAt(text, offset, "seeds");
+
+    /// <summary>Whether a mark attribute name starts at the offset: Implements, Proves or Follows.</summary>
+    /// <param name="text">The source text to scan.</param>
+    /// <param name="offset">The offset to test.</param>
+    /// <returns>True when a mark attribute name starts at the offset.</returns>
+    private static bool IsMarkAttribute(SourceText text, int offset) =>
+        MatchesAt(text, offset, "Implements")
+        || MatchesAt(text, offset, "Proves")
+        || MatchesAt(text, offset, "Follows");
+
+    /// <summary>Whether the value occurs in the source text at the offset.</summary>
+    /// <param name="text">The source text to scan.</param>
+    /// <param name="offset">The offset to test.</param>
+    /// <param name="value">The value to match.</param>
+    /// <returns>True when the value occurs at the offset.</returns>
+    private static bool MatchesAt(SourceText text, int offset, string value)
+    {
+        if (offset < 0 || offset + value.Length > text.Length)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < value.Length; index++)
+        {
+            if (text[offset + index] != value[index])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>
     ///     Every member declaration of the symbol in this compilation, for reading

@@ -1,5 +1,5 @@
 /* LiteSpec site foundation: the palette, the semantic tokens every component uses,
-   the page frame, the header and footer, and the shared primitives (buttons,
+   the page type, the header and footer, and the shared primitives (buttons,
    badges, keys, icons). Page and component styles build on these tokens and
    never use a raw color. Design source: .agents/mockups/litespec-rails-refined.html. */
 
@@ -31,7 +31,7 @@
    secondary prose, --muted-fg for labels, navigation and meta text (at least
    6:1 on --bg and --muted), and --faint for decoration only, never for text a
    reader needs. Lines: --border separates parts inside a component, --rail
-   marks structure (the page frame, the sidebar guides, group dividers). */
+   marks structure (the page type, the sidebar guides, group dividers). */
 :root {
   --brand-navy: #0F1B33; --brand-paper: #F6F7FA; --brand-saffron: #EFA73A;
   --ink-0: #ffffff; --ink-25: #fcfbf9; --ink-50: #f7f5f2; --ink-100: #efebe6; --ink-200: #e5e0d9; --ink-300: #cfc7bd;
@@ -218,7 +218,9 @@ a, button, summary, .btn { transition: color .12s, background-color .12s, border
 
 @media (max-width: 1020px) {
   .site-top .wrap { gap: var(--space-4); }
-  .site-nav { gap: var(--space-4); }
+  .site-nav { display: none; }
+  .site-agents { display: none; }
+  .site-menu { display: block; }
 }
 
 @media (max-width: 760px) {
@@ -227,9 +229,6 @@ a, button, summary, .btn { transition: color .12s, background-color .12s, border
   .site-foot .wrap { padding-top: var(--space-4); padding-bottom: var(--space-4); }
   .site-foot .spacer { flex-basis: 100%; height: 0; margin-inline-start: 0; }
   .wrap { padding: 0 var(--gutter); }
-  .site-nav { display: none; }
-  .site-agents { display: none; }
-  .site-menu { display: block; }
 }
 
 /* Wide screens: the frame widens and the type grows one step, as on the

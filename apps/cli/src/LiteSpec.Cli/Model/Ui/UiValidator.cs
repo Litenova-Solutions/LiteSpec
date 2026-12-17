@@ -1,11 +1,12 @@
 namespace LiteSpec.Cli.Model.Ui;
 
 /// <summary>
-///     The controlled web UI validator: the in-process <see cref="Validate"/> the consumer pass calls.
+///     The controlled web UI validator: the in-process <see cref="Validate"/> the consumer pass calls,
+///     covering the shared package, stylesheets, i18n dictionaries, and route coverage.
 /// </summary>
-/// <follows>litespec/frontend/ui#select-one-visual-authority</follows>
-/// <follows>litespec/frontend/ui#pin-the-baseline-in-the-shared-package</follows>
-/// <follows>litespec/frontend/web/ui#track-source-changes</follows>
+/// <follows>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</follows>
+/// <follows>litespec/packs/svelte/structure#group-the-web-frame-by-capability</follows>
+/// <follows>litespec/core/ui-verification#run-route-health-on-every-route</follows>
 static class UiValidator
 {
     /// <summary>

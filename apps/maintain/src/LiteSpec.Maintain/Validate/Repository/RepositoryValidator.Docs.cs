@@ -8,17 +8,14 @@ using static LiteSpec.Maintain.Validate.RepositoryWalk;
 namespace LiteSpec.Maintain.Validate.Repository;
 
 /// <summary>
-///     The checks that bind the documentation to the tools and the example: a page cites only finding
-///     codes, templates and example records that exist, and the index links every page.
+///     The checks that bind the documentation to the tools: a page cites only finding
+///     codes and templates that exist, and the index links every page.
 /// </summary>
 /// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal sealed partial class RepositoryValidator
 {
     /// <summary>The template folder a page cites a path under.</summary>
     private const string TemplateFolder = "templates/";
-
-    /// <summary>The example folder whose record IDs an example page cites.</summary>
-    private const string ExamplePages = "docs/example/";
 
     /// <summary>The page that indexes the documentation.</summary>
     private const string DocsIndex = "docs/README.md";
@@ -39,13 +36,23 @@ internal sealed partial class RepositoryValidator
     /// <summary>The research records, which are dated evidence and may name finding codes that were weighed and never adopted.</summary>
     private const string ResearchPages = "docs/intent/research/";
 
-    /// <summary>Checks that every finding code a docs page cites exists in the finding code table; research records are evidence and are not checked.</summary>
+    /// <summary>The agent protocol file at the repository root, whose authored lines carry the same citations as the documentation pages. Its Fuse-generated region is tool output and stays exempt.</summary>
+    private const string AgentsFile = "AGENTS.md";
+
+    /// <summary>Checks that every finding code a docs page or the agent protocol file cites exists in the finding code table or ships from the <c>litespec ui audit</c> browser pass, and that a level claim beside a table code states the level the table holds for it; research records are evidence and are not checked.</summary>
     /// <param name="parsedPages">The parsed pages.</param>
     internal void CheckFindingCitations(List<ParsedPage> parsedPages)
     {
         var add = Context.Add;
-        foreach (var page in parsedPages.Where(page => page.Relative.StartsWith("docs/", StringComparison.Ordinal) && !page.Relative.StartsWith(ResearchPages, StringComparison.Ordinal)))
+        var targets = parsedPages.Where(page => (page.Relative.StartsWith("docs/", StringComparison.Ordinal) || page.Relative == AgentsFile) && !page.Relative.StartsWith(ResearchPages, StringComparison.Ordinal)).ToList();
+
+        // Each page's findings stay in its own slot and merge in page order
+        // afterward, so the parallel scans never reorder the diagnostics.
+        var slots = new List<StandardsDiagnostic>?[targets.Count];
+        Parallel.ForEach(Enumerable.Range(0, targets.Count), index =>
         {
+            var page = targets[index];
+            var found = new List<StandardsDiagnostic>();
             foreach (var (number, line) in ProseLines(page.Reader))
             {
                 // A Checked by line names its finding code in the provision check, which owns that message.
@@ -56,10 +63,33 @@ internal sealed partial class RepositoryValidator
 
                 foreach (var span in InlineCodes(line).Distinct(StringComparer.Ordinal))
                 {
-                    if (ProvisionValidator.FindingCodePattern().IsMatch(span) && !FindingCodes.IsKnown(span))
+                    if (ProvisionValidator.FindingCodePattern().IsMatch(span) && !ProvisionValidator.IsRecognizedFindingCode(span))
                     {
-                        add(page.Relative, number, MaintainerDiagnostics.Codes.FindingCodeUnknown, $"'{span}' is not a finding code in the finding code table");
+                        found.Add(new StandardsDiagnostic(page.Relative, number, MaintainerDiagnostics.Codes.FindingCodeUnknown, $"'{span}' is not a finding code in the finding code table"));
                     }
+                }
+
+                foreach (Match claim in ProvisionValidator.LevelClaimPattern().Matches(line))
+                {
+                    var code = claim.Groups[1].Value;
+                    var claimed = claim.Groups[2].Success ? claim.Groups[2].Value : claim.Groups[3].Value;
+                    if (FindingCodes.IsKnown(code) && !string.Equals(claimed, FindingCodes.Of(code).Level, StringComparison.Ordinal))
+                    {
+                        found.Add(new StandardsDiagnostic(page.Relative, number, MaintainerDiagnostics.Codes.FindingCodeUnknown, $"'{code}' is stated at level {claimed}, but the finding code table puts it at level {FindingCodes.Of(code).Level}"));
+                    }
+                }
+            }
+
+            slots[index] = found;
+        });
+
+        foreach (var slot in slots)
+        {
+            if (slot is not null)
+            {
+                foreach (var diagnostic in slot)
+                {
+                    add(diagnostic.Relative, diagnostic.Line, diagnostic.Code, diagnostic.Message);
                 }
             }
         }
@@ -71,8 +101,15 @@ internal sealed partial class RepositoryValidator
     {
         var root = Context.Root;
         var add = Context.Add;
-        foreach (var page in parsedPages.Where(page => page.Relative.StartsWith("docs/", StringComparison.Ordinal)))
+        var targets = parsedPages.Where(page => page.Relative.StartsWith("docs/", StringComparison.Ordinal) || page.Relative == AgentsFile).ToList();
+
+        // Each page's findings stay in its own slot and merge in page order
+        // afterward, so the parallel scans never reorder the diagnostics.
+        var slots = new List<StandardsDiagnostic>?[targets.Count];
+        Parallel.ForEach(Enumerable.Range(0, targets.Count), index =>
         {
+            var page = targets[index];
+            var found = new List<StandardsDiagnostic>();
             foreach (var (number, line) in ProseLines(page.Reader))
             {
                 foreach (var span in InlineCodes(line).Distinct(StringComparer.Ordinal))
@@ -86,39 +123,21 @@ internal sealed partial class RepositoryValidator
                     var target = JoinRoot(root, path);
                     if (!File.Exists(target) && !Directory.Exists(target))
                     {
-                        add(page.Relative, number, MaintainerDiagnostics.Codes.TemplateCitedUnknown, $"'{span}' names no file or folder under templates/");
+                        found.Add(new StandardsDiagnostic(page.Relative, number, MaintainerDiagnostics.Codes.TemplateCitedUnknown, $"'{span}' names no file or folder under templates/"));
                     }
                 }
             }
-        }
-    }
 
-    /// <summary>Checks that every example record ID an example page cites exists in the example's records.</summary>
-    /// <param name="parsedPages">The parsed pages.</param>
-    internal void CheckExampleCitations(List<ParsedPage> parsedPages)
-    {
-        var add = Context.Add;
-        var pages = parsedPages.Where(page => page.Relative.StartsWith(ExamplePages, StringComparison.Ordinal)).ToList();
-        if (pages.Count == 0)
-        {
-            return;
-        }
+            slots[index] = found;
+        });
 
-        var known = RecordsValidator.ExampleAllRecordIds(Context.Root);
-        foreach (var page in pages)
+        foreach (var slot in slots)
         {
-            foreach (var (number, line) in ProseLines(page.Reader))
+            if (slot is not null)
             {
-                foreach (var span in InlineCodes(line).Distinct(StringComparer.Ordinal))
+                foreach (var diagnostic in slot)
                 {
-                    // A placeholder such as use-case/<module>.<name> names a shape, not a record.
-                    var id = span.Split('#')[0];
-                    if (!LinkValidator.RecordLinkTarget.IsMatch(id) || known.Contains(id))
-                    {
-                        continue;
-                    }
-
-                    add(page.Relative, number, MaintainerDiagnostics.Codes.ExampleRecordUnknown, $"'{id}' names no record in examples/claimwick/.litespec");
+                    add(diagnostic.Relative, diagnostic.Line, diagnostic.Code, diagnostic.Message);
                 }
             }
         }
@@ -178,18 +197,31 @@ internal sealed partial class RepositoryValidator
     /// <returns>Each usage text with the commands it names and the option tokens it contains.</returns>
     private static List<(HashSet<string> Commands, HashSet<string> Options)> CommandUsages(string root)
     {
-        var usages = new List<(HashSet<string> Commands, HashSet<string> Options)>();
-        foreach (var folder in CommandSourceFolders)
+        var files = CommandSourceFolders.SelectMany(folder => Walk(JoinRoot(root, folder), candidate => candidate.EndsWith(".cs", StringComparison.Ordinal))).ToList();
+
+        // Each file's usage texts stay in its own slot and merge in file order
+        // afterward, so the parallel reads never reorder them.
+        var slots = new List<(HashSet<string> Commands, HashSet<string> Options)>?[files.Count];
+        Parallel.ForEach(Enumerable.Range(0, files.Count), index =>
         {
-            foreach (var file in Walk(JoinRoot(root, folder), candidate => candidate.EndsWith(".cs", StringComparison.Ordinal)))
+            var perFile = new List<(HashSet<string> Commands, HashSet<string> Options)>();
+            foreach (Match usage in UsageConstantPattern().Matches(FileText.ReadText(files[index])))
             {
-                foreach (Match usage in UsageConstantPattern().Matches(FileText.ReadText(file)))
-                {
-                    var text = usage.Groups[1].Value;
-                    var commands = CommandHeadPattern().Matches(text).Select(match => $"{match.Groups[1].Value} {match.Groups[2].Value}").ToHashSet(StringComparer.Ordinal);
-                    var options = OptionPattern().Matches(text).Select(match => match.Value).ToHashSet(StringComparer.Ordinal);
-                    usages.Add((commands, options));
-                }
+                var text = usage.Groups[1].Value;
+                var commands = CommandHeadPattern().Matches(text).Select(match => $"{match.Groups[1].Value} {match.Groups[2].Value}").ToHashSet(StringComparer.Ordinal);
+                var options = OptionPattern().Matches(text).Select(match => match.Value).ToHashSet(StringComparer.Ordinal);
+                perFile.Add((commands, options));
+            }
+
+            slots[index] = perFile;
+        });
+
+        var usages = new List<(HashSet<string> Commands, HashSet<string> Options)>();
+        foreach (var slot in slots)
+        {
+            if (slot is not null)
+            {
+                usages.AddRange(slot);
             }
         }
 
@@ -219,8 +251,14 @@ internal sealed partial class RepositoryValidator
 
     /// <summary>Checks that the documentation index links every page under <c>docs/</c>, directly or through a section index.</summary>
     /// <param name="files">The standards files, as absolute paths.</param>
-    internal void CheckIndexCoverage(List<string> files)
+    internal void CheckIndexCoverage(List<string> files) => CheckIndexCoverage(files, null);
+
+    /// <summary>Checks that the documentation index links every page under <c>docs/</c>, directly or through a section index, following links in pages a caller already read.</summary>
+    /// <param name="files">The standards files, as absolute paths.</param>
+    /// <param name="parsedPages">The read pages, or null to read a page here.</param>
+    internal void CheckIndexCoverage(List<string> files, List<ParsedPage>? parsedPages)
     {
+        var readers = parsedPages?.ToDictionary(page => page.Relative, page => page.Reader, StringComparer.Ordinal);
         var root = Context.Root;
         var add = Context.Add;
         if (!File.Exists(Path.Combine(root, "docs", "README.md")))
@@ -237,7 +275,7 @@ internal sealed partial class RepositoryValidator
         queue.Enqueue(DocsIndex);
         while (queue.Count > 0)
         {
-            foreach (var target in LinkedPages(root, queue.Dequeue()).Where(target => target.StartsWith("docs/", StringComparison.Ordinal) && target.EndsWith(".md", StringComparison.Ordinal)))
+            foreach (var target in LinkedPages(root, queue.Dequeue(), readers).Where(target => target.StartsWith("docs/", StringComparison.Ordinal) && target.EndsWith(".md", StringComparison.Ordinal)))
             {
                 if (reached.Add(target))
                 {
@@ -257,15 +295,16 @@ internal sealed partial class RepositoryValidator
         }
     }
 
-    /// <summary>The prose lines of a page: each line with its number, skipping fenced code and generated regions.</summary>
+    /// <summary>The prose lines of a page: each line with its number, skipping fenced code, generated regions and Fuse-generated regions.</summary>
     /// <param name="reader">The page reader.</param>
     /// <returns>Each prose line's 1-based number and text.</returns>
     private static IEnumerable<(int Number, string Line)> ProseLines(PageReader reader)
     {
+        var fuseLines = ProseLints.FuseLines(reader);
         for (var index = 0; index < reader.Lines.Length; index++)
         {
             var number = index + 1;
-            if (!reader.FencedLines.Contains(number) && !reader.GeneratedLines.Contains(number))
+            if (!reader.FencedLines.Contains(number) && !reader.GeneratedLines.Contains(number) && !fuseLines.Contains(number))
             {
                 yield return (number, reader.Lines[index]);
             }
@@ -275,8 +314,9 @@ internal sealed partial class RepositoryValidator
     /// <summary>The repository-relative paths of the local pages a page links to, anchors removed.</summary>
     /// <param name="root">The repository root.</param>
     /// <param name="relative">The repository-relative path of the linking page.</param>
+    /// <param name="readers">The read pages by repository-relative path, or null to read the page here.</param>
     /// <returns>Each linked page's repository-relative path.</returns>
-    private static HashSet<string> LinkedPages(string root, string relative)
+    private static HashSet<string> LinkedPages(string root, string relative, Dictionary<string, PageReader>? readers)
     {
         var linked = new HashSet<string>(StringComparer.Ordinal);
         var file = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
@@ -285,7 +325,7 @@ internal sealed partial class RepositoryValidator
             return linked;
         }
 
-        var reader = PageReader.Parse(FileText.ReadText(file));
+        var reader = readers is not null && readers.TryGetValue(relative, out var shared) ? shared : PageReader.Parse(FileText.ReadText(file));
         foreach (var link in reader.Links)
         {
             var href = link.Target.Trim();

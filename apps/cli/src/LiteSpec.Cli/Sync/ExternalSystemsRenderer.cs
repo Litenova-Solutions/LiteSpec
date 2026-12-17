@@ -1,0 +1,1366 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Model;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace LiteSpec.Cli.Sync;
+
+/// <summary>
+///     Renders the typed port, wire models, resilient HTTP client registration, adapter
+///     shell, and fault-injecting port stub of every module-owned external system the
+///     records declare: one partial port interface per system in the module Ports folder
+///     with one typed send method per typed send operation, its request and response
+///     records in Models, the adapter options, adapter exception, HTTP client
+///     registration, and adapter in the module Infrastructure folder of the same name,
+///     its wire records in Models there, and the generated port stub in the folder the
+///     target names when one is configured. A hand-written port interface or a
+///     hand-written implementation of the port suppresses the whole system silently, and
+///     a hand-written partial adapter companion suppresses only the adapter methods it
+///     already declares.
+/// </summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+static class ExternalSystemsRenderer
+{
+    /// <summary>One typed send operation of an external system: its name as written, its timeout as written and in exact ticks, its unknown-outcome handling, and its port and wire request and response fields.</summary>
+    /// <param name="Name">The operation name as the record writes it, such as charge.</param>
+    /// <param name="Direction">The operation direction as the record writes it: send or receive.</param>
+    /// <param name="Timeout">The operation timeout as the record writes it, such as PT30S.</param>
+    /// <param name="OnUnknown">How an unknown outcome is handled: dedupe-key, reconcile, or retry-safe.</param>
+    /// <param name="RequestFields">The typed port request fields of the operation, in record order.</param>
+    /// <param name="ResponseFields">The typed port response fields of the operation, in record order, or null when the operation declares no typed response and returns Task.</param>
+    /// <param name="WireRequestFields">The typed wire request fields of the operation, in record order.</param>
+    /// <param name="WireResponseFields">The typed wire response fields of the operation, in record order, or null when the operation declares no typed response.</param>
+    /// <param name="TimeoutTicks">The exact length of the operation timeout in TimeSpan ticks, or 0 when no exact length renders.</param>
+    public sealed record ExternalOperation(
+        string Name,
+        string Direction,
+        string Timeout,
+        string OnUnknown,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> RequestFields,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField>? ResponseFields,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> WireRequestFields,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField>? WireResponseFields,
+        long TimeoutTicks = 0)
+    {
+        /// <summary>Gets the PascalCase form of the operation name, such as Charge for charge.</summary>
+        public string Pascal => SyncNaming.ModulePascal(Name);
+
+        /// <summary>Gets the port method name of the operation, such as ChargeAsync for charge.</summary>
+        public string MethodName => Pascal + "Async";
+
+        /// <summary>Gets the camelCase form of the operation name, such as charge.</summary>
+        public string Camel => SyncNaming.Camel(Name);
+
+        /// <summary>Gets a value indicating whether the operation declares a typed response the port returns.</summary>
+        public bool HasResponse => ResponseFields is not null;
+    }
+
+    /// <summary>One module-owned external system the records determine a typed port, adapter, and port stub for.</summary>
+    /// <param name="RecordId">The external-system identifier, such as external-system/text-gateway.</param>
+    /// <param name="Name">The external-system name in kebab-case, such as text-gateway.</param>
+    /// <param name="Module">The module name in kebab-case the system belongs to, such as lending.</param>
+    /// <param name="Summary">The meaning the external-system record states.</param>
+    /// <param name="Operations">The generated typed send operations of the system, in record order.</param>
+    /// <param name="ClientName">The named HttpClient registration name, such as TextGateway.</param>
+    /// <param name="SectionName">The configuration section binding the adapter options, such as TextGateway.</param>
+    /// <param name="Resilience">The HTTP client resilience setting: standard or none.</param>
+    /// <param name="SuppressedMethods">The adapter method names a hand-written partial adapter companion already declares, so only those methods are left out; null when no hand-written part stands beside the generated file.</param>
+    public sealed record ExternalSystem(
+        string RecordId,
+        string Name,
+        string Module,
+        string Summary,
+        IReadOnlyList<ExternalOperation> Operations,
+        string ClientName,
+        string SectionName,
+        string Resilience = "standard",
+        IReadOnlySet<string>? SuppressedMethods = null)
+    {
+        /// <summary>Gets the PascalCase form of the system name, such as TextGateway for text-gateway.</summary>
+        public string Pascal => SyncNaming.ModulePascal(Name);
+
+        /// <summary>Gets the kebab-case form of the system name.</summary>
+        public string Kebab => Naming.Kebab(Name);
+    }
+
+    /// <summary>The ISO 8601 duration shape the timeout conversion accepts, with one group per named part.</summary>
+    private static readonly Regex DurationPattern = new(
+        @"^P(?:(\d+(?:\.\d+)?)Y)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)W)?(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$",
+        RegexOptions.CultureInvariant);
+
+    /// <summary>
+    ///     Renders the typed port interface of one external system as C#: a public partial
+    ///     interface in the module Ports namespace with one method per generated typed send
+    ///     operation, each carrying the implements mark of the operation it serves. An
+    ///     operation with no typed response returns plain Task.
+    /// </summary>
+    /// <param name="system">The external system the port serves.</param>
+    /// <param name="namespace">The C# namespace of the port interface.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderPortDotnet(ExternalSystem system, string @namespace)
+    {
+        ArgumentNullException.ThrowIfNull(system);
+        var pascal = system.Pascal;
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "System.Threading",
+            "System.Threading.Tasks",
+            @namespace + ".Models",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.AddRange(SyncNaming.XmlDocLines(system.Summary.Length > 0 ? system.Summary : system.RecordId, ""));
+        lines.Add(SyncNaming.ImplementsLine(system.RecordId));
+        lines.Add($"internal partial interface I{pascal}");
+        lines.Add("{");
+        var emitted = 0;
+
+        foreach (var operation in system.Operations)
+        {
+            emitted = BeginMember(lines, emitted);
+            var responseType = operation.HasResponse ? $"Task<{pascal}{operation.Pascal}Response>" : "Task";
+            lines.Add($"    /// <summary>Sends the {SyncNaming.EscapeXml(Naming.Kebab(operation.Name))} operation of the {SyncNaming.EscapeXml(system.Kebab)} external system.</summary>");
+            lines.Add(SyncNaming.ImplementsLine(system.RecordId, Naming.Kebab(operation.Name)));
+            lines.Add("    /// <param name=\"request\">The typed request of the operation.</param>");
+            lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+
+            if (operation.HasResponse)
+            {
+                lines.Add($"    /// <returns>The typed response of the {SyncNaming.EscapeXml(Naming.Kebab(operation.Name))} operation.</returns>");
+            }
+
+            lines.Add($"    {responseType} {operation.MethodName}({pascal}{operation.Pascal}Request request, CancellationToken cancellationToken = default);");
+        }
+
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders one port or wire request or response record as C#: a public sealed
+    ///     partial record with one positional parameter per declared field in record
+    ///     order, and one nested record per object or multi-field list field it carries.
+    /// </summary>
+    /// <param name="summary">The meaning the record states for the model.</param>
+    /// <param name="typeName">The model type name, such as TextGatewaySendOverdueNoticeRequest.</param>
+    /// <param name="fields">The typed fields the model carries, in record order.</param>
+    /// <param name="namespace">The C# namespace of the synced record, including its Models folder.</param>
+    /// <param name="model">The built project model holding sync targets, resolving typed identifier Contracts usings; null renders the Domain defaults.</param>
+    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderModelDotnet(
+        string summary,
+        string typeName,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string @namespace,
+        ProjectModel? model = null,
+        SyncTarget? target = null)
+    {
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+        usings.UnionWith(model is not null
+            ? SyncPlan.FieldUsingsOf(fields, @namespace, model, target)
+            : SyncPlan.FieldUsingsOf(fields, @namespace));
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.AddRange(SyncNaming.XmlDocLines(summary.Length > 0 ? summary : typeName, ""));
+
+        if (fields.Count == 0)
+        {
+            lines.Add($"internal sealed partial record {typeName};");
+        }
+        else
+        {
+            var taken = new HashSet<string>(StringComparer.Ordinal);
+            var hasNested = fields.Any(field => field.NestedFields is not null);
+
+            lines.Add($"internal sealed partial record {typeName}(");
+
+            for (var index = 0; index < fields.Count; index++)
+            {
+                var field = fields[index];
+                var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
+                var comma = index + 1 < fields.Count
+                    ? ","
+                    : hasNested ? ")" : ");";
+
+                lines.Add($"    {field.CSharpType} {parameter}{comma}");
+            }
+
+            if (hasNested)
+            {
+                lines.Add("{");
+                SyncPlan.AddNestedFieldRecords(lines, fields, "    ", typeName, "public");
+                lines.Add("}");
+            }
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders the adapter options of one external system as C#: a public sealed
+    ///     partial class holding the required base address, the configuration section
+    ///     name, and the timeout default of the longest generated operation.
+    /// </summary>
+    /// <param name="system">The external system the options configure.</param>
+    /// <param name="namespace">The C# namespace of the adapter options.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderAdapterOptionsDotnet(ExternalSystem system, string @namespace)
+    {
+        ArgumentNullException.ThrowIfNull(system);
+        var pascal = system.Pascal;
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+            "using System;",
+            "",
+            $"namespace {@namespace};",
+            "",
+        };
+        lines.AddRange(SyncNaming.XmlDocLines($"Configuration of the {system.Kebab} adapter.", ""));
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add($"internal sealed partial class {pascal}AdapterOptions");
+        lines.Add("{");
+        lines.Add($"    /// <summary>The configuration section binding the {SyncNaming.EscapeXml(system.Kebab)} adapter options.</summary>");
+        lines.Add($"    public const string SectionName = \"{SyncNaming.EscapeLiteral(system.SectionName)}\";");
+        lines.Add("");
+        lines.Add($"    /// <summary>The base address of the {SyncNaming.EscapeXml(system.Kebab)} external system.</summary>");
+        lines.Add("    public required string BaseAddress { get; init; }");
+
+        if (TimeoutTicksOf(system) > 0)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>The timeout a call to the external system waits before its outcome is unknown.</summary>");
+            lines.Add($"    public TimeSpan Timeout {{ get; init; }} = TimeSpan.FromTicks({TimeoutTicksOf(system)});");
+        }
+
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders the adapter exception of one external system as C#: a public sealed
+    ///     partial exception carrying the operation that failed, the HTTP status code
+    ///     when the system answered one, whether the outcome of the call is unknown, and
+    ///     whether the caller must reconcile the unknown outcome against the system.
+    /// </summary>
+    /// <param name="system">The external system whose calls the exception reports.</param>
+    /// <param name="namespace">The C# namespace of the adapter exception.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderAdapterExceptionDotnet(ExternalSystem system, string @namespace)
+    {
+        ArgumentNullException.ThrowIfNull(system);
+        var pascal = system.Pascal;
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+            "using System;",
+            "",
+            $"namespace {@namespace};",
+            "",
+        };
+        lines.AddRange(SyncNaming.XmlDocLines($"A failed call to the {system.Kebab} external system whose outcome the caller must judge.", ""));
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add($"internal sealed partial class {pascal}AdapterException(string message, string operation, Exception? innerException = null) : Exception(message, innerException)");
+        lines.Add("{");
+        lines.Add($"    /// <summary>The operation of the {SyncNaming.EscapeXml(system.Kebab)} external system the failed call ran.</summary>");
+        lines.Add("    public string Operation { get; init; } = operation;");
+        lines.Add("");
+        lines.Add("    /// <summary>The HTTP status code the external system answered, or null when it answered none.</summary>");
+        lines.Add("    public int? StatusCode { get; init; }");
+        lines.Add("");
+        lines.Add("    /// <summary>Whether the outcome of the failed call is unknown, so the caller must not treat the call as refused.</summary>");
+        lines.Add("    public bool OutcomeUnknown { get; init; }");
+        lines.Add("");
+        lines.Add("    /// <summary>Whether the caller must reconcile the unknown outcome against the external system before repeating the call.</summary>");
+        lines.Add("    public bool RequiresReconciliation { get; init; }");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders the HTTP client registration of one external system as C#: a public
+    ///     static partial helper whose Add method binds the adapter options from the
+    ///     configured configuration section, registers the named HttpClient with the base
+    ///     address and the exact timeout of the longest generated operation, attaches the
+    ///     standard resilience handler unless the record selects none, and routes the
+    ///     primary handler through the ConfigurePrimaryHandler hook.
+    /// </summary>
+    /// <param name="system">The external system the registration serves.</param>
+    /// <param name="namespace">The C# namespace of the registration helper.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderHttpClientRegistrationDotnet(ExternalSystem system, string @namespace)
+    {
+        ArgumentNullException.ThrowIfNull(system);
+        var pascal = system.Pascal;
+        var resilient = !string.Equals(system.Resilience, "none", StringComparison.Ordinal);
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "Microsoft.Extensions.Configuration",
+            "Microsoft.Extensions.DependencyInjection",
+            "System",
+            "System.Net.Http",
+        };
+
+        if (resilient)
+        {
+            usings.Add("Microsoft.Extensions.Http.Resilience");
+        }
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.AddRange(SyncNaming.XmlDocLines($"Registers the named HttpClient of the {system.Kebab} external system.", ""));
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add($"internal static partial class {pascal}HttpClientRegistration");
+        lines.Add("{");
+        lines.Add($"    /// <summary>Registers the {SyncNaming.EscapeXml(system.Kebab)} HttpClient, binding its options from the {SyncNaming.EscapeXml(system.SectionName)} configuration section.</summary>");
+        lines.Add("    /// <param name=\"services\">The service collection to register the HttpClient with.</param>");
+        lines.Add("    /// <param name=\"configuration\">The configuration binding the adapter options.</param>");
+        lines.Add("    /// <returns>The service collection for chaining.</returns>");
+        lines.Add($"    public static IServiceCollection Add{pascal}HttpClient(this IServiceCollection services, IConfiguration configuration)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(services);");
+        lines.Add("        ArgumentNullException.ThrowIfNull(configuration);");
+        lines.Add($"        var options = new {pascal}AdapterOptions {{ BaseAddress = \"\" }};");
+        lines.Add($"        configuration.GetSection({pascal}AdapterOptions.SectionName).Bind(options);");
+        lines.Add($"        var client = services.AddHttpClient(\"{SyncNaming.EscapeLiteral(system.ClientName)}\", httpClient =>");
+        lines.Add("        {");
+        lines.Add("            if (!string.IsNullOrWhiteSpace(options.BaseAddress))");
+        lines.Add("            {");
+        lines.Add("                httpClient.BaseAddress = new Uri(options.BaseAddress);");
+        lines.Add("            }");
+
+        if (TimeoutTicksOf(system) > 0)
+        {
+            lines.Add($"            httpClient.Timeout = TimeSpan.FromTicks({TimeoutTicksOf(system)});");
+        }
+
+        lines.Add("        })");
+        lines.Add("        .ConfigurePrimaryHttpMessageHandler(() =>");
+        lines.Add("        {");
+        lines.Add("            var handler = new HttpClientHandler();");
+        lines.Add("            ConfigurePrimaryHandler(handler);");
+        lines.Add("");
+        lines.Add("            return handler;");
+        lines.Add("        });");
+
+        if (resilient)
+        {
+            lines.Add("        client.AddStandardResilienceHandler();");
+        }
+
+        lines.Add("");
+        lines.Add("        return services;");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add($"    /// <summary>Configures the primary handler of the {SyncNaming.EscapeXml(system.Kebab)} HttpClient before the resilience handler wraps it.</summary>");
+        lines.Add("    /// <param name=\"handler\">The primary handler to configure.</param>");
+        lines.Add("    static partial void ConfigurePrimaryHandler(HttpClientHandler handler);");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders the adapter of one external system as C#: an internal sealed partial
+    ///     class implementing the port over the named HttpClient, sending one wire request
+    ///     per generated operation under a linked timeout, mapping the wire response with
+    ///     the web JSON defaults, and refusing an unknown outcome with the adapter
+    ///     exception. A method a hand-written partial part already declares is left out.
+    /// </summary>
+    /// <param name="system">The external system the adapter serves.</param>
+    /// <param name="namespace">The C# namespace of the adapter.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderAdapterDotnet(ExternalSystem system, string @namespace)
+    {
+        ArgumentNullException.ThrowIfNull(system);
+        var pascal = system.Pascal;
+        var portsNamespace = PortsNamespaceOf(@namespace, pascal);
+        var suppressed = system.SuppressedMethods ?? new HashSet<string>(StringComparer.Ordinal);
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "System",
+            "System.Net.Http",
+            "System.Net.Http.Json",
+            "System.Text.Json",
+            "System.Threading",
+            "System.Threading.Tasks",
+            portsNamespace,
+            portsNamespace + ".Models",
+            @namespace + ".Models",
+        };
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.AddRange(SyncNaming.XmlDocLines($"The generated adapter of the {system.Kebab} external system.", ""));
+        lines.Add(SyncNaming.ImplementsLine(system.RecordId));
+        lines.Add($"internal sealed partial class {pascal}Adapter(IHttpClientFactory httpClientFactory, {pascal}AdapterOptions options) : I{pascal}");
+        lines.Add("{");
+        lines.Add("    /// <summary>The JSON options mapping wire records with the web defaults.</summary>");
+        lines.Add("    private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);");
+        var emitted = 0;
+
+        foreach (var operation in system.Operations)
+        {
+            if (suppressed.Contains(operation.MethodName))
+            {
+                continue;
+            }
+
+            emitted = BeginMember(lines, emitted);
+            AddAdapterMethod(lines, system, operation);
+        }
+
+        foreach (var operation in system.Operations)
+        {
+            if (suppressed.Contains(operation.MethodName))
+            {
+                continue;
+            }
+
+            emitted = BeginMember(lines, emitted);
+            lines.Add($"    /// <summary>Builds the request message of the {SyncNaming.EscapeXml(Naming.Kebab(operation.Name))} operation, replacing the default wire message when a part provides one.</summary>");
+            lines.Add($"    /// <param name=\"request\">The typed request of the operation.</param>");
+            lines.Add($"    /// <param name=\"message\">The request message to build, or null for the default wire message.</param>");
+            lines.Add($"    partial void Build{operation.Pascal}Request({pascal}{operation.Pascal}Request request, ref HttpRequestMessage? message);");
+        }
+
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders the port stub of one external system as C#: a public sealed partial
+    ///     test double implementing the port, recording every request per operation,
+    ///     returning the configured result, throwing the configured or next-failure
+    ///     exception, refusing a call nobody arranged with an InvalidOperationException,
+    ///     and rejecting an empty deduplication key of a dedupe-key operation.
+    /// </summary>
+    /// <param name="system">The external system the stub stands in for.</param>
+    /// <param name="namespace">The C# namespace of the port stub.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderPortStubDotnet(ExternalSystem system, string @namespace)
+    {
+        ArgumentNullException.ThrowIfNull(system);
+        var pascal = system.Pascal;
+        var portsNamespace = PortsNamespaceOfStub(@namespace, pascal);
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "System",
+            "System.Collections.Generic",
+            "System.Threading",
+            "System.Threading.Tasks",
+            portsNamespace,
+            portsNamespace + ".Models",
+        };
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.AddRange(SyncNaming.XmlDocLines($"A fault-injecting test double of the {system.Kebab} port.", ""));
+        lines.Add(SyncNaming.ImplementsLine(system.RecordId));
+        lines.Add($"internal sealed partial class {pascal}PortStub : I{pascal}");
+        lines.Add("{");
+        var emitted = 0;
+
+        foreach (var operation in system.Operations)
+        {
+            emitted = BeginMember(lines, emitted);
+            lines.Add($"    /// <summary>Every request the {SyncNaming.EscapeXml(Naming.Kebab(operation.Name))} operation received, in call order.</summary>");
+            lines.Add($"    public List<{pascal}{operation.Pascal}Request> {operation.Pascal}Requests {{ get; }} = [];");
+
+            if (operation.HasResponse)
+            {
+                lines.Add("");
+                lines.Add($"    /// <summary>The response the {SyncNaming.EscapeXml(Naming.Kebab(operation.Name))} operation returns when arranged.</summary>");
+                lines.Add($"    public {pascal}{operation.Pascal}Response? {operation.Pascal}Result {{ get; set; }}");
+            }
+
+            lines.Add("");
+            lines.Add($"    /// <summary>The exception the {SyncNaming.EscapeXml(Naming.Kebab(operation.Name))} operation throws on every call while set.</summary>");
+            lines.Add($"    public Exception? {operation.Pascal}ExceptionToThrow {{ get; set; }}");
+            lines.Add("");
+            lines.Add($"    /// <summary>Arranges the next {SyncNaming.EscapeXml(Naming.Kebab(operation.Name))} call to throw instead of returning.</summary>");
+            lines.Add($"    /// <param name=\"exception\">The exception the next call throws.</param>");
+            lines.Add($"    public void FailNext{operation.Pascal}With(Exception exception)");
+            lines.Add("    {");
+            lines.Add("        ArgumentNullException.ThrowIfNull(exception);");
+            lines.Add($"        _failNext{operation.Pascal}Exception = exception;");
+            lines.Add("    }");
+            lines.Add("");
+            lines.Add($"    private Exception? _failNext{operation.Pascal}Exception;");
+        }
+
+        foreach (var operation in system.Operations)
+        {
+            emitted = BeginMember(lines, emitted);
+            var responseType = operation.HasResponse ? $"Task<{pascal}{operation.Pascal}Response>" : "Task";
+            lines.Add($"    /// <summary>Records one {SyncNaming.EscapeXml(Naming.Kebab(operation.Name))} request and returns the arranged outcome.</summary>");
+            lines.Add("    /// <param name=\"request\">The typed request of the operation.</param>");
+            lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+
+            if (operation.HasResponse)
+            {
+                lines.Add($"    /// <returns>The arranged response of the {SyncNaming.EscapeXml(Naming.Kebab(operation.Name))} operation.</returns>");
+            }
+
+            lines.Add($"    public {responseType} {operation.MethodName}({pascal}{operation.Pascal}Request request, CancellationToken cancellationToken = default)");
+            lines.Add("    {");
+            lines.Add("        ArgumentNullException.ThrowIfNull(request);");
+
+            var dedupeProperty = DeduplicationKeyPropertyOf(operation);
+
+            if (string.Equals(operation.OnUnknown, "dedupe-key", StringComparison.Ordinal) && dedupeProperty is not null)
+            {
+                lines.Add($"        if (string.IsNullOrWhiteSpace(request.{dedupeProperty}))");
+                lines.Add("        {");
+                lines.Add($"            throw new InvalidOperationException(\"{pascal}PortStub.{operation.MethodName} requires a nonempty deduplicationKey.\");");
+                lines.Add("        }");
+                lines.Add("");
+            }
+
+            lines.Add($"        {operation.Pascal}Requests.Add(request);");
+            lines.Add($"        if (_failNext{operation.Pascal}Exception is {{ }} failNext)");
+            lines.Add("        {");
+            lines.Add($"            _failNext{operation.Pascal}Exception = null;");
+            lines.Add("");
+            lines.Add("            throw failNext;");
+            lines.Add("        }");
+            lines.Add("");
+            lines.Add($"        if ({operation.Pascal}ExceptionToThrow is {{ }} exceptionToThrow)");
+            lines.Add("        {");
+            lines.Add("            throw exceptionToThrow;");
+            lines.Add("        }");
+            lines.Add("");
+            lines.Add("        cancellationToken.ThrowIfCancellationRequested();");
+
+            if (operation.HasResponse)
+            {
+                lines.Add($"        return Task.FromResult({operation.Pascal}Result ?? throw new InvalidOperationException(\"{pascal}PortStub.{operation.MethodName} was not arranged; set {operation.Pascal}Result or {operation.Pascal}ExceptionToThrow.\"));");
+            }
+            else
+            {
+                lines.Add("");
+                lines.Add("        return Task.CompletedTask;");
+            }
+
+            lines.Add("    }");
+        }
+
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Adds the blank line before one rendered member and counts it, so the first member follows the opening brace directly.</summary>
+    /// <param name="lines">The file lines being built.</param>
+    /// <param name="emitted">The count of members already rendered.</param>
+    /// <returns>The count of members rendered including the one that follows.</returns>
+    private static int BeginMember(List<string> lines, int emitted)
+    {
+        if (emitted > 0)
+        {
+            lines.Add("");
+        }
+
+        return emitted + 1;
+    }
+
+    /// <summary>The longest exact operation timeout of the system in ticks, or 0 when no operation renders one.</summary>
+    /// <param name="system">The external system whose operations carry the timeouts.</param>
+    /// <returns>The longest operation timeout in ticks.</returns>
+    private static long TimeoutTicksOf(ExternalSystem system) =>
+        system.Operations.Count == 0 ? 0 : system.Operations.Max(operation => operation.TimeoutTicks);
+
+    /// <summary>The port namespace of the namespace a generated file renders in: the module Ports namespace derived from the module segment both namespaces share.</summary>
+    /// <param name="namespace">The namespace of the generated file.</param>
+    /// <param name="pascal">The system name in PascalCase.</param>
+    /// <returns>The port namespace of the system.</returns>
+    private static string PortsNamespaceOf(string @namespace, string pascal)
+    {
+        var suffix = ".Infrastructure." + pascal;
+
+        if (@namespace.EndsWith(suffix, StringComparison.Ordinal))
+        {
+            return @namespace[..^suffix.Length] + ".Ports." + pascal;
+        }
+
+        var marker = @namespace.IndexOf(".Infrastructure.", StringComparison.Ordinal);
+
+        return marker > 0
+            ? @namespace[..marker] + ".Ports." + pascal
+            : @namespace + ".Ports." + pascal;
+    }
+
+    /// <summary>The port namespace of a port stub namespace: the module namespace both namespaces share names the Ports folder of the module.</summary>
+    /// <param name="namespace">The namespace of the port stub.</param>
+    /// <param name="pascal">The system name in PascalCase.</param>
+    /// <returns>The port namespace of the system.</returns>
+    private static string PortsNamespaceOfStub(string @namespace, string pascal)
+    {
+        var marker = @namespace.IndexOf(".Stubs.", StringComparison.Ordinal);
+
+        return marker > 0
+            ? @namespace[..marker] + ".Ports." + pascal
+            : @namespace + ".Ports." + pascal;
+    }
+
+    /// <summary>Adds one generated adapter operation: the linked timeout, the request hook and default wire message, the send and web-JSON response mapping, and the unknown-outcome refusals of a cancellation or a failed request.</summary>
+    /// <param name="lines">The file lines being built.</param>
+    /// <param name="system">The external system the adapter serves.</param>
+    /// <param name="operation">The operation the method sends.</param>
+    private static void AddAdapterMethod(List<string> lines, ExternalSystem system, ExternalOperation operation)
+    {
+        var pascal = system.Pascal;
+        var opPascal = operation.Pascal;
+        var opKebab = Naming.Kebab(operation.Name);
+        var reconcile = string.Equals(operation.OnUnknown, "reconcile", StringComparison.Ordinal) ? "true" : "false";
+        var responseType = operation.HasResponse ? $"Task<{pascal}{opPascal}Response>" : "Task";
+        lines.Add($"    /// <summary>Sends the {SyncNaming.EscapeXml(opKebab)} operation of the {SyncNaming.EscapeXml(system.Kebab)} external system.</summary>");
+        lines.Add(SyncNaming.ImplementsLine(system.RecordId, opKebab));
+        lines.Add("    /// <param name=\"request\">The typed request of the operation.</param>");
+        lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+
+        if (operation.HasResponse)
+        {
+            lines.Add($"    /// <returns>The typed response of the {SyncNaming.EscapeXml(opKebab)} operation.</returns>");
+        }
+
+        lines.Add($"    /// <exception cref=\"{pascal}AdapterException\">The call outcome is unknown after a cancellation or a failed request.</exception>");
+        lines.Add($"    public async {responseType} {operation.MethodName}({pascal}{opPascal}Request request, CancellationToken cancellationToken = default)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(request);");
+        lines.Add("        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);");
+
+        if (operation.TimeoutTicks > 0)
+        {
+            lines.Add($"        timeout.CancelAfter(TimeSpan.FromTicks({operation.TimeoutTicks}));");
+        }
+
+        lines.Add("        HttpRequestMessage? message = null;");
+        lines.Add($"        Build{opPascal}Request(request, ref message);");
+        lines.Add("        message ??= new HttpRequestMessage(HttpMethod.Post, options.BaseAddress)");
+        lines.Add("        {");
+        lines.Add($"            Content = JsonContent.Create(new {pascal}{opPascal}WireRequest({MappingOf(operation.RequestFields, "request")}), options: WebJsonOptions),");
+        lines.Add("        };");
+        lines.Add("        try");
+        lines.Add("        {");
+        lines.Add($"            var client = httpClientFactory.CreateClient(\"{SyncNaming.EscapeLiteral(system.ClientName)}\");");
+        lines.Add("            using var response = await client.SendAsync(message, timeout.Token).ConfigureAwait(false);");
+        lines.Add("            response.EnsureSuccessStatusCode();");
+
+        if (operation.HasResponse)
+        {
+            lines.Add($"            var wireResponse = await response.Content.ReadFromJsonAsync<{pascal}{opPascal}WireResponse>(WebJsonOptions, timeout.Token).ConfigureAwait(false);");
+            lines.Add($"            return wireResponse is null");
+            lines.Add($"                ? throw new {pascal}AdapterException(\"The {SyncNaming.EscapeLiteral(opKebab)} operation answered no response.\", \"{SyncNaming.EscapeLiteral(opKebab)}\")");
+            lines.Add("                {");
+            lines.Add("                    OutcomeUnknown = true,");
+            lines.Add($"                    RequiresReconciliation = {reconcile},");
+            lines.Add("                }");
+            lines.Add($"                : new {pascal}{opPascal}Response({MappingOf(operation.WireResponseFields ?? [], "wireResponse")});");
+        }
+
+        lines.Add("        }");
+        lines.Add("        catch (OperationCanceledException exception)");
+        lines.Add("        {");
+        lines.Add($"            throw new {pascal}AdapterException(\"The {SyncNaming.EscapeLiteral(opKebab)} operation outcome is unknown.\", \"{SyncNaming.EscapeLiteral(opKebab)}\", exception)");
+        lines.Add("            {");
+        lines.Add("                OutcomeUnknown = true,");
+        lines.Add($"                RequiresReconciliation = {reconcile},");
+        lines.Add("            };");
+        lines.Add("        }");
+        lines.Add("        catch (HttpRequestException exception)");
+        lines.Add("        {");
+        lines.Add($"            throw new {pascal}AdapterException(\"The {SyncNaming.EscapeLiteral(opKebab)} operation outcome is unknown.\", \"{SyncNaming.EscapeLiteral(opKebab)}\", exception)");
+        lines.Add("            {");
+        lines.Add("                OutcomeUnknown = true,");
+        lines.Add($"                RequiresReconciliation = {reconcile},");
+        lines.Add("                StatusCode = exception.StatusCode is { } status ? (int)status : null,");
+        lines.Add("            };");
+        lines.Add("        }");
+        lines.Add("    }");
+    }
+
+    /// <summary>The positional property accesses mapping one record onto the record of the same field order: each source property in field order, comma-separated.</summary>
+    /// <param name="fields">The fields of the source record, in record order.</param>
+    /// <param name="source">The source value name, such as request or wireResponse.</param>
+    /// <returns>The comma-separated property accesses, or an empty string for a fieldless record.</returns>
+    private static string MappingOf(IReadOnlyList<DomainEventsRenderer.DomainEventField> fields, string source)
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var accesses = new List<string>();
+
+        foreach (var field in fields)
+        {
+            var property = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
+            accesses.Add($"{source}.{property}");
+        }
+
+        return string.Join(", ", accesses);
+    }
+
+    /// <summary>The property name of the deduplication key field of one operation request, or null when the request declares none.</summary>
+    /// <param name="operation">The operation whose request fields are read.</param>
+    /// <returns>The deduplication key property name, or null.</returns>
+    private static string? DeduplicationKeyPropertyOf(ExternalOperation operation)
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var field in operation.RequestFields)
+        {
+            var property = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
+
+            if (string.Equals(property, "DeduplicationKey", StringComparison.OrdinalIgnoreCase))
+            {
+                return property;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     Collects the generated port, model, options, exception, registration, adapter,
+    ///     wire model, and port stub files of every module-owned external-system record:
+    ///     receive operations never generate a port method, an untyped send operation,
+    ///     a duplicate operation name, a year or month timeout, and a dedupe-key operation
+    ///     without a deduplicationKey field each record a sync error while typed siblings
+    ///     still generate. A product-level system outside every module folder and a system
+    ///     a hand-written port or implementation already serves are skipped silently with
+    ///     every file they would have rendered.
+    /// </summary>
+    /// <param name="model">The built project model holding the external-system records.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    internal static void Collect(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files, List<string> errors)
+    {
+        foreach (var record in model.Records
+            .Where(candidate => candidate.Type == RecordTypes.ExternalSystem && !candidate.Derived)
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+        {
+            if (!Identifiers.TrySplit(record.Id, out _, out _, out var name) || name.Length == 0)
+            {
+                continue;
+            }
+
+            var pascal = SyncNaming.ModulePascal(name);
+
+            if (record.Module is null)
+            {
+                continue;
+            }
+
+            var module = record.Module;
+            var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+
+            if (HasHandWrittenPort(moduleFolder, pascal))
+            {
+                continue;
+            }
+
+            var operations = TypedOperationsOf(record, pascal, errors);
+            ValidateErasure(record, operations, errors);
+
+            if (operations.Count == 0)
+            {
+                continue;
+            }
+
+            var (clientName, sectionName, resilience) = HttpClientOf(record, pascal);
+            var (adapterCollides, handMethods) = AdapterCompanionFacts(
+                Path.Combine(moduleFolder, "Infrastructure", pascal),
+                pascal + "Adapter");
+            var system = new ExternalSystem(
+                record.Id,
+                name,
+                module,
+                record.Field(RecordFields.Summary) ?? record.Title,
+                operations,
+                clientName,
+                sectionName,
+                resilience,
+                handMethods.Count > 0 ? handMethods : null);
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            var portsNamespace = moduleNamespace + ".Ports." + pascal;
+            var infrastructureNamespace = moduleNamespace + ".Infrastructure." + pascal;
+            var portsFolder = Path.Combine(moduleFolder, "Ports", pascal);
+            var infrastructureFolder = Path.Combine(moduleFolder, "Infrastructure", pascal);
+
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(portsFolder, $"I{pascal}.generated.cs"),
+                RenderPortDotnet(system, portsNamespace)));
+
+            foreach (var operation in operations)
+            {
+                var opPascal = operation.Pascal;
+                var opKebab = Naming.Kebab(operation.Name);
+                files.Add(new SyncPlan.SyncedFile(
+                    Path.Combine(portsFolder, "Models", $"{pascal}{opPascal}Request.generated.cs"),
+                    RenderModelDotnet(
+                        $"The request of the {opKebab} operation of the {system.Kebab} external system.",
+                        $"{pascal}{opPascal}Request",
+                        operation.RequestFields,
+                        portsNamespace + ".Models",
+                        model,
+                        target)));
+
+                if (operation.ResponseFields is not null)
+                {
+                    files.Add(new SyncPlan.SyncedFile(
+                        Path.Combine(portsFolder, "Models", $"{pascal}{opPascal}Response.generated.cs"),
+                        RenderModelDotnet(
+                            $"The response of the {opKebab} operation of the {system.Kebab} external system.",
+                            $"{pascal}{opPascal}Response",
+                            operation.ResponseFields,
+                            portsNamespace + ".Models",
+                            model,
+                            target)));
+                }
+
+                files.Add(new SyncPlan.SyncedFile(
+                    Path.Combine(infrastructureFolder, "Models", $"{pascal}{opPascal}WireRequest.generated.cs"),
+                    RenderModelDotnet(
+                        $"The wire request of the {opKebab} operation of the {system.Kebab} external system.",
+                        $"{pascal}{opPascal}WireRequest",
+                        operation.WireRequestFields,
+                        infrastructureNamespace + ".Models",
+                        model,
+                        target)));
+
+                if (operation.WireResponseFields is not null)
+                {
+                    files.Add(new SyncPlan.SyncedFile(
+                        Path.Combine(infrastructureFolder, "Models", $"{pascal}{opPascal}WireResponse.generated.cs"),
+                        RenderModelDotnet(
+                            $"The wire response of the {opKebab} operation of the {system.Kebab} external system.",
+                            $"{pascal}{opPascal}WireResponse",
+                            operation.WireResponseFields,
+                            infrastructureNamespace + ".Models",
+                            model,
+                            target)));
+                }
+            }
+
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(infrastructureFolder, $"{pascal}AdapterOptions.generated.cs"),
+                RenderAdapterOptionsDotnet(system, infrastructureNamespace)));
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(infrastructureFolder, $"{pascal}AdapterException.generated.cs"),
+                RenderAdapterExceptionDotnet(system, infrastructureNamespace)));
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(infrastructureFolder, $"{pascal}HttpClientRegistration.generated.cs"),
+                RenderHttpClientRegistrationDotnet(system, infrastructureNamespace)));
+
+            if (!adapterCollides)
+            {
+                files.Add(new SyncPlan.SyncedFile(
+                    Path.Combine(infrastructureFolder, $"{pascal}Adapter.generated.cs"),
+                    RenderAdapterDotnet(system, infrastructureNamespace)));
+            }
+
+            if (!string.IsNullOrWhiteSpace(target.PortStubPath))
+            {
+                var stubRelative = SyncNaming.ResolveModule(target.PortStubPath, module);
+                var stubFolder = Path.IsPathRooted(stubRelative)
+                    ? stubRelative
+                    : Path.Combine(model.Config.Root, stubRelative.Replace('/', Path.DirectorySeparatorChar));
+                files.Add(new SyncPlan.SyncedFile(
+                    Path.Combine(stubFolder, $"{pascal}PortStub.generated.cs"),
+                    RenderPortStubDotnet(system, moduleNamespace + ".Stubs." + pascal)));
+            }
+        }
+    }
+
+    /// <summary>The generated typed send operations of one external-system record, in record order: receive operations are ignored, and each untyped send operation, duplicate normalized operation name, inexact timeout, and dedupe-key operation without a deduplicationKey field records a sync error and generates no method.</summary>
+    /// <param name="record">The external-system record holding the operations.</param>
+    /// <param name="pascal">The system name in PascalCase.</param>
+    /// <param name="errors">The target error list.</param>
+    /// <returns>The generated typed send operations.</returns>
+    private static List<ExternalOperation> TypedOperationsOf(Record record, string pascal, List<string> errors)
+    {
+        var operations = new List<ExternalOperation>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var entry in record.Objects(RecordFields.Operations))
+        {
+            var name = TextOf(entry, RecordFields.Name);
+
+            if (name.Length == 0)
+            {
+                continue;
+            }
+
+            var opPascal = SyncNaming.ModulePascal(name);
+
+            if (!seen.Add(opPascal))
+            {
+                errors.Add($"External system '{record.Id}' declares the operation name '{name}' more than once after normalization to '{opPascal}', so only the first operation generates.");
+                continue;
+            }
+
+            if (!string.Equals(TextOf(entry, RecordFields.Direction), "send", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var requestNodes = ArrayOf(entry, "request");
+            var hasProseResponse = entry.TryGetProperty("response", out var responseNode)
+                && responseNode.ValueKind == JsonValueKind.String;
+            var requestFields = DomainEventsRenderer.FieldsOf(requestNodes, pascal + opPascal + "Request");
+
+            if (requestFields.Count == 0 || hasProseResponse)
+            {
+                errors.Add($"External system '{record.Id}' operation '{name}' is a send operation without typed request and response fields, so no port method can be generated for it.");
+                continue;
+            }
+
+            var timeout = TextOf(entry, RecordFields.Timeout);
+
+            if (!TryParseDurationTicks(timeout, out var ticks, out var yearOrMonth))
+            {
+                errors.Add(yearOrMonth
+                    ? $"External system '{record.Id}' operation '{name}' timeout '{timeout}' names a year or month, which has no exact TimeSpan length."
+                    : $"External system '{record.Id}' operation '{name}' timeout '{timeout}' is not a valid ISO 8601 duration with an exact TimeSpan length.");
+                continue;
+            }
+
+            var onUnknown = TextOf(entry, RecordFields.OnUnknown);
+            var probe = new ExternalOperation(name, "send", timeout, onUnknown, requestFields, null, requestFields, null, ticks);
+
+            if (string.Equals(onUnknown, "dedupe-key", StringComparison.Ordinal) && DeduplicationKeyPropertyOf(probe) is null)
+            {
+                errors.Add($"External system '{record.Id}' operation '{name}' handles an unknown outcome as dedupe-key but declares no deduplicationKey request field.");
+                continue;
+            }
+
+            var responseNodes = ArrayOf(entry, "response");
+            var hasTypedResponse = responseNodes.Count > 0;
+            operations.Add(new ExternalOperation(
+                name,
+                "send",
+                timeout,
+                onUnknown,
+                requestFields,
+                hasTypedResponse ? DomainEventsRenderer.FieldsOf(responseNodes, pascal + opPascal + "Response") : null,
+                DomainEventsRenderer.FieldsOf(requestNodes, pascal + opPascal + "WireRequest"),
+                hasTypedResponse ? DomainEventsRenderer.FieldsOf(responseNodes, pascal + opPascal + "WireResponse") : null,
+                ticks));
+        }
+
+        return operations;
+    }
+
+    /// <summary>Records a sync error when the erasure of one external system routes through a call that names no generated typed send operation of the system.</summary>
+    /// <param name="record">The external-system record holding the erasure.</param>
+    /// <param name="operations">The generated typed send operations of the system.</param>
+    /// <param name="errors">The target error list.</param>
+    private static void ValidateErasure(Record record, IReadOnlyList<ExternalOperation> operations, List<string> errors)
+    {
+        if (record.Raw.ValueKind != JsonValueKind.Object
+            || !record.Raw.TryGetProperty(RecordFields.Erasure, out var erasure)
+            || erasure.ValueKind != JsonValueKind.Object
+            || !string.Equals(TextOf(erasure, RecordFields.Mode), "call", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var operationRef = TextOf(erasure, RecordFields.Operation);
+        var valid = false;
+        var facetAt = operationRef.IndexOf('#');
+
+        if (facetAt > 0 && facetAt + 1 < operationRef.Length
+            && string.Equals(operationRef[..facetAt], record.Id, StringComparison.Ordinal))
+        {
+            var facet = operationRef[(facetAt + 1)..];
+            valid = operations.Any(operation =>
+                string.Equals(operation.Name, facet, StringComparison.Ordinal)
+                || string.Equals(operation.Pascal, SyncNaming.ModulePascal(facet), StringComparison.Ordinal));
+        }
+
+        if (!valid)
+        {
+            errors.Add($"External system '{record.Id}' erasure mode call names operation '{operationRef}', which is not a generated typed send operation of this system.");
+        }
+    }
+
+    /// <summary>The named HttpClient registration settings of one external-system record: the client name, the configuration section, and the resilience setting, each defaulted from the system name or the standard handler.</summary>
+    /// <param name="record">The external-system record holding the optional httpClient object.</param>
+    /// <param name="pascal">The system name in PascalCase.</param>
+    /// <returns>The client name, section name, and resilience setting.</returns>
+    private static (string ClientName, string SectionName, string Resilience) HttpClientOf(Record record, string pascal)
+    {
+        var clientName = pascal;
+        var sectionName = pascal;
+        var resilience = "standard";
+
+        if (record.Raw.ValueKind == JsonValueKind.Object
+            && record.Raw.TryGetProperty("httpClient", out var httpClient)
+            && httpClient.ValueKind == JsonValueKind.Object)
+        {
+            if (TextOf(httpClient, RecordFields.Name) is { Length: > 0 } named)
+            {
+                clientName = named;
+            }
+
+            if (TextOf(httpClient, "sectionName") is { Length: > 0 } section)
+            {
+                sectionName = section;
+            }
+
+            if (TextOf(httpClient, "resilience") is { Length: > 0 } setting)
+            {
+                resilience = setting;
+            }
+        }
+
+        return (clientName, sectionName, resilience);
+    }
+
+    /// <summary>Converts one ISO 8601 duration to exact TimeSpan ticks: weeks, days, hours, minutes, and seconds convert exactly, while a year or month part has no exact length and refuses.</summary>
+    /// <param name="text">The duration as the record writes it, such as PT30S.</param>
+    /// <param name="ticks">The exact length in ticks when the conversion succeeds.</param>
+    /// <param name="yearOrMonth">Whether the duration names a year or month part.</param>
+    /// <returns>True when the duration converts to exact ticks; otherwise false.</returns>
+    private static bool TryParseDurationTicks(string text, out long ticks, out bool yearOrMonth)
+    {
+        ticks = 0;
+        yearOrMonth = false;
+        var match = DurationPattern.Match(text.Trim());
+
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        var anyPart = false;
+
+        for (var group = 1; group <= 7; group++)
+        {
+            anyPart |= match.Groups[group].Success;
+        }
+
+        if (!anyPart)
+        {
+            return false;
+        }
+
+        if (match.Groups[1].Success || match.Groups[2].Success)
+        {
+            yearOrMonth = true;
+            return false;
+        }
+
+        try
+        {
+            var weeks = PartOf(match, 3);
+            var days = PartOf(match, 4);
+            var hours = PartOf(match, 5);
+            var minutes = PartOf(match, 6);
+            var seconds = PartOf(match, 7);
+            var totalSeconds = (((weeks * 7) + days) * 24 + hours) * 60;
+            totalSeconds = ((totalSeconds + minutes) * 60) + seconds;
+            ticks = checked((long)(totalSeconds * TimeSpan.TicksPerSecond));
+            return true;
+        }
+        catch (Exception exception) when (exception is OverflowException or FormatException)
+        {
+            ticks = 0;
+            return false;
+        }
+    }
+
+    /// <summary>One numeric part of a matched ISO 8601 duration, or zero when the part is absent.</summary>
+    /// <param name="match">The matched duration.</param>
+    /// <param name="group">The group number of the part.</param>
+    /// <returns>The part value.</returns>
+    private static decimal PartOf(Match match, int group) =>
+        match.Groups[group].Success
+            ? decimal.Parse(match.Groups[group].Value, CultureInfo.InvariantCulture)
+            : 0m;
+
+    /// <summary>
+    ///     Whether a hand-written port already serves the system inside its module: a
+    ///     non-generated interface file of the port name, a hand-written interface of the
+    ///     port name in any file, or a hand-written type implementing the port other than
+    ///     a partial adapter companion of the generated adapter name. A generated file from
+    ///     an earlier sync is the standard itself, not an override, so it never suppresses
+    ///     the next render.
+    /// </summary>
+    /// <param name="moduleFolder">The resolved folder of the system's module.</param>
+    /// <param name="pascal">The system name in PascalCase.</param>
+    /// <returns>True when a hand-written port or implementation stands in the module folder.</returns>
+    private static bool HasHandWrittenPort(string moduleFolder, string pascal)
+    {
+        if (!Directory.Exists(moduleFolder))
+        {
+            return false;
+        }
+
+        var interfaceName = "I" + pascal;
+        var adapterClassName = pascal + "Adapter";
+
+        try
+        {
+            foreach (var file in Directory.GetFiles(moduleFolder, "*.cs", SearchOption.AllDirectories))
+            {
+                var fileName = Path.GetFileName(file);
+
+                if (fileName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (string.Equals(fileName, interfaceName + ".cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (var type in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (type.Parent is TypeDeclarationSyntax)
+                    {
+                        continue;
+                    }
+
+                    if (type is InterfaceDeclarationSyntax && type.Identifier.ValueText == interfaceName)
+                    {
+                        return true;
+                    }
+
+                    var isPartialAdapterCompanion = type is ClassDeclarationSyntax
+                        && type.Identifier.ValueText == adapterClassName
+                        && type.Modifiers.Any(modifier => modifier.RawKind == (int)SyntaxKind.PartialKeyword);
+
+                    if (!isPartialAdapterCompanion
+                        && type.BaseList?.Types.Any(baseType => SimpleNameOf(baseType.Type) == interfaceName) == true)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     The hand-written partial facts of the generated adapter class in its adapter
+    ///     folder: whether a non-partial hand-written class of the generated name collides
+    ///     with the generated partial declaration, and the names of the methods a
+    ///     hand-written partial part already implements, which the generated part leaves out.
+    /// </summary>
+    /// <param name="folder">The Infrastructure folder of the system the generated file lands in.</param>
+    /// <param name="className">The generated adapter class name, such as TextGatewayAdapter.</param>
+    /// <returns>Whether a non-partial namesake stands in the folder, and the implemented method names of its partial parts.</returns>
+    private static (bool Collides, HashSet<string> Methods) AdapterCompanionFacts(string folder, string className)
+    {
+        var methods = new HashSet<string>(StringComparer.Ordinal);
+        var collides = false;
+
+        if (!Directory.Exists(folder))
+        {
+            return (collides, methods);
+        }
+
+        try
+        {
+            foreach (var file in Directory.GetFiles(folder, "*.cs"))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (var type in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (type.Parent is TypeDeclarationSyntax || type.Identifier.ValueText != className)
+                    {
+                        continue;
+                    }
+
+                    if (!type.Modifiers.Any(modifier => modifier.RawKind == (int)SyntaxKind.PartialKeyword))
+                    {
+                        collides = true;
+                        continue;
+                    }
+
+                    foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
+                    {
+                        if (method.Body is not null || method.ExpressionBody is not null)
+                        {
+                            methods.Add(method.Identifier.ValueText);
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return (collides, methods);
+        }
+
+        return (collides, methods);
+    }
+
+    /// <summary>The simple name of one base type syntax: its identifier, its generic name, or the right side of a qualified name.</summary>
+    /// <param name="type">The base type syntax.</param>
+    /// <returns>The simple type name, or an empty string.</returns>
+    private static string SimpleNameOf(TypeSyntax type) => type switch
+    {
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        QualifiedNameSyntax qualified => SimpleNameOf(qualified.Right),
+        _ => "",
+    };
+
+    /// <summary>The object entries of one array member of a JSON object, in order; empty when the member is absent or not an array.</summary>
+    /// <param name="entry">The object to read.</param>
+    /// <param name="name">The member name.</param>
+    /// <returns>The object entries of the array.</returns>
+    private static List<JsonElement> ArrayOf(JsonElement entry, string name) =>
+        entry.ValueKind == JsonValueKind.Object
+        && entry.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.Array
+            ? value.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.Object).ToList()
+            : [];
+
+    /// <summary>Reads one string member of a JSON object, or an empty string when it is missing or not a string.</summary>
+    /// <param name="entry">The JSON object to read.</param>
+    /// <param name="name">The member name.</param>
+    /// <returns>The string value, or an empty string.</returns>
+    private static string TextOf(JsonElement entry, string name) =>
+        entry.ValueKind == JsonValueKind.Object
+        && entry.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? ""
+            : "";
+}
+
+/// <summary>The external-systems part of the sync plan: the files the external-systems target renders.</summary>
+// The renderer and the sync plan part it implements share one file, one per sync kind.
+#pragma warning disable SA1402
+static partial class SyncPlan
+{
+    /// <summary>Collects generated external-system ports, clients, adapters, and port stubs when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectExternalSystems(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors) =>
+        ExternalSystemsRenderer.Collect(model, target, files, errors);
+}
+#pragma warning restore SA1402

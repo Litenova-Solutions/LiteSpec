@@ -10,8 +10,8 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS1013: a switch over a state or closed-set record hierarchy gives every sealed case its own arm.</summary>
-/// <follows>litespec/backend/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</follows>
-/// <follows>litespec/backend/dotnet/domain#model-every-closed-set-of-domain-values-without-enums</follows>
+/// <follows>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</follows>
+/// <follows>litespec/packs/dotnet/domain#model-every-closed-set-of-domain-values-without-enums</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
 {
@@ -32,10 +32,9 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
     private protected override void Register(CompilationStartAnalysisContext context)
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
-        var openBases = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-        var hierarchies = BuildHierarchies(context.Compilation, openBases);
+        var hierarchies = BuildHierarchies(context.Compilation);
         context.RegisterSyntaxNodeAction(
-            nodeContext => Analyze(nodeContext, scope, hierarchies, openBases),
+            nodeContext => Analyze(nodeContext, scope, hierarchies),
             SyntaxKind.SwitchExpression,
             SyntaxKind.SwitchStatement);
     }
@@ -44,12 +43,10 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
     /// <param name="hierarchies">The sealed cases of each abstract record base, by base.</param>
-    /// <param name="openBases">The abstract record bases that an unsealed case leaves open.</param>
     private static void Analyze(
         SyntaxNodeAnalysisContext context,
         FileScope scope,
-        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies,
-        HashSet<INamedTypeSymbol> openBases)
+        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies)
     {
         if (!scope.AppliesTo(context.Node.SyntaxTree))
         {
@@ -59,10 +56,10 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
         switch (context.Node)
         {
             case SwitchExpressionSyntax expression:
-                AnalyzeSwitchExpression(context, expression, hierarchies, openBases);
+                AnalyzeSwitchExpression(context, expression, hierarchies);
                 break;
             case SwitchStatementSyntax statement:
-                AnalyzeSwitchStatement(context, statement, hierarchies, openBases);
+                AnalyzeSwitchStatement(context, statement, hierarchies);
                 break;
         }
     }
@@ -71,12 +68,10 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="expression">The switch expression under inspection.</param>
     /// <param name="hierarchies">The sealed cases of each abstract record base, by base.</param>
-    /// <param name="openBases">The abstract record bases that an unsealed case leaves open.</param>
     private static void AnalyzeSwitchExpression(
         SyntaxNodeAnalysisContext context,
         SwitchExpressionSyntax expression,
-        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies,
-        HashSet<INamedTypeSymbol> openBases)
+        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies)
     {
         SyntaxNode? discard = null;
         var coveredTypes = new List<ITypeSymbol>();
@@ -103,19 +98,17 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
 
         var inputType = context.SemanticModel
             .GetTypeInfo(expression.GoverningExpression, context.CancellationToken).Type;
-        Report(context, inputType, coveredTypes, discard, hierarchies, openBases);
+        Report(context, inputType, coveredTypes, discard, hierarchies);
     }
 
     /// <summary>Analyzes the switch statement.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="statement">The switch statement under inspection.</param>
     /// <param name="hierarchies">The sealed cases of each abstract record base, by base.</param>
-    /// <param name="openBases">The abstract record bases that an unsealed case leaves open.</param>
     private static void AnalyzeSwitchStatement(
         SyntaxNodeAnalysisContext context,
         SwitchStatementSyntax statement,
-        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies,
-        HashSet<INamedTypeSymbol> openBases)
+        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies)
     {
         SyntaxNode? discard = null;
         var coveredTypes = new List<ITypeSymbol>();
@@ -136,6 +129,9 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
                 {
                     case DefaultSwitchLabelSyntax:
                         discard ??= label;
+                        break;
+                    case CaseSwitchLabelSyntax caseLabel:
+                        AddPatternExpressionType(caseLabel.Value, context.SemanticModel, coveredTypes);
                         break;
                     case CasePatternSwitchLabelSyntax patternLabel:
                         if (IsDiscardPattern(patternLabel.Pattern))
@@ -159,7 +155,7 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
 
         var inputType = context.SemanticModel
             .GetTypeInfo(statement.Expression, context.CancellationToken).Type;
-        Report(context, inputType, coveredTypes, discard, hierarchies, openBases);
+        Report(context, inputType, coveredTypes, discard, hierarchies);
     }
 
     /// <summary>Reports the switch.</summary>
@@ -168,19 +164,16 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
     /// <param name="coveredTypes">The pattern types the switch names without a guard.</param>
     /// <param name="discard">The discard arm or default label the missing cases reach.</param>
     /// <param name="hierarchies">The sealed cases of each abstract record base, by base.</param>
-    /// <param name="openBases">The abstract record bases that an unsealed case leaves open.</param>
     private static void Report(
         SyntaxNodeAnalysisContext context,
         ITypeSymbol? inputType,
         List<ITypeSymbol> coveredTypes,
         SyntaxNode discard,
-        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies,
-        HashSet<INamedTypeSymbol> openBases)
+        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies)
     {
         if (inputType is not INamedTypeSymbol baseType
             || !hierarchies.TryGetValue(baseType, out var sealedCases)
-            || sealedCases.Count == 0
-            || openBases.Contains(baseType))
+            || sealedCases.Count == 0)
         {
             return;
         }
@@ -208,11 +201,8 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
 
     /// <summary>Returns the hierarchies.</summary>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>
-    /// <param name="openBases">The abstract record bases that an unsealed case leaves open.</param>
     /// <returns>The hierarchies, in the order this method builds them, or an empty collection when none apply.</returns>
-    private static Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> BuildHierarchies(
-        Compilation compilation,
-        HashSet<INamedTypeSymbol> openBases)
+    private static Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> BuildHierarchies(Compilation compilation)
     {
         var types = new List<INamedTypeSymbol>();
         CollectTypes(compilation.Assembly.GlobalNamespace, types);
@@ -237,7 +227,6 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
 
                 if (!type.IsSealed)
                 {
-                    openBases.Add(baseType);
                     continue;
                 }
 
@@ -304,6 +293,9 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
     {
         switch (pattern)
         {
+            case ConstantPatternSyntax constant:
+                AddPatternExpressionType(constant.Expression, model, coveredTypes);
+                break;
             case DeclarationPatternSyntax declaration:
                 AddPatternType(declaration.Type, model, coveredTypes);
                 break;
@@ -324,6 +316,18 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
                 CollectPatternTypes(binary.Left, model, coveredTypes);
                 CollectPatternTypes(binary.Right, model, coveredTypes);
                 break;
+        }
+    }
+
+    /// <summary>Adds the type a type-only pattern names, ignoring value constants.</summary>
+    /// <param name="expression">The constant pattern expression under inspection.</param>
+    /// <param name="model">The semantic model that resolves symbols for the tree.</param>
+    /// <param name="coveredTypes">The pattern types the switch names without a guard.</param>
+    private static void AddPatternExpressionType(ExpressionSyntax expression, SemanticModel model, List<ITypeSymbol> coveredTypes)
+    {
+        if (model.GetSymbolInfo(expression).Symbol is ITypeSymbol symbol)
+        {
+            coveredTypes.Add(symbol);
         }
     }
 

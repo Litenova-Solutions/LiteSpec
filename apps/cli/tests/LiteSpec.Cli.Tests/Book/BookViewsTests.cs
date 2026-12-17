@@ -5,15 +5,38 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Tests.Book;
 
 /// <summary>Proves the book shards carry the readable specification: bodies, lifecycles, sentences, traces and views.</summary>
-public sealed class BookViewsTests
+public sealed class BookViewsTests : IClassFixture<BookViewsTests.ReviewBookFixture>
 {
+    /// <summary>The shared review book, written once for the class.</summary>
+    readonly ReviewBookFixture book;
+
+    /// <summary>Initializes a new instance of the <see cref="BookViewsTests"/> class with the shared review book fixture.</summary>
+    /// <param name="book">The review book fixture, prepared once for the class.</param>
+    public BookViewsTests(ReviewBookFixture book) => this.book = book;
+
+    /// <summary>The review book written once, read by every plain views case of the class.</summary>
+    public sealed class ReviewBookFixture : IDisposable
+    {
+        /// <summary>Initializes a new instance of the <see cref="ReviewBookFixture"/> class and writes the review book.</summary>
+        public ReviewBookFixture()
+        {
+            Temp = TestCli.Temp("book-views");
+            BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), Temp.Path, Temp.Path);
+        }
+
+        /// <summary>Gets the folder holding the written review book.</summary>
+        internal TempFolder Temp { get; }
+
+        /// <summary>Deletes the written review book.</summary>
+        public void Dispose() => Temp.Dispose();
+    }
+
     /// <summary>Every record type renders: each type is counted, sharded, searchable and placed once in the outline.</summary>
     /// <proves>litespec/core/model#organize-the-book-by-the-record-layers</proves>
     [Fact]
     public void EveryRecordTypeRendersInShardsSearchAndOutline()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
 
         var data = Path.Combine(temp.Path, "data");
         var manifest = ReadShard(Path.Combine(data, "manifest.js"), "manifest");
@@ -45,7 +68,11 @@ public sealed class BookViewsTests
         foreach (var id in details.Keys)
         {
             Assert.Contains(id, searchIds);
-            if (unplaced.Contains(id))
+            if (id == "product/library")
+            {
+                Assert.False(ancestors.ContainsKey(id), $"{id} holds an outline node.");
+            }
+            else if (unplaced.Contains(id))
             {
                 Assert.False(ancestors.ContainsKey(id), $"{id} is unplaced but holds an outline node.");
             }
@@ -55,11 +82,12 @@ public sealed class BookViewsTests
             }
         }
 
-        Assert.Equal(details.Count - unplaced.Count, ancestors.Count);
+        // The product holds no outline node, so the outline holds every other detail.
+        Assert.Equal(details.Count - unplaced.Count - 1, ancestors.Count);
 
         // Each detail parent agrees with the outline nesting: under its parent record,
-        // or under a group when the product parents it outside Intent. An unplaced
-        // record has no node at all.
+        // or at the top of its own layer when the product parents it. An unplaced
+        // record has no node at all, and neither does the product.
         foreach (var pair in details)
         {
             var parent = Str(pair.Value, "parent");
@@ -67,7 +95,7 @@ public sealed class BookViewsTests
             {
                 if (pair.Key == "product/library")
                 {
-                    Assert.Null(ancestors[pair.Key]);
+                    Assert.False(ancestors.ContainsKey(pair.Key), $"{pair.Key} holds an outline node.");
                 }
                 else
                 {
@@ -78,6 +106,11 @@ public sealed class BookViewsTests
             else if (parent == "product/library" && TopsItsLayer(Str(pair.Value, "type")))
             {
                 Assert.Null(ancestors[pair.Key]);
+            }
+            else if (string.Equals(Str(pair.Value, "type"), "scenario", StringComparison.Ordinal) && ResultOf(pair.Value) is { } shown)
+            {
+                // A use-case scenario groups under the result it shows, not under its use case.
+                Assert.Equal(shown, ancestors[pair.Key]);
             }
             else
             {
@@ -91,9 +124,9 @@ public sealed class BookViewsTests
         Assert.Equal("aggregate/lending.loan", Str(details["use-case/lending.borrow-copy"], "parent"));
         Assert.Equal("aggregate/lending.loan", Str(details["use-case/lending.return-copy"], "parent"));
         Assert.Equal("use-case/lending.borrow-copy", Str(details["result/borrow-copy.borrowed"], "parent"));
-        Assert.Equal("result/borrow-copy.borrowed", Str(details["scenario/borrow-copy.borrowing-an-available-copy-succeeds"], "parent"));
+        Assert.Equal("use-case/lending.borrow-copy", Str(details["scenario/borrow-copy.borrowing-an-available-copy-succeeds"], "parent"));
         Assert.Equal("aggregate/lending.loan", Str(details["rule/loan.one-loan-per-copy"], "parent"));
-        Assert.Equal("aggregate/lending.loan", Str(details["event/loan.loan-due"], "parent"));
+        Assert.Equal("aggregate/lending.loan", Str(details["domain-event/loan.loan-due"], "parent"));
         var reactions = details.Keys.Where(id => Str(details[id], "type") == "reaction").ToList();
         Assert.NotEmpty(reactions);
         foreach (var reactionId in reactions)
@@ -107,14 +140,17 @@ public sealed class BookViewsTests
             Assert.Equal("module/lending", Str(details[jobId], "parent"));
         }
         Assert.Equal("entry-point/library-app", Str(details["screen/library-app.search"], "parent"));
-        Assert.Equal("module/lending", Str(details["integration-event/loan-borrowed"], "parent"));
-        Assert.Equal("product/library", Str(details["journey/borrowing"], "parent"));
+        Assert.Equal("aggregate/lending.loan", Str(details["integration-event/loan-borrowed"], "parent"));
+        Assert.Equal("product/library", Str(details["flow/borrowing"], "parent"));
 
         // Group nodes carry their layer and type; record nodes carry their records shard.
-        // The journey nests under the product, so it leaves no group behind.
-        Assert.Null(TryFindNode(tops, "intent/journey"));
-        var roleGroup = FindNode(tops, "behavior/role");
-        Assert.Equal("group", Str(roleGroup, "kind"));
+        // Each intent record type groups under its own plural label.
+        var flows = FindNode(tops, "intent/flow");
+        Assert.Equal("group", Str(flows, "kind"));
+        Assert.Equal("Flows", Str(flows, "label"));
+        var roles = FindNode(tops, "intent/role");
+        Assert.Equal("group", Str(roles, "kind"));
+        Assert.Equal("Roles", Str(roles, "label"));
         foreach (var top in tops)
         {
             foreach (var node in RecordsUnder(top))
@@ -148,25 +184,23 @@ public sealed class BookViewsTests
         Assert.Equal("test", Str(test, "kind"));
         Assert.Equal("scenario/borrow-copy.borrowing-an-available-copy-succeeds", parents["test/Library.Tests.BorrowTests.Borrowing_An_Available_Copy_Succeeds"]);
 
-        var finding = FindNode(tops, "finding/1");
+        var finding = FindNode(tops, "use-case/lending.return-copy#finding-1");
         Assert.Equal("finding", Str(finding, "kind"));
-        Assert.Equal("use-case/lending.return-copy", parents["finding/1"]);
+        Assert.Equal("use-case/lending.return-copy", parents["use-case/lending.return-copy#finding-1"]);
 
-        var known = FindNode(tops, "finding/2");
+        var known = FindNode(tops, "flow/borrowing#finding-1");
         Assert.Equal("finding", Str(known, "kind"));
-        Assert.Equal("journey/borrowing", parents["finding/2"]);
+        Assert.Equal("flow/borrowing", parents["flow/borrowing#finding-1"]);
     }
 
     /// <summary>A record detail renders its explanation as text: headings, spans, lists, tables, code and quotes.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
+    /// <proves>litespec/core/model#show-only-computed-judgments-in-the-book</proves>
     [Fact]
     public void RecordExplanationRendersAsEscapedHtmlWithSections()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var loan = ReadRecords(Path.Combine(temp.Path, "data"))["aggregate/lending.loan"];
-        var html = Str(loan, "bodyHtml") ?? "";
-        Assert.Contains("<h3 id=\"body-bounds\">Bounds</h3>", html, StringComparison.Ordinal);
+        var html = BodyOf(loan);
         Assert.Contains("<strong>one copy</strong>", html, StringComparison.Ordinal);
         Assert.Contains("<em>one member</em>", html, StringComparison.Ordinal);
         Assert.Contains("<code>three weeks</code>", html, StringComparison.Ordinal);
@@ -178,8 +212,8 @@ public sealed class BookViewsTests
         Assert.Contains("<blockquote>", html, StringComparison.Ordinal);
         Assert.Contains("<hr>", html, StringComparison.Ordinal);
         Assert.Contains("href=\"#use-case/lending.borrow-copy\"", html, StringComparison.Ordinal);
-        Assert.Contains("<span class=\"reviewer-only\">Borrow Copy</span>", html, StringComparison.Ordinal);
-        Assert.Contains("<span class=\"dev-only mono\">use-case/lending.borrow-copy</span>", html, StringComparison.Ordinal);
+        Assert.Contains("<a href=\"#use-case/lending.borrow-copy\" title=\"use-case/lending.borrow-copy\">Borrow Copy</a>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Borrow Copyuse-case/lending.borrow-copy", html, StringComparison.Ordinal);
         Assert.DoesNotContain("## Bounds", html, StringComparison.Ordinal);
 
         var sections = Obj(loan, "sections");
@@ -191,24 +225,22 @@ public sealed class BookViewsTests
     }
 
     /// <summary>An explanation can never inject markup: angle brackets escape inside code spans.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
+    /// <proves>litespec/core/model#show-only-computed-judgments-in-the-book</proves>
     [Fact]
     public void RecordExplanationEscapesMarkup()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
-        var html = Str(ReadRecords(Path.Combine(temp.Path, "data"))["runbook/overdue-notice"], "bodyHtml") ?? "";
+        var temp = book.Temp;
+        var html = BodyOf(ReadRecords(Path.Combine(temp.Path, "data"))["runbook/overdue-notice"]);
         Assert.Contains("<code>&lt;code&gt;LOAN-1&lt;/code&gt;</code>", html, StringComparison.Ordinal);
         Assert.DoesNotContain("<code>LOAN-1</code>", html, StringComparison.Ordinal);
     }
 
     /// <summary>No shard falls back to raw JSON: no object dumps and no raw JSON blocks anywhere.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
+    /// <proves>litespec/core/model#show-only-computed-judgments-in-the-book</proves>
     [Fact]
     public void NoShardHoldsRawJsonOrObjectDumps()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         foreach (var shard in Directory.GetFiles(Path.Combine(temp.Path, "data"), "*.js"))
         {
             var text = File.ReadAllText(shard);
@@ -218,12 +250,11 @@ public sealed class BookViewsTests
     }
 
     /// <summary>An aggregate detail carries its lifecycle fields and its reachable states.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
+    /// <proves>litespec/core/model#show-only-computed-judgments-in-the-book</proves>
     [Fact]
     public void AggregateDetailCarriesLifecycleFieldsAndReachableStates()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var loan = ReadRecords(Path.Combine(temp.Path, "data"))["aggregate/lending.loan"];
         var fields = Obj(loan, "fields");
         Assert.Equal(3, Arr(fields, "states").Count);
@@ -235,12 +266,11 @@ public sealed class BookViewsTests
     }
 
     /// <summary>A scenario detail carries its Given, When and Then sentences with examples and proof.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
+    /// <proves>litespec/core/model#show-only-computed-judgments-in-the-book</proves>
     [Fact]
     public void ScenarioDetailCarriesSentencesExamplesAndProof()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         var passing = details["scenario/borrow-copy.borrowing-an-available-copy-succeeds"];
         var fields = Obj(passing, "fields");
@@ -268,8 +298,7 @@ public sealed class BookViewsTests
     [Fact]
     public void ScenarioTracesToItsGoalThroughEdges()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         Assert.True(HasEdge(
             Arr(details["scenario/borrow-copy.borrowing-an-available-copy-succeeds"], "out"),
@@ -294,7 +323,7 @@ public sealed class BookViewsTests
         Assert.True(HasEdge(
             Arr(details["requirement/self-checkout.max-wait"], "out"),
             "feature/self-checkout",
-            "requirement.cites"));
+            "requirement.basedOn"));
         Assert.True(HasEdge(
             Arr(details["feature/self-checkout"], "out"),
             "goal/faster-borrowing",
@@ -305,7 +334,7 @@ public sealed class BookViewsTests
             "feature.advances"));
     }
 
-    /// <summary>A page's entries are its children in the outline, not links: the page's records field adds no edge.</summary>
+    /// <summary>A page's entries are its children in the outline, not links: the page's results field adds no edge.</summary>
     /// <proves>litespec/core/model#name-book-labels-with-litespec-terms</proves>
     [Fact]
     public void PageEntriesAreChildrenNotLinks()
@@ -313,15 +342,15 @@ public sealed class BookViewsTests
         using var temp = TestCli.Temp("book-views");
         var model = BookTestBooks.LoadFixture("Book/review.json");
         var useCase = model["records"]!.AsArray().OfType<JsonObject>().Single(record => Str(record, "id") == "use-case/lending.borrow-copy");
-        Obj(useCase, "fields")["records"] = new JsonArray(new JsonObject { ["id"] = "result/borrow-copy.borrowed" });
+        Obj(useCase, "fields")["results"] = new JsonArray(new JsonObject { ["id"] = "result/borrow-copy.borrowed" });
         BookTestBooks.Write(model, temp.Path, temp.Path);
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         Assert.DoesNotContain(
             Arr(details["use-case/lending.borrow-copy"], "out").OfType<JsonObject>(),
-            edge => (Str(edge, "key") ?? "").StartsWith("use-case.records", StringComparison.Ordinal));
+            edge => (Str(edge, "key") ?? "").StartsWith("use-case.results", StringComparison.Ordinal));
         Assert.DoesNotContain(
             Arr(details["result/borrow-copy.borrowed"], "in").OfType<JsonObject>(),
-            edge => (Str(edge, "key") ?? "").StartsWith("use-case.records", StringComparison.Ordinal));
+            edge => (Str(edge, "key") ?? "").StartsWith("use-case.results", StringComparison.Ordinal));
     }
 
     /// <summary>Every edge key resolves to a Links table phrase in the lexicon, in both directions.</summary>
@@ -329,47 +358,41 @@ public sealed class BookViewsTests
     [Fact]
     public void ConnectionSentencesResolveFromLexiconPhrases()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var data = Path.Combine(temp.Path, "data");
         var details = ReadRecords(data);
         var links = ReadShard(Path.Combine(data, "lexicon.js"), "lexicon")["links"]!.AsArray();
 
         Assert.Equal(("serves", "is served by"), Phrases(links, "serves", "use-case"));
-        Assert.Equal(("serves", "is served by"), Phrases(links, "serves", "journey"));
+        Assert.Equal(("serves", "is served by"), Phrases(links, "serves", "flow"));
         Assert.Equal(("advances", "is advanced by"), Phrases(links, "advances", "feature"));
-        Assert.Equal(("cites", "is cited by"), Phrases(links, "cites", "requirement"));
-        Assert.Equal(("cites", "is cited by"), Phrases(links, "cites", "journey"));
+        Assert.Equal(("is based on", "is a basis for"), Phrases(links, "basedOn", "requirement"));
+        Assert.Equal(("solves", "is solved by"), Phrases(links, "solves", "flow"));
         Assert.Equal(("fulfills", "is fulfilled by"), Phrases(links, "fulfills", "use-case"));
-        Assert.Equal(("answers", "is answered by"), Phrases(links, "folder", "feature"));
-        Assert.Equal(("is taken by", "takes"), Phrases(links, "actor", "journey"));
-        Assert.Equal(("acts as", "is acted as by"), Phrases(links, "actor", "external-system"));
+        Assert.Equal(("is taken by", "takes"), Phrases(links, "actor", "flow"));
+        Assert.Equal(("is triggered by", "triggers"), Phrases(links, "triggeredBy", "reaction"));
 
         // Each edge key below joins to its row by the field after the carrier prefix.
         // A nested key joins when a row names the key or its longest dotted prefix.
         var eventReaction = details.Keys.First(id =>
             Str(details[id], "type") == "reaction"
-            && HasEdge(Arr(details[id], "out"), "event/loan.loan-due", "reaction.triggeredBy"));
-        Assert.True(HasEdge(Arr(details["use-case/lending.borrow-copy"], "out"), "journey/borrowing", "use-case.serves"));
+            && HasEdge(Arr(details[id], "out"), "domain-event/loan.loan-due", "reaction.triggeredBy"));
+        Assert.True(HasEdge(Arr(details["use-case/lending.borrow-copy"], "out"), "step/borrowing.borrow-copy", "use-case.serves"));
         Assert.True(HasEdge(Arr(details["feature/self-checkout"], "out"), "goal/faster-borrowing", "feature.advances"));
-        Assert.True(HasEdge(Arr(details["requirement/self-checkout.max-wait"], "out"), "feature/self-checkout", "requirement.cites"));
-        Assert.True(HasEdge(Arr(details["journey/borrowing"], "out"), "requirement/self-checkout.max-wait", "journey.cites"));
+        Assert.True(HasEdge(Arr(details["requirement/self-checkout.max-wait"], "out"), "feature/self-checkout", "requirement.basedOn"));
         Assert.True(HasEdge(Arr(details["rule/loan.one-loan-per-copy"], "out"), "use-case/lending.borrow-copy", "rule.governs"));
-        Assert.True(HasEdge(Arr(details["decision/self-checkout-kiosk"], "out"), "feature/self-checkout", "decision.decides"));
-        Assert.True(HasEdge(Arr(details[eventReaction], "out"), "event/loan.loan-due", "reaction.triggeredBy"));
-        Assert.True(HasEdge(Arr(details["journey/borrowing"], "out"), "actor/member", "journey.actor"));
-        Assert.True(HasEdge(Arr(details["external-system/fine-payments"], "out"), "actor/member", "external-system.actor"));
+        Assert.True(HasEdge(Arr(details["decision/self-checkout-kiosk"], "out"), "research/member-survey", "decision.basedOn"));
+        Assert.True(HasEdge(Arr(details[eventReaction], "out"), "domain-event/loan.loan-due", "reaction.triggeredBy"));
+        Assert.True(HasEdge(Arr(details["flow/borrowing"], "out"), "actor/member", "flow.actor"));
         foreach (var (key, carrier) in new[]
         {
             ("use-case.serves", "use-case"),
             ("feature.advances", "feature"),
-            ("requirement.cites", "requirement"),
-            ("journey.cites", "journey"),
+            ("requirement.basedOn", "requirement"),
             ("rule.governs", "rule"),
-            ("decision.decides", "decision"),
+            ("decision.basedOn", "decision"),
             ("reaction.triggeredBy", "reaction"),
-            ("journey.actor", "journey"),
-            ("external-system.actor", "external-system"),
+            ("flow.actor", "flow"),
         })
         {
             var bare = key[(carrier.Length + 1)..];
@@ -383,12 +406,11 @@ public sealed class BookViewsTests
     }
 
     /// <summary>A goal traces through features and requirements to the met state; a goal no feature serves has no incoming advances.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
+    /// <proves>litespec/core/model#show-only-computed-judgments-in-the-book</proves>
     [Fact]
     public void GoalTraceReachesMetRequirements()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         Assert.True(HasEdge(
             Arr(details["goal/faster-borrowing"], "in"), "feature/self-checkout", "feature.advances"));
@@ -399,7 +421,7 @@ public sealed class BookViewsTests
             "requirement/self-checkout.late-fee",
         })
         {
-            Assert.True(HasEdge(Arr(details["feature/self-checkout"], "in"), id, "requirement.cites"));
+            Assert.True(HasEdge(Arr(details["feature/self-checkout"], "in"), id, "requirement.basedOn"));
         }
 
         Assert.True(BoolOf(Obj(details["requirement/self-checkout.copy-shelf-home"], "machine")["met"]));
@@ -409,10 +431,10 @@ public sealed class BookViewsTests
         Assert.DoesNotContain(quiet, edge => Str(edge, "key") == "feature.advances");
     }
 
-    /// <summary>Findings sit on their records, open and known apart, with the departure covers and expiry.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
+    /// <summary>Findings sit on their records, open and known apart, with the waiver waives and expiry.</summary>
+    /// <proves>litespec/core/model#show-only-computed-judgments-in-the-book</proves>
     [Fact]
-    public void FindingsSitOnTheirRecordsWithDepartureExpiry()
+    public void FindingsSitOnTheirRecordsWithWaiverExpiry()
     {
         using var temp = TestCli.Temp("book-views");
         BookTestBooks.Write(BookTruthTests.ModelWithEmbeddedFindings(), temp.Path, temp.Path);
@@ -423,22 +445,21 @@ public sealed class BookViewsTests
         Assert.Single(open);
         Assert.Equal("use-case-unimplemented", Str(open[0]!.AsObject(), "code"));
         Assert.False(BoolOf(open[0]!.AsObject()["covered"]));
-        var known = Arr(details["journey/borrowing"], "findings");
+        var known = Arr(details["flow/borrowing"], "findings");
         Assert.Single(known);
         Assert.True(BoolOf(known[0]!.AsObject()["covered"]));
 
-        var departure = details.Values.First(detail => Str(detail, "type") == "departure");
-        Assert.True(Arr(Obj(departure, "fields"), "covers").Count > 0);
-        Assert.True((Str(Obj(departure, "fields"), "expiresOn") ?? "").Length > 0);
+        var waiver = details.Values.First(detail => Str(detail, "type") == "waiver");
+        Assert.True(Arr(Obj(waiver, "fields"), "waives").Count > 0);
+        Assert.True((Str(Obj(waiver, "fields"), "expiresOn") ?? "").Length > 0);
     }
 
     /// <summary>A rule detail states its kind, what it governs and refuses, and its proof.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
+    /// <proves>litespec/core/model#show-only-computed-judgments-in-the-book</proves>
     [Fact]
     public void RuleDetailCarriesKindGovernsAndRefusal()
     {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
+        var temp = book.Temp;
         var details = ReadRecords(Path.Combine(temp.Path, "data"));
         var invariant = details["rule/loan.one-loan-per-copy"];
         Assert.Equal("invariant", Str(Obj(invariant, "fields"), "kind"));
@@ -459,307 +480,37 @@ public sealed class BookViewsTests
         Assert.Equal(2, examples.Count);
     }
 
-    /// <summary>A requirement detail states its fit criterion and whether it is met.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
-    [Fact]
-    public void RequirementDetailCarriesFitCriterionAndVerification()
-    {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
-        var data = Path.Combine(temp.Path, "data");
-        var details = ReadRecords(data);
-        var measured = details["requirement/self-checkout.max-wait"];
-        var fields = Obj(measured, "fields");
-        Assert.Equal("p95 desk wait", Str(fields, "measure"));
-        Assert.Equal("under 2 minutes", Str(fields, "target"));
-        Assert.Equal("2026-12-31", Str(fields, "dueBy"));
-        Assert.Equal("k6 desk-wait p(95)<120", Str(fields, "check"));
-        var machine = Obj(measured, "machine");
-        Assert.False(BoolOf(machine["met"]));
-        Assert.Equal(false, machine["measurePassed"]?.GetValue<bool>());
-        var kept = Obj(measured, "keptBy");
-        Assert.Equal(3, kept.Count);
-        Assert.Null(kept["journey"]);
-
-        var manifest = ReadShard(Path.Combine(data, "manifest.js"), "manifest");
-        Assert.Equal("2026-10-20", manifest["testRun"]!.AsObject()["date"]!.GetValue<string>());
-
-        var fulfilled = details["requirement/self-checkout.copy-shelf-home"];
-        Assert.True(BoolOf(Obj(fulfilled, "machine")["met"]));
-    }
-
-    /// <summary>A reaction detail carries its triggers, what it sends and what it fulfills; a notification carries its addresses and channel.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
-    [Fact]
-    public void ReactionAndNotificationDetailsCarryTriggerAndAudience()
-    {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
-        var details = ReadRecords(Path.Combine(temp.Path, "data"));
-        var reactionId = details.Keys.First(id =>
-            Str(details[id], "type") == "reaction"
-            && HasEdge(Arr(details[id], "out"), "event/loan.loan-due", "reaction.triggeredBy"));
-        var reaction = details[reactionId];
-        Assert.True(HasEdge(Arr(reaction, "out"), "event/loan.loan-due", "reaction.triggeredBy"));
-        Assert.True(HasEdge(Arr(reaction, "out"), "notification/lending.due-reminder", "reaction.effects.sends"));
-        Assert.True(HasEdge(Arr(reaction, "out"), "requirement/self-checkout.max-wait", "reaction.fulfills"));
-
-        var notification = details["notification/lending.due-reminder"];
-        var fields = Obj(notification, "fields");
-        Assert.Equal("email", Str(fields, "channel"));
-        Assert.True(HasString(Arr(fields, "addresses"), "actor/member"));
-        Assert.True(HasEdge(Arr(notification, "in"), reactionId, "reaction.effects.sends"));
-    }
-
-    /// <summary>A scheduled job detail carries its kind, schedule and run fields.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
-    [Fact]
-    public void ScheduledJobDetailCarriesScheduleFields()
-    {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
-        var details = ReadRecords(Path.Combine(temp.Path, "data"));
-        var scheduled = details.Keys.First(id =>
-            Str(details[id], "type") == "job"
-            && Obj(details[id], "fields")["schedule"] is not null);
-        var fields = Obj(details[scheduled], "fields");
-        Assert.Equal("scheduled", Str(fields, "kind"));
-        var schedule = Obj(fields, "schedule");
-        Assert.True(schedule["every"] is not null || schedule["cron"] is not null);
-        Assert.Equal("runbook/overdue-notice", Str(fields, "runbook"));
-    }
-
-    /// <summary>A journey detail carries its chapter: steps, serving, promises and outcomes.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
-    [Fact]
-    public void JourneyDetailCarriesItsChapter()
-    {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
-        var details = ReadRecords(Path.Combine(temp.Path, "data"));
-        var journey = details["journey/borrowing"];
-        var fields = Obj(journey, "fields");
-        Assert.Null(fields["aim"]);
-        Assert.Equal("actor/member", Str(fields, "actor"));
-        Assert.Equal("The member leaves the desk with the copy before closing.", Str(fields, "finishedWhen"));
-        var steps = Arr(fields, "steps");
-        Assert.Equal(2, steps.Count);
-        Assert.Equal("The member borrows a copy before closing.", Str(steps[0]!.AsObject(), "statement"));
-        Assert.Equal("The desk renews the loan.", Str(steps[1]!.AsObject(), "failure"));
-
-        var servers = Obj(journey, "stepServers");
-        Assert.True(HasString(servers["s1"] as JsonArray ?? new JsonArray(), "use-case/lending.borrow-copy"));
-        Assert.Empty(servers["s2"] as JsonArray ?? new JsonArray());
-        Assert.Empty(Obj(journey, "stepScreens")["s1"] as JsonArray ?? new JsonArray());
-        Assert.Empty(Arr(journey, "exercised"));
-
-        Assert.True(HasEdge(Arr(journey, "out"), "requirement/self-checkout.max-wait", "journey.cites"));
-        Assert.True(HasEdge(Arr(journey, "out"), "actor/member", "journey.actor"));
-        Assert.True(HasEdge(Arr(journey, "in"), "use-case/lending.borrow-copy", "use-case.serves"));
-    }
-
-    /// <summary>A setting detail carries its meaning and default; a use-case detail carries its access grant and what it serves.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
-    [Fact]
-    public void SettingAndUseCaseDetailsCarryMeaningAccessAndServes()
-    {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
-        var details = ReadRecords(Path.Combine(temp.Path, "data"));
-        var setting = details["setting/lending.max-active-loans"];
-        Assert.Equal("Active loans per member.", Str(Obj(setting, "fields"), "meaning"));
-        Assert.Equal(5, Obj(setting, "fields")["default"]?.GetValue<int>());
-
-        var useCase = details["use-case/lending.borrow-copy"];
-        var access = Obj(Obj(useCase, "fields"), "access");
-        Assert.Equal("permission/borrow-copy", Str(access, "grant"));
-        Assert.Equal("own", Str(access, "tenant"));
-        Assert.True(HasString(Arr(Obj(useCase, "fields"), "serves"), "journey/borrowing#s1"));
-        Assert.True(HasString(Arr(Obj(useCase, "fields"), "reachedThrough"), "entry-point/library-app"));
-        var keys = Arr(useCase, "out").OfType<JsonObject>().Select(edge => Str(edge, "key")).ToList();
-        Assert.Contains("use-case.serves", keys);
-        Assert.Contains("use-case.fulfills", keys);
-        Assert.Contains("use-case.raises", keys);
-        Assert.Contains("use-case.reachedThrough", keys);
-        Assert.Contains("use-case.access.grant", keys);
-        Assert.True(HasEdge(Arr(details["journey/borrowing"], "in"), "use-case/lending.borrow-copy", "use-case.serves"));
-    }
-
-    /// <summary>The search shards cover statements, summaries and explanation heads for every record.</summary>
-    /// <proves>litespec/core/model#organize-the-book-by-the-record-layers</proves>
-    [Fact]
-    public void SearchShardsCoverStatementsAndExplanationHeads()
-    {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
-        var data = Path.Combine(temp.Path, "data");
-        var rows = ReadSearchRows(data);
-        var manifest = ReadShard(Path.Combine(data, "manifest.js"), "manifest");
-        var total = manifest["totals"]!.AsObject().Sum(pair => pair.Value!.GetValue<int>());
-        Assert.Equal(total, rows.Count);
-        Assert.Equal(
-            rows.Select(row => row[0]).OrderBy(id => id, StringComparer.Ordinal).ToList(),
-            rows.Select(row => row[0]).Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToList());
-
-        var wait = rows.Single(row => row[0] == "requirement/self-checkout.max-wait");
-        Assert.Equal("Max Wait", wait[1]);
-        Assert.Equal("requirement", wait[2]);
-        Assert.Equal("A member waits less than two minutes at the desk.", wait[3]);
-        Assert.Equal("One copy lent to one member.", rows.Single(row => row[0] == "aggregate/lending.loan")[3]);
-        Assert.Equal("", rows.Single(row => row[0] == "journey/borrowing")[3]);
-        Assert.Contains(
-            "Members scan and go",
-            rows.Single(row => row[0] == "feature/self-checkout")[3],
-            StringComparison.Ordinal);
-        Assert.Equal("", rows.Single(row => row[0] == "scenario/borrow-copy.borrowing-an-available-copy-succeeds")[3]);
-    }
-
-    /// <summary>Details carry no status, owner, decider, decide-by date, effective status or held-by list.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
-    [Fact]
-    public void DetailsCarryNoStatusOwnerDeciderOrHeldBy()
-    {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
-        var details = ReadRecords(Path.Combine(temp.Path, "data"));
-        foreach (var pair in details)
-        {
-            Assert.Null(pair.Value["status"]);
-            Assert.Null(pair.Value["owner"]);
-            Assert.Null(pair.Value["decider"]);
-            Assert.Null(pair.Value["decideBy"]);
-            Assert.Null(pair.Value["effective"]);
-            Assert.Null(pair.Value["heldBy"]);
-            Assert.Null(pair.Value["approval"]);
-        }
-    }
-
-    /// <summary>Implementation and proof rail sections read from computed code, tests, expectations and lacks.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
-    [Fact]
-    public void ImplementationAndProofRailSections()
-    {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
-        var details = ReadRecords(Path.Combine(temp.Path, "data"));
-        var borrow = details["use-case/lending.borrow-copy"];
-        Assert.True(BoolOf(Obj(borrow, "expect")["impl"]));
-        Assert.True(BoolOf(Obj(borrow, "expect")["proof"]));
-        var impl = Arr(borrow, "impl");
-        Assert.Single(impl);
-        Assert.Equal("handler", Str(impl[0]!.AsObject(), "kind"));
-        Assert.Equal("src/Application/Lending/BorrowCopyHandler.cs", Str(impl[0]!.AsObject(), "path"));
-        Assert.Null(impl[0]!.AsObject()["line"]);
-        Assert.True(HasString(Arr(borrow, "lacks"), "scenarios not tested"));
-
-        var returned = details["use-case/lending.return-copy"];
-        Assert.False(BoolOf(Obj(returned, "expect")["impl"]));
-        Assert.Empty(Arr(returned, "impl"));
-        Assert.True(HasString(Arr(returned, "lacks"), "scenarios not tested"));
-
-        var passing = details["scenario/borrow-copy.borrowing-an-available-copy-succeeds"];
-        var tests = Arr(passing, "tests");
-        Assert.Single(tests);
-        Assert.Equal("Borrowing An Available Copy Succeeds", Str(tests[0]!.AsObject(), "name"));
-        Assert.Equal("tests/BorrowTests.cs", Str(tests[0]!.AsObject(), "path"));
-        Assert.Equal(41, tests[0]!.AsObject()["line"]?.GetValue<int>());
-        Assert.True(BoolOf(tests[0]!.AsObject()["confirmed"]));
-        Assert.Empty(Arr(passing, "lacks"));
-
-        Assert.Empty(Arr(details["scenario/borrow-copy.borrowing-a-loaned-copy-is-refused"], "tests"));
-        Assert.True(HasString(Arr(details["aggregate/lending.loan"], "lacks"), "not coded"));
-    }
-
-    /// <summary>The explanation splits into its intro and its sections, and each section lists by its heading.</summary>
-    /// <proves>litespec/core/model#explain-the-book-from-litespec-definitions</proves>
-    [Fact]
-    public void ExplanationSectionsListByHeading()
-    {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
-        var details = ReadRecords(Path.Combine(temp.Path, "data"));
-        var goal = Obj(details["goal/faster-borrowing"], "sections");
-        Assert.Equal("", Str(goal, "intro"));
-        var why = goal["list"]!.AsArray();
-        Assert.Single(why);
-        Assert.Equal("Target", Str(why[0]!.AsObject(), "h"));
-        Assert.Contains("Short waits bring members back.", Str(why[0]!.AsObject(), "html") ?? "", StringComparison.Ordinal);
-
-        var useCase = Obj(details["use-case/lending.borrow-copy"], "sections");
-        Assert.Equal("", Str(useCase, "intro"));
-        Assert.Equal(
-            new[] { "Example", "Notes" },
-            useCase["list"]!.AsArray().Select(node => Str(node!.AsObject(), "h")).ToList());
-    }
-
-    /// <summary>Numbered reference lists read linked records with their statement, meaning or summary.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
-    [Fact]
-    public void NumberedReferenceListsReadFromFieldsAndEdges()
-    {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
-        var details = ReadRecords(Path.Combine(temp.Path, "data"));
-        Assert.True(HasEdge(Arr(details["feature/self-checkout"], "out"), "goal/faster-borrowing", "feature.advances"));
-        Assert.Equal(
-            "A member waits less than two minutes at the desk.",
-            Str(Obj(details["requirement/self-checkout.max-wait"], "fields"), "statement"));
-        Assert.Equal(
-            "The copy stays unavailable and the member is told it is on loan.",
-            Str(Obj(details["result/borrow-copy.copy-unavailable"], "fields"), "meaning"));
-        Assert.Equal(
-            "One copy lent to one member.",
-            Str(Obj(details["aggregate/lending.loan"], "fields"), "summary"));
-        Assert.Equal(
-            "lending.copy-not-available",
-            Str(Obj(details["result/borrow-copy.copy-unavailable"], "fields"), "code"));
-    }
-
-    /// <summary>Trace bands walk goal to behavior through incoming advances, citing requirements, kept-by counts and fulfilling edges.</summary>
-    /// <proves>litespec/core/model#show-only-computed-judgements-in-the-book</proves>
-    [Fact]
-    public void TraceBandsReadFromEdgesAndKeptBy()
-    {
-        using var temp = TestCli.Temp("book-views");
-        BookTestBooks.Write(BookTestBooks.LoadFixture("Book/review.json"), temp.Path, temp.Path);
-        var details = ReadRecords(Path.Combine(temp.Path, "data"));
-        Assert.True(HasEdge(Arr(details["goal/faster-borrowing"], "in"), "feature/self-checkout", "feature.advances"));
-        foreach (var id in new[]
-        {
-            "requirement/self-checkout.max-wait",
-            "requirement/self-checkout.copy-shelf-home",
-            "requirement/self-checkout.late-fee",
-        })
-        {
-            Assert.True(HasEdge(Arr(details["feature/self-checkout"], "in"), id, "requirement.cites"));
-        }
-
-        var kept = Obj(details["requirement/self-checkout.max-wait"], "keptBy");
-        Assert.Equal(1, kept["use-case"]?.GetValue<int>());
-        Assert.Equal(1, kept["reaction"]?.GetValue<int>());
-        Assert.Equal(1, kept["notification"]?.GetValue<int>());
-        var fulfilling = Arr(details["requirement/self-checkout.max-wait"], "in")
-            .OfType<JsonObject>()
-            .Where(edge => (Str(edge, "key") ?? "").EndsWith("fulfills", StringComparison.Ordinal))
-            .Select(edge => Str(edge, "id"))
-            .ToList();
-        Assert.Equal(3, fulfilling.Count);
-        Assert.True(HasEdge(Arr(details["journey/borrowing"], "in"), "use-case/lending.borrow-copy", "use-case.serves"));
-    }
-
     /// <summary>Whether a product-parented type tops its own layer instead of nesting under the product.</summary>
     /// <param name="type">The record type to classify, or null when the node has no type.</param>
-    /// <returns>True when the type starts its own outline layer.</returns>
-    static bool TopsItsLayer(string? type) =>
-        type is "module" or "role" or "entry-point" or "external-system" or "runbook"
-            or "departure" or "term";
+    /// <returns>True when the type starts its own outline layer. A feature naming solved problems nests under each problem instead.</returns>
+    internal static bool TopsItsLayer(string? type) =>
+        type is "module" or "rulebook" or "role" or "entry-point" or "external-system" or "runbook"
+            or "waiver" or "term" or "goal" or "direction" or "problem" or "feature"
+            or "requirement" or "constraint" or "decision" or "research" or "flow"
+            or "actor" or "rule" or "cast";
+
+    /// <summary>The result a scenario shows, from its outgoing result edge, or null when it shows none.</summary>
+    /// <param name="detail">The scenario detail whose outgoing edges are read.</param>
+    /// <returns>The shown result identifier, or null when the detail holds no result edge.</returns>
+    internal static string? ResultOf(JsonObject detail)
+    {
+        foreach (var edge in detail["out"] as JsonArray ?? new JsonArray())
+        {
+            if (edge is JsonObject link && Str(link, "key") == "scenario.result")
+            {
+                return Str(link, "id");
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>The forward and inverse phrases of one link row for one carrier type.</summary>
     /// <param name="links">The lexicon link rows to search.</param>
     /// <param name="field">The link field whose phrases are read.</param>
     /// <param name="carrier">The carrier type whose row is read.</param>
     /// <returns>The forward and inverse phrases, each null when the row omits it.</returns>
-    static (string? Forward, string? Inverse) Phrases(JsonArray links, string field, string carrier)
+    internal static (string? Forward, string? Inverse) Phrases(JsonArray links, string field, string carrier)
     {
         var row = links.OfType<JsonObject>().First(link =>
             Str(link, "field") == field
@@ -767,7 +518,7 @@ public sealed class BookViewsTests
         return (Str(row, "forward"), Str(row, "inverse"));
     }
 
-    static JsonObject ReadShard(string path, string key)
+    internal static JsonObject ReadShard(string path, string key)
     {
         var text = File.ReadAllText(path);
         var prefix = $"BookData.put(\"{key}\", ";
@@ -776,7 +527,7 @@ public sealed class BookViewsTests
         return JsonNode.Parse(text[prefix.Length..^3])!.AsObject();
     }
 
-    static JsonArray ReadShardArray(string path, string key)
+    internal static JsonArray ReadShardArray(string path, string key)
     {
         var text = File.ReadAllText(path);
         var prefix = $"BookData.put(\"{key}\", ";
@@ -785,7 +536,7 @@ public sealed class BookViewsTests
         return JsonNode.Parse(text[prefix.Length..^3])!.AsArray();
     }
 
-    static Dictionary<string, JsonObject> ReadRecords(string dataDir)
+    internal static Dictionary<string, JsonObject> ReadRecords(string dataDir)
     {
         var details = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         foreach (var file in Directory.GetFiles(dataDir, "records-*.js").OrderBy(path => path, StringComparer.Ordinal))
@@ -800,10 +551,10 @@ public sealed class BookViewsTests
         return details;
     }
 
-    static List<string> ReadSearchIds(string dataDir) =>
+    internal static List<string> ReadSearchIds(string dataDir) =>
         ReadSearchRows(dataDir).Select(row => row[0]).ToList();
 
-    static List<string[]> ReadSearchRows(string dataDir)
+    internal static List<string[]> ReadSearchRows(string dataDir)
     {
         var rows = new List<string[]>();
         foreach (var file in Directory.GetFiles(dataDir, "search-*.js").OrderBy(path => path, StringComparer.Ordinal))
@@ -817,7 +568,7 @@ public sealed class BookViewsTests
         return rows;
     }
 
-    static List<JsonObject> ReadOutlineTops(string dataDir, JsonObject manifest)
+    internal static List<JsonObject> ReadOutlineTops(string dataDir, JsonObject manifest)
     {
         var tops = new List<JsonObject>();
         foreach (var layer in manifest["layers"]!.AsArray().OfType<JsonObject>())
@@ -834,7 +585,7 @@ public sealed class BookViewsTests
     /// <summary>The nearest enclosing record ancestor per record id, walking through groups.</summary>
     /// <param name="tops">The outline top nodes to walk.</param>
     /// <returns>The nearest record ancestor id per node id, null for top nodes.</returns>
-    static Dictionary<string, string?> AncestorsOf(List<JsonObject> tops)
+    internal static Dictionary<string, string?> AncestorsOf(List<JsonObject> tops)
     {
         var ancestors = new Dictionary<string, string?>(StringComparer.Ordinal);
         void Walk(JsonObject node, string? ancestor)
@@ -861,14 +612,14 @@ public sealed class BookViewsTests
         return ancestors;
     }
 
-    static JsonObject FindNode(List<JsonObject> tops, string id)
+    internal static JsonObject FindNode(List<JsonObject> tops, string id)
     {
         var found = TryFindNode(tops, id);
         Assert.True(found is not null, $"No outline node for {id}.");
         return found!;
     }
 
-    static JsonObject? TryFindNode(List<JsonObject> tops, string id)
+    internal static JsonObject? TryFindNode(List<JsonObject> tops, string id)
     {
         JsonObject? found = null;
         void Walk(JsonObject node)
@@ -895,7 +646,7 @@ public sealed class BookViewsTests
     /// <summary>The exact outline parent per node id, for every kind of node.</summary>
     /// <param name="tops">The outline top nodes to walk.</param>
     /// <returns>The parent node id per node id, null for top nodes.</returns>
-    static Dictionary<string, string?> ParentsOf(List<JsonObject> tops)
+    internal static Dictionary<string, string?> ParentsOf(List<JsonObject> tops)
     {
         var parents = new Dictionary<string, string?>(StringComparer.Ordinal);
         void Walk(JsonObject node, string? parent)
@@ -915,7 +666,7 @@ public sealed class BookViewsTests
         return parents;
     }
 
-    static List<JsonObject> RecordsUnder(JsonObject node)
+    internal static List<JsonObject> RecordsUnder(JsonObject node)
     {
         var records = new List<JsonObject>();
         void Walk(JsonObject current)
@@ -935,17 +686,27 @@ public sealed class BookViewsTests
         return records;
     }
 
-    static string? Str(JsonObject? obj, string name) =>
+    /// <summary>The explanation HTML of a record detail: its intro and each section body, in order.</summary>
+    /// <param name="detail">The record detail that holds the sections.</param>
+    /// <returns>The intro HTML followed by each section body.</returns>
+    internal static string BodyOf(JsonObject? detail)
+    {
+        var sections = detail?["sections"] as JsonObject;
+        var bodies = (sections?["list"] as JsonArray ?? new JsonArray()).Select(item => Str(item as JsonObject, "html") ?? "");
+        return (Str(sections, "intro") ?? "") + string.Concat(bodies);
+    }
+
+    internal static string? Str(JsonObject? obj, string name) =>
         obj?[name] is JsonValue scalar && scalar.TryGetValue<string>(out var text) ? text : null;
 
-    static bool BoolOf(JsonNode? node) =>
+    internal static bool BoolOf(JsonNode? node) =>
         node is JsonValue scalar && scalar.TryGetValue<bool>(out var flag) && flag;
 
-    static JsonObject Obj(JsonObject obj, string name) => obj[name] as JsonObject ?? new JsonObject();
+    internal static JsonObject Obj(JsonObject obj, string name) => obj[name] as JsonObject ?? new JsonObject();
 
-    static JsonArray Arr(JsonObject obj, string name) => obj[name] as JsonArray ?? new JsonArray();
+    internal static JsonArray Arr(JsonObject obj, string name) => obj[name] as JsonArray ?? new JsonArray();
 
-    static bool HasString(JsonArray list, string value)
+    internal static bool HasString(JsonArray list, string value)
     {
         foreach (var item in list)
         {
@@ -958,7 +719,7 @@ public sealed class BookViewsTests
         return false;
     }
 
-    static bool HasEdge(JsonArray edges, string id, string key)
+    internal static bool HasEdge(JsonArray edges, string id, string key)
     {
         foreach (var edge in edges.OfType<JsonObject>())
         {

@@ -1,0 +1,36 @@
+type: notification
+id: notification/health.check-in-recorded-mail
+title: Check-in Recorded Mail
+summary: Ava receives a mail message that her check-in was recorded.
+template: check-in-recorded-health-visitor
+audience:
+- actor/health-visitor
+channels:
+- email
+via: external-system/check-in-mailer
+frequency: once
+deduplicationKey: check-in-recorded-{checkInId}
+parameters:
+- checkInId
+- recordedAt
+- note
+typedParameters:
+- name: checkInId
+  type: id
+  identifies: aggregate/health.health-check
+  required: true
+  classification: internal
+- name: recordedAt
+  type: date-time
+  required: true
+  classification: internal
+- name: note
+  type: text
+  required: false
+  classification: internal
+locale: en
+claims:
+- claim: Ava reads that her check-in was recorded, with its recorded moment and its note.
+  requirement: requirement/check-in-trail
+fulfills:
+- requirement/check-in-trail

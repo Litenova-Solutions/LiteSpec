@@ -1,0 +1,423 @@
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Model;
+
+namespace LiteSpec.Cli.Sync;
+
+/// <summary>
+///     Renders the read model the records declare: one flat sealed partial
+///     record per read model, internal in the module's ReadModels folder and
+///     public when emitted into a separate Contracts project, carrying the typed
+///     fields its record states, with the typed identifier of the aggregate it is
+///     keyed by as its identity when no declared field already carries that
+///     identity, one composite key struct when the record keys the model by a
+///     tuple of fields, that composite key as the <c>Id</c> identity of a
+///     tuple-keyed model, and a <c>Version</c> concurrency property when the
+///     persistence dialect requires one. An EF Core dialect renders a sealed
+///     partial class with private setters and an <c>ApplyUpdate</c> method for
+///     in-place projection updates, instead of the record.
+/// </summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+static class ReadModelsRenderer
+{
+    /// <summary>One flat read-model document the records determine for a read-model record.</summary>
+    /// <param name="RecordId">The read-model identifier the document implements.</param>
+    /// <param name="Name">The read-model name in kebab-case, the name segment of its record identifier.</param>
+    /// <param name="Summary">The meaning the read-model record states.</param>
+    /// <param name="Fields">The typed fields the read-model record declares, in record order.</param>
+    /// <param name="KeyType">The typed identifier type of the aggregate the model is keyed by, or null when it is keyed by a tuple or by nothing.</param>
+    /// <param name="KeyNamespace">The namespace the key identifier type lives in, or null when the key type needs no using directive.</param>
+    /// <param name="KeyFields">The composite key parts of a tuple key, in declaration order; empty for an aggregate key.</param>
+    /// <param name="RequiresVersion">Whether the persistence dialect requires a <c>Version</c> concurrency property on the document.</param>
+    /// <param name="UseClassStyle">Whether the document renders as a sealed partial class with private setters for EF Core projection updates, instead of a positional record.</param>
+    public sealed record ReadModel(
+        string RecordId,
+        string Name,
+        string Summary,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> Fields,
+        string? KeyType,
+        string? KeyNamespace,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> KeyFields,
+        bool RequiresVersion = false,
+        bool UseClassStyle = false);
+
+    /// <summary>
+    ///     Renders one read model as C#: the composite key struct when the record keys
+    ///     the model by a tuple, then an internal sealed partial record with one
+    ///     positional parameter per declared field in record order, the keyed
+    ///     aggregate's typed identifier first when no declared field already carries
+    ///     it, the composite key as <c>Id</c> first on a tuple-keyed model, and a
+    ///     <c>Version</c> parameter last when the dialect requires one. With
+    ///     <see cref="ReadModel.UseClassStyle" /> the document renders as a sealed
+    ///     partial class with one private-set property per parameter and a
+    ///     constructor taking every parameter, for EF Core projection updates. An
+    ///     object field or a list of multi-field rows renders as a typed nested
+    ///     record inside the document.
+    /// </summary>
+    /// <param name="model">The read model, its fields and its key.</param>
+    /// <param name="namespace">The C# namespace of the synced record, including its ReadModels and plural folders.</param>
+    /// <param name="projectModel">Optional project model resolving typed identifier Contracts placement.</param>
+    /// <param name="target">Optional sync target resolving typed identifier placement.</param>
+    /// <param name="isPublic">Whether to emit public visibility for a separate Contracts project.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderDotnet(
+        ReadModel model,
+        string @namespace,
+        ProjectModel? projectModel = null,
+        SyncTarget? target = null,
+        bool isPublic = false)
+    {
+        var pascal = SyncNaming.ModulePascal(model.Name);
+        var emitPublic = isPublic
+            || @namespace.Contains(".Contracts.", StringComparison.Ordinal)
+            || (projectModel is not null
+                && Identifiers.TrySplit(model.RecordId, out _, out var home, out var rmName)
+                && SyncPlan.HasSeparateContractsProject(projectModel, home ?? rmName));
+        var visibility = emitPublic ? "public" : "internal";
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+
+        usings.UnionWith(projectModel is not null && target is not null
+            ? SyncPlan.FieldUsingsOf(model.Fields, @namespace, projectModel, target)
+            : SyncPlan.FieldUsingsOf(model.Fields, @namespace));
+        usings.UnionWith(projectModel is not null && target is not null
+            ? SyncPlan.FieldUsingsOf(model.KeyFields, @namespace, projectModel, target)
+            : SyncPlan.FieldUsingsOf(model.KeyFields, @namespace));
+
+        if (model.KeyNamespace is { Length: > 0 })
+        {
+            usings.Add(model.KeyNamespace);
+        }
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+
+        if (model.KeyFields.Count > 0)
+        {
+            lines.Add("");
+            lines.Add($"/// <summary>The composite key of the {SyncNaming.EscapeXml(Naming.Kebab(model.Name))} read model.</summary>");
+            lines.Add($"{visibility} readonly record struct {pascal}Key(");
+
+            var keyTaken = new HashSet<string>(StringComparer.Ordinal);
+
+            for (var index = 0; index < model.KeyFields.Count; index++)
+            {
+                var field = model.KeyFields[index];
+                var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), keyTaken);
+                var comma = index + 1 < model.KeyFields.Count ? "," : ");";
+
+                lines.Add($"    {field.CSharpType} {parameter}{comma}");
+            }
+        }
+
+        lines.Add("");
+        lines.AddRange(SyncNaming.XmlDocLines(model.Summary.Length > 0 ? model.Summary : model.RecordId, ""));
+        lines.Add(SyncNaming.ImplementsLine(model.RecordId));
+
+        var parameters = ParametersOf(model);
+
+        if (model.UseClassStyle)
+        {
+            RenderClass(lines, model, pascal, parameters, visibility);
+            return string.Join('\n', lines) + "\n";
+        }
+
+        if (parameters.Count == 0)
+        {
+            lines.Add($"{visibility} sealed partial record {pascal};");
+            return string.Join('\n', lines) + "\n";
+        }
+
+        var hasNested = model.Fields.Any(field => field.NestedFields is not null);
+
+        lines.Add($"{visibility} sealed partial record {pascal}(");
+
+        for (var index = 0; index < parameters.Count; index++)
+        {
+            var parameter = parameters[index];
+            var suffix = index + 1 < parameters.Count ? "," : hasNested ? ")" : ");";
+
+            lines.Add($"    {parameter.Type} {parameter.Name}{suffix}");
+        }
+
+        if (hasNested)
+        {
+            lines.Add("{");
+            SyncPlan.AddNestedFieldRecords(lines, model.Fields, "    ", pascal, visibility);
+            lines.Add("}");
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Adds the sealed partial class form of one read model: a constructor taking every parameter, one private-set property per parameter, and an <c>ApplyUpdate</c> method so an EF Core projection mutates a tracked instance in place.</summary>
+    /// <param name="lines">The output lines to append the class declaration to.</param>
+    /// <param name="model">The read model being rendered.</param>
+    /// <param name="pascal">The PascalCase document type name.</param>
+    /// <param name="parameters">The document parameters in declaration order.</param>
+    /// <param name="visibility">The accessibility modifier (<c>public</c> or <c>internal</c>).</param>
+    private static void RenderClass(
+        List<string> lines,
+        ReadModel model,
+        string pascal,
+        List<(string Type, string Name)> parameters,
+        string visibility)
+    {
+        var hasNested = model.Fields.Any(field => field.NestedFields is not null);
+        var hasSyntheticId = model.KeyFields.Count > 0
+            || (model.KeyType is not null && !CarriesKey(model));
+        var updateParameters = hasSyntheticId && parameters.Count > 0
+            ? parameters.Skip(1).ToList()
+            : parameters;
+
+        lines.Add($"{visibility} sealed partial class {pascal}");
+        lines.Add("{");
+
+        if (parameters.Count > 0)
+        {
+            lines.Add($"    {visibility} {pascal}(");
+
+            for (var index = 0; index < parameters.Count; index++)
+            {
+                var parameter = parameters[index];
+                var comma = index + 1 < parameters.Count ? "," : ")";
+
+                lines.Add($"        {parameter.Type} {CamelOf(parameter.Name)}{comma}");
+            }
+
+            lines.Add("    {");
+
+            foreach (var parameter in parameters)
+            {
+                lines.Add($"        {parameter.Name} = {CamelOf(parameter.Name)};");
+            }
+
+            lines.Add("    }");
+        }
+
+        if (updateParameters.Count > 0)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>Applies updated field values and concurrency version to the tracked read-model instance.</summary>");
+            lines.Add($"    {visibility} void ApplyUpdate(");
+
+            for (var index = 0; index < updateParameters.Count; index++)
+            {
+                var parameter = updateParameters[index];
+                var comma = index + 1 < updateParameters.Count ? "," : ")";
+
+                lines.Add($"        {parameter.Type} {CamelOf(parameter.Name)}{comma}");
+            }
+
+            lines.Add("    {");
+
+            foreach (var parameter in updateParameters)
+            {
+                lines.Add($"        {parameter.Name} = {CamelOf(parameter.Name)};");
+            }
+
+            lines.Add("    }");
+        }
+
+        foreach (var parameter in parameters)
+        {
+            lines.Add("");
+            lines.Add($"    /// <summary>The {SyncNaming.EscapeXml(Naming.Kebab(parameter.Name))} of the {SyncNaming.EscapeXml(Naming.Kebab(model.Name))}.</summary>");
+            lines.Add($"    public {parameter.Type} {parameter.Name} {{ get; private set; }}");
+        }
+
+        if (hasNested)
+        {
+            lines.Add("");
+            SyncPlan.AddNestedFieldRecords(lines, model.Fields, "    ", pascal, visibility);
+        }
+
+        lines.Add("}");
+    }
+
+    /// <summary>The camelCase parameter name of one PascalCase document parameter.</summary>
+    /// <param name="name">The PascalCase parameter name.</param>
+    /// <returns>The camelCase form of the name.</returns>
+    private static string CamelOf(string name) =>
+        name.Length > 0 && char.IsLetter(name[0])
+            ? char.ToLowerInvariant(name[0]) + name[1..]
+            : name;
+
+    /// <summary>The positional parameters of one read-model document: the composite key as Id first on a tuple-keyed model, the keyed aggregate's typed identifier as Id first when the record keys the model by an aggregate and no declared field already carries that identity, then one parameter per declared field in record order, and the <c>Version</c> concurrency property last when the dialect requires one and no declared field already carries it.</summary>
+    /// <param name="model">The read model being rendered.</param>
+    /// <returns>The parameters in declaration order, with unique names.</returns>
+    internal static List<(string Type, string Name)> ParametersOf(ReadModel model)
+    {
+        var parameters = new List<(string Type, string Name)>();
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+
+        if (model.KeyFields.Count > 0)
+        {
+            parameters.Add((SyncNaming.ModulePascal(model.Name) + "Key", SyncNaming.UniqueName("Id", taken)));
+        }
+        else if (model.KeyType is not null && !CarriesKey(model))
+        {
+            parameters.Add((model.KeyType, SyncNaming.UniqueName("Id", taken)));
+        }
+
+        foreach (var field in model.Fields)
+        {
+            parameters.Add((field.CSharpType, SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken)));
+        }
+
+        if (HasSyntheticVersion(model))
+        {
+            parameters.Add(("int", SyncNaming.UniqueName("Version", taken)));
+        }
+
+        return parameters;
+    }
+
+    /// <summary>Whether a declared field already carries the keyed aggregate's identity, by its typed identifier type or by the name Id.</summary>
+    /// <param name="model">The read model being judged.</param>
+    /// <returns>True when a declared field carries the identity; otherwise false.</returns>
+    internal static bool CarriesKey(ReadModel model) =>
+        model.KeyType is not null
+        && model.Fields.Any(field => string.Equals(field.CSharpType, model.KeyType, StringComparison.Ordinal)
+            || string.Equals(SyncNaming.SanitizeConstName(field.Name), "Id", StringComparison.Ordinal));
+
+    /// <summary>Whether the dialect requires a synthetic <c>Version</c> property, meaning no declared field already carries that name.</summary>
+    /// <param name="model">The read model being judged.</param>
+    /// <returns>True when a synthetic Version parameter is emitted; otherwise false.</returns>
+    internal static bool HasSyntheticVersion(ReadModel model) =>
+        model.RequiresVersion
+        && !model.Fields.Any(field =>
+            string.Equals(SyncNaming.SanitizeConstName(field.Name), "Version", StringComparison.Ordinal));
+
+    /// <summary>Whether the sync target selects EF Core persistence, by an explicit <c>relational</c> or <c>hybrid-sqlite</c> dialect or by the configured ORM when no dialect is stated.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <returns>True when EF Core persistence is selected; otherwise false.</returns>
+    internal static bool UsesEfCore(ProjectModel model, SyncTarget target) =>
+        target.PersistenceDialect is "relational" or "hybrid-sqlite"
+        || (target.PersistenceDialect is null
+            && string.Equals(model.Config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The key of one read-model record: the typed identifier of the aggregate it is keyed by, or the declared fields its tuple key names, in declaration order.</summary>
+    /// <param name="record">The read-model record.</param>
+    /// <param name="module">The kebab-case module the read model belongs to.</param>
+    /// <param name="moduleNamespace">The resolved module namespace.</param>
+    /// <param name="fields">The typed fields the read-model record declares.</param>
+    /// <param name="projectModel">Optional project model resolving typed identifier Contracts placement.</param>
+    /// <param name="target">Optional sync target resolving typed identifier placement.</param>
+    /// <returns>The key type, its namespace, and the tuple key parts; each empty when the record names neither key shape.</returns>
+    internal static (string? KeyType, string? KeyNamespace, List<DomainEventsRenderer.DomainEventField> KeyFields) KeyOf(
+        Record record,
+        string module,
+        string moduleNamespace,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        ProjectModel? projectModel = null,
+        SyncTarget? target = null)
+    {
+        string? keyType = null;
+        string? keyNamespace = null;
+        var keyFields = new List<DomainEventsRenderer.DomainEventField>();
+        var keyedBy = record.Field(RecordFields.KeyedBy)?.Trim();
+
+        if (keyedBy is not null
+            && keyedBy.StartsWith("aggregate/", StringComparison.Ordinal)
+            && Identifiers.TrySplit(keyedBy, out _, out var keyHome, out var keyName)
+            && keyName.Length > 0)
+        {
+            keyType = SyncNaming.ModulePascal(keyName) + "Id";
+            var keyModule = keyHome is { Length: > 0 } ? keyHome : module;
+            keyNamespace = projectModel is not null && target is not null
+                ? SyncPlan.TypedIdNamespaceOf(projectModel, target, keyModule, keyName)
+                : moduleNamespace.Split('.')[0] + "." + SyncNaming.ModulePascal(keyModule)
+                    + ".Domain." + Naming.PluralPascal(keyName) + ".Identifiers";
+        }
+        else if (keyedBy is { Length: > 2 } && keyedBy.StartsWith('(') && keyedBy.EndsWith(')'))
+        {
+            foreach (var part in keyedBy[1..^1].Split(','))
+            {
+                var partName = part.Trim();
+
+                if (partName.Length == 0)
+                {
+                    continue;
+                }
+
+                var matched = fields.FirstOrDefault(field =>
+                    string.Equals(field.Name, partName, StringComparison.Ordinal)
+                    || string.Equals(SyncNaming.SanitizeConstName(field.Name), SyncNaming.SanitizeConstName(partName), StringComparison.Ordinal));
+
+                if (matched is null)
+                {
+                    throw new InvalidOperationException(
+                        $"Read model '{record.Id}' is keyed by '{partName}', which the read model does not declare in fields.");
+                }
+
+                keyFields.Add(matched);
+            }
+        }
+
+        return (keyType, keyNamespace, keyFields);
+    }
+}
+
+/// <summary>The read-model part of the sync plan: collects one generated document file per read-model record.</summary>
+#pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
+static partial class SyncPlan
+{
+    /// <summary>Collects generated read-model document files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectReadModels(ProjectModel model, SyncTarget target, List<SyncedFile> files)
+    {
+        foreach (var record in model.Records
+            .Where(record => record.Type == RecordTypes.ReadModel && !record.Derived)
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            if (!Identifiers.TrySplit(record.Id, out _, out var home, out var name) || name.Length == 0)
+            {
+                continue;
+            }
+
+            var module = record.Module ?? home ?? name;
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            var plural = Naming.PluralPascal(name);
+            var pascal = SyncNaming.ModulePascal(name);
+            var fields = DomainEventsRenderer.FieldsOf(record.Objects(RecordFields.Fields), pascal);
+            var (keyType, keyNamespace, keyFields) = ReadModelsRenderer.KeyOf(record, module, moduleNamespace, fields, model, target);
+            var usesEfCore = ReadModelsRenderer.UsesEfCore(model, target);
+            var readModel = new ReadModelsRenderer.ReadModel(
+                record.Id,
+                name,
+                record.Field(RecordFields.Summary) ?? record.Title,
+                fields,
+                keyType,
+                keyNamespace,
+                keyFields,
+                RequiresVersion: usesEfCore,
+                UseClassStyle: usesEfCore);
+            var (folder, readModelNamespace, _, separateContracts) = ReadModelHomeOf(model, target, module, name);
+
+            files.Add(new SyncedFile(
+                Path.Combine(folder, $"{pascal}.generated.cs"),
+                ReadModelsRenderer.RenderDotnet(readModel, readModelNamespace, model, target, separateContracts)));
+        }
+    }
+}
+#pragma warning restore SA1402

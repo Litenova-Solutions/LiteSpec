@@ -96,7 +96,8 @@ public sealed class ReleaseVersionTests
 
             try
             {
-                var root = JsonDocument.Parse(File.ReadAllText(file)).RootElement;
+                using var document = JsonDocument.Parse(File.ReadAllText(file));
+                var root = document.RootElement;
                 id = root.ValueKind == JsonValueKind.Object
                     && root.TryGetProperty("$id", out var value)
                     && value.ValueKind == JsonValueKind.String
@@ -125,7 +126,7 @@ public sealed class ReleaseVersionTests
     {
         var manifest = Manifest();
         var mismatches = new List<string>();
-        var files = FilesUnder("templates", "*.json").Concat(FilesUnder("examples", "*.json"));
+        var files = FilesUnder("templates", "*.json");
 
         foreach (var file in files)
         {

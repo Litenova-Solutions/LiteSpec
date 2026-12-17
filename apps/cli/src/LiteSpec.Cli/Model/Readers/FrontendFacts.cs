@@ -12,7 +12,7 @@ namespace LiteSpec.Cli.Model.Readers;
 /// <param name="Routes">The route entries.</param>
 /// <param name="Tests">The browser tests.</param>
 /// <param name="Diagnostics">The files the reader could not parse.</param>
-/// <follows>litespec/frontend/structure#mark-each-route-with-its-screen</follows>
+/// <follows>litespec/packs/svelte/structure#mark-each-web-route-entry-with-its-screen</follows>
 sealed record FrontendFacts(
     string Name,
     string Reader,
@@ -23,6 +23,21 @@ sealed record FrontendFacts(
     IReadOnlyList<BrowserTestFact> Tests,
     IReadOnlyList<FrontendDiagnostic> Diagnostics)
 {
+    /// <summary>Gets the Vitest unit and component tests found in the frontend.</summary>
+    public IReadOnlyList<VitestTestFact> VitestTests { get; init; } = [];
+
+    /// <summary>Gets the TanStack Query invalidation calls found in frontend command slices.</summary>
+    public IReadOnlyList<InvalidationFact> Invalidations { get; init; } = [];
+
+    /// <summary>Gets the refusal-code handling switches found in frontend routes and slices.</summary>
+    public IReadOnlyList<RefusalSwitchFact> RefusalSwitches { get; init; } = [];
+
+    /// <summary>Gets the route loader prefetch calls found in <c>+page.ts</c> files.</summary>
+    public IReadOnlyList<PrefetchFact> PrefetchCatches { get; init; } = [];
+
+    /// <summary>Gets the parsed <c>tsconfig.json</c> strict compiler flags, or null when absent.</summary>
+    public TsConfigFlagsFact? TsConfigFlags { get; init; }
+
     /// <summary>Empty facts for a frontend whose reader could not run.</summary>
     /// <param name="name">The frontend name the failed facts carry.</param>
     /// <param name="reader">The reader name recorded on the failed facts, such as typescript or roslyn.</param>

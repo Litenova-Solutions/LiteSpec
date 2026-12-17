@@ -5,11 +5,11 @@ import assert from "node:assert";
 import { parseTrail, renderTrail } from "./trail.ts";
 
 const outline = [
-  "use-case       Submit expense (command)",
-  "  result       Submitted, Receipt missing",
-  "    scenario   Submitting with a receipt succeeds",
+  "use-case       Borrow book (command)",
+  "  result       Borrowed, Loan limit reached",
+  "    scenario   Borrowing an available book succeeds",
   "code           Aggregate, command, endpoint, acceptance test",
-  "facet Where it lives  spending module > expense aggregate",
+  "facet Where it lives  lending module > loan aggregate",
 ].join("\n");
 
 describe("trail", () => {
@@ -26,11 +26,11 @@ describe("trail", () => {
 
   it("reads facets as a label and a path", () => {
     const { trail } = parseTrail(outline);
-    assert.deepStrictEqual(trail.facets, [{ label: "Where it lives", path: ["spending module", "expense aggregate"] }]);
+    assert.deepStrictEqual(trail.facets, [{ label: "Where it lives", path: ["lending module", "loan aggregate"] }]);
   });
 
   it("reports a line it cannot read", () => {
-    const { errors } = parseTrail("product Claimwick");
+    const { errors } = parseTrail("product Library");
     assert.strictEqual(errors.length, 1);
   });
 

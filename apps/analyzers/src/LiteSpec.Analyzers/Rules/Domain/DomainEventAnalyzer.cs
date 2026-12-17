@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
@@ -7,8 +6,8 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1007: Domain raises each fact as an immutable record named {Aggregate}{PastFact}Event.</summary>
-/// <follows>litespec/backend/dotnet/domain#raise-immutable-domain-facts</follows>
+/// <summary>LS1007: Domain raises each fact as a sealed immutable record implementing IDomainEvent. LS2031 owns the event suffix.</summary>
+/// <follows>litespec/packs/dotnet/domain#raise-immutable-domain-facts</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainEventAnalyzer : LayerAnalyzer
 {
@@ -79,7 +78,7 @@ public sealed class DomainEventAnalyzer : LayerAnalyzer
             return false;
         }
 
-        if (!type.Name.EndsWith("Event", StringComparison.Ordinal))
+        if (!type.IsSealed)
         {
             return false;
         }

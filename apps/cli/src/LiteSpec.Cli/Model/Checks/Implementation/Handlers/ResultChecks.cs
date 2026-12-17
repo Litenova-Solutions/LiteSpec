@@ -2,12 +2,13 @@ using System.Text.Json;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation.Handlers;
 
 /// <summary>The result check: every result and refusal a handler, reaction or job produces is one its record declares.</summary>
-/// <follows>litespec/backend/application#return-only-declared-results-and-refusals</follows>
+/// <follows>litespec/core/backend-application#return-only-declared-results-and-refusals</follows>
 internal static class ResultChecks
 {
     /// <summary>Reports each refusal code a handler or host produces that its use cases leave undeclared.</summary>
@@ -82,8 +83,9 @@ internal static class ResultChecks
     }
 
     /// <summary>
-    ///     Every refusal code a use case declares: its written refusal results plus the derived
-    ///     generic codes, which a permission grant and a validated input each derive.
+    ///     Every refusal code a use case declares: its written refusal results, the product codes
+    ///     its derived results carry, and the derived generic codes, which a permission grant and
+    ///     a validated input each derive.
     /// </summary>
     /// <param name="model">The loaded project model that holds every result record.</param>
     /// <param name="useCase">The use case record whose declared refusal codes are collected.</param>
@@ -98,12 +100,19 @@ internal static class ResultChecks
         {
             foreach (var result in model.RecordsByHome[name])
             {
-                if (result.Type != RecordTypes.Result || result.Derived || result.Field(RecordFields.Outcome) != "refusal")
+                if (result.Type != RecordTypes.Result || result.Field(RecordFields.Outcome) != "refusal")
                 {
                     continue;
                 }
 
-                if (result.Field(RecordFields.Code) is { } code)
+                // A derived result declares only the product code it carries; a derived
+                // generic with no carried refusal declares nothing here.
+                if (result.Derived && result.Field(RecordFields.Refusal) is null)
+                {
+                    continue;
+                }
+
+                if (RefusalCode.Of(result) is { } code)
                 {
                     declared.Add(code);
                 }
@@ -118,6 +127,14 @@ internal static class ResultChecks
         if (ModelBuilder.HasValidatedInput(useCase))
         {
             declared.Add(refusals.InvalidInput);
+        }
+
+        // The configured project-global not-found code stands in for the derived not-found result
+        // wherever that result is derived, naming an aggregate the input identifies.
+        if (model.Config.RefusalsNotFound is { Length: > 0 } notFound
+            && RefusalSetReader.DeriveFor(useCase, model.ById).Contains("not-found", StringComparer.Ordinal))
+        {
+            declared.Add(notFound);
         }
 
         return declared;

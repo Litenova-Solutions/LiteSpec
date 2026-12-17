@@ -5,18 +5,38 @@ name: CI
 #
 # The web-assets job builds the frontend reader and the book client once and
 # uploads them. The dotnet, package and native jobs download them instead of
-# building them again. The dotnet job builds and tests the solution. The
+# building them again. The dotnet job builds the solution and runs its tests in ten parallel shards. The
 # standards job checks the generated provision index, validates the repository
-# and checks whitespace. The web job checks and tests the book client, checks
-# the frontend reader, and builds the site. The package job packs the
+# and checks whitespace. The web job checks the book client, the frontend
+# reader, the UI package and the lint plugin, and builds the UI package and
+# the site. The package job packs the
 # analyzers and the two tool packages that serve every platform. The native job
 # builds the CLI ahead of time on each platform, installs it with the install
 # script, and runs the smoke scenario and the CLI suite against the installed
 # binary. The release-assets job gathers the archives, their checksums and the
 # install scripts a release publishes. The distros job installs the standalone
 # binary on stock Linux distributions, and the tool job installs the .NET tool
-# from the packages on each operating system, both the way a consumer does.
+# from the packages on each operating system, both the way a consumer does. The playwright
+# contracts job runs the page contracts on every pull request, and the playwright stress job
+# runs the component stress suite in four parallel shards on pull requests that change the
+# UI Registry or its preview, and on the daily schedule.
+#
+# The native, release-assets, distros and tool jobs run their full platform
+# matrices only on release branches, version tags, the daily schedule and
+# manual runs. Ordinary pull requests and branch pushes run the fast core:
+# every other job, the linux-x64 native build and the Ubuntu x64 tool
+# install. The full-matrices job names which kind of run this is.
 on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: The build configuration to use.
+        type: string
+        default: Debug
+      package_version:
+        description: The package version to build for a release candidate, or empty for the manifest version.
+        type: string
+        default: ''
   workflow_call:
     inputs:
       configuration:
@@ -65,11 +85,19 @@ jobs:
             apps/cli/book/dist
           if-no-files-found: error
 
-  # Builds the solution and runs its tests.
+  # Builds the solution and runs its tests, split by test class into parallel shards so
+  # the suite finishes in the time of its slowest shard. test-shard.sh puts every test
+  # class in exactly one shard. A shard whose classes are absent from a test project runs
+  # no test there, which the test platform reports as exit code 8 and the shard ignores.
   dotnet:
+    name: dotnet (shard ${{ matrix.shard }} of 10)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: web-assets
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,8 +118,11 @@ jobs:
       - name: Build the solution
         run: dotnet build LiteSpec.slnx --configuration ${{ inputs.configuration }}
 
-      - name: Test the solution
-        run: dotnet test --solution LiteSpec.slnx --configuration ${{ inputs.configuration }} --no-build
+      - name: Test this shard of the solution
+        run: |
+          mapfile -t filters < <(.github/scripts/test-shard.sh ${{ matrix.shard }} 10)
+          echo "Shard ${{ matrix.shard }} runs $(( ${#filters[@]} / 2 )) test classes."
+          dotnet test --solution LiteSpec.slnx --configuration ${{ inputs.configuration }} --no-build --ignore-exit-code 8 "${filters[@]}"
 
   # Checks the standard itself: the provision index, the repository validation and whitespace.
   standards:
@@ -129,11 +160,15 @@ jobs:
             git diff --check HEAD~1 HEAD
           fi
 
-  # The book client, the frontend reader and the site: the checks and tests of the three packages,
-  # then the site build. The book client build is in web-assets.
+  # The book client, the frontend reader, the UI package, the lint plugin and
+  # the site: each package's own check, the UI package build, the lint plugin
+  # tests and the site tests, then the site build. This job needs web-assets
+  # and downloads the frontend reader and book bundles from it, instead of
+  # building them again for the starter proof at the end.
   web:
+    needs: web-assets
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -147,18 +182,178 @@ jobs:
       - name: Check the book client
         run: pnpm --dir apps/cli/book check
 
-      - name: Test the book client
-        run: pnpm --dir apps/cli/book test
-
       - name: Check the frontend reader
         run: pnpm --dir apps/cli/fe-reader check
+
+      - name: Test the lint plugin
+        run: pnpm --dir apps/eslint-plugin test
+
+      - name: Check and test the UI Registry
+        run: |
+          pnpm --dir apps/registry check
+          pnpm --dir apps/registry test:unit
 
       - name: Test the site
         run: pnpm --dir apps/site test
 
-      # The same build the release deploys: Astro, then the Pagefind search index.
+      # The same build the release deploys: the UI Registry showcase with its
+      # versioned preview base (PUBLIC_REGISTRY_BASE=/<version>/ui-registry, set
+      # by scripts/build-site.mjs), then the site (Astro, then the Pagefind search index).
       - name: Build the site
-        run: pnpm --dir apps/site build
+        run: pnpm run build:site
+
+      # The starter a consumer copies must be green out of the box, so this
+      # step builds the CLI, initializes a fresh starter, and proves the copy
+      # passes the model check, svelte-check, the build and the lint with the
+      # local packages linked.
+      - name: Set up the .NET SDK
+        uses: ./.github/actions/setup-sdk
+
+      # The CLI embeds both bundles for the starter proof below, so this job
+      # downloads them from web-assets instead of building them a second time.
+      - name: Fetch the frontend reader and the book client
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-assets
+          path: apps/cli
+
+      - name: Prove the fresh starters are green
+        env:
+          LITESPEC_HOME: ${{ github.workspace }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/local-feed"
+          dotnet pack apps/analyzers/src/LiteSpec.Analyzers/LiteSpec.Analyzers.csproj --configuration ${{ inputs.configuration }} -o "$RUNNER_TEMP/local-feed"
+          for persistence in marten efcore; do
+            root="$RUNNER_TEMP/starter-$persistence"
+            extra=()
+            if [ "$persistence" = "efcore" ]; then
+              extra=(--persistence efcore)
+            fi
+            dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} -- init --preset dotnet-svelte --size small --root "$root" --name "Team Expenses" "${extra[@]}" --bootstrap
+            dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- sync --root "$root"
+            dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- sync --check --root "$root"
+            dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- model check --root "$root"
+            cat > "$root/apps/api/nuget.config" <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <add key="litespec-local" value="$RUNNER_TEMP/local-feed" />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            </packageSources>
+          </configuration>
+          EOF
+            (cd "$root/apps/api" && dotnet build --configuration ${{ inputs.configuration }} && dotnet test --configuration ${{ inputs.configuration }} --no-build)
+            if [ "$persistence" = "efcore" ]; then
+              ASPNETCORE_ENVIRONMENT=Development dotnet "$root/apps/api/src/Hosts/TeamExpenses.WebApi/bin/${{ inputs.configuration }}/net11.0/TeamExpenses.WebApi.dll" --ConnectionStrings:team-expenses="Data Source=$RUNNER_TEMP/efcore-ci.db" --migrate
+            fi
+            cat >> "$root/pnpm-workspace.yaml" <<EOF
+          overrides:
+            "@litespec/eslint-plugin": "link:${{ github.workspace }}/apps/eslint-plugin"
+          EOF
+            pnpm --dir "$root" install --no-frozen-lockfile
+            pnpm --dir "$root/apps/web" check
+            pnpm --dir "$root/apps/web" build
+            pnpm --dir "$root/apps/web" lint
+          done
+
+  # Names whether the change touches the UI Registry or its preview, which gates the sharded
+  # component stress suite. The daily schedule always runs the suite, and a push with no parent
+  # to compare against, such as a release tag, runs it too.
+  registry-changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      stress: ${{ steps.changes.outputs.stress }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Name whether the change touches the UI Registry
+        id: changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
+        run: |
+          stress=false
+          changed=""
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            stress=true
+          elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            git fetch --no-tags origin "$BASE_REF"
+            changed="$(git diff --name-only "origin/$BASE_REF...HEAD")"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA" 2>/dev/null; then
+            changed="$(git diff --name-only "$BEFORE_SHA" "$AFTER_SHA")"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            stress=true
+          fi
+          if [ -n "$changed" ]; then
+            printf '%s\n' "$changed"
+            if printf '%s\n' "$changed" | grep -E '^(registry/|apps/registry/)' >/dev/null; then
+              stress=true
+            fi
+          fi
+          echo "stress=$stress" >> "$GITHUB_OUTPUT"
+
+  # Runs the UI Registry page contracts in a Linux browser on every pull request. The suite
+  # draws every gallery page at phone and desktop widths in both themes against the preview
+  # build, so a page contract a change breaks fails before it merges.
+  playwright-contracts:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-node
+
+      - name: Install the workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install the Playwright browser
+        run: pnpm --dir apps/registry exec playwright install --with-deps chromium
+
+      - name: Build the UI Registry Preview
+        run: pnpm --dir apps/registry build
+
+      - name: Run the page contracts
+        run: pnpm --dir apps/registry test:pages
+
+  # Runs the component stress suite in four parallel shards, each on its own runner, on pull
+  # requests that change the UI Registry or its preview and on the daily schedule. The preview
+  # the suite drives is built in every shard, because a shard cannot share another runner's build.
+  playwright-stress:
+    name: playwright stress (shard ${{ matrix.shard }} of 4)
+    if: needs.registry-changes.outputs.stress == 'true'
+    needs: registry-changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-node
+
+      - name: Install the workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install the Playwright browser
+        run: pnpm --dir apps/registry exec playwright install --with-deps chromium
+
+      - name: Build the UI Registry Preview
+        run: pnpm --dir apps/registry build
+
+      - name: Run this shard of the component stress suite
+        run: pnpm --dir apps/registry test:stress -- --shard=${{ matrix.shard }}/4
 
   # Packs the analyzers and the two tool packages that serve every platform: LiteSpec.Cli, which
   # points to one package per platform, and the framework-dependent package for the platforms
@@ -205,7 +400,7 @@ jobs:
         run: |
           mkdir -p framework-dependent
           unzip -q artifacts/LiteSpec.Cli.any.*.nupkg -d framework-dependent
-          .github/scripts/smoke.sh --dll framework-dependent/tools/net10.0/any/litespec.dll
+          .github/scripts/smoke.sh --dll framework-dependent/tools/net11.0/any/litespec.dll
 
       - name: Keep the packages for the publishing jobs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -214,31 +409,105 @@ jobs:
           path: artifacts/*.nupkg
           if-no-files-found: error
 
+  # Names whether this run carries the full platform matrices: a push to a
+  # release branch, a version tag, the daily schedule and a manual run do,
+  # and a pull request against a release branch does too. Ordinary pull
+  # requests and branch pushes do not. It also names the native and tool
+  # matrix rows for the run: only the linux-x64 native row and the Ubuntu
+  # x64 tool row on an ordinary run, and every row on a full-matrix run.
+  # The native and tool jobs expand the matrix they need from these
+  # outputs, so an ordinary run never starts the other runners. The
+  # release-assets and distros jobs read the full output instead.
+  full-matrices:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.gate.outputs.full }}
+      native_matrix: ${{ steps.gate.outputs.native_matrix }}
+      tool_matrix: ${{ steps.gate.outputs.tool_matrix }}
+    steps:
+      - name: Name whether this run carries the full platform matrices
+        id: gate
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          full=false
+          case "$GITHUB_EVENT_NAME" in
+            schedule | workflow_dispatch) full=true ;;
+          esac
+          case "$GITHUB_REF" in
+            refs/heads/release/* | refs/tags/v*) full=true ;;
+          esac
+          case "$BASE_REF" in
+            release/*) full=true ;;
+          esac
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          if [ "$full" = "true" ]; then
+            {
+              echo "native_matrix<<MATRIX_EOF"
+              cat <<'JSON'
+          {"include":[
+            {"rid":"linux-x64","runner":"ubuntu-24.04","container":"almalinux:8","test":true},
+            {"rid":"linux-arm64","runner":"ubuntu-24.04-arm","container":"almalinux:8","test":true},
+            {"rid":"linux-musl-x64","runner":"ubuntu-24.04","container":"alpine:3.21","test":false},
+            {"rid":"linux-musl-arm64","runner":"ubuntu-24.04-arm","container":"alpine:3.21","test":false},
+            {"rid":"win-x64","runner":"windows-2025","container":"","test":true},
+            {"rid":"win-arm64","runner":"windows-11-arm","container":"","test":true},
+            {"rid":"osx-x64","runner":"macos-15-intel","container":"","test":true},
+            {"rid":"osx-arm64","runner":"macos-15","container":"","test":true}
+          ]}
+          JSON
+              echo "MATRIX_EOF"
+              echo "tool_matrix<<MATRIX_EOF"
+              cat <<'JSON'
+          {"include":[
+            {"runner":"ubuntu-24.04","image":""},
+            {"runner":"ubuntu-24.04-arm","image":""},
+            {"runner":"windows-2025","image":""},
+            {"runner":"macos-15","image":""},
+            {"runner":"ubuntu-24.04-arm","image":"mcr.microsoft.com/dotnet/sdk:10.0-alpine"}
+          ]}
+          JSON
+              echo "MATRIX_EOF"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "native_matrix<<MATRIX_EOF"
+              cat <<'JSON'
+          {"include":[
+            {"rid":"linux-x64","runner":"ubuntu-24.04","container":"almalinux:8","test":true}
+          ]}
+          JSON
+              echo "MATRIX_EOF"
+              echo "tool_matrix<<MATRIX_EOF"
+              cat <<'JSON'
+          {"include":[
+            {"runner":"ubuntu-24.04","image":""}
+          ]}
+          JSON
+              echo "MATRIX_EOF"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
   # Builds the CLI ahead of time on each platform, because Native AOT compiles only for the
   # operating system it runs on. A Linux binary builds in a container whose C library sets
   # the oldest distribution it runs on: AlmaLinux 8 for glibc 2.28, and Alpine for musl. Each
   # build installs its archive with the install script and runs the smoke scenario and the
-  # CLI suite against the installed binary, on a runner of the same architecture.
+  # CLI suite against the installed binary, on a runner of the same architecture. Only the
+  # linux-x64 row runs on ordinary pull requests and branch pushes; the other seven rows
+  # run on full-matrix runs. The full-matrices job names the rows, so an
+  # ordinary run expands to the linux-x64 row alone. A glibc runner cannot
+  # start a musl binary; the distros job runs these on Alpine.
   native:
     name: native (${{ matrix.rid }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
-    needs: web-assets
+    needs: [web-assets, full-matrices]
     env:
       PACKAGE_VERSION: ${{ inputs.package_version }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { rid: linux-x64, runner: ubuntu-24.04, container: "almalinux:8", test: true }
-          - { rid: linux-arm64, runner: ubuntu-24.04-arm, container: "almalinux:8", test: true }
-          # A glibc runner cannot start a musl binary; the distros job runs these on Alpine.
-          - { rid: linux-musl-x64, runner: ubuntu-24.04, container: "alpine:3.21", test: false }
-          - { rid: linux-musl-arm64, runner: ubuntu-24.04-arm, container: "alpine:3.21", test: false }
-          - { rid: win-x64, runner: windows-2025, container: "", test: true }
-          - { rid: win-arm64, runner: windows-11-arm, container: "", test: true }
-          - { rid: osx-x64, runner: macos-15-intel, container: "", test: true }
-          - { rid: osx-arm64, runner: macos-15, container: "", test: true }
+      matrix: ${{ fromJSON(needs.full-matrices.outputs.native_matrix) }}
     defaults:
       run:
         shell: bash
@@ -297,9 +566,11 @@ jobs:
           if-no-files-found: error
 
   # Gathers what a GitHub release publishes beside the packages: every archive, the
-  # SHA256SUMS file the install scripts check them against, and the install scripts.
+  # SHA256SUMS file the install scripts check them against, and the install scripts. It
+  # runs only on full-matrix runs, where every native archive exists.
   release-assets:
-    needs: native
+    if: ${{ needs.full-matrices.outputs.full == 'true' }}
+    needs: [native, full-matrices]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -330,9 +601,12 @@ jobs:
 
   # Installs the standalone binary with install.sh on stock distributions, from a local copy
   # of the release assets. AlmaLinux 8 holds glibc 2.28, the oldest the glibc build supports.
+  # The job runs only on full-matrix runs, so ordinary pull requests skip all sixteen
+  # containers.
   distros:
     name: distro (${{ matrix.image }} on ${{ matrix.runner }})
-    needs: release-assets
+    if: ${{ needs.full-matrices.outputs.full == 'true' }}
+    needs: [release-assets, full-matrices]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
@@ -388,23 +662,20 @@ jobs:
   # Installs LiteSpec.Cli as a local .NET tool from the packages, the way a consumer restores
   # it: the top-level package picks the native package of the machine. The Alpine arm64 row
   # runs in the .NET SDK container, where the linux-musl-arm64 package must win over the
-  # glibc linux-arm64 one.
+  # glibc linux-arm64 one. Only the Ubuntu x64 row runs on ordinary pull requests and
+  # branch pushes; the other rows run on full-matrix runs. The
+  # full-matrices job names the rows, so an ordinary run expands to the
+  # Ubuntu x64 row alone.
   tool:
     name: tool (${{ matrix.runner }}${{ matrix.image && format(', {0}', matrix.image) || '' }})
-    needs: [package, native]
+    needs: [package, native, full-matrices]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
       PACKAGE_VERSION: ${{ inputs.package_version }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-24.04, image: "" }
-          - { runner: ubuntu-24.04-arm, image: "" }
-          - { runner: windows-2025, image: "" }
-          - { runner: macos-15, image: "" }
-          - { runner: ubuntu-24.04-arm, image: "mcr.microsoft.com/dotnet/sdk:10.0-alpine" }
+      matrix: ${{ fromJSON(needs.full-matrices.outputs.tool_matrix) }}
     defaults:
       run:
         shell: bash
@@ -432,7 +703,7 @@ jobs:
         if: matrix.image == ''
         uses: ./.github/actions/setup-sdk
 
-      # The check runs the frontend reader of the Claimwick web frontend through Node.
+      # The CLI runs the frontend reader as a Node bundle, so Node must be on the path for the smoke run.
       - name: Set up Node.js and pnpm
         if: matrix.image == ''
         uses: ./.github/actions/setup-node

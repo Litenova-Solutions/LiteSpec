@@ -7,8 +7,7 @@ using static LiteSpec.Cli.Model.Checks.Implementation.Handlers.EffectEdges;
 namespace LiteSpec.Cli.Model.Checks.Implementation.Handlers;
 
 /// <summary>The effect checks: every dispatch a handler, reaction or job makes is an effect edge its record declares, and a message goes out only after the commit.</summary>
-/// <follows>litespec/backend/application#dispatch-only-declared-effect-edges</follows>
-/// <follows>litespec/backend/application#send-messages-after-commit</follows>
+/// <follows>litespec/core/backend-application#dispatch-only-declared-effect-edges</follows>
 internal static class EffectChecks
 {
     /// <summary>Runs the effect checks.</summary>
@@ -100,7 +99,7 @@ internal static class EffectChecks
     private static string ViaText(CodeDispatch dispatch) =>
         dispatch.Via is { Length: > 0 } via ? $" via '{via}'" : "";
 
-    /// <summary>Reports each command use case that sends or calls inline, before its commit.</summary>
+    /// <summary>Reports each command use case that sends or calls inline with no compensation, before its commit.</summary>
     /// <param name="model">The loaded project model that holds every use case record.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckEffectBeforeCommit(ProjectModel model, List<Finding> findings)
@@ -124,15 +123,30 @@ internal static class EffectChecks
                     continue;
                 }
 
+                var compensated = entry.TryGetProperty(RecordFields.Compensation, out var compensation)
+                    && compensation.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(compensation.GetString());
+
                 foreach (var verb in new[] { RecordFields.Sends, RecordFields.Calls })
                 {
                     if (entry.TryGetProperty(verb, out var effect)
                         && effect.ValueKind == JsonValueKind.String
                         && effect.GetString() is { Length: > 0 } target)
                     {
+                        if (compensated)
+                        {
+                            continue;
+                        }
+
                         findings.Add(new Finding(
                             "effect-timing-invalid",
                             $"Use case '{useCase.Id}' {verb} '{target}' inline.",
+                            useCase.File,
+                            useCase.Line,
+                            useCase.Id));
+                        findings.Add(new Finding(
+                            "effect-compensation-missing",
+                            $"Use case '{useCase.Id}' {verb} '{target}' inline with no compensation.",
                             useCase.File,
                             useCase.Line,
                             useCase.Id));

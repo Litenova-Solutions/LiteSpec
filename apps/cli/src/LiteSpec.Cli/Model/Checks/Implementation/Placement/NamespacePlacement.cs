@@ -1,4 +1,3 @@
-using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 
@@ -8,13 +7,13 @@ namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 /// <follows>litespec/core/model#match-each-backend-mark-to-its-folder</follows>
 internal static class NamespacePlacement
 {
-    /// <summary>Namespace segments that state no placement: layers, plumbing, and record mirrors.</summary>
+    /// <summary>Namespace segments that state no placement: layers, the tool adapter layer, use case homes and part folders, plumbing, and record mirrors.</summary>
     internal static readonly HashSet<string> PlacelessSegments = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Domain", "Application", "Abstractions", "Infrastructure", "WebApi", "Worker",
-        "Persistence", "Endpoints", "Contracts", "Events", "Exceptions",
-        "Identifiers", "IntegrationEvents", "Commands", "Ports",
-        "UseCases", "Composition", "Jobs", "Tests", "Test", "Acceptance", "Integration", "Unit",
+        "Domain", "Application", "Abstractions", "Infrastructure", "WebApi", "Mcp", "Worker",
+        "Persistence", "Endpoints", "Contracts", "Events", "Exceptions", "Ports",
+        "UseCases", "Module", "Reactions", "Jobs", "Notifications", "ReadModels", "ReadModelMappings", "Settings", "Startup", "Composition", "Tests", "Test", "Acceptance", "Integration", "Unit",
+        "Models", "Definitions", "Inputs", "Outputs", "Requests", "Responses", "Projections",
     };
 
     /// <summary>
@@ -66,15 +65,16 @@ internal static class NamespacePlacement
     /// <summary>The declared namespace of the file, or an empty string when the file cannot be read or declares none.</summary>
     /// <param name="file">The full path of the file whose namespace is wanted.</param>
     /// <param name="namespaces">The parsed namespace per file, filled as files are read.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>The declared namespace, or an empty string when none could be read.</returns>
-    internal static string NamespaceOf(string file, Dictionary<string, string> namespaces)
+    internal static string NamespaceOf(string file, Dictionary<string, string> namespaces, ProjectModel? model = null)
     {
         if (namespaces.TryGetValue(file, out var known))
         {
             return known;
         }
 
-        var found = ParseNamespace(file);
+        var found = ParseNamespace(file, model);
         namespaces[file] = found;
 
         return found;
@@ -82,13 +82,14 @@ internal static class NamespacePlacement
 
     /// <summary>Reads the declared namespace of each file in parallel, so the placement checks that follow find every one read.</summary>
     /// <param name="files">The full paths of the files whose namespaces the checks will look up.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>The declared namespace per file, empty where a file cannot be read or declares none.</returns>
-    internal static Dictionary<string, string> NamespacesOf(IEnumerable<string> files)
+    internal static Dictionary<string, string> NamespacesOf(IEnumerable<string> files, ProjectModel? model = null)
     {
         var distinct = files.Distinct(StringComparer.Ordinal).ToList();
         var found = new string[distinct.Count];
 
-        Parallel.For(0, distinct.Count, index => found[index] = ParseNamespace(distinct[index]));
+        Parallel.For(0, distinct.Count, index => found[index] = ParseNamespace(distinct[index], model));
 
         var namespaces = new Dictionary<string, string>(distinct.Count, StringComparer.Ordinal);
 
@@ -102,8 +103,9 @@ internal static class NamespacePlacement
 
     /// <summary>Parses the declared namespace of one file.</summary>
     /// <param name="file">The full path of the file whose namespace is wanted.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <returns>The file-scoped namespace, the nested block namespaces joined by dots, or an empty string when the file cannot be read or declares none.</returns>
-    private static string ParseNamespace(string file)
+    private static string ParseNamespace(string file, ProjectModel? model = null)
     {
         try
         {
@@ -113,7 +115,7 @@ internal static class NamespacePlacement
             }
 
             // A namespace is declared only in the compilation unit or inside another namespace.
-            var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+            var tree = ClosedFolderChecks.TreeOf(model, file);
             var spaces = tree.GetRoot()
                 .DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
                 .OfType<BaseNamespaceDeclarationSyntax>()

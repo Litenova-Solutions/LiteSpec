@@ -7,6 +7,7 @@ using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace LiteSpec.Analyzers.Generation;
 
@@ -14,7 +15,10 @@ namespace LiteSpec.Analyzers.Generation;
 /// One marked type in the compilation, projected to strings: its namespace, nesting and name for
 /// the generated part, its kind and marks for the values it takes, and whether it can take a
 /// generated part at all. Kinds come from the Roslyn kind reader and marks from the Roslyn mark
-/// reader; no symbol or syntax node crosses the pipeline.
+/// reader. Each mark keeps its bare record identifier beside its facet, empty for a bare primary
+/// mark, so a facet change alone invalidates the incremental pipelines that read the marks. The
+/// source tree of the first mark crosses only to place a diagnostic on that mark; equality and
+/// hashing ignore it, so the pipeline still compares the type by its strings alone.
 /// </summary>
 /// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 internal sealed class MarkedType : IEquatable<MarkedType>
@@ -27,13 +31,19 @@ internal sealed class MarkedType : IEquatable<MarkedType>
     /// <param name="typeParameters">The escaped type parameter list, or empty.</param>
     /// <param name="keyword">The declaration keyword: class, record, record struct, struct or interface.</param>
     /// <param name="kind">The code kind, or null when the type is of no known kind.</param>
-    /// <param name="markIds">The record identifiers in source order, without duplicates.</param>
+    /// <param name="markIds">The bare record identifiers in source order, without duplicates.</param>
+    /// <param name="markFacets">The facet of each mark in <paramref name="markIds"/>, or empty for a bare primary mark.</param>
+    /// <param name="sourceTree">The tree holding the first mark, for placing a diagnostic on it, or null when none reads.</param>
+    /// <param name="markSpanStart">The start of the first mark's identifier text in <paramref name="sourceTree"/>.</param>
+    /// <param name="markSpanLength">The length of the first mark's identifier text in <paramref name="sourceTree"/>.</param>
     /// <param name="useCaseMarkCount">The use-case marks in source order, counting duplicates.</param>
     /// <param name="messageFullName">The fully qualified first type argument of the handler interface, or empty.</param>
     /// <param name="isPartial">Whether the type and every enclosing type carry partial in every declaration.</param>
     /// <param name="hasClassification">Whether a Classification member is declared in source.</param>
     /// <param name="hasCode">Whether a Code member is declared in source.</param>
-    /// <param name="baseHasVirtualCode">Whether a base type declares a virtual string Code.</param>
+    /// <param name="baseHasVirtualCode">Whether the nearest base Code is an overridable string property.</param>
+    /// <param name="baseHasNonVirtualCode">Whether the nearest base Code cannot be overridden.</param>
+    /// <param name="baseCodeOwner">The simple name of the base declaring the nearest Code, or empty when no base declares one.</param>
     public MarkedType(
         string fullName,
         string ns,
@@ -43,12 +53,18 @@ internal sealed class MarkedType : IEquatable<MarkedType>
         string keyword,
         CodeKind? kind,
         ImmutableArray<string> markIds,
+        ImmutableArray<string> markFacets,
+        SyntaxTree? sourceTree,
+        int markSpanStart,
+        int markSpanLength,
         int useCaseMarkCount,
         string messageFullName,
         bool isPartial,
         bool hasClassification,
         bool hasCode,
-        bool baseHasVirtualCode)
+        bool baseHasVirtualCode,
+        bool baseHasNonVirtualCode,
+        string baseCodeOwner)
     {
         FullName = fullName;
         Namespace = ns;
@@ -58,12 +74,18 @@ internal sealed class MarkedType : IEquatable<MarkedType>
         Keyword = keyword;
         Kind = kind;
         MarkIds = markIds;
+        MarkFacets = markFacets;
+        SourceTree = sourceTree;
+        MarkSpanStart = markSpanStart;
+        MarkSpanLength = markSpanLength;
         UseCaseMarkCount = useCaseMarkCount;
         MessageFullName = messageFullName;
         IsPartial = isPartial;
         HasClassification = hasClassification;
         HasCode = hasCode;
         BaseHasVirtualCode = baseHasVirtualCode;
+        BaseHasNonVirtualCode = baseHasNonVirtualCode;
+        BaseCodeOwner = baseCodeOwner;
     }
 
     /// <summary>Gets the dotted name with generic arity, the registry key.</summary>
@@ -87,8 +109,20 @@ internal sealed class MarkedType : IEquatable<MarkedType>
     /// <summary>Gets the code kind, or null when the type is of no known kind.</summary>
     public CodeKind? Kind { get; }
 
-    /// <summary>Gets the record identifiers in source order, without duplicates.</summary>
+    /// <summary>Gets the bare record identifiers in source order, without duplicates.</summary>
     public ImmutableArray<string> MarkIds { get; }
+
+    /// <summary>Gets the facet of each mark in <see cref="MarkIds"/>, in the same order: the facet after the number sign, or empty for a bare primary mark.</summary>
+    public ImmutableArray<string> MarkFacets { get; }
+
+    /// <summary>Gets the tree holding the first mark, for placing a diagnostic on it, or null when none reads. Equality ignores it.</summary>
+    public SyntaxTree? SourceTree { get; }
+
+    /// <summary>Gets the start of the first mark's identifier text in <see cref="SourceTree"/>.</summary>
+    public int MarkSpanStart { get; }
+
+    /// <summary>Gets the length of the first mark's identifier text in <see cref="SourceTree"/>.</summary>
+    public int MarkSpanLength { get; }
 
     /// <summary>Gets the use-case marks in source order, counting duplicates.</summary>
     public int UseCaseMarkCount { get; }
@@ -105,8 +139,65 @@ internal sealed class MarkedType : IEquatable<MarkedType>
     /// <summary>Gets a value indicating whether whether a Code member is declared in source.</summary>
     public bool HasCode { get; }
 
-    /// <summary>Gets a value indicating whether whether a base type declares a virtual string Code.</summary>
+    /// <summary>Gets a value indicating whether the nearest base Code is an overridable string property.</summary>
     public bool BaseHasVirtualCode { get; }
+
+    /// <summary>Gets a value indicating whether the nearest base Code cannot be overridden.</summary>
+    public bool BaseHasNonVirtualCode { get; }
+
+    /// <summary>Gets the simple name of the base declaring the nearest Code, or empty when no base declares one.</summary>
+    public string BaseCodeOwner { get; }
+
+    /// <summary>
+    ///     The first bare primary mark with the prefix: a mark with no facet and no malformed
+    ///     facet, so generated names, grants and runtime values read the bare record identifier
+    ///     and a facet never reaches them.
+    /// </summary>
+    /// <param name="prefix">The record type prefix, such as <c>use-case/</c>.</param>
+    /// <returns>The bare record identifier, or null when no bare primary mark carries the prefix.</returns>
+    public string? FirstBareWithPrefix(string prefix)
+    {
+        for (var index = 0; index < MarkIds.Length; index++)
+        {
+            if (IsBarePrimary(index) && MarkIds[index].StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return MarkIds[index];
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     The bare primary record identifiers in source order: the marks generation may read,
+    ///     with every faceted and malformed mark left out.
+    /// </summary>
+    /// <returns>The bare primary record identifiers.</returns>
+    public ImmutableArray<string> BareMarkIds()
+    {
+        var bare = ImmutableArray.CreateBuilder<string>();
+
+        for (var index = 0; index < MarkIds.Length; index++)
+        {
+            if (IsBarePrimary(index))
+            {
+                bare.Add(MarkIds[index]);
+            }
+        }
+
+        return bare.ToImmutable();
+    }
+
+    /// <summary>The location of the first mark's identifier text, or null when its tree reads nowhere.</summary>
+    /// <returns>The mark location, or null when none applies.</returns>
+    public Location? MarkLocation() =>
+        SourceTree is null ? null : Location.Create(SourceTree, new TextSpan(MarkSpanStart, MarkSpanLength));
+
+    /// <summary>Whether the mark at the index is a bare primary mark: no facet, and no malformed facet text.</summary>
+    /// <param name="index">The mark index.</param>
+    /// <returns>True when the mark is bare primary.</returns>
+    private bool IsBarePrimary(int index) =>
+        MarkFacets[index].Length == 0 && MarkIds[index].IndexOf('#') < 0;
 
     /// <summary>
     /// Whether a syntax node may carry a mark: a type declaration with an attribute list or a
@@ -160,15 +251,19 @@ internal sealed class MarkedType : IEquatable<MarkedType>
             return files != 0 ? files : left.SpanStart.CompareTo(right.SpanStart);
         });
 
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var positions = new Dictionary<string, int>(StringComparer.Ordinal);
         var ids = new List<string>();
+        var facets = new List<string>();
         var useCaseMarks = 0;
+        SyntaxTree? markTree = null;
+        var markStart = 0;
+        var markLength = 0;
 
         foreach (var part in parts)
         {
             foreach (var mark in MarkReader.Read(part))
             {
-                if (mark.Verb == MarkVerb.Follows)
+                if (mark.Verb == MarkVerb.Follows || mark.RecordId.Length == 0)
                 {
                     continue;
                 }
@@ -178,9 +273,27 @@ internal sealed class MarkedType : IEquatable<MarkedType>
                     useCaseMarks++;
                 }
 
-                if (mark.RecordId.Length > 0 && seen.Add(mark.RecordId))
+                if (markTree is null)
                 {
+                    markTree = part.SyntaxTree;
+                    markStart = mark.Span.Start;
+                    markLength = mark.Span.Length;
+                }
+
+                var facet = FacetText(mark);
+
+                if (positions.TryGetValue(mark.RecordId, out var position))
+                {
+                    if (facets[position].Length == 0 && facet.Length > 0)
+                    {
+                        facets[position] = facet;
+                    }
+                }
+                else
+                {
+                    positions.Add(mark.RecordId, ids.Count);
                     ids.Add(mark.RecordId);
+                    facets.Add(facet);
                 }
             }
         }
@@ -201,6 +314,8 @@ internal sealed class MarkedType : IEquatable<MarkedType>
             }
         }
 
+        var baseCode = BaseCodeOf(symbol);
+
         return new MarkedType(
             FullNameOf(symbol),
             NamespaceOf(symbol),
@@ -210,12 +325,18 @@ internal sealed class MarkedType : IEquatable<MarkedType>
             KeywordOf(symbol),
             KindReader.KindOf(symbol, KindContext.Empty, symbol.ContainingAssembly.Name),
             ImmutableArray.CreateRange(ids),
+            ImmutableArray.CreateRange(facets),
+            markTree ?? parts[0].SyntaxTree,
+            markTree is null ? parts[0].Identifier.SpanStart : markStart,
+            markTree is null ? parts[0].Identifier.Span.Length : markLength,
             useCaseMarks,
             MessageFullNameOf(symbol),
             isPartial,
             symbol.GetMembers("Classification").Length > 0,
             symbol.GetMembers("Code").Length > 0,
-            BaseDeclaresVirtualCode(symbol));
+            baseCode.Virtual,
+            baseCode.NonVirtual,
+            baseCode.Owner);
     }
 
     /// <inheritdoc />
@@ -229,12 +350,17 @@ internal sealed class MarkedType : IEquatable<MarkedType>
         && string.Equals(Keyword, other.Keyword, StringComparison.Ordinal)
         && Kind == other.Kind
         && MarkIds.SequenceEqual(other.MarkIds)
+        && MarkFacets.SequenceEqual(other.MarkFacets)
+        && MarkSpanStart == other.MarkSpanStart
+        && MarkSpanLength == other.MarkSpanLength
         && UseCaseMarkCount == other.UseCaseMarkCount
         && string.Equals(MessageFullName, other.MessageFullName, StringComparison.Ordinal)
         && IsPartial == other.IsPartial
         && HasClassification == other.HasClassification
         && HasCode == other.HasCode
-        && BaseHasVirtualCode == other.BaseHasVirtualCode;
+        && BaseHasVirtualCode == other.BaseHasVirtualCode
+        && BaseHasNonVirtualCode == other.BaseHasNonVirtualCode
+        && string.Equals(BaseCodeOwner, other.BaseCodeOwner, StringComparison.Ordinal);
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is MarkedType other && Equals(other);
@@ -263,12 +389,21 @@ internal sealed class MarkedType : IEquatable<MarkedType>
                 hash = hash * 31 + StringComparer.Ordinal.GetHashCode(id);
             }
 
+            foreach (var facet in MarkFacets)
+            {
+                hash = hash * 31 + StringComparer.Ordinal.GetHashCode(facet);
+            }
+
+            hash = hash * 31 + MarkSpanStart.GetHashCode();
+            hash = hash * 31 + MarkSpanLength.GetHashCode();
             hash = hash * 31 + UseCaseMarkCount.GetHashCode();
             hash = hash * 31 + StringComparer.Ordinal.GetHashCode(MessageFullName);
             hash = hash * 31 + IsPartial.GetHashCode();
             hash = hash * 31 + HasClassification.GetHashCode();
             hash = hash * 31 + HasCode.GetHashCode();
             hash = hash * 31 + BaseHasVirtualCode.GetHashCode();
+            hash = hash * 31 + BaseHasNonVirtualCode.GetHashCode();
+            hash = hash * 31 + StringComparer.Ordinal.GetHashCode(BaseCodeOwner);
 
             return hash;
         }
@@ -499,25 +634,57 @@ internal sealed class MarkedType : IEquatable<MarkedType>
         }
     }
 
-    /// <summary>Returns true when the base-declares-virtual-code condition holds; otherwise false.</summary>
+    /// <summary>Returns how the nearest base Code reads: overridable, non-overridable with its owner, or absent.</summary>
     /// <param name="symbol">The symbol declared by the element under inspection.</param>
-    /// <returns>True when the base-declares-virtual-code condition holds; otherwise false.</returns>
-    private static bool BaseDeclaresVirtualCode(INamedTypeSymbol symbol)
+    /// <returns>Whether the nearest base Code is overridable or not, and its owner's simple name.</returns>
+    private static (bool Virtual, bool NonVirtual, string Owner) BaseCodeOf(INamedTypeSymbol symbol)
     {
         for (var current = symbol.BaseType; current is not null; current = current.BaseType)
         {
-            foreach (var member in current.GetMembers("Code"))
+            var members = current.GetMembers("Code");
+            if (members.Length == 0)
+            {
+                continue;
+            }
+
+            foreach (var member in members)
             {
                 if (member is IPropertySymbol property
                     && (property.IsVirtual || property.IsAbstract || property.IsOverride)
                     && property.Type.SpecialType == SpecialType.System_String)
                 {
-                    return true;
+                    return (true, false, string.Empty);
                 }
             }
+
+            return (false, true, current.Name);
         }
 
-        return false;
+        return (false, false, string.Empty);
+    }
+
+    /// <summary>
+    ///     The facet text a mark stores beside its bare identifier: the valid facet, the text
+    ///     after the number sign of a malformed facet, or empty for a bare primary mark. Any
+    ///     non-empty result keeps the mark out of bare primary generation.
+    /// </summary>
+    /// <param name="mark">The mark to read.</param>
+    /// <returns>The facet text, or empty for a bare primary mark.</returns>
+    private static string FacetText(Mark mark)
+    {
+        if (mark.Facet is not null)
+        {
+            return mark.Facet;
+        }
+
+        if (!mark.HasMalformedFacet)
+        {
+            return string.Empty;
+        }
+
+        var hash = mark.RawId.IndexOf('#');
+
+        return hash < 0 ? string.Empty : mark.RawId.Substring(hash + 1);
     }
 
     /// <summary>Escapes the identifier with a verbatim prefix when it is a keyword.</summary>

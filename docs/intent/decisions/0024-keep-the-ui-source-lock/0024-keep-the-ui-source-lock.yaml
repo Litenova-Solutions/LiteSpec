@@ -1,16 +1,17 @@
 type: decision
 id: decision/0024-keep-the-ui-source-lock
 title: Keep the UI Source Lock
+context: "A maintainer updates the vendored registry output when upstream moves. Without a record of what was taken and from where, an update cannot tell a local change from an upstream one. No consumer holds registry output."
 options:
-  - name: "Keep the lock, written by `litespec model render`"
-    pros: "A person acknowledges a digest change in the pull request diff, and the tool computes every digest the same way the check does."
-    cons: "`litespec model render` writes one more file, and it reads the manifest baseline and the CLI pin to do so."
-  - name: "Keep the lock, copied by hand"
-    pros: "No command changes, and the lock keeps its shape."
-    cons: "A person computes each digest, and a copy error passes until the check runs against it."
+  - name: "Keep the lock beside the vendored output, written by the maintainer on each update"
+    pros: "Each update names what changed against the recorded source, so upstream merges stay small and reviewable."
+    cons: "The maintainer writes one more file on each update."
+  - name: "Keep the lock, checked by a consumer command"
+    pros: "No command changes in the shared package."
+    cons: "No consumer holds the source, so the check reads a file that never exists there, and every run passes on nothing."
   - name: "Remove the lock"
     pros: "No file to keep in step with the source."
-    cons: "A changed primitive passes unreported, so a fork reads as unchanged."
-choice: "Keep the lock, written by `litespec model render`"
-consequences: "`litespec model render` writes each component's digest from its paths, the preset from the manifest baseline and the CLI version from the manifest pin. It keeps the names, addresses, statuses and dependencies the team chose. `litespec model check` remains the guard, and a changed digest shows in the pull request diff. The lock is `ui-source-lock.yaml`, in the folder it held before."
-reopenedWhen: "Source changes arrive that a render cannot digest from the declared paths, or the team stops copying primitives into one shared package."
+    cons: "A changed primitive passes unreported, so forked output reads as unchanged."
+choice: "Keep the lock beside the vendored output, written by the maintainer on each update"
+consequences: "The lock at `apps/ui-svelte/ui-source-lock.yaml` records the generator, the registry, and the digest of each vendored component. A LiteSpec maintainer writes it when updating the vendored source and reads it on the next update. No consumer keeps a lock, and no consumer check reads one."
+reopenedWhen: "The vendored source moves out of the shared package, or the registry output stops being vendored and becomes a direct dependency instead."

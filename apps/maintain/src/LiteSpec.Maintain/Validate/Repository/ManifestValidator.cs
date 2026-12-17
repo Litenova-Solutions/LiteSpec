@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using LiteSpec.Maintain.ProvisionIndex;
 using LiteSpec.Maintain.Validate.Pages;
 using LiteSpec.Standards;
 using static LiteSpec.Maintain.Validate.PageText;
@@ -80,8 +81,16 @@ internal sealed partial class ManifestValidator
     /// <summary>Checks the manifest references, stacks, shapes, and extensions.</summary>
     /// <param name="activeIds">The active provision identifiers.</param>
     /// <param name="provisionsByPage">The provisions of each page, by relative path.</param>
+    internal void CheckManifest(HashSet<string> activeIds, Dictionary<string, List<ProvisionSection>> provisionsByPage) =>
+        CheckManifest(activeIds, provisionsByPage, null, null);
+
+    /// <summary>Checks the manifest references, stacks, shapes, and extensions against pages and files a caller already collected.</summary>
+    /// <param name="activeIds">The active provision identifiers.</param>
+    /// <param name="provisionsByPage">The provisions of each page, by relative path.</param>
+    /// <param name="sharedPages">The read pages by repository-relative path, or null to read a page here.</param>
+    /// <param name="docsFiles">The Markdown files under <c>docs/</c> as absolute paths, or null to list them here.</param>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "CheckManifest reports a manifest that cannot be read or parsed as a MANIFEST_YAML diagnostic instead of crashing the validation run on malformed repository input.")]
-    internal void CheckManifest(HashSet<string> activeIds, Dictionary<string, List<ProvisionSection>> provisionsByPage)
+    internal void CheckManifest(HashSet<string> activeIds, Dictionary<string, List<ProvisionSection>> provisionsByPage, IReadOnlyDictionary<string, PageReader>? sharedPages, List<string>? docsFiles)
     {
         var root = Context.Root;
         var add = Context.Add;
@@ -150,7 +159,7 @@ internal sealed partial class ManifestValidator
                 continue;
             }
 
-            if (anchor.Length > 0 && File.Exists(target) && !PageReader.Parse(FileText.ReadText(target)).Anchors.Contains(anchor))
+            if (anchor.Length > 0 && File.Exists(target) && !(sharedPages is not null && sharedPages.TryGetValue(FileText.Slash(relative), out var sharedTarget) ? sharedTarget : PageReader.Parse(FileText.ReadText(target))).Anchors.Contains(anchor))
             {
                 add("litespec.manifest.yaml", 1, MaintainerDiagnostics.Codes.ManifestAnchor, $"anchor '#{anchor}' does not exist in '{relative}'");
             }
@@ -162,17 +171,17 @@ internal sealed partial class ManifestValidator
             CheckStackReferences(obj);
             CheckShapePages(shapes);
             CheckExtensionLocations(obj);
-            CheckUnlistedExtensions(extensions);
-            CheckLayerCoverage(stacks);
-            CheckStrayPages();
+            CheckUnlistedExtensions(extensions, docsFiles);
+            CheckLayerCoverage(stacks, docsFiles);
+            CheckStrayPages(docsFiles);
         }
 
-        CheckManifestExtensions(extensions, activeIds, provisionsByPage);
+        CheckManifestExtensions(extensions, activeIds, provisionsByPage, sharedPages);
     }
 
-    // A stack ships a folder of pages, so the folder names the stack's area and holds
-    // its entry page. Anything else selects nothing.
-    /// <summary>Checks that every stack folder holds its entry page.</summary>
+    // A stack ships one pack folder of pages and names its kind, so the folder sits
+    // under docs/packs/ and holds its entry page. Anything else selects nothing.
+    /// <summary>Checks that every stack names its kind and holds its entry page in its pack folder.</summary>
     /// <param name="stacks">The manifest stacks object.</param>
     private void CheckStackFolders(JsonObject? stacks)
     {
@@ -191,13 +200,20 @@ internal sealed partial class ManifestValidator
                 continue;
             }
 
-            if (StackSelection.KindFor(folder).Length == 0)
+            var trimmed = folder.Replace('\\', '/').TrimEnd('/');
+            if (!trimmed.StartsWith("docs/packs/", StringComparison.Ordinal))
             {
-                add("litespec.manifest.yaml", 1, MaintainerDiagnostics.Codes.StackFolder, $"stack '{id}' folder '{folder}' is not under 'docs/backend/' or 'docs/frontend/'");
+                add("litespec.manifest.yaml", 1, MaintainerDiagnostics.Codes.StackFolder, $"stack '{id}' folder '{folder}' is not under 'docs/packs/'");
                 continue;
             }
 
-            var trimmed = folder.TrimEnd('/');
+            var kind = JsonString((stackNode as JsonObject)?["kind"]);
+            if (kind is not "backend" and not "frontend")
+            {
+                add("litespec.manifest.yaml", 1, MaintainerDiagnostics.Codes.StackFolder, $"stack '{id}' names kind '{kind ?? "null"}'; a stack names 'backend' or 'frontend'");
+                continue;
+            }
+
             if (!Directory.Exists(JoinRoot(root, trimmed)))
             {
                 add("litespec.manifest.yaml", 1, MaintainerDiagnostics.Codes.StackFolder, $"stack '{id}' folder '{folder}' does not exist");
@@ -251,8 +267,8 @@ internal sealed partial class ManifestValidator
     }
 
     // A shape lists backend pages for projects without a backend stack. Only a page
-    // directly in docs/backend/ can stand in for the backend layer.
-    /// <summary>Checks that shape backend pages sit directly in docs/backend.</summary>
+    // directly in docs/core/ can stand in for the backend layer.
+    /// <summary>Checks that shape backend pages sit directly in docs/core.</summary>
     /// <param name="shapes">The manifest shapes object.</param>
     private void CheckShapePages(JsonObject? shapes)
     {
@@ -262,7 +278,7 @@ internal sealed partial class ManifestValidator
             return;
         }
 
-        const string backendPrefix = "docs/backend/";
+        const string corePrefix = "docs/core/";
         foreach (var (id, shapeNode) in shapes)
         {
             var pagesNode = (shapeNode as JsonObject)?["backendPages"] as JsonArray;
@@ -280,10 +296,10 @@ internal sealed partial class ManifestValidator
 
             foreach (var page in pages)
             {
-                var rest = page.StartsWith(backendPrefix, StringComparison.Ordinal) ? page[backendPrefix.Length..] : null;
+                var rest = page.StartsWith(corePrefix, StringComparison.Ordinal) ? page[corePrefix.Length..] : null;
                 if (rest is null || rest.Length <= ".md".Length || rest.Contains('/') || !rest.EndsWith(".md", StringComparison.Ordinal))
                 {
-                    add("litespec.manifest.yaml", 1, MaintainerDiagnostics.Codes.ShapePage, $"shape '{id}' backend page '{page}' is not a page directly in 'docs/backend/'");
+                    add("litespec.manifest.yaml", 1, MaintainerDiagnostics.Codes.ShapePage, $"shape '{id}' backend page '{page}' is not a page directly in 'docs/core/'");
                 }
             }
         }
@@ -323,7 +339,8 @@ internal sealed partial class ManifestValidator
     // extension lists applies to no project.
     /// <summary>Checks that every extension page is listed in the manifest.</summary>
     /// <param name="extensions">The manifest extensions object.</param>
-    private void CheckUnlistedExtensions(JsonObject? extensions)
+    /// <param name="docsFiles">The Markdown files under <c>docs/</c> a caller already collected, or null to list them here.</param>
+    private void CheckUnlistedExtensions(JsonObject? extensions, List<string>? docsFiles)
     {
         var root = Context.Root;
         var add = Context.Add;
@@ -341,13 +358,12 @@ internal sealed partial class ManifestValidator
             }
         }
 
-        var docs = Path.Combine(root, "docs");
-        if (!Directory.Exists(docs))
+        if (docsFiles is null && !Directory.Exists(Path.Combine(root, "docs")))
         {
             return;
         }
 
-        foreach (var file in Directory.GetFiles(docs, "*.md", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal))
+        foreach (var file in docsFiles ?? Directory.GetFiles(Path.Combine(root, "docs"), "*.md", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal).ToList())
         {
             var relative = PathText.Relative(root, file);
             if (Path.GetFileName(relative) != "README.md"
@@ -359,12 +375,13 @@ internal sealed partial class ManifestValidator
         }
     }
 
-    // A backend or frontend page applies through a stack folder: the page's folder is
-    // a stack folder, an ancestor of one, or a folder holding no stack below one of
-    // those. Anything else no selection reaches.
-    /// <summary>Checks that every layer page is reached by a stack selection.</summary>
+    // A pack page applies through its pack folder: the page sits in the selected
+    // pack's folder or in a companion folder under it that holds no stack of its
+    // own. Anything else no selection reaches.
+    /// <summary>Checks that every pack page is reached by a stack selection.</summary>
     /// <param name="stacks">The manifest stacks object.</param>
-    private void CheckLayerCoverage(JsonObject? stacks)
+    /// <param name="docsFiles">The Markdown files under <c>docs/</c> a caller already collected, or null to list them here.</param>
+    private void CheckLayerCoverage(JsonObject? stacks, List<string>? docsFiles)
     {
         var root = Context.Root;
         var add = Context.Add;
@@ -377,54 +394,43 @@ internal sealed partial class ManifestValidator
         foreach (var (_, stackNode) in stacks)
         {
             var folder = JsonString((stackNode as JsonObject)?["folder"]);
-            var kind = folder is null ? "" : StackSelection.KindFor(folder);
-            if (folder is null || folder.Length == 0 || kind.Length == 0)
+            if (folder is null || folder.Length == 0)
             {
                 continue;
             }
 
-            var area = kind == "backend" ? "docs/backend" : "docs/frontend";
-            var current = folder.Replace('\\', '/').TrimEnd('/');
-            while (current.Length >= area.Length
-                && current.StartsWith(area, StringComparison.Ordinal)
-                && (current.Length == area.Length || current[area.Length] == '/'))
-            {
-                covered.Add(current);
-                if (current.Length == area.Length)
-                {
-                    break;
-                }
-
-                current = current[..current.LastIndexOf('/')];
-            }
-        }
-
-        foreach (var folder in covered.ToList())
-        {
-            covered.UnionWith(StackSelection.CompanionFolders(root, folder));
-        }
-
-        foreach (var area in new[] { "docs/backend", "docs/frontend" })
-        {
-            var directory = JoinRoot(root, area);
-            if (!Directory.Exists(directory))
+            // The folder check reports folders outside the packs tree.
+            var normalized = folder.Replace('\\', '/').TrimEnd('/');
+            if (!normalized.StartsWith("docs/packs/", StringComparison.Ordinal))
             {
                 continue;
             }
 
-            foreach (var file in Directory.GetFiles(directory, "*.md", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal))
-            {
-                var relative = PathText.Relative(root, file);
-                if (Path.GetFileName(relative) == "README.md" || relative.Contains("/ext/", StringComparison.Ordinal))
-                {
-                    continue;
-                }
+            covered.Add(normalized);
+            covered.UnionWith(StackSelection.CompanionFolders(root, normalized));
+        }
 
-                var folder = FileText.Slash(Path.GetDirectoryName(relative) ?? "");
-                if (!covered.Contains(folder))
-                {
-                    add(relative, 1, MaintainerDiagnostics.Codes.LayerUnreachable, "page is applied by no stack selection in litespec.manifest.yaml");
-                }
+        const string area = "docs/packs";
+        var directory = JoinRoot(root, area);
+        if (docsFiles is null && !Directory.Exists(directory))
+        {
+            return;
+        }
+
+        var packFiles = docsFiles?.Where(file => PathText.Relative(root, file).StartsWith(area + "/", StringComparison.Ordinal))
+            ?? Directory.GetFiles(directory, "*.md", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal);
+        foreach (var file in packFiles)
+        {
+            var relative = PathText.Relative(root, file);
+            if (Path.GetFileName(relative) == "README.md" || relative.Contains("/ext/", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var folder = FileText.Slash(Path.GetDirectoryName(relative) ?? "");
+            if (!covered.Contains(folder))
+            {
+                add(relative, 1, MaintainerDiagnostics.Codes.LayerUnreachable, "page is applied by no stack selection in litespec.manifest.yaml");
             }
         }
     }
@@ -435,23 +441,23 @@ internal sealed partial class ManifestValidator
     /// <summary>Gets the known documentation areas.</summary>
     private static readonly string[] KnownAreas =
     [
-        "docs/core/", "docs/workspace/", "docs/quality/", "docs/ext/", "docs/backend/",
-        "docs/frontend/", "docs/guide/", "docs/learn/", "docs/reference/", "docs/tools/", "docs/maintain/", "docs/tutorial/",
-        "docs/analyzers/", "docs/example/", "docs/intent/", "docs/implementation/",
+        "docs/core/", "docs/workspace/", "docs/quality/", "docs/ext/", "docs/packs/",
+        "docs/guide/", "docs/learn/", "docs/reference/", "docs/tools/", "docs/maintain/", "docs/tutorial/",
+        "docs/analyzers/", "docs/intent/", "docs/implementation/",
     ];
 
     /// <summary>Checks that every page lives in a known documentation area.</summary>
-    private void CheckStrayPages()
+    /// <param name="docsFiles">The Markdown files under <c>docs/</c> a caller already collected, or null to list them here.</param>
+    private void CheckStrayPages(List<string>? docsFiles)
     {
         var root = Context.Root;
         var add = Context.Add;
-        var docs = Path.Combine(root, "docs");
-        if (!Directory.Exists(docs))
+        if (docsFiles is null && !Directory.Exists(Path.Combine(root, "docs")))
         {
             return;
         }
 
-        foreach (var file in Directory.GetFiles(docs, "*.md", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal))
+        foreach (var file in docsFiles ?? Directory.GetFiles(Path.Combine(root, "docs"), "*.md", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal).ToList())
         {
             var relative = PathText.Relative(root, file);
             if (Path.GetFileName(relative) == "README.md" || KnownAreas.Any(area => relative.StartsWith(area, StringComparison.Ordinal)))
@@ -467,7 +473,8 @@ internal sealed partial class ManifestValidator
     /// <param name="extensions">The manifest extensions object.</param>
     /// <param name="activeIds">The active provision identifiers.</param>
     /// <param name="provisionsByPage">The provisions of each page, by relative path.</param>
-    private void CheckManifestExtensions(JsonObject? extensions, HashSet<string> activeIds, Dictionary<string, List<ProvisionSection>> provisionsByPage)
+    /// <param name="sharedPages">The read pages by repository-relative path, or null to read a page here.</param>
+    private void CheckManifestExtensions(JsonObject? extensions, HashSet<string> activeIds, Dictionary<string, List<ProvisionSection>> provisionsByPage, IReadOnlyDictionary<string, PageReader>? sharedPages)
     {
         var root = Context.Root;
         var add = Context.Add;
@@ -491,7 +498,7 @@ internal sealed partial class ManifestValidator
                 continue;
             }
 
-            var reader = PageReader.Parse(FileText.ReadText(file));
+            var reader = sharedPages is not null && sharedPages.TryGetValue(FileText.Slash(extensionPath), out var sharedPage) ? sharedPage : PageReader.Parse(FileText.ReadText(file));
             var activation = PageValidator.SectionBody(reader, "Activation");
             var baseline = PageValidator.SectionBody(reader, "Baseline Relationship");
             var dependencies = PageValidator.SectionBody(reader, "Dependencies");
@@ -559,6 +566,64 @@ internal sealed partial class ManifestValidator
 
     // A schema id is the URL a consumer's editor fetches, so it names the release that
     // ships the schema: a pinned consumer keeps resolving the shape it reviewed.
+    /// <summary>
+    ///     Whether a resolved version satisfies a manifest pin: an exact pin needs
+    ///     ordinal equality, a major pin (N.x) needs the same major, a minor-floor
+    ///     pin (N.M+) needs the pinned major with at least the pinned minor, and a
+    ///     minor-wildcard pin (N.M.x) needs the pinned major and minor. Range pins
+    ///     need a stable version with no prerelease suffix.
+    /// </summary>
+    /// <param name="pin">The manifest pin.</param>
+    /// <param name="version">The resolved package version text.</param>
+    /// <returns>True when the version is inside the pin; otherwise false.</returns>
+    internal static bool SatisfiesPin(string pin, string version)
+    {
+        var isFloor = pin.EndsWith('+');
+        var isWildcard = !isFloor && pin.EndsWith(".x", StringComparison.Ordinal);
+
+        if (!isFloor && !isWildcard)
+        {
+            return pin.Equals(version, StringComparison.Ordinal);
+        }
+
+        var headParts = (isFloor ? pin[..^1] : pin[..^2]).Split('.');
+        var pinnedMinor = 0;
+
+        if (headParts.Length > 2
+            || !int.TryParse(headParts[0], out var pinnedMajor)
+            || (isFloor && headParts.Length != 2)
+            || (headParts.Length == 2 && !int.TryParse(headParts[1], out pinnedMinor)))
+        {
+            return pin.Equals(version, StringComparison.Ordinal);
+        }
+
+        if (version.Length == 0 || version.Contains('-'))
+        {
+            return false;
+        }
+
+        var parts = version.Split('.');
+
+        if (!int.TryParse(parts[0], out var major) || major != pinnedMajor)
+        {
+            return false;
+        }
+
+        if (headParts.Length == 1)
+        {
+            return true;
+        }
+
+        var minor = 0;
+
+        if (parts.Length > 1 && !int.TryParse(parts[1], out minor))
+        {
+            return false;
+        }
+
+        return isFloor ? minor >= pinnedMinor : minor == pinnedMinor;
+    }
+
     /// <summary>Checks that every schema id names its published home and release.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "CheckSchemaIds reports a schema or manifest that cannot be read or parsed as a diagnostic, or skips it, instead of crashing the validation run on malformed repository input.")]
     internal void CheckSchemaIds()
@@ -587,11 +652,13 @@ internal sealed partial class ManifestValidator
             return;
         }
 
-        foreach (var file in Directory.GetFiles(schemas, "*.schema.yaml").OrderBy(name => name, StringComparer.Ordinal))
+        // The schema ships as one composed record schema plus fragment schemas
+        // under schemas/fragments/, so every fragment carries the same
+        // published-home $id rule as a top-level schema.
+        foreach (var file in Directory.GetFiles(schemas, "*.schema.yaml", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal))
         {
-            var name = Path.GetFileName(file);
-            var relative = $"schemas/{name}";
-            var expected = $"{SchemaHome}{version}/schemas/{name}";
+            var relative = PathText.Relative(root, file).Replace('\\', '/');
+            var expected = $"{SchemaHome}{version}/{relative}";
             string? id;
             try
             {
@@ -642,7 +709,8 @@ internal sealed partial class ManifestValidator
             return;
         }
 
-        JsonSchema.UnsupportedKeywords(schema, schemaRelative, "#", add);
+        // The link annotations are keywords the schema carries for the Links table, so the gate reads a copy without them.
+        JsonSchema.UnsupportedKeywords(LinkTable.WithoutAnnotations(schema), schemaRelative, "#", add);
         var errors = new List<string>();
         try
         {

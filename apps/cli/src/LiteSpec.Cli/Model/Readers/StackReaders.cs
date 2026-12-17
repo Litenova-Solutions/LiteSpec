@@ -4,6 +4,7 @@ using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 using LiteSpec.Cli.Model.Readers.Dotnet.Scenarios;
 using LiteSpec.Cli.Model.Readers.Frontend;
 using LiteSpec.Cli.Model.Readers.JUnit;
+using LiteSpec.Cli.Model.Readers.Verify;
 using LiteSpec.Cli.Model.Tests;
 using LiteSpec.Model;
 
@@ -11,10 +12,9 @@ namespace LiteSpec.Cli.Model.Readers;
 
 /// <summary>
 ///     Picks the readers for a consumer: the .NET backend and scenario readers when the
-///     project names a stack with .NET sources (dotnet, blazor, or android), one frontend
-///     reader per declared frontend from its platform (the TypeScript reader through
-///     Node for Svelte and React, the .NET screen reader for Blazor and Android), and a
-///     test-run reader across every supported result format.
+///     project names the dotnet stack, one frontend reader per declared frontend from
+///     its platform (the TypeScript reader through Node for Svelte), and a test-run
+///     reader across every supported result format.
 /// </summary>
 /// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 static class StackReaders
@@ -24,32 +24,26 @@ static class StackReaders
     /// <returns>The reader set chosen for the consumer, with any selection problems.</returns>
     public static StackSet For(ConsumerConfig config)
     {
-        var dotnet = config.Stacks.Contains("dotnet", StringComparer.Ordinal)
-            || config.Stacks.Contains("blazor", StringComparer.Ordinal)
-            || config.Stacks.Contains("android", StringComparer.Ordinal);
+        var dotnet = config.Stacks.Contains("dotnet", StringComparer.Ordinal);
 
         IBackendReader backend = dotnet ? new DotnetBackendReader() : new EmptyBackendReader();
         IScenarioReader scenarios = dotnet ? new DotnetScenarioReader() : new EmptyScenarioReader();
 
         var frontends = new List<IFrontendReader>();
         // The Node reader needs no code model, so it starts now and runs beside the .NET reads.
-        var webRun = config.Frontends.Any(frontend => frontend.Platform is "svelte" or "react")
+        var webRun = config.Frontends.Any(frontend => frontend.Platform is "svelte")
             ? Task.Run(() => NodeFrontendReader.Read(config))
             : Task.FromResult<IReadOnlyList<FrontendFacts>>([]);
 
         foreach (var frontend in config.Frontends)
         {
-            if (frontend.Platform is "svelte" or "react")
+            if (frontend.Platform is "svelte")
             {
                 frontends.Add(new TypeScriptFrontendReader(frontend, webRun));
             }
-            else if (frontend.Platform is "blazor" or "android")
-            {
-                frontends.Add(new DotnetFrontendReader(frontend));
-            }
         }
 
-        ITestRunReader runs = new CombinedTestRunReader(new TrxTestRunReader(), new JUnitRunReader());
+        ITestRunReader runs = new CombinedTestRunReader(new TrxTestRunReader(), new JUnitRunReader(), new ProbeRunReader());
 
         var problems = new List<Finding>();
 

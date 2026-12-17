@@ -139,7 +139,7 @@ public sealed class OperationsCheckTests
     }
 
     /// <summary>An alert carrying its measure's numbers reports no drift.</summary>
-    /// <proves>litespec/ext/delivery#keep-each-alert-threshold-to-its-requirements-measure</proves>
+    /// <proves>litespec/ext/delivery#tie-alert-thresholds-to-requirement-measures</proves>
     [Fact]
     public void ThresholdCarryingMeasureNumbersPasses()
     {
@@ -152,235 +152,29 @@ public sealed class OperationsCheckTests
         Assert.DoesNotContain("alert-threshold-drift", check.Output, StringComparison.Ordinal);
     }
 
-    /// <summary>An alert carrying none of its measure's numbers reports advisory drift.</summary>
-    /// <proves>litespec/ext/delivery#keep-each-alert-threshold-to-its-requirements-measure</proves>
+    /// <summary>An alert carrying none of its measure's numbers reports blocking drift.</summary>
+    /// <proves>litespec/ext/delivery#tie-alert-thresholds-to-requirement-measures</proves>
     [Fact]
     public void ThresholdMissingMeasureNumbersReports()
     {
         using var temp = ModelFixture.Prepare("small");
         WriteWatchedSetup(temp.Path, AlertPassing.Replace("histogram_quantile(0.99, rate(list_loans_seconds_bucket[5m])) > 0.3", "up == 0"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path, "--all");
+        var check = TestCli.Run("model", "check", "--root", temp.Path);
         var drift = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[alert-threshold-drift]", StringComparison.Ordinal));
 
-        Assert.True(check.Status == 0, check.Output);
-        Assert.Contains("[A]", drift, StringComparison.Ordinal);
+        Assert.Equal(1, check.Status);
+        Assert.Contains("[G]", drift, StringComparison.Ordinal);
         Assert.Contains("listing-latency-high", drift, StringComparison.Ordinal);
         Assert.Contains("requirement/performance.list-loans-latency", drift, StringComparison.Ordinal);
     }
 
-    /// <summary>A quality requirement named by an alert reports nothing, even with no passing run.</summary>
-    /// <proves>litespec/ext/delivery#cover-every-quality-requirement-with-an-alert-or-a-check</proves>
-    [Fact]
-    public void QualityCoveredByAlertPasses()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        WriteLatencyRequirement(temp.Path);
-        WriteRecord(temp.Path, RunbookFile, RunbookJson);
-        WriteRecord(temp.Path, DecisionFile, DecisionJson, DecisionExplanation);
-        Write(temp.Path, AlertFile, AlertPassing);
-        SetPaths(temp.Path, alerts: [AlertDir], checkResults: CheckResultsDir);
-
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
-
-        Assert.Equal(1, check.Status);
-        Assert.Contains("requirement-measure-missing", check.Output, StringComparison.Ordinal);
-        Assert.DoesNotContain("quality-alert-missing", check.Output, StringComparison.Ordinal);
-    }
-
-    /// <summary>A quality requirement matched by a check result reports nothing.</summary>
-    /// <proves>litespec/ext/delivery#cover-every-quality-requirement-with-an-alert-or-a-check</proves>
-    [Fact]
-    public void QualityCoveredByCheckResultPasses()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        WriteLatencyRequirement(temp.Path);
-        WriteRecord(temp.Path, DecisionFile, DecisionJson, DecisionExplanation);
-        Write(temp.Path, ResultFile, ResultPassing);
-        Write(temp.Path, CaddyFile, CaddyPassing);
-        SetPaths(temp.Path, operations: [CaddyFile], checkResults: CheckResultsDir);
-
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
-
-        Assert.True(check.Status == 0, check.Output);
-        Assert.DoesNotContain("quality-alert-missing", check.Output, StringComparison.Ordinal);
-    }
-
-    /// <summary>A quality requirement a live departure covers reports as known.</summary>
-    /// <proves>litespec/ext/delivery#cover-every-quality-requirement-with-an-alert-or-a-check</proves>
-    [Fact]
-    public void QualityCoveredByDepartureReportsCovered()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        SelectDelivery(temp.Path);
-        WriteLatencyRequirement(temp.Path);
-        WriteRecord(temp.Path, DecisionFile, DecisionJson, DecisionExplanation);
-        WriteRecord(temp.Path, DepartureFile, DepartureJson, DepartureExplanation);
-
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
-
-        Assert.Equal(1, check.Status);
-        Assert.Contains("requirement-measure-missing", check.Output, StringComparison.Ordinal);
-        Assert.Contains("[covered G] [quality-alert-missing]", check.Output, StringComparison.Ordinal);
-        Assert.DoesNotContain("[G] [quality-alert-missing]", check.Output, StringComparison.Ordinal);
-    }
-
-    /// <summary>A quality requirement with no alert or check reports.</summary>
-    /// <proves>litespec/ext/delivery#cover-every-quality-requirement-with-an-alert-or-a-check</proves>
-    [Fact]
-    public void QualityWithNoAlertOrCheckReports()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        SelectDelivery(temp.Path);
-        WriteLatencyRequirement(temp.Path);
-        WriteRecord(temp.Path, DecisionFile, DecisionJson, DecisionExplanation);
-
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
-        var unalerted = check.Output.Split('\n').Single(candidate =>
-            candidate.Contains("[quality-alert-missing]", StringComparison.Ordinal));
-
-        Assert.Equal(1, check.Status);
-        Assert.Contains("[G]", unalerted, StringComparison.Ordinal);
-        Assert.Contains("requirement/performance.list-loans-latency", unalerted, StringComparison.Ordinal);
-    }
-
-    /// <summary>A passing check result counts toward its requirement's measure.</summary>
-    /// <proves>litespec/ext/delivery#record-each-drill-run-as-a-check-result</proves>
-    [Fact]
-    public void PassingCheckResultCountsTowardMeasure()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        WriteLatencyRequirement(temp.Path);
-        WriteRecord(temp.Path, DecisionFile, DecisionJson, DecisionExplanation);
-        Write(temp.Path, ResultFile, ResultPassing);
-        Write(temp.Path, CaddyFile, CaddyPassing);
-        SetPaths(temp.Path, operations: [CaddyFile], checkResults: CheckResultsDir);
-
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
-        var unmeasured = check.Output.Split('\n').Where(candidate =>
-            candidate.Contains("[requirement-measure-missing]", StringComparison.Ordinal));
-
-        Assert.True(check.Status == 0, check.Output);
-        Assert.All(unmeasured, line =>
-            Assert.DoesNotContain("requirement/performance.list-loans-latency", line, StringComparison.Ordinal));
-    }
-
-    /// <summary>A failing check result leaves its requirement unmeasured but watched.</summary>
-    /// <proves>litespec/ext/delivery#record-each-drill-run-as-a-check-result</proves>
-    [Fact]
-    public void FailingCheckResultCountsNothing()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        WriteLatencyRequirement(temp.Path);
-        WriteRecord(temp.Path, DecisionFile, DecisionJson, DecisionExplanation);
-        Write(temp.Path, ResultFile, ResultPassing.Replace("\"passed\": true", "\"passed\": false"));
-        SetPaths(temp.Path, checkResults: CheckResultsDir);
-
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
-
-        Assert.Equal(1, check.Status);
-        Assert.Contains("requirement-measure-missing", check.Output, StringComparison.Ordinal);
-        Assert.DoesNotContain("quality-alert-missing", check.Output, StringComparison.Ordinal);
-    }
-
-    /// <summary>An operations file pointing at its decision reports nothing and follows it.</summary>
-    /// <proves>litespec/ext/delivery#point-each-operations-file-at-its-decision</proves>
-    [Fact]
-    public void OperationsFileWithFollowsPasses()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        WriteRecord(temp.Path, DecisionFile, LonelyDecisionJson, DecisionExplanation);
-        Write(temp.Path, CaddyFile, CaddyPassing);
-        SetPaths(temp.Path, operations: [CaddyFile]);
-
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
-
-        Assert.True(check.Status == 0, check.Output);
-        Assert.DoesNotContain("mark-missing", check.Output, StringComparison.Ordinal);
-        Assert.DoesNotContain("mark-unknown", check.Output, StringComparison.Ordinal);
-        Assert.DoesNotContain("decision-unimplemented", check.Output, StringComparison.Ordinal);
-    }
-
-    /// <summary>An operations file with no follows mark reports.</summary>
-    /// <proves>litespec/ext/delivery#point-each-operations-file-at-its-decision</proves>
-    [Fact]
-    public void OperationsFileWithoutMarkReports()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        WriteRecord(temp.Path, DecisionFile, LonelyDecisionJson, DecisionExplanation);
-        Write(temp.Path, CaddyFile, CaddyMissing);
-        SetPaths(temp.Path, operations: [CaddyFile]);
-
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
-        var missing = check.Output.Split('\n').Single(candidate =>
-            candidate.Contains("[mark-missing]", StringComparison.Ordinal));
-
-        Assert.Equal(1, check.Status);
-        Assert.Contains("[S]", missing, StringComparison.Ordinal);
-        Assert.Contains("Caddyfile", missing, StringComparison.Ordinal);
-        Assert.Contains("carries no follows mark", missing, StringComparison.Ordinal);
-    }
-
-    /// <summary>An operations mark naming no decision reports.</summary>
-    /// <proves>litespec/ext/delivery#point-each-operations-file-at-its-decision</proves>
-    [Fact]
-    public void OperationsMarkNamingNothingReports()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        WriteRecord(temp.Path, DecisionFile, LonelyDecisionJson, DecisionExplanation);
-        Write(temp.Path, CaddyFile, CaddyPassing.Replace("decision/0002-loan-index", "decision/0099-no-such-thing"));
-        SetPaths(temp.Path, operations: [CaddyFile]);
-
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
-        var unresolved = check.Output.Split('\n').Single(candidate =>
-            candidate.Contains("[mark-unknown]", StringComparison.Ordinal));
-
-        Assert.Equal(1, check.Status);
-        Assert.Contains("[S]", unresolved, StringComparison.Ordinal);
-        Assert.Contains("decision/0099-no-such-thing", unresolved, StringComparison.Ordinal);
-        Assert.Contains("matches no decision or departure", unresolved, StringComparison.Ordinal);
-    }
-
-    /// <summary>A technical decision with no follower anywhere is still unfollowed.</summary>
-    /// <proves>litespec/ext/delivery#point-each-operations-file-at-its-decision</proves>
-    [Fact]
-    public void DecisionWithNoFollowerReportsUnfollowed()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        WriteRecord(temp.Path, DecisionFile, LonelyDecisionJson, DecisionExplanation);
-
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
-
-        Assert.Equal(1, check.Status);
-        Assert.Contains("decision-unimplemented", check.Output, StringComparison.Ordinal);
-    }
-
-    /// <summary>Render writes the alert inventory from the alert files.</summary>
-    /// <proves>litespec/core/model#render-generated-regions-from-the-model</proves>
-    [Fact]
-    public void AlertInventoryRendersRules()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        WriteWatchedSetup(temp.Path, AlertPassing);
-        Write(temp.Path, LimitsFile, LimitsPage);
-
-        var render = TestCli.Run("model", "render", "--root", temp.Path);
-        var limits = File.ReadAllText(Path.Combine(temp.Path, LimitsFile.Replace('/', Path.DirectorySeparatorChar)));
-
-        Assert.True(render.Status == 0, render.Output);
-        Assert.Contains("| Requirement | Alert | Runbook | Severity | File |", limits, StringComparison.Ordinal);
-        Assert.Contains("requirement/performance.list-loans-latency", limits, StringComparison.Ordinal);
-        Assert.Contains("listing-latency-high", limits, StringComparison.Ordinal);
-        Assert.Contains("runbook/slow-listings", limits, StringComparison.Ordinal);
-        Assert.Contains("page", limits, StringComparison.Ordinal);
-        Assert.Contains("deploy/alerts/lending.yaml", limits, StringComparison.Ordinal);
-    }
-
-    // The latency requirement, the decision that decides it, and the list-loans use case that
+    // The latency requirement, the decision it names in basedOn, and the list-loans use case that
     // fulfills it, so the requirement reaches Behavior as every Intent record must.
-    static void WriteLatencyRequirement(string root)
+    internal static void WriteLatencyRequirement(string root)
     {
+        WriteRecord(root, ProblemFile, ProblemJson);
         WriteRecord(root, FeatureFile, FeatureJson, RequirementExplanation);
         WriteRecord(root, RequirementFile, RequirementJson);
         WriteRecord(root, OriginFile, OriginJson, OriginExplanation);
@@ -390,7 +184,7 @@ public sealed class OperationsCheckTests
         File.WriteAllText(useCase, text.Replace(Fulfills, Fulfills + "- requirement/performance.list-loans-latency\n", StringComparison.Ordinal));
     }
 
-    static void WriteWatchedSetup(string root, string alert)
+    internal static void WriteWatchedSetup(string root, string alert)
     {
         WriteLatencyRequirement(root);
         WriteRecord(root, RunbookFile, RunbookJson);
@@ -404,7 +198,7 @@ public sealed class OperationsCheckTests
 
     /// <summary>Selects the delivery extension, whose alert and runbook codes the layer claim gates.</summary>
     /// <param name="root">The fixture consumer root folder.</param>
-    static void SelectDelivery(string root)
+    internal static void SelectDelivery(string root)
     {
         var projectFile = Path.Combine(root, ".litespec/project.yaml");
         var project = RecordText.Read(projectFile)!.AsObject();
@@ -412,7 +206,7 @@ public sealed class OperationsCheckTests
         File.WriteAllText(projectFile, project.ToJsonString());
     }
 
-    static void SetPaths(string root, string[]? alerts = null, string[]? operations = null, string? checkResults = null)
+    internal static void SetPaths(string root, string[]? alerts = null, string[]? operations = null, string? checkResults = null)
     {
         var projectFile = Path.Combine(root, ".litespec/project.yaml");
         var project = RecordText.Read(projectFile)!.AsObject();
@@ -436,14 +230,14 @@ public sealed class OperationsCheckTests
         File.WriteAllText(projectFile, project.ToJsonString());
     }
 
-    static void Write(string root, string relative, string text)
+    internal static void Write(string root, string relative, string text)
     {
         var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, text);
     }
 
-    static void WriteRecord(string root, string relative, string json, string? explanation = null)
+    internal static void WriteRecord(string root, string relative, string json, string? explanation = null)
     {
         TestRecords.Write(root, relative, json);
 
@@ -453,31 +247,67 @@ public sealed class OperationsCheckTests
         }
     }
 
-    const string FeatureFile = ".litespec/intent/problems/slow-desk-loans/features/performance/performance.yaml";
-    const string RequirementFile = ".litespec/intent/problems/slow-desk-loans/features/performance/requirements/list-loans-latency/list-loans-latency.yaml";
-    const string ListLoansFile = ".litespec/behavior/modules/lending/aggregates/loans/use-cases/list-loans/list-loans.yaml";
-    const string RunbookFile = ".litespec/implementation/runbooks/slow-listings/slow-listings.yaml";
-    const string OriginFile = ".litespec/intent/decisions/0003-term-start-listing/0003-term-start-listing.yaml";
+    internal const string ProblemFile = ".litespec/intent/problems/slow-desk-loans/slow-desk-loans.yaml";
+    internal const string FeatureFile = ".litespec/intent/problems/slow-desk-loans/features/performance/performance.yaml";
+    internal const string RequirementFile = ".litespec/intent/problems/slow-desk-loans/features/performance/requirements/list-loans-latency/list-loans-latency.yaml";
+    internal const string ListLoansFile = ".litespec/behavior/modules/lending/aggregates/loans/use-cases/list-loans/list-loans.yaml";
+    internal const string RunbookFile = ".litespec/implementation/runbooks/slow-listings/slow-listings.yaml";
+    internal const string OriginFile = ".litespec/intent/decisions/0003-term-start-listing/0003-term-start-listing.yaml";
 
-    const string DecisionFile = ".litespec/implementation/decisions/0002-loan-index/0002-loan-index.yaml";
-    const string AlertFile = "deploy/alerts/lending.yaml";
-    const string AlertDir = "deploy/alerts";
-    const string ResultFile = ".litespec/proof/checks/2026-11-20-list-loans-load.json";
-    const string CheckResultsDir = ".litespec/proof/checks";
-    const string CaddyFile = "deploy/Caddyfile";
-    const string LimitsFile = ".litespec/implementation/operations/limits.md";
-    const string DepartureFile = ".litespec/governance/departures/list-loans-latency-unwatched/list-loans-latency-unwatched.yaml";
+    internal const string DecisionFile = ".litespec/implementation/decisions/0002-loan-index/0002-loan-index.yaml";
+    internal const string AlertFile = "deploy/alerts/lending.yaml";
+    internal const string AlertDir = "deploy/alerts";
+    internal const string ResultFile = ".litespec/proof/checks/2026-11-20-list-loans-load.json";
+    internal const string CheckResultsDir = ".litespec/proof/checks";
+    internal const string CaddyFile = "deploy/Caddyfile";
+    internal const string LimitsFile = ".litespec/implementation/operations/limits.md";
+    internal const string WaiverFile = ".litespec/governance/waivers/list-loans-latency-unwatched/list-loans-latency-unwatched.yaml";
 
-    const string FeatureJson = """
+    internal const string ProblemJson = """
+        {
+          "type": "problem",
+          "id": "problem/slow-desk-loans",
+          "title": "Slow desk loans",
+          "summary": "Readers wait at the desk while listings load.",
+          "statement": "Readers wait too long for loan listings.",
+          "affects": [
+            "actor/reader"
+          ],
+          "failureCases": [
+            "A reader waits past a minute for the loan listing at term start."
+          ],
+          "workaround": "Readers queue at the desk and staff read the loans aloud.",
+          "cost": "Each slow listing costs the desk a queue of waiting readers.",
+          "resolutionCriteria": [
+            "Loan listings answer within 300 milliseconds at p95 during term start."
+          ],
+          "evidence": [
+            {
+              "claim": "Readers wait past a minute for the loan listing at term start.",
+              "source": "https://example.org/library/desk-log",
+              "readOn": "2026-10-01",
+              "kind": "reported"
+            }
+          ]
+        }
+        """;
+
+    internal const string FeatureJson = """
         {
           "type": "feature",
           "id": "feature/performance",
           "title": "Performance",
-          "offering": "Loan listings answer within 300 milliseconds at p95 during term start."
+          "offering": "Loan listings answer within 300 milliseconds at p95 during term start.",
+          "successCriteria": [
+            "Readers list loans within 300 milliseconds at p95 during term start."
+          ],
+          "excludes": [
+            "The feature lists loans only, and holds no checkout."
+          ]
         }
         """;
 
-    const string RequirementJson = """
+    internal const string RequirementJson = """
         {
           "type": "requirement",
           "id": "requirement/performance.list-loans-latency",
@@ -489,17 +319,21 @@ public sealed class OperationsCheckTests
           "environment": "Normal operation, the search index warm.",
           "response": "Each listing answers from the index.",
           "measure": "Share of listings answered within 300 milliseconds: at least 99 percent.",
-          "check": "list-loans-load"
+          "check": "list-loans-load",
+          "basedOn": [
+            "decision/0003-term-start-listing",
+            "problem/slow-desk-loans"
+          ]
         }
         """;
 
-    const string RequirementExplanation = """
+    internal const string RequirementExplanation = """
         # Performance
 
         Term start floods the loan listing with readers listing at once.
         """;
 
-    const string RunbookJson = """
+    internal const string RunbookJson = """
         {
           "type": "runbook",
           "id": "runbook/slow-listings",
@@ -514,8 +348,8 @@ public sealed class OperationsCheckTests
         }
         """;
 
-    // The product decision that decides the latency requirement.
-    const string OriginJson = """
+    // The product decision the latency requirement names in basedOn.
+    internal const string OriginJson = """
         {
           "type": "decision",
           "id": "decision/0003-term-start-listing",
@@ -530,13 +364,11 @@ public sealed class OperationsCheckTests
           "choice": "Answer within 300 milliseconds",
           "consequences": "The listing reads from an index.",
           "reopenedWhen": "Term start load changes.",
-          "decides": [
-            "requirement/performance.list-loans-latency"
-          ]
+          "context": "Term start floods the loan listing."
         }
         """;
 
-    const string OriginExplanation = """
+    internal const string OriginExplanation = """
         # Term Start Listing
 
         Term start is the busiest week of the loan listing.
@@ -566,11 +398,12 @@ public sealed class OperationsCheckTests
         Term start traffic grows past the drill's load.
         """;
 
-    const string DecisionJson = """
+    internal const string DecisionJson = """
         {
           "type": "decision",
           "id": "decision/0002-loan-index",
           "title": "Loan Index",
+          "kind": "package",
           "options": [
             {
               "name": "Search index",
@@ -581,17 +414,19 @@ public sealed class OperationsCheckTests
           "choice": "Search index",
           "consequences": "The index needs warming after deploys.",
           "reopenedWhen": "Listing load changes shape.",
+          "context": "Listings read loans one by one today.",
           "basedOn": [
             "requirement/performance.list-loans-latency"
           ]
         }
         """;
 
-    const string LonelyDecisionJson = """
+    internal const string LonelyDecisionJson = """
         {
           "type": "decision",
           "id": "decision/0002-loan-index",
           "title": "Loan Index",
+          "kind": "package",
           "options": [
             {
               "name": "Search index",
@@ -602,13 +437,14 @@ public sealed class OperationsCheckTests
           "choice": "Search index",
           "consequences": "The index needs warming after deploys.",
           "reopenedWhen": "Listing load changes shape.",
+          "context": "Listings read loans one by one today.",
           "basedOn": [
             "requirement/borrowing.max-active-loans"
           ]
         }
         """;
 
-    const string DecisionExplanation = """
+    internal const string DecisionExplanation = """
         # Loan Index
 
         The loan index decides how listings find loans.
@@ -638,7 +474,7 @@ public sealed class OperationsCheckTests
         Listings slow down past the index's size.
         """;
 
-    const string AlertPassing = """
+    internal const string AlertPassing = """
         groups:
           - name: lending
             rules:
@@ -653,7 +489,7 @@ public sealed class OperationsCheckTests
                   summary: Listings answer too slowly.
         """;
 
-    const string AlertGrafana = """
+    internal const string AlertGrafana = """
         apiVersion: 1
         groups:
           - orgId: 1
@@ -670,7 +506,7 @@ public sealed class OperationsCheckTests
                   severity: page
         """;
 
-    const string ResultPassing = """
+    internal const string ResultPassing = """
         {
           "check": "list-loans-load",
           "passed": true,
@@ -679,7 +515,7 @@ public sealed class OperationsCheckTests
         }
         """;
 
-    const string CaddyPassing = """
+    internal const string CaddyPassing = """
         # <follows>decision/0002-loan-index</follows>
         # Library serves loans behind one proxy.
 
@@ -688,7 +524,7 @@ public sealed class OperationsCheckTests
         }
         """;
 
-    const string CaddyMissing = """
+    internal const string CaddyMissing = """
         # Library serves loans behind one proxy.
 
         loans.library.example {
@@ -696,30 +532,34 @@ public sealed class OperationsCheckTests
         }
         """;
 
-    const string DepartureJson = """
+    internal const string WaiverJson = """
         {
-          "type": "departure",
-          "id": "departure/list-loans-latency-unwatched",
+          "type": "waiver",
+          "id": "waiver/list-loans-latency-unwatched",
           "title": "List loans latency unwatched",
-          "covers": [
+          "kind": "gap",
+          "waives": [
             "quality-alert-missing"
           ],
-          "subject": [
+          "appliesTo": [
+            "requirement/performance.list-loans-latency"
+          ],
+          "closedBy": [
             "requirement/performance.list-loans-latency"
           ],
           "expiresOn": "2027-06-01",
           "reason": "The listing alert ships with the search index.",
-          "exit": "The listing-latency-high alert ships and watches the requirement."
+          "exitWhen": "The listing-latency-high alert ships and watches the requirement."
         }
         """;
 
-    const string DepartureExplanation = """
+    internal const string WaiverExplanation = """
         # List loans latency unwatched
 
         Listing latency has no alert yet.
         """;
 
-    const string LimitsPage = """
+    internal const string LimitsPage = """
         # Limits
 
         <!-- generated:alert-inventory -->

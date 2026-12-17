@@ -1,0 +1,47 @@
+type: external-system
+id: external-system/check-in-mailer
+title: Check-in Mailer
+summary: The check-in mailer sends the check-in recorded message to the visitor.
+vendor: Starter Mail Service
+represents: actor/check-in-mailer
+operations:
+- name: send-check-in-notice
+  direction: send
+  timeout: PT30S
+  rejected: The mailer refuses the message with a provider error, and the caller records the refusal without recording a second check-in.
+  accepted: The mailer accepts the message and returns its delivery identifier, and the caller records that the notice was sent.
+  unknown: A timeout or a dropped connection leaves it unknown whether the mailer accepted the message.
+  onUnknown: dedupe-key
+  request:
+  - name: checkInId
+    meaning: The check-in the notice reports.
+    classification: internal
+    type: id
+    identifies: aggregate/health.health-check
+    required: true
+  - name: recordedAt
+    meaning: The moment the check-in was recorded.
+    classification: internal
+    type: date-time
+    required: true
+  - name: note
+    meaning: The note recorded with the check-in, if any.
+    classification: internal
+    type: text
+    required: false
+  - name: deduplicationKey
+    meaning: The key that stops a second send of the same notice.
+    classification: internal
+    type: text
+    required: true
+  response:
+  - name: deliveryId
+    meaning: The delivery identifier the mailer returns.
+    classification: internal
+    type: text
+    required: true
+  cache: The caller caches no delivery outcome; each send asks the mailer.
+httpClient:
+  name: CheckInMailer
+  sectionName: CheckInMailer
+  resilience: standard

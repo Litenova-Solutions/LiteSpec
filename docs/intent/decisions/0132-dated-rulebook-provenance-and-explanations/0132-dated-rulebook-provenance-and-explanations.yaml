@@ -1,0 +1,17 @@
+type: decision
+id: decision/0132-dated-rulebook-provenance-and-explanations
+title: Keep Dated Rule Provenance and Explanations with Rule Table Rows
+context: "Products that explain calculated values need the authority, the effective date and the wording of the explanation to move together. Text held in frontend locale catalogs stayed behind when a new dated row took effect, and a language model asked to explain a calculation changed the rule it described. LiteSpec rule-table rows carried a `source` but had no home for a statutory citation, an official URL or localized explanation text tied to the effective date."
+options:
+  - name: "Hold provenance and dated explanations on each rule-table row and check every declared language"
+    pros: "The citation, the URL and the explanation change with the dated row, and the check finds a row missing a declared language before release."
+    cons: "Row authors write explanation text, and each declared entry-point language adds text to every explained row."
+  - name: "Keep explanations in frontend locale catalogs and the citation in the rulebook model"
+    pros: "Translators keep all user-facing text in one place, and rulebook models carry no display strings."
+    cons: "A new dated row leaves the old explanation on screen, and no check links the text to the row."
+  - name: "Let a language model produce the explanation from the rule and the citation"
+    pros: "No explanation text is authored per row or per language."
+    cons: "Generated wording changes the stated rule and the notice, and no dated row records what the product showed."
+choice: "Hold provenance and dated explanations on each rule-table row and check every declared language"
+consequences: "`citation` holds the statutory, regulatory or policy reference and `sourceUrl` the official URL; `explanations` holds plain-language text keyed by BCP 47 language code. Pure UI chrome copy such as buttons, page titles and form labels stays in frontend locale catalogs. A product that explains a calculation serves the dated explanation, the arithmetic breakdown and the citation from the rulebook, and pairs a statutory explanation with an informational notice that says the text summarizes rules rather than giving individualized professional advice. Every rule-table row with explanations on a table a screen reads carries text for each language that screen's entry point declares; `litespec model check` reports `rule-table-explanation-language-missing` (level G) when a row leaves one out. `litespec/core/rulebooks#localize-explained-rule-table-rows` carries the rule. The need is general: Claimwick's travel per-diem breakdown and its citation follow one dated row in two languages; the library product's loan-limit breakdown follows its dated row; a single-user app with no organization reads one dated explanation in its one language; and a client-only app ships the rulebook with the client, so the same fields travel with the row. A product with no statutory calculation writes no notice."
+reopenedWhen: "Reopen this when a rule explanation needs to change without a new dated row, or when an entry point declares a language no author can write."

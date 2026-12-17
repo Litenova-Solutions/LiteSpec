@@ -1,0 +1,17 @@
+type: decision
+id: decision/0135-future-driven-core
+title: Future-Driven Core for Consumers and the Standard
+context: "LiteSpec forbids building unpromised behavior or speculative machinery from a direction record, and requires citing a direction in basedOn when a decision keeps that direction open. It states no complementary rule requiring authors and agents to weigh declared directions when shaping core models, stored documents, contracts, or rulebooks, nor a design rule balancing extensible mechanisms against speculative option values in LiteSpec itself. Without the positive rule, early code hardcodes one country, currency, language, time zone, or actor kind into stored records and code constants, forcing migrations when a declared direction arrives, while LiteSpec mechanisms either hardcode one shape or ship untested speculative options."
+options:
+  - name: "Adopt Future-Driven Core in principles, designing, agent protocol, and litespec rules"
+    pros: "Pairs restraint with forward-compatible core shapes for consumers, gives LiteSpec a clear mechanism-versus-values rule, and surfaces declared directions directly in litespec rules."
+    cons: "Adds three standards and a compact Directions section to litespec rules output on core design targets."
+  - name: "Leave future-proofing guidance in each consumer's AGENTS.md prose"
+    pros: "No change to LiteSpec standards or tools."
+    cons: "Every consumer repeats the same prose, litespec rules never reminds agents of declared directions, and LiteSpec itself has no standard governing extensible mechanisms."
+  - name: "Require every record to list touched directions in a mandatory field"
+    pros: "Links every record to directions statically."
+    cons: "Adds ceremony to records untouched by any direction and introduces a field with no reader on ordinary records."
+choice: "Add the Future-Driven Core concept and two required standards to docs/core/principles.md (weigh declared directions on core changes; keep varying facts in data rather than hardcoded assumptions), add the matching mechanism-versus-values standard to docs/core/designing.md (build extensible closed-option mechanisms and populate values on demand, keeping capabilities on their owning records), add the direction-weighing line to templates/consumer/project-agents.md, and surface declared directions under Directions in litespec rules for core design targets."
+consequences: "Authors and agents weigh declared directions on every core aggregate, stored document, contract, rulebook, or decision change without adding unrequested behavior or machinery. Varying facts such as country, currency, language, time zone, and tenant identity stay in explicit data or rulebooks. LiteSpec mechanisms grow additively through closed values populated as real consumers need them. When a consumer declares directions, litespec rules prints them under Directions for core design targets."
+reopenedWhen: "A consumer needs module-scoped directions beyond product-level directions, or static detection of hardcoded single-variant assumptions proves reliable enough to promote from judgment to a compiler or model check."

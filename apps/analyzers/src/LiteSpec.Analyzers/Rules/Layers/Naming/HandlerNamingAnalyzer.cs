@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Naming;
 
-/// <summary>LS2005: a command handler ends in CommandHandler and a query handler in QueryHandler.</summary>
+/// <summary>LS2005: a command handler ends in CommandHandler and a query handler in QueryHandler. LS2007 owns reaction names.</summary>
 /// <follows>litespec/workspace/naming#use-architectural-suffixes</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class HandlerNamingAnalyzer : LayerAnalyzer

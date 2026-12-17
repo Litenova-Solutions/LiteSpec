@@ -80,7 +80,7 @@ public sealed class PartialAdopterTests
         Assert.Equal("product/library", manifest["project"]!.AsObject()["id"]!.GetValue<string>());
     }
 
-    /// <summary>Copies the partial-adopter fixture to a fresh temp folder and claims the layers in its project file.</summary>
+    /// <summary>Copies the partial-adopter fixture to a fresh temp folder and claims the layers in its project file. Under the own-code-and-proof claim each lending use case also declares its HTTP contract, which a project claiming the Implementation layer must hold.</summary>
     /// <param name="claim">The claim name, as <see cref="ConsumerFixture.Claim" /> reads it.</param>
     /// <returns>The temp folder holding the prepared fixture; the caller deletes it.</returns>
     static TempFolder Prepare(string claim)
@@ -91,6 +91,12 @@ public sealed class PartialAdopterTests
         {
             CopyContents(TestCli.Fixture("partial-adopter"), temp.Path);
             SetClaim(temp.Path, ConsumerFixture.Claim(claim));
+
+            if (claim == "own-code-and-proof")
+            {
+                AddHttpContracts(temp.Path);
+            }
+
             return temp;
         }
         catch
@@ -127,6 +133,28 @@ public sealed class PartialAdopterTests
         var project = RecordText.Read(file)!.AsObject();
         project["layers"] = layers;
         File.WriteAllText(file, project.ToJsonString());
+    }
+
+    /// <summary>Declares the HTTP contract of each lending use case in its copied record file.</summary>
+    /// <param name="root">The fixture consumer root folder.</param>
+    static void AddHttpContracts(string root)
+    {
+        SetHttp(root, "borrow-copy", "/api/lending/borrow-copy");
+        SetHttp(root, "return-copy", "/api/lending/loans/{loanId}/return");
+    }
+
+    /// <summary>Inserts one use case HTTP contract, a POST to the named route, before its inputs list in the copied record file, keeping the file in canonical format.</summary>
+    /// <param name="root">The fixture consumer root folder.</param>
+    /// <param name="useCase">The use case folder and file name.</param>
+    /// <param name="route">The route the use case declares.</param>
+    static void SetHttp(string root, string useCase, string route)
+    {
+        var file = Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", useCase, $"{useCase}.yaml");
+        var text = File.ReadAllText(file);
+        var anchor = "\ninputs:\n";
+        var index = text.IndexOf(anchor, StringComparison.Ordinal);
+        Assert.True(index >= 0, $"The record file {file} holds no inputs list to place the HTTP contract before.");
+        File.WriteAllText(file, text[..index] + $"\nhttp:\n  method: POST\n  route: {route}" + text[index..]);
     }
 
     /// <summary>Counts the blocking findings in one check run in JSON form.</summary>

@@ -2,7 +2,6 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
-using LiteSpec.Cli.Model.Ui;
 using LiteSpec.Cli.Rules;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -12,21 +11,23 @@ namespace LiteSpec.Cli.Model.Consumer;
 /// <summary>
 ///     The page scan of the consumer validator: collects the record files and Markdown files,
 ///     validates each record file and each document's frontmatter against the record schema,
-///     and checks the explanation and document sections, headings, and the Example word bound.
+///     and checks the document sections, headings, and the Example word bound.
 /// </summary>
-/// <follows>litespec/core/model#declare-structured-specification-metadata</follows>
+/// <follows>litespec/core/model#hold-every-record-file-and-frontmatter-block-to-the-schema</follows>
 /// <follows>litespec/core/authoring#use-the-declared-page-contract</follows>
 static class PageChecks
 {
     /// <summary>The Example word bound.</summary>
     const int ExampleLimit = 120;
 
+    /// <summary>The file count at or above which the page scan runs in parallel.</summary>
+    const int ParallelThreshold = 64;
+
     // A document keeps the sections its page style always required: a document never held
     // a record, so nothing about it changed when records moved to files.
     /// <summary>The H2 sections each document page style requires.</summary>
     static readonly Dictionary<string, string[]> DocumentSections = new(StringComparer.Ordinal)
     {
-        ["example-cast"] = ["The Organization", "The People", "The Occasion", "The Amounts", "Recurring Situations"],
         ["tutorial"] = ["Purpose", "Prerequisites", "Lesson", "What You Built"],
         ["how-to"] = ["Purpose", "Procedure", "Check"],
         ["reference"] = ["Intent", "Reference"],
@@ -36,7 +37,7 @@ static class PageChecks
 
     /// <summary>The page styles a document carries. Every other named type lives in a record file.</summary>
     static readonly HashSet<string> DocumentStyles = new(
-        ["index", "tutorial", "how-to", "reference", "command", "configuration", "glossary", "example-cast"],
+        ["index", "tutorial", "how-to", "reference", "command", "configuration", "glossary"],
         StringComparer.Ordinal);
 
     /// <summary>An H2 heading line.</summary>
@@ -53,7 +54,7 @@ static class PageChecks
         {
             run.GlossaryFile,
             ConsumerRoot.ProjectFile(run.Root),
-            Path.GetFullPath(Path.Join(run.Root, JsonValues.PropString(run.Project?["paths"] as JsonObject, "uiPatterns") ?? CatalogChecks.DefaultCatalog)),
+            ConsumerRoot.UiRegistryLockFile(run.Root),
         };
 
         run.Files.AddRange(GlobWalker.PageFiles(run.DocsRoot, notPages));
@@ -61,12 +62,19 @@ static class PageChecks
 
     /// <summary>
     ///     Validates each record file and each Markdown file. Files are independent, so the
-    ///     scan runs in parallel and merges in file order, keeping every finding exactly
-    ///     where the sequential scan reported it.
+    ///     scan runs in parallel at <see cref="ParallelThreshold"/> files or more and merges in
+    ///     file order, keeping every finding exactly where the sequential scan reported it;
+    ///     below that count it runs sequentially in file order. The record schema and its
+    ///     gate messages are read once for the whole scan: the release reader re-reads a
+    ///     schema file whose size or write time changed, so a run never validates against a
+    ///     stale parse.
     /// </summary>
     /// <param name="run">The state of the run.</param>
     public static void CheckPages(ConsumerRun run)
     {
+        var schema = ReleaseText.Read(run.RecordSchemaFile);
+        var gateMessages = GateMessages(schema, run.RecordSchemaFile);
+
         var count = run.Files.Count;
         var errors = new List<Finding>[count];
         var isPage = new bool[count];
@@ -77,7 +85,7 @@ static class PageChecks
         }
 
 
-        Parallel.For(0, count, index =>
+        void CheckFile(int index)
         {
             var file = run.Files[index];
             var relative = PathText.Relative(run.Root, file);
@@ -86,13 +94,25 @@ static class PageChecks
 
             if (RecordFiles.IsRecordFile(file))
             {
-                isPage[index] = CheckRecordFile(run, file, relative, raw, add);
+                isPage[index] = CheckRecordFile(run, schema, gateMessages, file, relative, raw, add);
             }
             else
             {
-                isPage[index] = CheckMarkdownFile(run, file, relative, raw, add);
+                isPage[index] = CheckMarkdownFile(run, schema, gateMessages, file, relative, raw, add);
             }
-        });
+        }
+
+        if (count < ParallelThreshold)
+        {
+            for (var index = 0; index < count; index++)
+            {
+                CheckFile(index);
+            }
+        }
+        else
+        {
+            Parallel.For(0, count, CheckFile);
+        }
 
 
         for (var index = 0; index < count; index++)
@@ -111,16 +131,18 @@ static class PageChecks
 
     /// <summary>
     ///     Validates one record file: it parses, its type names a record rather than a
-    ///     document, it satisfies the record schema, and an article type keeps its
-    ///     explanation file beside it.
+    ///     document, and it satisfies the record schema. A Markdown file beside the
+    ///     record file is human-only and is never read.
     /// </summary>
     /// <param name="run">The state of the run.</param>
+    /// <param name="schema">The record schema, read once for the scan.</param>
+    /// <param name="gateMessages">The record schema's gate messages, computed once for the scan.</param>
     /// <param name="file">The record file as a full path.</param>
     /// <param name="relative">The file path the schema check names.</param>
     /// <param name="raw">The file text.</param>
     /// <param name="add">Collects one finding.</param>
     /// <returns>True when the file parsed as a record.</returns>
-    static bool CheckRecordFile(ConsumerRun run, string file, string relative, string raw, Action<Finding> add)
+    static bool CheckRecordFile(ConsumerRun run, JsonNode? schema, string[] gateMessages, string file, string relative, string raw, Action<Finding> add)
     {
         if (!RecordFile.TryParse(raw, out _, out var tree, out var error))
         {
@@ -133,10 +155,7 @@ static class PageChecks
 
         // The record is validated through the shared schema module against the
         // record schema, so the schema is the one statement of every record shape.
-        foreach (var problem in JsonSchema.Problems(run.RecordSchemaFile, meta, relative, ReleaseText.Read))
-        {
-            add(ConsumerRun.SchemaFinding("record-invalid", file, relative, problem, subject));
-        }
+        AddSchemaProblems(run, schema, gateMessages, meta, file, relative, subject, add);
 
         var type = JsonValues.PropString(meta as JsonObject, "type");
 
@@ -145,38 +164,26 @@ static class PageChecks
             add(new Finding("page-invalid", $"type '{type}' names a document; documents live in '.md' files", file, 1, subject));
         }
 
-        if (type is not null && RecordFile.ArticleTypes.Contains(type))
-        {
-            var explanation = RecordFile.ExplanationPathOf(file);
-
-            if (!File.Exists(explanation))
-            {
-                add(new Finding(
-                    "page-invalid",
-                    $"type '{type}' requires an explanation file '{Path.GetFileName(explanation)}' beside the record file",
-                    file,
-                    1,
-                    subject));
-            }
-        }
-
         return true;
     }
 
     /// <summary>
-    ///     Validates one Markdown file: an explanation file beside a record file carries no
-    ///     frontmatter, a document carries its page style in one, and anything else is an
-    ///     orphaned explanation. A README without either stays a document.
+    ///     Validates one Markdown file: a document carries its page style in a frontmatter
+    ///     block, and anything else without a record file beside it is an orphaned page.
+    ///     A Markdown file beside a record file is human-only and is never read. A README
+    ///     without a record file beside it stays a document.
     /// </summary>
     /// <param name="run">The state of the run.</param>
+    /// <param name="schema">The record schema, read once for the scan.</param>
+    /// <param name="gateMessages">The record schema's gate messages, computed once for the scan.</param>
     /// <param name="file">The Markdown file as a full path.</param>
     /// <param name="relative">The file path the schema check names.</param>
     /// <param name="raw">The file text.</param>
     /// <param name="add">Collects one finding.</param>
     /// <returns>True when the file is a document.</returns>
-    static bool CheckMarkdownFile(ConsumerRun run, string file, string relative, string raw, Action<Finding> add)
+    static bool CheckMarkdownFile(ConsumerRun run, JsonNode? schema, string[] gateMessages, string file, string relative, string raw, Action<Finding> add)
     {
-        // A project convention is provision-shaped Markdown that rules reads, not a document or an explanation.
+        // A project convention is provision-shaped Markdown that rules reads, not a document.
         if (ConventionFiles.InConventionsFolder(relative))
         {
             return false;
@@ -189,21 +196,9 @@ static class PageChecks
         var hasRecord = File.Exists(recordPath) && !recordPath.Equals(run.GlossaryFile, StringComparison.OrdinalIgnoreCase);
         var startsFence = StartsFence(raw);
 
-        if (hasRecord && !startsFence)
-        {
-            CheckExplanation(run, file, raw, add);
-            return false;
-        }
-
+        // A Markdown file beside a record file is human-only: no check reads it.
         if (hasRecord)
         {
-            add(new Finding(
-                "page-invalid",
-                $"explanation files carry no frontmatter block; the record lives in '{Path.GetFileName(recordPath)}'",
-                file,
-                1,
-                RecordId(run, recordPath)));
-            CheckExplanation(run, file, raw, add);
             return false;
         }
 
@@ -233,10 +228,7 @@ static class PageChecks
         var meta = JsonNode.Parse(parsed.Root.GetRawText());
         var subject = JsonValues.PropString(meta as JsonObject, "id");
 
-        foreach (var problem in JsonSchema.Problems(run.RecordSchemaFile, meta, relative, ReleaseText.Read))
-        {
-            add(ConsumerRun.SchemaFinding("record-invalid", file, relative, problem, subject));
-        }
+        AddSchemaProblems(run, schema, gateMessages, meta, file, relative, subject, add);
 
         var type = JsonValues.PropString(meta as JsonObject, "type");
 
@@ -255,49 +247,73 @@ static class PageChecks
     }
 
     /// <summary>
-    ///     The id of a record file, or null when the file cannot be read as a record.
+    ///     The keyword gate's messages for the record schema, computed once for the scan
+    ///     instead of once per file. A schema that is not an object gates nothing; its
+    ///     files take the shared per-file path in <see cref="AddSchemaProblems"/>.
     /// </summary>
-    /// <param name="run">The state of the run.</param>
-    /// <param name="recordPath">The record file.</param>
-    /// <returns>The record id, or null.</returns>
-    static string? RecordId(ConsumerRun run, string recordPath)
+    /// <param name="schema">The record schema, read once for the scan.</param>
+    /// <param name="schemaFile">The record schema file the gate names.</param>
+    /// <returns>The gate messages, in gate order.</returns>
+    static string[] GateMessages(JsonNode? schema, string schemaFile)
     {
-        if (RecordFile.TryParse(run.ReadText(recordPath), out var root, out _, out _))
+        if (schema is not JsonObject)
         {
-            return JsonValues.PropString(JsonNode.Parse(root.GetRawText()) as JsonObject, "id");
+            return [];
         }
 
-        return null;
+        var found = new List<string>();
+        JsonSchema.UnsupportedKeywords(schema, schemaFile, "#", (_, _, _, message) => found.Add(message));
+        return found.ToArray();
     }
 
     /// <summary>
-    ///     Checks one explanation file: its headings, the sections its record type requires,
-    ///     and the Example word bound.
+    ///     Reports one value's problems against the record schema read once for the scan:
+    ///     the gate messages the scan computed, then the evaluator's own problems, each
+    ///     with the file's location prefix. A schema that is not an object keeps the
+    ///     shared per-file reading, so an unreadable or malformed schema reports exactly
+    ///     as <see cref="JsonSchema.Problems"/> reports it.
     /// </summary>
     /// <param name="run">The state of the run.</param>
-    /// <param name="file">The explanation file as a full path.</param>
-    /// <param name="raw">The file text.</param>
+    /// <param name="schema">The record schema, read once for the scan.</param>
+    /// <param name="gateMessages">The record schema's gate messages, computed once for the scan.</param>
+    /// <param name="meta">The parsed value to validate.</param>
+    /// <param name="file">The validated file as a full path.</param>
+    /// <param name="relative">The file path the schema check names.</param>
+    /// <param name="subject">The record id the findings are about, when there is one.</param>
     /// <param name="add">Collects one finding.</param>
-    static void CheckExplanation(ConsumerRun run, string file, string raw, Action<Finding> add)
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "AddSchemaProblems reports a schema validation as problem text rather than crashing the scan, so every failure of the schema check becomes one problem message, as in JsonSchema.Problems.")]
+    static void AddSchemaProblems(ConsumerRun run, JsonNode? schema, string[] gateMessages, JsonNode? meta, string file, string relative, string? subject, Action<Finding> add)
     {
-        // The paired record file names the explanation's required sections. The scan
-        // already reported a record file it cannot read, so this read stays quiet and
-        // checks the headings and the Example bound only.
-        string? type = null;
-        string? subject = null;
-
-        if (RecordFile.TryParse(run.ReadText(RecordFile.RecordPathOf(file)), out var root, out _, out _))
+        if (schema is not JsonObject)
         {
-            var meta = JsonNode.Parse(root.GetRawText()) as JsonObject;
-            type = JsonValues.PropString(meta, "type");
-            subject = JsonValues.PropString(meta, "id");
+            foreach (var problem in JsonSchema.Problems(run.RecordSchemaFile, meta, relative, ReleaseText.Read, run.Verbose))
+            {
+                add(ConsumerRun.SchemaFinding("record-invalid", file, relative, problem, subject));
+            }
+
+            return;
         }
 
-        var lines = SplitLines(raw);
-        HeadingChecks.CheckHeadings(file, lines, subject, add);
+        var problems = new List<string>(gateMessages.Length);
 
-        string[] required = type is not null && RecordFile.ArticleTypes.Contains(type) ? [.. LiteSpec.Model.ExplanationSections.RequiredNames(type)] : [];
-        CheckSections(file, lines, type, subject, required, add);
+        foreach (var message in gateMessages)
+        {
+            problems.Add($"{relative}: {message}");
+        }
+
+        try
+        {
+            JsonSchema.Validate(meta, schema, schema, relative, problems, run.Verbose);
+        }
+        catch (Exception cause)
+        {
+            problems.Add($"{relative}: {cause.Message}");
+        }
+
+        foreach (var problem in problems)
+        {
+            add(ConsumerRun.SchemaFinding("record-invalid", file, relative, problem, subject));
+        }
     }
 
     /// <summary>
@@ -323,7 +339,7 @@ static class PageChecks
     /// </summary>
     /// <param name="file">The page file as a full path.</param>
     /// <param name="lines">The text lines.</param>
-    /// <param name="type">The record type or page style, naming the required sections.</param>
+    /// <param name="type">The document page style, naming the required sections.</param>
     /// <param name="subject">The record id the findings are about, when there is one.</param>
     /// <param name="required">The required H2 section names.</param>
     /// <param name="add">Collects one finding.</param>

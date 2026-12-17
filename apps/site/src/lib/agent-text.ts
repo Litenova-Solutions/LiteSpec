@@ -6,8 +6,9 @@
 // the content type.
 import path from "node:path";
 import { AGENT_PROTOCOL_PLACEHOLDERS, siteDefaultValues } from "./agent-protocol.ts";
-import { groups } from "./areas.ts";
+import { groups, registryCatalogUrl } from "./areas.ts";
 import { SITE_ORIGIN } from "./origin.ts";
+import { registryIndexUrl } from "./registry.ts";
 import {
   appliedPages,
   backendStacks,
@@ -169,6 +170,13 @@ export function versionLlmsText(): string {
     }
     lines.push("");
   }
+  lines.push(
+    "## UI Registry",
+    "",
+    `- [UI Registry Catalog](${absoluteUrl(registryCatalogUrl())}): Interactive previews, source code, props, and install commands for every Svelte registry block.`,
+    `- [UI Registry Index](${absoluteUrl(registryIndexUrl())}): Machine-readable JSON index of every registry block and helper for \`shadcn-svelte\` and \`litespec ui registry\`.`,
+    "",
+  );
   const records = pages.filter((page) => page.area === "intent");
   if (records.length > 0) {
     lines.push("## Research and Decisions", "");
@@ -180,7 +188,7 @@ export function versionLlmsText(): string {
   return finish(lines);
 }
 
-/** "Server with dotnet and react": the human title of a selection. */
+/** "Server with dotnet and svelte": the human title of a selection. */
 export function selectionTitle(selection: Selection): string {
   const shape = selection.shape === "server" ? "Server" : "Client-only";
   return `${shape} with ${selection.stacks.join(" and ")}`;
@@ -192,7 +200,7 @@ function stackRole(id: string): string {
   return "stack";
 }
 
-/** "A server project using the dotnet backend stack and the react frontend stack." */
+/** "A server project using the dotnet backend stack and the svelte frontend stack." */
 export function selectionLine(selection: Selection): string {
   const shape = selection.shape === "server" ? "A server project" : "A client-only project";
   const stacks = selection.stacks.map((id) => `the ${id} ${stackRole(id)} stack`);
@@ -307,12 +315,16 @@ export function selectionLlmsText(selection: Selection): string {
     lines.push(`- [${page?.title ?? id}](${absoluteUrl(layerUrl(`ext/${id}`))})`);
   }
   lines.push("");
-  if (selection.stacks.some((stack) => frontendStacks.includes(stack))) {
-    lines.push("## UI Pattern Groups", "");
-    for (const layer of layers().filter((entry) => entry.key.startsWith("patterns/"))) {
-      lines.push(`- [${layer.title}](${absoluteUrl(layerUrl(layer.key))})`);
-    }
-    lines.push("");
+  if (selection.stacks.includes("svelte")) {
+    lines.push(
+      "## UI Registry",
+      "",
+      `- [UI Registry Catalog](${absoluteUrl(registryCatalogUrl())}): Previews, source, props, and install commands.`,
+      `- [UI Registry Index](${absoluteUrl(registryIndexUrl())}): Machine-readable JSON index.`,
+      "",
+      "Install a block offline with `litespec ui registry add <name>`, or fetch its JSON document from the index.",
+      "",
+    );
   }
   lines.push(
     "## How to Read This",
