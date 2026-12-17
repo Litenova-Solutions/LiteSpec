@@ -106,7 +106,7 @@ internal static class MarkChecks
             }
         }
 
-        var markedByType = new Dictionary<(CodeKind Kind, string Key), List<MarkedElement>>();
+        var markedByType = new Dictionary<string, List<MarkedElement>>(StringComparer.Ordinal);
 
         foreach (var candidate in model.Code.Elements)
         {
@@ -121,7 +121,7 @@ internal static class MarkChecks
                 continue;
             }
 
-            var key = (candidate.Kind, candidate.QualifiedName ?? candidate.Class);
+            var key = candidate.QualifiedName ?? candidate.Class;
 
             if (!markedByType.TryGetValue(key, out var list))
             {
@@ -172,19 +172,19 @@ internal static class MarkChecks
     /// </summary>
     /// <param name="model">The loaded project model holding source trees and elements.</param>
     /// <param name="element">The unmarked type element under check.</param>
-    /// <param name="markedByType">Marked type elements indexed by kind and qualified (or simple) name.</param>
+    /// <param name="markedByType">Marked type elements indexed by qualified (or simple) name.</param>
     /// <returns>True when a marked partial companion exists for the same type.</returns>
     private static bool HasMarkedPartialCompanion(
         ProjectModel model,
         MarkedElement element,
-        Dictionary<(CodeKind Kind, string Key), List<MarkedElement>> markedByType)
+        Dictionary<string, List<MarkedElement>> markedByType)
     {
         if (element.Member is not null)
         {
             return false;
         }
 
-        var key = (element.Kind, element.QualifiedName ?? element.Class);
+        var key = element.QualifiedName ?? element.Class;
 
         if (!markedByType.TryGetValue(key, out var companions))
         {

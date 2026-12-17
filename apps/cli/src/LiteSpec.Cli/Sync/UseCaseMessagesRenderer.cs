@@ -839,10 +839,12 @@ static class UseCaseMessagesRenderer
                     : Path.Combine(moduleFolder, "Application", "UseCases", segment, stem);
             var inputsFolder = Path.Combine(homeFolder, "Inputs");
             var outputsFolder = Path.Combine(homeFolder, "Outputs");
+            var applicationRoot = Path.Combine(moduleFolder, "Application");
+            var moduleContractsRoot = Path.Combine(moduleFolder, "Contracts");
 
             var inputFields = InputFieldsOf(record, messageName);
 
-            if (!File.Exists(Path.Combine(inputsFolder, messageName + ".cs")))
+            if (!HasHandWrittenTypeFile(inputsFolder, messageName + ".cs", applicationRoot, contractsRoot, moduleContractsRoot))
             {
                 files.Add(new SyncPlan.SyncedFile(
                     Path.Combine(inputsFolder, messageName + ".generated.cs"),
@@ -888,7 +890,7 @@ static class UseCaseMessagesRenderer
                 ? declaredFields
                 : ResultFieldsOf(record, kind, resultName, aggregateName);
 
-            if (!File.Exists(Path.Combine(outputsFolder, resultName + ".cs")))
+            if (!HasHandWrittenTypeFile(outputsFolder, resultName + ".cs", applicationRoot, contractsRoot, moduleContractsRoot))
             {
                 files.Add(new SyncPlan.SyncedFile(
                     Path.Combine(outputsFolder, resultName + ".generated.cs"),
@@ -988,6 +990,61 @@ static class UseCaseMessagesRenderer
     private static bool IsCrossModule(Record record) =>
         record.Ids(RecordFields.Via).Any(id =>
             Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module);
+
+    /// <summary>Whether a non-generated hand-written message or result file already exists in its target folder or anywhere under the module's <c>Application/</c> or <c>Contracts</c> roots.</summary>
+    /// <param name="targetFolder">The primary output folder for the generated file.</param>
+    /// <param name="fileName">The exact non-generated file name, such as <c>BorrowCopyCommand.cs</c>.</param>
+    /// <param name="searchRoots">The module's <c>Application/</c> and <c>Contracts</c> directories to scan.</param>
+    /// <returns>True when a matching hand-written file exists.</returns>
+    private static bool HasHandWrittenTypeFile(string targetFolder, string fileName, params string[] searchRoots)
+    {
+        if (File.Exists(Path.Combine(targetFolder, fileName)))
+        {
+            return true;
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var root in searchRoots)
+        {
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
+            {
+                continue;
+            }
+
+            var fullRoot = Path.GetFullPath(root);
+
+            if (!seen.Add(fullRoot))
+            {
+                continue;
+            }
+
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(fullRoot, "*.cs", SearchOption.AllDirectories))
+                {
+                    var relative = Path.GetRelativePath(fullRoot, file);
+                    var segments = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+
+                    if (segments.Any(segment => segment is "bin" or "obj"))
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(Path.GetFileName(file), fileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Ignore unreadable directories.
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>The idempotency key template one command record declares, or null when it declares none in key mode.</summary>
     /// <param name="record">The use case record.</param>

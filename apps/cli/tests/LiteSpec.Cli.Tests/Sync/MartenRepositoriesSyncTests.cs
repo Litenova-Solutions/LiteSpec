@@ -460,6 +460,48 @@ public sealed class MartenRepositoriesSyncTests
         Assert.Contains("public new void Stage(Copy copy) => base.Stage(copy);", copy.Content);
     }
 
+    /// <summary>Kernel-homed typed IDs such as TenantId resolve their namespace from Kernel via PlatformTypeLocator, and Contracts-placed typed IDs resolve from Contracts.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void TypedIdNamespaceResolvesFromKernelOrContractsPlacement()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var kernelValuesDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Kernel", "Values");
+        Directory.CreateDirectory(kernelValuesDir);
+        File.WriteAllText(
+            Path.Combine(kernelValuesDir, "TenantId.cs"),
+            "namespace Library.Kernel.Values;\n\npublic readonly record struct TenantId(Guid Value);\n");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: typed-ids
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              placement: contracts
+            - kind: marten-repositories
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/tenancy.tenant", "tenancy"),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var files = MartenFiles(model);
+        var tenantRepo = Assert.Single(files, file => file.AbsolutePath.EndsWith("MartenTenantRepository.generated.cs", StringComparison.Ordinal));
+        var copyRepo = Assert.Single(files, file => file.AbsolutePath.EndsWith("MartenCopyRepository.generated.cs", StringComparison.Ordinal));
+
+        Assert.Contains("using Library.Kernel.Values;", tenantRepo.Content);
+        Assert.DoesNotContain("Tenancy.Contracts.Tenants.Identifiers", tenantRepo.Content);
+        Assert.DoesNotContain("Tenancy.Domain.Tenants.Identifiers", tenantRepo.Content);
+
+        Assert.Contains("using Library.Lending.Contracts.Copies.Identifiers;", copyRepo.Content);
+        Assert.DoesNotContain("Lending.Domain.Copies.Identifiers", copyRepo.Content);
+    }
+
     /// <summary>The repository files of one sync plan, in plan order.</summary>
     /// <param name="model">The built project model the plan renders from.</param>
     /// <returns>The Marten repository files the plan renders.</returns>

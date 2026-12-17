@@ -399,6 +399,7 @@ public sealed class WebApiTransportSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         AppendWebApiTarget(temp.Path);
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
         var record = TestModel.Record(
             "use-case",
             "use-case/lending.list-loans",
@@ -817,5 +818,72 @@ public sealed class WebApiTransportSyncTests
         Assert.Empty(validatorErrors);
         Assert.Equal(8, validatorFields.Count);
         Assert.DoesNotContain(validatorFields, field => field.Name.Contains('[') || field.Name.Contains('.'));
+    }
+
+    /// <summary>Map-endpoint endpoints emit Platform IEndpoint and HttpResults usings (resolved and deduplicated), and any hand-written endpoint under WebApi suppresses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EndpointResolvesIEndpointNamespaceEmitsHttpResultsAndSuppressesAcrossWebApi()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var platformDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Http", "Endpoints");
+        Directory.CreateDirectory(platformDir);
+        File.WriteAllText(
+            Path.Combine(platformDir, "IEndpoint.cs"),
+            "namespace Library.Platform.Http.Endpoints;\n\npublic interface IEndpoint { }\n");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+
+            sync:
+            - kind: webapi-transport
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              endpointStyle: map-endpoint
+
+            """);
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            EntryPointRecord(temp.Path, "api"),
+            ListLoansRecord(temp.Path));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var endpoint = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Platform.Http.Endpoints;", endpoint.Content);
+        Assert.Contains("using Microsoft.AspNetCore.Http.HttpResults;", endpoint.Content);
+
+        // Deduplicated when IEndpoint sits directly in Library.Platform.Http
+        File.Delete(Path.Combine(platformDir, "IEndpoint.cs"));
+        File.WriteAllText(
+            Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Http", "IEndpoint.cs"),
+            "namespace Library.Platform.Http;\n\npublic interface IEndpoint { }\n");
+        var dedupPlan = SyncPlan.Build(model);
+        var dedupEndpoint = Assert.Single(
+            dedupPlan.Files,
+            file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Single(
+            dedupEndpoint.Content.Split('\n'),
+            line => line == "using Library.Platform.Http;");
+        Assert.DoesNotContain("using Library.Platform.Http.Endpoints;", dedupEndpoint.Content);
+
+        // A hand-written endpoint in WebApi/Module/ListLoans suppresses WebApi/Loans/ListLoans/ListLoansEndpoint.generated.cs
+        var otherFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Module", "ListLoans");
+        Directory.CreateDirectory(otherFolder);
+        File.WriteAllText(
+            Path.Combine(otherFolder, "ListLoansEndpoint.cs"),
+            "internal sealed class ListLoansEndpoint : IEndpoint\n{\n}\n");
+
+        var suppressedPlan = SyncPlan.Build(model);
+
+        Assert.Empty(suppressedPlan.Errors);
+        Assert.DoesNotContain(suppressedPlan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(suppressedPlan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpointContract.generated.cs", StringComparison.Ordinal));
     }
 }

@@ -6,15 +6,17 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
-///     Renders the read model the records declare: one flat internal sealed partial
-///     record per read model, carrying the typed fields its record states, with the
-///     typed identifier of the aggregate it is keyed by as its identity when no
-///     declared field already carries that identity, one composite key struct when
-///     the record keys the model by a tuple of fields, that composite key as the
-///     <c>Id</c> identity of a tuple-keyed model, and a <c>Version</c> concurrency
-///     property when the persistence dialect requires one. An EF Core dialect
-///     renders a sealed partial class with private setters and an <c>ApplyUpdate</c>
-///     method for in-place projection updates, instead of the record.
+///     Renders the read model the records declare: one flat sealed partial
+///     record per read model, internal in the module's ReadModels folder and
+///     public when emitted into a separate Contracts project, carrying the typed
+///     fields its record states, with the typed identifier of the aggregate it is
+///     keyed by as its identity when no declared field already carries that
+///     identity, one composite key struct when the record keys the model by a
+///     tuple of fields, that composite key as the <c>Id</c> identity of a
+///     tuple-keyed model, and a <c>Version</c> concurrency property when the
+///     persistence dialect requires one. An EF Core dialect renders a sealed
+///     partial class with private setters and an <c>ApplyUpdate</c> method for
+///     in-place projection updates, instead of the record.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ReadModelsRenderer
@@ -57,10 +59,22 @@ static class ReadModelsRenderer
     /// <param name="namespace">The C# namespace of the synced record, including its ReadModels and plural folders.</param>
     /// <param name="projectModel">Optional project model resolving typed identifier Contracts placement.</param>
     /// <param name="target">Optional sync target resolving typed identifier placement.</param>
+    /// <param name="isPublic">Whether to emit public visibility for a separate Contracts project.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(ReadModel model, string @namespace, ProjectModel? projectModel = null, SyncTarget? target = null)
+    public static string RenderDotnet(
+        ReadModel model,
+        string @namespace,
+        ProjectModel? projectModel = null,
+        SyncTarget? target = null,
+        bool isPublic = false)
     {
         var pascal = SyncNaming.ModulePascal(model.Name);
+        var emitPublic = isPublic
+            || @namespace.Contains(".Contracts.", StringComparison.Ordinal)
+            || (projectModel is not null
+                && Identifiers.TrySplit(model.RecordId, out _, out var home, out var rmName)
+                && SyncPlan.HasSeparateContractsProject(projectModel, home ?? rmName));
+        var visibility = emitPublic ? "public" : "internal";
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -98,7 +112,7 @@ static class ReadModelsRenderer
         {
             lines.Add("");
             lines.Add($"/// <summary>The composite key of the {SyncNaming.EscapeXml(Naming.Kebab(model.Name))} read model.</summary>");
-            lines.Add($"internal readonly record struct {pascal}Key(");
+            lines.Add($"{visibility} readonly record struct {pascal}Key(");
 
             var keyTaken = new HashSet<string>(StringComparer.Ordinal);
 
@@ -120,19 +134,19 @@ static class ReadModelsRenderer
 
         if (model.UseClassStyle)
         {
-            RenderClass(lines, model, pascal, parameters);
+            RenderClass(lines, model, pascal, parameters, visibility);
             return string.Join('\n', lines) + "\n";
         }
 
         if (parameters.Count == 0)
         {
-            lines.Add($"internal sealed partial record {pascal};");
+            lines.Add($"{visibility} sealed partial record {pascal};");
             return string.Join('\n', lines) + "\n";
         }
 
         var hasNested = model.Fields.Any(field => field.NestedFields is not null);
 
-        lines.Add($"internal sealed partial record {pascal}(");
+        lines.Add($"{visibility} sealed partial record {pascal}(");
 
         for (var index = 0; index < parameters.Count; index++)
         {
@@ -145,7 +159,7 @@ static class ReadModelsRenderer
         if (hasNested)
         {
             lines.Add("{");
-            SyncPlan.AddNestedFieldRecords(lines, model.Fields, "    ", pascal, "internal");
+            SyncPlan.AddNestedFieldRecords(lines, model.Fields, "    ", pascal, visibility);
             lines.Add("}");
         }
 
@@ -157,11 +171,13 @@ static class ReadModelsRenderer
     /// <param name="model">The read model being rendered.</param>
     /// <param name="pascal">The PascalCase document type name.</param>
     /// <param name="parameters">The document parameters in declaration order.</param>
+    /// <param name="visibility">The accessibility modifier (<c>public</c> or <c>internal</c>).</param>
     private static void RenderClass(
         List<string> lines,
         ReadModel model,
         string pascal,
-        List<(string Type, string Name)> parameters)
+        List<(string Type, string Name)> parameters,
+        string visibility)
     {
         var hasNested = model.Fields.Any(field => field.NestedFields is not null);
         var hasSyntheticId = model.KeyFields.Count > 0
@@ -170,12 +186,12 @@ static class ReadModelsRenderer
             ? parameters.Skip(1).ToList()
             : parameters;
 
-        lines.Add($"internal sealed partial class {pascal}");
+        lines.Add($"{visibility} sealed partial class {pascal}");
         lines.Add("{");
 
         if (parameters.Count > 0)
         {
-            lines.Add($"    internal {pascal}(");
+            lines.Add($"    {visibility} {pascal}(");
 
             for (var index = 0; index < parameters.Count; index++)
             {
@@ -199,7 +215,7 @@ static class ReadModelsRenderer
         {
             lines.Add("");
             lines.Add("    /// <summary>Applies updated field values and concurrency version to the tracked read-model instance.</summary>");
-            lines.Add("    internal void ApplyUpdate(");
+            lines.Add($"    {visibility} void ApplyUpdate(");
 
             for (var index = 0; index < updateParameters.Count; index++)
             {
@@ -229,7 +245,7 @@ static class ReadModelsRenderer
         if (hasNested)
         {
             lines.Add("");
-            SyncPlan.AddNestedFieldRecords(lines, model.Fields, "    ", pascal, "internal");
+            SyncPlan.AddNestedFieldRecords(lines, model.Fields, "    ", pascal, visibility);
         }
 
         lines.Add("}");
@@ -396,11 +412,11 @@ static partial class SyncPlan
                 keyFields,
                 RequiresVersion: usesEfCore,
                 UseClassStyle: usesEfCore);
-            var (folder, readModelNamespace, _, _) = ReadModelHomeOf(model, target, module, name);
+            var (folder, readModelNamespace, _, separateContracts) = ReadModelHomeOf(model, target, module, name);
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{pascal}.generated.cs"),
-                ReadModelsRenderer.RenderDotnet(readModel, readModelNamespace, model, target)));
+                ReadModelsRenderer.RenderDotnet(readModel, readModelNamespace, model, target, separateContracts)));
         }
     }
 }

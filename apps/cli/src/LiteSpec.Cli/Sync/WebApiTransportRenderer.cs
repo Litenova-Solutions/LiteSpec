@@ -97,7 +97,8 @@ static class WebApiTransportRenderer
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var webNamespace = $"{moduleNamespace}.WebApi.{segment}.{stem}";
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
-            var webFolder = Path.Combine(moduleFolder, "WebApi", segment, stem);
+            var webApiRoot = Path.Combine(moduleFolder, "WebApi");
+            var webFolder = Path.Combine(webApiRoot, segment, stem);
             var requestsFolder = Path.Combine(webFolder, "Requests");
             var responsesFolder = Path.Combine(webFolder, "Responses");
 
@@ -158,7 +159,7 @@ static class WebApiTransportRenderer
                     RenderEndpointContractDotnet(model, record, stem, webNamespace)));
             }
 
-            if (!File.Exists(Path.Combine(webFolder, stem + "Endpoint.cs")))
+            if (!HasHandWrittenEndpoint(webApiRoot, stem + "Endpoint.cs"))
             {
                 var (inputsNamespace, outputsNamespace) = SyncPlan.MessageNamespacesOf(
                     model,
@@ -183,6 +184,43 @@ static class WebApiTransportRenderer
                         target)));
             }
         }
+    }
+
+    /// <summary>Whether a hand-written endpoint file of the given name exists anywhere under the module's <c>WebApi/</c> folder.</summary>
+    /// <param name="webApiRoot">The module's <c>WebApi/</c> directory.</param>
+    /// <param name="fileName">The expected hand-written endpoint file name, such as <c>ListLoansEndpoint.cs</c>.</param>
+    /// <returns>True when a matching non-generated endpoint file exists under <paramref name="webApiRoot" />.</returns>
+    private static bool HasHandWrittenEndpoint(string webApiRoot, string fileName)
+    {
+        if (!Directory.Exists(webApiRoot))
+        {
+            return false;
+        }
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(webApiRoot, "*.cs", SearchOption.AllDirectories))
+            {
+                var relative = Path.GetRelativePath(webApiRoot, file);
+                var segments = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+
+                if (segments.Any(segment => segment is "bin" or "obj"))
+                {
+                    continue;
+                }
+
+                if (string.Equals(Path.GetFileName(file), fileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        return false;
     }
 
     /// <summary>Renders the request model of one HTTP-reachable use case from its HTTP-bound inputs: the caller inputs that are not route identities and not server-derived.</summary>
@@ -464,6 +502,7 @@ static class WebApiTransportRenderer
             messageTargetFields,
             hasRoute ? "route" : null,
             hasQuery ? queryNames : null);
+        var root = webNamespace.Split('.')[0];
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
             "Microsoft.AspNetCore.Builder",
@@ -472,7 +511,10 @@ static class WebApiTransportRenderer
             "System",
             "System.Threading",
             "System.Threading.Tasks",
-            webNamespace.Split('.')[0] + ".Platform.Http",
+            root + ".Platform.Http",
+            model is not null
+                ? PlatformTypeLocator.ResolveNamespace(model, "IEndpoint", $"{root}.Platform.Http.Endpoints")
+                : $"{root}.Platform.Http.Endpoints",
             isCommand ? "LiteBus.Commands.Abstractions" : "LiteBus.Queries.Abstractions",
             inputsNamespace,
             outputsNamespace,

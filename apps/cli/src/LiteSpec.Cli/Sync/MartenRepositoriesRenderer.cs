@@ -33,12 +33,14 @@ static class MartenRepositoriesRenderer
     /// <param name="DeclaresDeletion">Whether a command of the aggregate declares its removal, so the repository stages removals beside loads and stores.</param>
     /// <param name="NotFoundException">The aggregate's declared not-found refusal exception class name, such as CopyNotFoundDomainException.</param>
     /// <param name="SuppressedMethods">The standard method names a hand-written partial sibling already declares, so the generated partial leaves them out; null when no sibling declares any.</param>
+    /// <param name="IdNamespace">Optional resolved namespace of the aggregate's typed identifier; defaults to the module domain Identifiers folder when null.</param>
     public sealed record MartenRepository(
         string AggregateId,
         string Aggregate,
         bool DeclaresDeletion,
         string NotFoundException,
-        IReadOnlyList<string>? SuppressedMethods = null);
+        IReadOnlyList<string>? SuppressedMethods = null,
+        string? IdNamespace = null);
 
     /// <summary>The standard method signatures the generated partial declares, each of which a hand-written partial sibling may declare instead.</summary>
     private static readonly (string Name, int ParameterCount)[] CrudMethods =
@@ -66,8 +68,11 @@ static class MartenRepositoriesRenderer
         var kebab = Naming.Kebab(repository.Aggregate);
         var variable = char.ToLowerInvariant(pascal[0]) + pascal[1..];
         var domain = @namespace + ".Domain." + Naming.PluralPascal(repository.Aggregate);
+        var idNamespace = repository.IdNamespace is { Length: > 0 } explicitIdNamespace
+            ? explicitIdNamespace
+            : domain + ".Identifiers";
         var suppressed = new HashSet<string>(repository.SuppressedMethods ?? [], StringComparer.Ordinal);
-        var usings = new List<string>
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
             "Marten",
             "System",
@@ -75,9 +80,8 @@ static class MartenRepositoriesRenderer
             "System.Threading.Tasks",
             domain,
             domain + ".Exceptions",
-            domain + ".Identifiers",
+            idNamespace,
         };
-        usings.Sort(StringComparer.Ordinal);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -376,11 +380,13 @@ static class MartenRepositoriesRenderer
                 "Persistence",
                 Naming.PluralPascal(name));
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            var defaultIdNamespace = SyncPlan.TypedIdNamespaceOf(model, target, module, name);
+            var idNamespace = PlatformTypeLocator.ResolveNamespace(model, pascal + "Id", defaultIdNamespace);
 
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(folder, $"{generatedName}.generated.cs"),
                 RenderDotnet(
-                    new MartenRepository(record.Id, name, DeclaresDeletion(model, record), NotFoundExceptionName(model, record, name), suppressed),
+                    new MartenRepository(record.Id, name, DeclaresDeletion(model, record), NotFoundExceptionName(model, record, name), suppressed, idNamespace),
                     moduleNamespace)));
 
             if (emittedBases.Add(module))

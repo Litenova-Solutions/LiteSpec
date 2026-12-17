@@ -283,6 +283,7 @@ public sealed class UseCaseMessagesSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         AppendUseCaseMessagesTarget(temp.Path);
+        DeleteHandWrittenListLoansQuery(temp.Path);
         var record = TestModel.Record(
             "use-case",
             "use-case/lending.list-loans",
@@ -475,6 +476,7 @@ public sealed class UseCaseMessagesSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         AppendUseCaseMessagesTarget(temp.Path);
+        DeleteHandWrittenListLoansQuery(temp.Path);
         var record = TestModel.Record(
             "use-case",
             "use-case/lending.list-loans",
@@ -579,6 +581,7 @@ public sealed class UseCaseMessagesSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         AppendUseCaseMessagesTarget(temp.Path);
+        DeleteHandWrittenBorrowCopyMessage(temp.Path);
         var record = UseCaseMessagesRecord(
             temp.Path,
             """{"title": "Borrow copy", "kind": "command", "via": ["module/reporting"], "inputs": [{"name": "copyId", "meaning": "The copy the reader borrows.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
@@ -665,6 +668,7 @@ public sealed class UseCaseMessagesSyncTests
               placement: contracts
 
             """);
+        DeleteHandWrittenBorrowCopyMessage(temp.Path);
         var record = UseCaseMessagesRecord(
             temp.Path,
             """{"title": "Borrow copy", "kind": "command", "inputs": [{"name": "copyId", "meaning": "The copy the reader borrows.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
@@ -1030,6 +1034,8 @@ public sealed class UseCaseMessagesSyncTests
               namespace: Library.{Module}
 
             """);
+        DeleteHandWrittenBorrowCopyMessage(temp.Path);
+        DeleteHandWrittenListLoansQuery(temp.Path);
         var keyedCommand = UseCaseMessagesRecord(
             temp.Path,
             """{"title": "Borrow copy", "kind": "command", "via": ["module/reporting"], "idempotency": {"mode": "key", "key": "{copyId}", "scope": "tenant"}, "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}, {"name": "note", "meaning": "Optional note.", "type": "text", "required": false, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
@@ -1093,11 +1099,60 @@ public sealed class UseCaseMessagesSyncTests
         Assert.DoesNotContain(suppressedPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandDispatch.generated.cs", StringComparison.Ordinal));
     }
 
+    /// <summary>A hand-written message or result in Application suppresses Contracts generation, and one in sibling .Contracts suppresses Application generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenMessageOrResultInApplicationOrSiblingContractsSuppressesGeneration()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var contractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts");
+        Directory.CreateDirectory(contractsDir);
+        AppendUseCaseMessagesTarget(temp.Path);
+
+        // Fixture already holds BorrowCopyCommand.cs under Application; cross-module Contracts generation is suppressed for the command, while Result still emits.
+        var crossModuleRecord = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "via": ["module/reporting"], "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
+        var appToContractsPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), crossModuleRecord));
+
+        Assert.DoesNotContain(appToContractsPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(appToContractsPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
+
+        // Now remove BorrowCopyCommand.cs from Application and put both Command and Result in sibling .Contracts, while targeting Application (internal).
+        DeleteHandWrittenBorrowCopyMessage(temp.Path);
+        var contractsInputs = Path.Combine(contractsDir, "Loans", "BorrowCopy", "Inputs");
+        var contractsOutputs = Path.Combine(contractsDir, "Loans", "BorrowCopy", "Outputs");
+        Directory.CreateDirectory(contractsInputs);
+        Directory.CreateDirectory(contractsOutputs);
+        File.WriteAllText(Path.Combine(contractsInputs, "BorrowCopyCommand.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy.Inputs;\n");
+        File.WriteAllText(Path.Combine(contractsOutputs, "BorrowCopyCommandResult.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy.Outputs;\n");
+
+        var internalRecord = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
+        var contractsToAppPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), internalRecord));
+
+        Assert.DoesNotContain(contractsToAppPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(contractsToAppPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
+    }
+
     /// <summary>Deletes the hand-written BorrowCopy command the small fixture holds at the canonical Inputs folder, so the plan renders the generated message instead of suppressing it.</summary>
     /// <param name="root">The prepared fixture root.</param>
     private static void DeleteHandWrittenBorrowCopyMessage(string root) =>
         File.Delete(
             Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.cs"));
+
+    /// <summary>Deletes the hand-written ListLoans query the small fixture holds, so module-level ListLoans tests render the generated query instead of suppressing it.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    private static void DeleteHandWrittenListLoansQuery(string root)
+    {
+        var path = Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "ListLoans", "Inputs", "ListLoansQuery.cs");
+
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+    }
 
     /// <summary>Appends the use-case-messages sync target to the fixture project file.</summary>
     /// <param name="root">The prepared fixture root.</param>

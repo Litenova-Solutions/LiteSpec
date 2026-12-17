@@ -1124,4 +1124,69 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("using Library.Lending.Contracts.Loans.Identifiers;", projector.Content);
         Assert.Contains("using Library.Billing.Contracts.Accounts.Identifiers;", projector.Content);
     }
+
+    /// <summary>Read models emitted into a separate .Contracts project render public visibility for records, composite keys, and EF Core classes with public constructors and ApplyUpdate.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SeparateContractsProjectEmitsPublicReadModelRecordClassAndCompositeKey()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts"));
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: read-models
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var tupleRecord = TestModel.Record(
+            "read-model",
+            "read-model/lending.shelf-count",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "shelf-count", "shelf-count.yaml"),
+            """{"title": "Shelf count", "summary": "Copies counted per shelf.", "keyedBy": "(shelfLabel)", "fields": [{"name": "shelfLabel", "meaning": "The shelf.", "type": "text", "required": true}, {"name": "copyCount", "meaning": "The copy count.", "type": "integer", "required": true}]}""");
+        var martenPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), tupleRecord));
+
+        var martenDto = Assert.Single(martenPlan.Files);
+        Assert.EndsWith(Path.Combine("Library.Lending.Contracts", "ShelfCounts", "ShelfCount.generated.cs"), martenDto.AbsolutePath);
+        Assert.Contains("public readonly record struct ShelfCountKey(", martenDto.Content);
+        Assert.Contains("public sealed partial record ShelfCount(", martenDto.Content);
+        Assert.DoesNotContain("internal readonly record struct", martenDto.Content);
+        Assert.DoesNotContain("internal sealed partial record", martenDto.Content);
+
+        var efCoreTarget = new LiteSpec.Cli.Model.Configuration.SyncTarget(
+            "read-models",
+            "dotnet",
+            "apps/api/src/Modules/Library.{Module}",
+            "Library.{Module}",
+            PersistenceDialect: "relational");
+        var efCoreClass = ReadModelsRenderer.RenderDotnet(
+            new ReadModelsRenderer.ReadModel(
+                "read-model/lending.shelf-count",
+                "shelf-count",
+                "Copies counted per shelf.",
+                [
+                    new DomainEventsRenderer.DomainEventField("shelfLabel", "string"),
+                    new DomainEventsRenderer.DomainEventField("copyCount", "int"),
+                ],
+                KeyType: null,
+                KeyNamespace: null,
+                KeyFields: [new DomainEventsRenderer.DomainEventField("shelfLabel", "string")],
+                RequiresVersion: true,
+                UseClassStyle: true),
+            "Library.Lending.Contracts.ShelfCounts",
+            TestModel.Model(TestModel.Config(temp.Path), tupleRecord),
+            efCoreTarget,
+            isPublic: true);
+
+        Assert.Contains("public readonly record struct ShelfCountKey(", efCoreClass);
+        Assert.Contains("public sealed partial class ShelfCount\n{", efCoreClass);
+        Assert.Contains("    public ShelfCount(", efCoreClass);
+        Assert.Contains("    public void ApplyUpdate(", efCoreClass);
+        Assert.DoesNotContain("internal sealed partial class", efCoreClass);
+        Assert.DoesNotContain("internal ShelfCount(", efCoreClass);
+        Assert.DoesNotContain("internal void ApplyUpdate(", efCoreClass);
+    }
 }
