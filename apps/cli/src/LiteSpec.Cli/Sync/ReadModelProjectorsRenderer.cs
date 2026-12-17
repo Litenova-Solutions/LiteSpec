@@ -1,0 +1,1453 @@
+using System.Text.Json;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Model;
+
+namespace LiteSpec.Cli.Sync;
+
+/// <summary>
+///     Renders the generated projector of every read model the records declare: one
+///     partial <c>IEventHandler&lt;TEvent&gt;</c> class per source event under
+///     <c>ReadModels/{Plural}/{Pascal}Projector.generated.cs</c>, applying each
+///     field's <c>from</c> mapping with its <c>accumulate</c> rule (<c>latest</c>,
+///     <c>sum</c> or <c>count</c>), clearing fields the event erases through
+///     <c>erasedBy</c>, and deleting the row when the event is named in
+///     <c>removedBy</c>. Marten targets project through the document session; EF
+///     Core targets project through the module <c>DbContext</c>.
+/// </summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+static class ReadModelProjectorsRenderer
+{
+    /// <summary>Supported persistence dialects for read-model-projector targets.</summary>
+    private static readonly HashSet<string> SupportedDialects = new(StringComparer.Ordinal)
+    {
+        "relational",
+        "hybrid-sqlite",
+        "marten-standard",
+        "marten-module-store",
+    };
+
+    /// <summary>Supported <c>accumulate</c> values of a read-model field.</summary>
+    private static readonly HashSet<string> SupportedAccumulate = new(StringComparer.Ordinal)
+    {
+        "latest",
+        "sum",
+        "count",
+    };
+
+    /// <summary>The field types a <c>sum</c> accumulation adds, before any nullable marker.</summary>
+    private static readonly HashSet<string> SummableTypes = new(StringComparer.Ordinal)
+    {
+        "int",
+        "long",
+        "decimal",
+        "double",
+        "float",
+        "Money",
+    };
+
+    /// <summary>One field the projector copies, accumulates or erases.</summary>
+    /// <param name="FieldName">The field name as the read-model record writes it.</param>
+    /// <param name="PropertyName">The document property the field renders as.</param>
+    /// <param name="CSharpType">The document field type.</param>
+    /// <param name="FromEventId">The source event identifier of the <c>from</c> mapping, or null when the field names none.</param>
+    /// <param name="SourceFieldName">The published field the value is copied from, or null.</param>
+    /// <param name="Accumulate">How arrivals accumulate: latest, sum or count.</param>
+    /// <param name="ErasedByEventId">The event whose arrival erases the field, or null.</param>
+    public sealed record FieldProjection(
+        string FieldName,
+        string PropertyName,
+        string CSharpType,
+        string? FromEventId,
+        string? SourceFieldName,
+        string Accumulate,
+        string? ErasedByEventId);
+
+    /// <summary>One resolved source event of a projector, with the handler class that answers it.</summary>
+    /// <param name="EventId">The source event identifier.</param>
+    /// <param name="EventType">The contract event type name.</param>
+    /// <param name="EventNamespace">The namespace the event type lives in.</param>
+    /// <param name="HandlerName">The partial handler class name answering the event.</param>
+    /// <param name="KeyValueExpression">The C# expression over the event yielding the document identity.</param>
+    /// <param name="IdentityExpression">The C# expression over the event yielding its unique event identity, or null when a partial hook supplies it.</param>
+    /// <param name="SourceVersionExpression">The C# expression over the event yielding its numeric source version, or null when a partial hook supplies it.</param>
+    public sealed record EventHandlerSpec(
+        string EventId,
+        string EventType,
+        string EventNamespace,
+        string HandlerName,
+        string KeyValueExpression,
+        string? IdentityExpression = null,
+        string? SourceVersionExpression = null);
+
+    /// <summary>One constructor parameter of the read-model document, in document order.</summary>
+    /// <param name="Type">The parameter type.</param>
+    /// <param name="Name">The parameter name in PascalCase.</param>
+    public sealed record ProjectorParameter(string Type, string Name);
+
+    /// <summary>The resolved projector specification for one read-model record.</summary>
+    /// <param name="RecordId">The read-model identifier the projector implements.</param>
+    /// <param name="Name">The read-model name in kebab-case.</param>
+    /// <param name="Module">The owning module name in kebab-case.</param>
+    /// <param name="Summary">The meaning the read-model record states.</param>
+    /// <param name="Parameters">The document parameters in declaration order.</param>
+    /// <param name="HasSyntheticId">Whether the first parameter is a synthetic identity the document does not declare as a field.</param>
+    /// <param name="HasSyntheticVersion">Whether the last parameter is the synthetic Version concurrency property.</param>
+    /// <param name="Fields">The field projections in record order.</param>
+    /// <param name="RemovedByEventIds">The event identifiers whose arrival removes the row.</param>
+    /// <param name="Events">The resolved source events in declaration order.</param>
+    /// <param name="UseEfCore">Whether the projector writes through EF Core instead of the Marten session.</param>
+    /// <param name="UseClassStyle">Whether the document renders as a class, so updates call <c>ApplyUpdate</c> on the tracked instance.</param>
+    /// <param name="DbContextType">The EF Core DbContext type name when <paramref name="UseEfCore" /> is true.</param>
+    /// <param name="DbContextNamespace">The namespace holding <paramref name="DbContextType" />, or null when none is needed.</param>
+    /// <param name="KeyCreationExpressions">The creation expressions over <c>id</c> for declared key-carrying fields when an event does not feed them directly, keyed by property name.</param>
+    public sealed record ReadModelProjector(
+        string RecordId,
+        string Name,
+        string Module,
+        string Summary,
+        IReadOnlyList<ProjectorParameter> Parameters,
+        bool HasSyntheticId,
+        bool HasSyntheticVersion,
+        IReadOnlyList<FieldProjection> Fields,
+        IReadOnlyList<string> RemovedByEventIds,
+        IReadOnlyList<EventHandlerSpec> Events,
+        bool UseEfCore,
+        bool UseClassStyle,
+        string? DbContextType = null,
+        string? DbContextNamespace = null,
+        IReadOnlyDictionary<string, string>? KeyCreationExpressions = null);
+
+    /// <summary>One resolved source event: its type, its namespace and its typed fields.</summary>
+    /// <param name="TypeName">The contract event type name.</param>
+    /// <param name="Namespace">The namespace the event type lives in.</param>
+    /// <param name="Fields">The typed fields the event carries.</param>
+    private sealed record ResolvedEvent(
+        string TypeName,
+        string Namespace,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> Fields);
+
+    /// <summary>
+    ///     Renders one read-model projector as C#: one partial
+    ///     <c>IEventHandler&lt;TEvent&gt;</c> class per source event, loading the
+    ///     document by the key the event carries, creating it from the fields the
+    ///     event feeds, applying the latest, sum and count updates and the erasures
+    ///     the event names, deleting the row on a removal event, and storing through
+    ///     the Marten session or the EF Core context.
+    /// </summary>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="namespace">The C# namespace of the read-model document.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderDotnet(ReadModelProjector projector, string @namespace)
+    {
+        ArgumentNullException.ThrowIfNull(projector);
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "LiteBus.Events.Abstractions",
+            "System",
+            "System.Threading",
+            "System.Threading.Tasks",
+            projector.UseEfCore ? "Microsoft.EntityFrameworkCore" : "Marten",
+        };
+        var typeFields = projector.Parameters
+            .Select(parameter => new DomainEventsRenderer.DomainEventField(parameter.Name, parameter.Type))
+            .ToList();
+        usings.UnionWith(SyncPlan.FieldUsingsOf(typeFields, @namespace));
+
+        foreach (var handler in projector.Events)
+        {
+            if (!string.Equals(handler.EventNamespace, @namespace, StringComparison.Ordinal))
+            {
+                usings.Add(handler.EventNamespace);
+            }
+        }
+
+        if (projector.UseEfCore
+            && projector.DbContextNamespace is { Length: > 0 } contextNamespace
+            && !string.Equals(contextNamespace, @namespace, StringComparison.Ordinal))
+        {
+            usings.Add(contextNamespace);
+        }
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+
+        for (var index = 0; index < projector.Events.Count; index++)
+        {
+            lines.Add("");
+            AddHandler(lines, projector, projector.Events[index]);
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Adds one partial event handler class of the projector.</summary>
+    /// <param name="lines">The output lines to append the handler to.</param>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="handler">The resolved source event and its handler class name.</param>
+    private static void AddHandler(List<string> lines, ReadModelProjector projector, EventHandlerSpec handler)
+    {
+        var pascal = SyncNaming.ModulePascal(projector.Name);
+        var variable = CamelOf(pascal);
+        var kebab = Naming.Kebab(projector.Name);
+        var fromFields = projector.Fields
+            .Where(field => string.Equals(field.FromEventId, handler.EventId, StringComparison.Ordinal))
+            .ToList();
+        var isRemoval = projector.RemovedByEventIds.Contains(handler.EventId, StringComparer.Ordinal);
+        var hasLatestUpdate = !isRemoval && HasLatestUpdate(projector, handler);
+        var hasLastAppliedEventId = HasParameter(projector, "LastAppliedEventId");
+        var hasLastSourceVersion = HasParameter(projector, "LastSourceVersion");
+
+        lines.AddRange(SyncNaming.XmlDocLines(
+            $"Projects the {kebab} read model from the {handler.EventType} event ({handler.EventId}).",
+            ""));
+        lines.Add(SyncNaming.ImplementsLine(projector.RecordId, "projection"));
+        lines.Add($"internal sealed partial class {handler.HandlerName} : IEventHandler<{handler.EventType}>");
+        lines.Add("{");
+        AddConstructorOf(lines, projector, handler);
+
+        lines.Add("");
+        lines.Add($"    /// <summary>Handles the {SyncNaming.EscapeXml(handler.EventType)}: projects the {SyncNaming.EscapeXml(kebab)} read model from the event.</summary>");
+        lines.Add("    /// <param name=\"event\">The event the projector answers.</param>");
+        lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+        lines.Add("    /// <returns>A task.</returns>");
+        lines.Add($"    public async Task HandleAsync({handler.EventType} @event, CancellationToken cancellationToken)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(@event);");
+        lines.Add("");
+        lines.Add($"        var id = {handler.KeyValueExpression};");
+        lines.Add(projector.UseEfCore
+            ? $"        var {variable} = await _dbContext.Set<{pascal}>().FindAsync(new object[] {{ id }}, cancellationToken).ConfigureAwait(false);"
+            : $"        var {variable} = await _session.LoadAsync<{pascal}>(id, cancellationToken).ConfigureAwait(false);");
+        lines.Add("        var eventIdentity = ResolveEventIdentity(@event);");
+        lines.Add("        var sourceVersion = ResolveSourceVersion(@event);");
+        lines.Add("        var shouldSkip = false;");
+
+        if (hasLastAppliedEventId)
+        {
+            lines.Add($"        if ({variable} is not null && eventIdentity is not null && string.Equals({variable}.LastAppliedEventId, eventIdentity, StringComparison.Ordinal))");
+            lines.Add("        {");
+            lines.Add("            shouldSkip = true;");
+            lines.Add("        }");
+        }
+
+        lines.Add($"        GuardRedelivery(@event, {variable}, eventIdentity, sourceVersion, ref shouldSkip);");
+        lines.Add("");
+        lines.Add("        if (shouldSkip)");
+        lines.Add("        {");
+        lines.Add("            return;");
+        lines.Add("        }");
+        lines.Add("");
+
+        if (isRemoval)
+        {
+            AddReturnWhenNull(lines, variable);
+            lines.Add("");
+            AddPersistRemovalOf(lines, projector, pascal, variable, "        ");
+            lines.Add($"        RecordAppliedEvent(@event, {variable}, eventIdentity, sourceVersion);");
+            lines.Add("        return;");
+            lines.Add("    }");
+            AddIdempotencyHooks(lines, handler, pascal, hasLatestUpdate, hasLastSourceVersion);
+            lines.Add("}");
+            return;
+        }
+
+        if (fromFields.Count == 0)
+        {
+            AddReturnWhenNull(lines, variable);
+            lines.Add("");
+        }
+        else
+        {
+            AddCreationOf(lines, projector, handler, pascal, variable);
+        }
+
+        AddUpdateOf(lines, projector, handler, pascal, variable, hasLatestUpdate);
+        lines.Add("    }");
+        AddIdempotencyHooks(lines, handler, pascal, hasLatestUpdate, hasLastSourceVersion);
+        lines.Add("}");
+    }
+
+    /// <summary>Adds the session or context field and constructor of one handler class.</summary>
+    /// <param name="lines">The output lines to append the members to.</param>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="handler">The resolved source event and its handler class name.</param>
+    private static void AddConstructorOf(List<string> lines, ReadModelProjector projector, EventHandlerSpec handler)
+    {
+        if (projector.UseEfCore)
+        {
+            var dbContextType = projector.DbContextType
+                ?? SyncNaming.ModulePascal(projector.Module) + "DbContext";
+            lines.Add("    /// <summary>The EF Core database context the projector reads and writes through.</summary>");
+            lines.Add($"    private readonly {dbContextType} _dbContext;");
+            lines.Add("");
+            lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{handler.HandlerName}\"/> class.</summary>");
+            lines.Add("    /// <param name=\"dbContext\">The EF Core database context.</param>");
+            lines.Add($"    public {handler.HandlerName}({dbContextType} dbContext)");
+            lines.Add("    {");
+            lines.Add("        _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));");
+            lines.Add("    }");
+        }
+        else
+        {
+            lines.Add("    /// <summary>The Marten document session the projector loads and stores through.</summary>");
+            lines.Add("    private readonly IDocumentSession _session;");
+            lines.Add("");
+            lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{handler.HandlerName}\"/> class.</summary>");
+            lines.Add("    /// <param name=\"session\">The Marten document session.</param>");
+            lines.Add($"    public {handler.HandlerName}(IDocumentSession session)");
+            lines.Add("    {");
+            lines.Add("        _session = session ?? throw new ArgumentNullException(nameof(session));");
+            lines.Add("    }");
+        }
+    }
+
+    /// <summary>Adds the guard that returns from the handler when no document carries the key.</summary>
+    /// <param name="lines">The output lines to append the guard to.</param>
+    /// <param name="variable">The document variable name.</param>
+    private static void AddReturnWhenNull(List<string> lines, string variable)
+    {
+        lines.Add($"        if ({variable} is null)");
+        lines.Add("        {");
+        lines.Add("            return;");
+        lines.Add("        }");
+    }
+
+    /// <summary>Adds the creation path of one handler: when no document carries the key, a new document built from the event is stored and the handler returns.</summary>
+    /// <param name="lines">The output lines to append the creation path to.</param>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="handler">The resolved source event.</param>
+    /// <param name="pascal">The PascalCase document type name.</param>
+    /// <param name="variable">The document variable name.</param>
+    private static void AddCreationOf(
+        List<string> lines,
+        ReadModelProjector projector,
+        EventHandlerSpec handler,
+        string pascal,
+        string variable)
+    {
+        lines.Add($"        if ({variable} is null)");
+        lines.Add("        {");
+        lines.Add($"            {variable} = new {pascal}({string.Join(", ", CreationArgumentsOf(projector, handler))});");
+        AddPersistNewOf(lines, projector, pascal, variable, "            ");
+        lines.Add($"            RecordAppliedEvent(@event, {variable}, eventIdentity, sourceVersion);");
+        lines.Add("            return;");
+        lines.Add("        }");
+        lines.Add("");
+    }
+
+    /// <summary>Adds the update path of one handler: the fields the event feeds take their new values respecting source version order for <c>latest</c> fields, and the synthetic Version steps up.</summary>
+    /// <param name="lines">The output lines to append the update path to.</param>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="handler">The resolved source event.</param>
+    /// <param name="pascal">The PascalCase document type name.</param>
+    /// <param name="variable">The document variable name.</param>
+    /// <param name="hasLatestUpdate">Whether this handler updates at least one <c>latest</c> field.</param>
+    private static void AddUpdateOf(
+        List<string> lines,
+        ReadModelProjector projector,
+        EventHandlerSpec handler,
+        string pascal,
+        string variable,
+        bool hasLatestUpdate)
+    {
+        var assignments = AssignmentsOf(projector, handler, variable);
+
+        if (assignments.Count == 0)
+        {
+            lines.Add("        return;");
+            return;
+        }
+
+        if (hasLatestUpdate)
+        {
+            lines.Add($"        var applyLatest = ShouldApplyLatest(@event, {variable}, sourceVersion);");
+        }
+
+        if (projector.UseClassStyle)
+        {
+            var updateArguments = ConstructionArgumentsOf(projector, handler, variable);
+
+            if (projector.HasSyntheticId && updateArguments.Count > 0)
+            {
+                updateArguments.RemoveAt(0);
+            }
+
+            lines.Add($"        {variable}.ApplyUpdate({string.Join(", ", updateArguments)});");
+            AddPersistUpdatedOf(lines, projector, pascal, variable, "        ");
+            lines.Add($"        RecordAppliedEvent(@event, {variable}, eventIdentity, sourceVersion);");
+            return;
+        }
+
+        var target = projector.UseEfCore ? "updated" : variable;
+        lines.Add(projector.UseEfCore
+            ? $"        var updated = {variable} with"
+            : $"        {variable} = {variable} with");
+        lines.Add("        {");
+
+        for (var index = 0; index < assignments.Count; index++)
+        {
+            var comma = index + 1 < assignments.Count ? "," : string.Empty;
+
+            lines.Add($"            {assignments[index]}{comma}");
+        }
+
+        lines.Add("        };");
+        AddPersistUpdatedOf(lines, projector, pascal, target, "        ");
+        lines.Add($"        RecordAppliedEvent(@event, {target}, eventIdentity, sourceVersion);");
+    }
+
+    /// <summary>Stores a newly created document: through the Marten session and saved, or added to the EF Core context and saved.</summary>
+    /// <param name="lines">The output lines to append the store call to.</param>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="pascal">The PascalCase document type name.</param>
+    /// <param name="variable">The document variable name.</param>
+    /// <param name="indent">The indentation of the store call.</param>
+    private static void AddPersistNewOf(
+        List<string> lines,
+        ReadModelProjector projector,
+        string pascal,
+        string variable,
+        string indent)
+    {
+        if (projector.UseEfCore)
+        {
+            lines.Add($"{indent}_dbContext.Set<{pascal}>().Add({variable});");
+            lines.Add($"{indent}await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);");
+        }
+        else
+        {
+            lines.Add($"{indent}_session.Store({variable});");
+            lines.Add($"{indent}await _session.SaveChangesAsync(cancellationToken).ConfigureAwait(false);");
+        }
+    }
+
+    /// <summary>Stores an updated document: through the Marten session and saved, saved in place when EF Core tracks a class instance, or attached as modified when EF Core receives a record replacement.</summary>
+    /// <param name="lines">The output lines to append the store call to.</param>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="pascal">The PascalCase document type name.</param>
+    /// <param name="variable">The updated document variable name.</param>
+    /// <param name="indent">The indentation of the store call.</param>
+    private static void AddPersistUpdatedOf(
+        List<string> lines,
+        ReadModelProjector projector,
+        string pascal,
+        string variable,
+        string indent)
+    {
+        if (projector.UseEfCore)
+        {
+            if (!projector.UseClassStyle)
+            {
+                lines.Add($"{indent}_dbContext.Set<{pascal}>().Attach({variable});");
+                lines.Add($"{indent}_dbContext.Entry({variable}).State = EntityState.Modified;");
+            }
+
+            lines.Add($"{indent}await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);");
+        }
+        else
+        {
+            lines.Add($"{indent}_session.Store({variable});");
+            lines.Add($"{indent}await _session.SaveChangesAsync(cancellationToken).ConfigureAwait(false);");
+        }
+    }
+
+    /// <summary>Commits the removal of one document: deleted through the Marten session and saved, or removed from the EF Core context and saved.</summary>
+    /// <param name="lines">The output lines to append the removal call to.</param>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="pascal">The PascalCase document type name.</param>
+    /// <param name="variable">The document variable name.</param>
+    /// <param name="indent">The indentation of the removal call.</param>
+    private static void AddPersistRemovalOf(
+        List<string> lines,
+        ReadModelProjector projector,
+        string pascal,
+        string variable,
+        string indent)
+    {
+        if (projector.UseEfCore)
+        {
+            lines.Add($"{indent}_dbContext.Set<{pascal}>().Remove({variable});");
+            lines.Add($"{indent}await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);");
+        }
+        else
+        {
+            lines.Add($"{indent}_session.Delete({variable});");
+            lines.Add($"{indent}await _session.SaveChangesAsync(cancellationToken).ConfigureAwait(false);");
+        }
+    }
+
+    /// <summary>The constructor arguments of a newly created document: the identity from the event, the fields this event feeds, and Version 1.</summary>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="handler">The resolved source event.</param>
+    /// <returns>The creation arguments in parameter order.</returns>
+    private static List<string> CreationArgumentsOf(ReadModelProjector projector, EventHandlerSpec handler)
+    {
+        var arguments = new List<string>();
+        var fieldIndex = 0;
+
+        for (var index = 0; index < projector.Parameters.Count; index++)
+        {
+            if (projector.HasSyntheticId && index == 0)
+            {
+                arguments.Add("id");
+                continue;
+            }
+
+            if (projector.HasSyntheticVersion && index == projector.Parameters.Count - 1)
+            {
+                arguments.Add("1");
+                continue;
+            }
+
+            var field = projector.Fields[fieldIndex++];
+            arguments.Add(CreationValueOf(projector, field, handler));
+        }
+
+        return arguments;
+    }
+
+    /// <summary>The creation value of one field on its first sighting event: the event value, one for a count, the resolved identity for a key-carrying field not fed by this event, or default.</summary>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="field">The field projection.</param>
+    /// <param name="handler">The resolved source event creating the document.</param>
+    /// <returns>The creation value expression.</returns>
+    private static string CreationValueOf(ReadModelProjector projector, FieldProjection field, EventHandlerSpec handler)
+    {
+        if (string.Equals(field.FromEventId, handler.EventId, StringComparison.Ordinal)
+            && !string.Equals(field.ErasedByEventId, handler.EventId, StringComparison.Ordinal))
+        {
+            return string.Equals(field.Accumulate, "count", StringComparison.Ordinal)
+                ? "1"
+                : $"@event.{SourcePropertyOf(field)}";
+        }
+
+        if (projector.KeyCreationExpressions is not null
+            && projector.KeyCreationExpressions.TryGetValue(field.PropertyName, out var keyExpression))
+        {
+            return keyExpression;
+        }
+
+        if (!projector.HasSyntheticId && string.Equals(field.PropertyName, "Id", StringComparison.Ordinal))
+        {
+            return "id";
+        }
+
+        return "default";
+    }
+
+    /// <summary>The constructor arguments of a replacement document built from the loaded one: current values except the updates this event makes.</summary>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="handler">The resolved source event.</param>
+    /// <param name="variable">The loaded document variable name.</param>
+    /// <returns>The construction arguments in parameter order.</returns>
+    private static List<string> ConstructionArgumentsOf(
+        ReadModelProjector projector,
+        EventHandlerSpec handler,
+        string variable)
+    {
+        var arguments = new List<string>();
+        var fieldIndex = 0;
+
+        for (var index = 0; index < projector.Parameters.Count; index++)
+        {
+            var parameter = projector.Parameters[index];
+
+            if (projector.HasSyntheticId && index == 0)
+            {
+                arguments.Add($"{variable}.{parameter.Name}");
+                continue;
+            }
+
+            if (projector.HasSyntheticVersion && index == projector.Parameters.Count - 1)
+            {
+                arguments.Add($"{variable}.{parameter.Name} + 1");
+                continue;
+            }
+
+            var field = projector.Fields[fieldIndex++];
+            arguments.Add(UpdateValueOf(field, handler, variable) ?? $"{variable}.{field.PropertyName}");
+        }
+
+        return arguments;
+    }
+
+    /// <summary>The record update assignments of one event: erased fields to default, fed fields to their accumulated value, then the Version step.</summary>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="handler">The resolved source event.</param>
+    /// <param name="variable">The loaded document variable name.</param>
+    /// <returns>The assignments in field order, with the Version step last.</returns>
+    private static List<string> AssignmentsOf(ReadModelProjector projector, EventHandlerSpec handler, string variable)
+    {
+        var assignments = new List<string>();
+
+        foreach (var field in projector.Fields)
+        {
+            var value = UpdateValueOf(field, handler, variable);
+
+            if (value is not null)
+            {
+                assignments.Add($"{field.PropertyName} = {value}");
+            }
+        }
+
+        if (projector.HasSyntheticVersion)
+        {
+            assignments.Add($"Version = {variable}.Version + 1");
+        }
+
+        return assignments;
+    }
+
+    /// <summary>The updated value of one field under one event, or null when the event leaves the field unchanged. Erasure wins over a feed from the same event.</summary>
+    /// <param name="field">The field projection.</param>
+    /// <param name="handler">The resolved source event.</param>
+    /// <param name="variable">The loaded document variable name.</param>
+    /// <returns>The update expression, or null.</returns>
+    private static string? UpdateValueOf(FieldProjection field, EventHandlerSpec handler, string variable)
+    {
+        if (string.Equals(field.ErasedByEventId, handler.EventId, StringComparison.Ordinal))
+        {
+            return "default";
+        }
+
+        if (!string.Equals(field.FromEventId, handler.EventId, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var source = SourcePropertyOf(field);
+
+        return field.Accumulate switch
+        {
+            "count" => $"{variable}.{field.PropertyName} + 1",
+            "sum" when IsMoney(field.CSharpType) =>
+                $"new Money({variable}.{field.PropertyName}.Amount + @event.{source}.Amount, {variable}.{field.PropertyName}.Currency)",
+            "sum" => $"{variable}.{field.PropertyName} + @event.{source}",
+            _ => $"applyLatest ? @event.{source} : {variable}.{field.PropertyName}",
+        };
+    }
+
+    /// <summary>Whether the handler updates at least one <c>latest</c> field not erased by the same event.</summary>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="handler">The resolved source event.</param>
+    /// <returns>True when a <c>latest</c> assignment is emitted; otherwise false.</returns>
+    private static bool HasLatestUpdate(ReadModelProjector projector, EventHandlerSpec handler) =>
+        projector.Fields.Any(field =>
+            string.Equals(field.FromEventId, handler.EventId, StringComparison.Ordinal)
+            && !string.Equals(field.ErasedByEventId, handler.EventId, StringComparison.Ordinal)
+            && string.Equals(field.Accumulate, "latest", StringComparison.Ordinal));
+
+    /// <summary>Whether the read model declares a parameter with the given PascalCase property name.</summary>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="name">The PascalCase property name.</param>
+    /// <returns>True when the parameter exists; otherwise false.</returns>
+    private static bool HasParameter(ReadModelProjector projector, string name) =>
+        projector.Parameters.Any(parameter => string.Equals(parameter.Name, name, StringComparison.Ordinal));
+
+    /// <summary>Adds the event-identity, source-version and redelivery-guard helper methods and partial hooks to one handler class.</summary>
+    /// <param name="lines">The output lines to append the members to.</param>
+    /// <param name="handler">The resolved source event.</param>
+    /// <param name="pascal">The PascalCase document type name.</param>
+    /// <param name="hasLatestUpdate">Whether this handler updates at least one <c>latest</c> field.</param>
+    /// <param name="hasLastSourceVersion">Whether the read model carries a <c>LastSourceVersion</c> property.</param>
+    private static void AddIdempotencyHooks(
+        List<string> lines,
+        EventHandlerSpec handler,
+        string pascal,
+        bool hasLatestUpdate,
+        bool hasLastSourceVersion)
+    {
+        lines.Add("");
+        lines.Add($"    private string? ResolveEventIdentity({handler.EventType} @event)");
+        lines.Add("    {");
+        lines.Add($"        string? eventIdentity = {handler.IdentityExpression ?? "null"};");
+        lines.Add("        ResolveCustomEventIdentity(@event, ref eventIdentity);");
+        lines.Add("        return eventIdentity;");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add($"    private long? ResolveSourceVersion({handler.EventType} @event)");
+        lines.Add("    {");
+        lines.Add($"        long? sourceVersion = {handler.SourceVersionExpression ?? "null"};");
+        lines.Add("        ResolveCustomSourceVersion(@event, ref sourceVersion);");
+        lines.Add("        return sourceVersion;");
+        lines.Add("    }");
+
+        if (hasLatestUpdate)
+        {
+            lines.Add("");
+            lines.Add($"    private bool ShouldApplyLatest({handler.EventType} @event, {pascal} current, long? sourceVersion)");
+            lines.Add("    {");
+            lines.Add(hasLastSourceVersion
+                ? "        var apply = sourceVersion is null || current.LastSourceVersion is null || sourceVersion.Value > current.LastSourceVersion.Value;"
+                : "        var apply = true;");
+            lines.Add("        CheckSourceVersionOrder(@event, current, sourceVersion, ref apply);");
+            lines.Add("        return apply;");
+            lines.Add("    }");
+        }
+
+        lines.Add("");
+        lines.Add($"    partial void ResolveCustomEventIdentity({handler.EventType} @event, ref string? eventIdentity);");
+        lines.Add("");
+        lines.Add($"    partial void ResolveCustomSourceVersion({handler.EventType} @event, ref long? sourceVersion);");
+        lines.Add("");
+        lines.Add($"    partial void GuardRedelivery({handler.EventType} @event, {pascal}? current, string? eventIdentity, long? sourceVersion, ref bool shouldSkip);");
+
+        if (hasLatestUpdate)
+        {
+            lines.Add("");
+            lines.Add($"    partial void CheckSourceVersionOrder({handler.EventType} @event, {pascal} current, long? sourceVersion, ref bool applyLatest);");
+        }
+
+        lines.Add("");
+        lines.Add($"    partial void RecordAppliedEvent({handler.EventType} @event, {pascal} current, string? eventIdentity, long? sourceVersion);");
+    }
+
+    /// <summary>Whether a field type is Money, before any nullable marker.</summary>
+    /// <param name="csharpType">The field type.</param>
+    /// <returns>True when the type is Money.</returns>
+    private static bool IsMoney(string csharpType) =>
+        string.Equals(csharpType.TrimEnd('?'), "Money", StringComparison.Ordinal);
+
+    /// <summary>The PascalCase property name of the published field a projection copies from.</summary>
+    /// <param name="field">The field projection.</param>
+    /// <returns>The source property name.</returns>
+    private static string SourcePropertyOf(FieldProjection field) =>
+        SyncNaming.SanitizeConstName(field.SourceFieldName ?? string.Empty);
+
+    /// <summary>The camelCase variable name of one PascalCase document type name.</summary>
+    /// <param name="name">The PascalCase type name.</param>
+    /// <returns>The camelCase form of the name.</returns>
+    private static string CamelOf(string name) =>
+        name.Length > 0 && char.IsLetter(name[0])
+            ? char.ToLowerInvariant(name[0]) + name[1..]
+            : name;
+
+    /// <summary>
+    ///     Collects one generated projector file per read-model record that names a
+    ///     source event, under <c>ReadModels/{Plural}/{Pascal}Projector.generated.cs</c>.
+    ///     An unresolvable source event, an unknown <c>accumulate</c> value, a sum over
+    ///     a field that cannot be added, or a key the event does not carry raises a
+    ///     sync error and writes no projector for that read model.
+    /// </summary>
+    /// <param name="model">The built project model holding the read-model and event records.</param>
+    /// <param name="target">The validated <c>read-model-projectors</c> sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The error list to append sync-time contract errors to.</param>
+    internal static void Collect(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files, List<string> errors)
+    {
+        if (target.PersistenceDialect is { Length: > 0 } dialect && !SupportedDialects.Contains(dialect))
+        {
+            errors.Add($"Sync target 'read-model-projectors' does not support persistenceDialect '{dialect}'; use relational, hybrid-sqlite, marten-standard, or marten-module-store.");
+            return;
+        }
+
+        var useEfCore = ReadModelsRenderer.UsesEfCore(model, target);
+
+        foreach (var record in model.Records
+            .Where(candidate => candidate.Type == RecordTypes.ReadModel && !candidate.Derived)
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+        {
+            if (!Identifiers.TrySplit(record.Id, out _, out var home, out var name) || name.Length == 0)
+            {
+                continue;
+            }
+
+            var module = record.Module
+                ?? RecordPlacement.ModuleOf(record.File, model.Config)
+                ?? home
+                ?? name;
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            var rootNamespace = moduleNamespace.Split('.')[0];
+            var plural = Naming.PluralPascal(name);
+            var pascal = SyncNaming.ModulePascal(name);
+            var fields = DomainEventsRenderer.FieldsOf(record.Objects(RecordFields.Fields), pascal);
+            var (keyType, keyNamespace, keyFields) = ReadModelsRenderer.KeyOf(record, module, moduleNamespace, fields);
+            var readModel = new ReadModelsRenderer.ReadModel(
+                record.Id,
+                name,
+                record.Field(RecordFields.Summary) ?? record.Title,
+                fields,
+                keyType,
+                keyNamespace,
+                keyFields,
+                RequiresVersion: useEfCore,
+                UseClassStyle: useEfCore);
+            var parameters = ReadModelsRenderer.ParametersOf(readModel)
+                .Select(parameter => new ProjectorParameter(parameter.Type, parameter.Name))
+                .ToList();
+            var hasSyntheticId = keyFields.Count > 0
+                || (keyType is not null && !ReadModelsRenderer.CarriesKey(readModel));
+            var hasSyntheticVersion = ReadModelsRenderer.HasSyntheticVersion(readModel);
+
+            if (!TryBuildProjections(record, fields, parameters, hasSyntheticVersion, errors, out var projections))
+            {
+                continue;
+            }
+
+            var removedBy = record.Ids(RecordFields.RemovedBy)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            var eventIds = new List<string>();
+
+            foreach (var projection in projections)
+            {
+                AddEventId(eventIds, projection.FromEventId);
+                AddEventId(eventIds, projection.ErasedByEventId);
+            }
+
+            foreach (var removedId in removedBy)
+            {
+                AddEventId(eventIds, removedId);
+            }
+
+            if (eventIds.Count == 0)
+            {
+                continue;
+            }
+
+            var keyedBy = record.Field(RecordFields.KeyedBy);
+            string? keyAggregateName = null;
+
+            if (keyedBy is not null
+                && Identifiers.TrySplit(keyedBy, out _, out _, out var keyName)
+                && keyName.Length > 0)
+            {
+                keyAggregateName = keyName;
+            }
+
+            var handlers = new List<EventHandlerSpec>();
+            var resolvedByEventId = new Dictionary<string, ResolvedEvent>(StringComparer.Ordinal);
+            var seenTypes = new HashSet<string>(StringComparer.Ordinal);
+            var resolvedAll = true;
+
+            foreach (var eventId in eventIds)
+            {
+                var (resolved, resolveError) = ResolveEvent(model, rootNamespace, module, eventId, record.Id);
+
+                if (resolveError is not null)
+                {
+                    errors.Add(resolveError);
+                    resolvedAll = false;
+                    break;
+                }
+
+                resolvedByEventId[eventId] = resolved!;
+
+                var (keyExpression, keyError) = KeyExpressionOf(
+                    resolved!,
+                    keyType,
+                    keyFields,
+                    projections,
+                    eventId,
+                    pascal,
+                    keyAggregateName,
+                    record.Id);
+
+                if (keyError is not null)
+                {
+                    errors.Add(keyError);
+                    resolvedAll = false;
+                    break;
+                }
+
+                if (seenTypes.Add(resolved!.TypeName))
+                {
+                    handlers.Add(new EventHandlerSpec(
+                        eventId,
+                        resolved.TypeName,
+                        resolved.Namespace,
+                        HandlerNameOf(pascal, resolved.TypeName),
+                        keyExpression!,
+                        IdentityExpressionOf(eventId, resolved),
+                        SourceVersionExpressionOf(resolved)));
+                }
+            }
+
+            if (resolvedAll)
+            {
+                foreach (var projection in projections)
+                {
+                    if (projection.FromEventId is not { Length: > 0 } fromEventId)
+                    {
+                        continue;
+                    }
+
+                    var resolved = resolvedByEventId[fromEventId];
+
+                    if (!resolved.Fields.Any(field => SameField(field.Name, projection.SourceFieldName ?? string.Empty)))
+                    {
+                        errors.Add($"Read model '{record.Id}' field '{projection.FieldName}' takes from '{fromEventId}#{projection.SourceFieldName}', which names a field '{projection.SourceFieldName}' the event '{fromEventId}' does not publish.");
+                        resolvedAll = false;
+                        break;
+                    }
+                }
+            }
+
+            if (!resolvedAll)
+            {
+                continue;
+            }
+
+            var keyCreationExpressions = KeyCreationExpressionsOf(keyType, keyFields, hasSyntheticId, projections);
+            var (dbContextType, dbContextNamespace) = useEfCore
+                ? DbContextOf(target, module, moduleNamespace)
+                : (null, null);
+            var projector = new ReadModelProjector(
+                record.Id,
+                name,
+                module,
+                record.Field(RecordFields.Summary) ?? record.Title,
+                parameters,
+                hasSyntheticId,
+                hasSyntheticVersion,
+                projections,
+                removedBy,
+                handlers,
+                useEfCore,
+                useEfCore,
+                dbContextType,
+                dbContextNamespace,
+                keyCreationExpressions);
+            var folder = Path.Combine(
+                SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module),
+                "ReadModels",
+                plural);
+
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(folder, $"{pascal}Projector.generated.cs"),
+                RenderDotnet(projector, moduleNamespace + ".ReadModels." + plural)));
+        }
+    }
+
+    /// <summary>Adds one event identifier to the ordered distinct source list when it is present and new.</summary>
+    /// <param name="eventIds">The ordered distinct source list.</param>
+    /// <param name="eventId">The event identifier to add, or null.</param>
+    private static void AddEventId(List<string> eventIds, string? eventId)
+    {
+        if (eventId is { Length: > 0 } && !eventIds.Contains(eventId, StringComparer.Ordinal))
+        {
+            eventIds.Add(eventId);
+        }
+    }
+
+    /// <summary>Builds the field projections of one read model from its field entries, validating each <c>from</c>, <c>accumulate</c> and sum.</summary>
+    /// <param name="record">The read-model record.</param>
+    /// <param name="fields">The typed fields the record declares, in record order.</param>
+    /// <param name="parameters">The document parameters in declaration order.</param>
+    /// <param name="hasSyntheticVersion">Whether the last parameter is the synthetic Version.</param>
+    /// <param name="errors">The error list receiving validation errors.</param>
+    /// <param name="projections">The validated projections in record order.</param>
+    /// <returns>True when every entry validated; otherwise false.</returns>
+    private static bool TryBuildProjections(
+        Record record,
+        List<DomainEventsRenderer.DomainEventField> fields,
+        List<ProjectorParameter> parameters,
+        bool hasSyntheticVersion,
+        List<string> errors,
+        out List<FieldProjection> projections)
+    {
+        projections = [];
+        var entries = record.Objects(RecordFields.Fields)
+            .Where(entry => SyncPlan.EntryText(entry, RecordFields.Name).Length > 0)
+            .ToList();
+        var offset = parameters.Count - fields.Count - (hasSyntheticVersion ? 1 : 0);
+
+        if (entries.Count != fields.Count || offset < 0)
+        {
+            errors.Add($"Read model '{record.Id}' declares fields the projector cannot align with its document parameters.");
+            return false;
+        }
+
+        for (var index = 0; index < entries.Count; index++)
+        {
+            var entry = entries[index];
+            var field = fields[index];
+            var from = SyncPlan.EntryText(entry, RecordFields.From);
+            string? fromEventId = null;
+            string? sourceField = null;
+
+            if (from.Length > 0)
+            {
+                var hash = from.IndexOf('#');
+
+                if (hash <= 0 || hash == from.Length - 1)
+                {
+                    errors.Add($"Read model '{record.Id}' field '{field.Name}' takes from '{from}', which names no published field after '#' separator.");
+                    return false;
+                }
+
+                fromEventId = from[..hash];
+                sourceField = from[(hash + 1)..];
+            }
+
+            var accumulate = SyncPlan.EntryText(entry, RecordFields.Accumulate);
+
+            if (accumulate.Length == 0)
+            {
+                accumulate = "latest";
+            }
+
+            if (!SupportedAccumulate.Contains(accumulate))
+            {
+                errors.Add($"Read model '{record.Id}' field '{field.Name}' accumulates by '{accumulate}'; use latest, sum or count.");
+                return false;
+            }
+
+            if (string.Equals(accumulate, "sum", StringComparison.Ordinal)
+                && !SummableTypes.Contains(field.CSharpType.TrimEnd('?')))
+            {
+                errors.Add($"Read model '{record.Id}' field '{field.Name}' sums values of type '{field.CSharpType}', which cannot be added.");
+                return false;
+            }
+
+            var erasedBy = SyncPlan.EntryText(entry, RecordFields.ErasedBy);
+            projections.Add(new FieldProjection(
+                field.Name,
+                parameters[offset + index].Name,
+                field.CSharpType,
+                fromEventId,
+                sourceField,
+                accumulate,
+                erasedBy.Length > 0 ? erasedBy : null));
+        }
+
+        return true;
+    }
+
+    /// <summary>Resolves one source event identifier to its contract type, namespace and typed fields.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="rootNamespace">The root namespace segment of the sync target.</param>
+    /// <param name="readModelModule">The kebab-case module of the read model.</param>
+    /// <param name="eventId">The source event identifier.</param>
+    /// <param name="readModelId">The read-model identifier, for the error message.</param>
+    /// <returns>The resolved event, or the error naming why it cannot be resolved.</returns>
+    private static (ResolvedEvent? Resolved, string? Error) ResolveEvent(
+        ProjectModel model,
+        string rootNamespace,
+        string readModelModule,
+        string eventId,
+        string readModelId)
+    {
+        if (!model.ById.TryGetValue(eventId, out var eventRecord))
+        {
+            return (null, $"Read model '{readModelId}' takes from '{eventId}', which names no module event, domain event or integration event in the model.");
+        }
+
+        if (!Identifiers.TrySplit(eventId, out var prefix, out var home, out var name) || name.Length == 0)
+        {
+            return (null, $"Read model '{readModelId}' takes from '{eventId}', which is not a well-formed event identifier.");
+        }
+
+        if (prefix == RecordTypes.DomainEvent)
+        {
+            var resolvedModule = eventRecord.Module ?? RecordPlacement.ModuleOf(eventRecord.File, model.Config);
+
+            if (resolvedModule is not { Length: > 0 } eventModule
+                || !string.Equals(eventModule, readModelModule, StringComparison.Ordinal))
+            {
+                return (null, $"Read model '{readModelId}' takes from '{eventId}', which belongs to module '{resolvedModule ?? "(none)"}', not '{readModelModule}'; cross-module projections must use a module event or outbound integration event.");
+            }
+
+            var aggregate = home ?? name;
+            var typeName = DomainEventsRenderer.TypeNameOf(aggregate, name);
+
+            return (new ResolvedEvent(
+                typeName,
+                rootNamespace + "." + SyncNaming.ModulePascal(eventModule)
+                    + ".Domain." + Naming.PluralPascal(aggregate) + ".Events",
+                DomainEventsRenderer.FieldsOf(eventRecord.Objects(RecordFields.Fields), typeName)), null);
+        }
+
+        if (prefix == RecordTypes.IntegrationEvent)
+        {
+            var direction = eventRecord.Field(RecordFields.Direction);
+
+            if (!string.Equals(direction, "send", StringComparison.Ordinal))
+            {
+                return (null, $"Read model '{readModelId}' takes from '{eventId}', which has direction '{direction ?? "(none)"}'; only outbound integration events (direction: send) can feed a read model.");
+            }
+
+            var typeName = SyncNaming.ModulePascal(name) + "IntegrationEvent";
+            var aggregate = TranslatedAggregateOf(model, eventRecord) ?? name;
+            var eventModule = eventRecord.Module
+                ?? RecordPlacement.ModuleOf(eventRecord.File, model.Config)
+                ?? TranslatedModuleOf(model, eventRecord)
+                ?? readModelModule;
+
+            return (new ResolvedEvent(
+                typeName,
+                rootNamespace + "." + SyncNaming.ModulePascal(eventModule)
+                    + ".Contracts." + Naming.PluralPascal(aggregate) + ".Events",
+                DomainEventsRenderer.FieldsOf(eventRecord.Objects(RecordFields.Fields), typeName)), null);
+        }
+
+        if (prefix == RecordTypes.ModuleEvent)
+        {
+            var module = home ?? readModelModule;
+            string? aggregate = null;
+            var translates = eventRecord.Field(RecordFields.Translates);
+            DomainEventsRenderer.DomainEventField[] domainFields = [];
+            string typeName;
+
+            if (translates is not null
+                && model.ById.TryGetValue(translates, out var domainEvent)
+                && Identifiers.TrySplit(translates, out _, out var eventHome, out var eventName)
+                && eventHome is { Length: > 0 }
+                && eventName.Length > 0)
+            {
+                aggregate = eventHome;
+                var domainType = DomainEventsRenderer.TypeNameOf(eventHome, eventName);
+                domainFields = [.. DomainEventsRenderer.FieldsOf(domainEvent.Objects(RecordFields.Fields), domainType)];
+                var tail = domainType[SyncNaming.ModulePascal(eventHome).Length..];
+
+                if (tail.EndsWith("DomainEvent", StringComparison.Ordinal))
+                {
+                    tail = tail[..^"DomainEvent".Length];
+                }
+
+                typeName = SyncNaming.ModulePascal(eventHome) + SyncNaming.ModulePascal(tail) + "ModuleEvent";
+            }
+            else
+            {
+                typeName = SyncNaming.ModulePascal(name) + "ModuleEvent";
+            }
+
+            return (new ResolvedEvent(
+                typeName,
+                rootNamespace + "." + SyncNaming.ModulePascal(module)
+                    + ".Contracts." + Naming.PluralPascal(aggregate ?? name) + ".Events",
+                ModuleFieldsOf(eventRecord, domainFields, typeName)), null);
+        }
+
+        return (null, $"Read model '{readModelId}' takes from '{eventId}', which is no module event, domain event or integration event.");
+    }
+
+    /// <summary>The aggregate name segment of the domain event an event record translates, or null when it translates none.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="eventRecord">The module or integration event record.</param>
+    /// <returns>The aggregate name in kebab-case, or null.</returns>
+    private static string? TranslatedAggregateOf(ProjectModel model, Record eventRecord)
+    {
+        var translates = eventRecord.Field(RecordFields.Translates);
+
+        if (translates is null
+            || !model.ById.ContainsKey(translates)
+            || !Identifiers.TrySplit(translates, out _, out var home, out var name)
+            || name.Length == 0)
+        {
+            return null;
+        }
+
+        return home is { Length: > 0 } ? home : name;
+    }
+
+    /// <summary>The module name of the domain event an event record translates, or null when it translates none.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="eventRecord">The module or integration event record.</param>
+    /// <returns>The module name in kebab-case, or null.</returns>
+    private static string? TranslatedModuleOf(ProjectModel model, Record eventRecord)
+    {
+        var translates = eventRecord.Field(RecordFields.Translates);
+
+        return translates is not null && model.ById.TryGetValue(translates, out var domainEvent)
+            ? domainEvent.Module ?? RecordPlacement.ModuleOf(domainEvent.File, model.Config)
+            : null;
+    }
+
+    /// <summary>The creation expressions over <c>id</c> for declared key-carrying fields when an event creates a row without feeding those fields directly.</summary>
+    /// <param name="keyType">The typed identifier type of an aggregate key, or null.</param>
+    /// <param name="keyFields">The tuple key parts; empty for an aggregate key.</param>
+    /// <param name="hasSyntheticId">Whether the first parameter is a synthetic Id not declared in fields.</param>
+    /// <param name="projections">The field projections of the read model.</param>
+    /// <returns>Creation expressions keyed by document property name.</returns>
+    private static Dictionary<string, string> KeyCreationExpressionsOf(
+        string? keyType,
+        List<DomainEventsRenderer.DomainEventField> keyFields,
+        bool hasSyntheticId,
+        IReadOnlyList<FieldProjection> projections)
+    {
+        var expressions = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        if (keyFields.Count > 0)
+        {
+            foreach (var keyField in keyFields)
+            {
+                var matched = projections.FirstOrDefault(projection => SameField(projection.FieldName, keyField.Name));
+
+                if (matched is not null)
+                {
+                    expressions[matched.PropertyName] = $"id.{SyncNaming.SanitizeConstName(keyField.Name)}";
+                }
+            }
+
+            return expressions;
+        }
+
+        if (keyType is not null && !hasSyntheticId)
+        {
+            var keyProjection = projections.FirstOrDefault(projection =>
+                string.Equals(projection.CSharpType.TrimEnd('?'), keyType, StringComparison.Ordinal)
+                || string.Equals(projection.PropertyName, "Id", StringComparison.Ordinal));
+
+            if (keyProjection is not null)
+            {
+                expressions[keyProjection.PropertyName] = "id";
+            }
+        }
+
+        return expressions;
+    }
+
+    /// <summary>The C# expression extracting the unique event identity from a resolved event, or null when a partial hook supplies it.</summary>
+    /// <param name="eventId">The source event identifier.</param>
+    /// <param name="resolved">The resolved event.</param>
+    /// <returns>The event identity expression, or null.</returns>
+    private static string? IdentityExpressionOf(string eventId, ResolvedEvent resolved)
+    {
+        var identityField = resolved.Fields.FirstOrDefault(field =>
+            SameField(field.Name, "eventId") || SameField(field.Name, "messageId"));
+
+        if (identityField is not null)
+        {
+            var property = SyncNaming.SanitizeConstName(identityField.Name);
+            var baseType = identityField.CSharpType.TrimEnd('?');
+            var nullable = identityField.CSharpType.EndsWith('?');
+
+            if (string.Equals(baseType, "string", StringComparison.Ordinal))
+            {
+                return $"@event.{property}";
+            }
+
+            if (string.Equals(baseType, "Guid", StringComparison.Ordinal))
+            {
+                return nullable ? $"@event.{property}?.ToString(\"D\")" : $"@event.{property}.ToString(\"D\")";
+            }
+
+            return nullable ? $"@event.{property}?.ToString()" : $"@event.{property}.ToString()";
+        }
+
+        return eventId.StartsWith("integration-event/", StringComparison.Ordinal)
+            ? "@event.MessageId.ToString(\"D\")"
+            : null;
+    }
+
+    /// <summary>The C# expression extracting the numeric source version from a resolved event, or null when a partial hook supplies it.</summary>
+    /// <param name="resolved">The resolved event.</param>
+    /// <returns>The source version expression, or null.</returns>
+    private static string? SourceVersionExpressionOf(ResolvedEvent resolved)
+    {
+        var versionField = resolved.Fields.FirstOrDefault(field =>
+            (SameField(field.Name, "sourceVersion") || SameField(field.Name, "version"))
+            && field.CSharpType.TrimEnd('?') is "int" or "long");
+
+        if (versionField is null)
+        {
+            return null;
+        }
+
+        var property = SyncNaming.SanitizeConstName(versionField.Name);
+        return versionField.CSharpType.EndsWith('?') ? $"(long?)@event.{property}" : $"@event.{property}";
+    }
+
+    /// <summary>The carried fields of one module event record: a name entry takes the typed field of the domain event it translates, or a string field when none matches.</summary>
+    /// <param name="record">The module event record.</param>
+    /// <param name="domainFields">The typed fields of the translated domain event.</param>
+    /// <param name="typeName">The module event type name, qualifying nested field records.</param>
+    /// <returns>The typed fields in declaration order.</returns>
+    private static List<DomainEventsRenderer.DomainEventField> ModuleFieldsOf(
+        Record record,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> domainFields,
+        string typeName)
+    {
+        var fields = new List<DomainEventsRenderer.DomainEventField>();
+
+        if (record.Raw.ValueKind != JsonValueKind.Object
+            || !record.Raw.TryGetProperty(RecordFields.Fields, out var entries)
+            || entries.ValueKind != JsonValueKind.Array)
+        {
+            return fields;
+        }
+
+        foreach (var entry in entries.EnumerateArray())
+        {
+            if (entry.ValueKind == JsonValueKind.String && entry.GetString() is { Length: > 0 } fieldName)
+            {
+                fields.Add(domainFields.FirstOrDefault(field => SameField(field.Name, fieldName))
+                    ?? new DomainEventsRenderer.DomainEventField(fieldName, "string"));
+            }
+            else if (entry.ValueKind == JsonValueKind.Object)
+            {
+                fields.AddRange(DomainEventsRenderer.FieldsOf([entry], typeName));
+            }
+        }
+
+        return fields;
+    }
+
+    /// <summary>Whether two field names name the same field, by exact text or by PascalCase form.</summary>
+    /// <param name="left">The first field name.</param>
+    /// <param name="right">The second field name.</param>
+    /// <returns>True when the names match.</returns>
+    private static bool SameField(string left, string right) =>
+        string.Equals(left, right, StringComparison.Ordinal)
+        || string.Equals(
+            SyncNaming.SanitizeConstName(left),
+            SyncNaming.SanitizeConstName(right),
+            StringComparison.Ordinal);
+
+    /// <summary>The C# expression over the event yielding the document identity: the keyed aggregate's identifier field, or a composite key built from the key fields the event carries.</summary>
+    /// <param name="resolved">The resolved source event.</param>
+    /// <param name="keyType">The typed identifier type of an aggregate key, or null.</param>
+    /// <param name="keyFields">The tuple key parts; empty for an aggregate key.</param>
+    /// <param name="projections">The field projections of the read model.</param>
+    /// <param name="eventId">The source event identifier, for the error message.</param>
+    /// <param name="pascal">The PascalCase document type name.</param>
+    /// <param name="keyAggregateName">The kebab-case aggregate the model is keyed by, or null.</param>
+    /// <param name="readModelId">The read-model identifier, for the error message.</param>
+    /// <returns>The key expression, or the error naming the missing key field.</returns>
+    private static (string? Expression, string? Error) KeyExpressionOf(
+        ResolvedEvent resolved,
+        string? keyType,
+        List<DomainEventsRenderer.DomainEventField> keyFields,
+        IReadOnlyList<FieldProjection> projections,
+        string eventId,
+        string pascal,
+        string? keyAggregateName,
+        string readModelId)
+    {
+        if (keyFields.Count > 0)
+        {
+            var parts = new List<string>();
+
+            foreach (var keyField in keyFields)
+            {
+                var matched = resolved.Fields.FirstOrDefault(field => SameField(field.Name, keyField.Name));
+
+                if (matched is null)
+                {
+                    return (null, $"Read model '{readModelId}' is keyed by '{keyField.Name}', which the event '{eventId}' does not carry.");
+                }
+
+                parts.Add($"@event.{SyncNaming.SanitizeConstName(matched.Name)}");
+            }
+
+            return ($"new {pascal}Key({string.Join(", ", parts)})", null);
+        }
+
+        if (keyType is null)
+        {
+            return (null, $"Read model '{readModelId}' names no aggregate or tuple key, so the projector cannot load its document from '{eventId}'.");
+        }
+
+        var byType = resolved.Fields.FirstOrDefault(field =>
+            string.Equals(field.CSharpType.TrimEnd('?'), keyType, StringComparison.Ordinal));
+
+        if (byType is not null)
+        {
+            return ($"@event.{SyncNaming.SanitizeConstName(byType.Name)}", null);
+        }
+
+        foreach (var projection in projections)
+        {
+            if (string.Equals(projection.FromEventId, eventId, StringComparison.Ordinal)
+                && string.Equals(projection.CSharpType.TrimEnd('?'), keyType, StringComparison.Ordinal)
+                && projection.SourceFieldName is not null)
+            {
+                var matched = resolved.Fields.FirstOrDefault(field => SameField(field.Name, projection.SourceFieldName));
+
+                if (matched is not null)
+                {
+                    return ($"@event.{SyncNaming.SanitizeConstName(matched.Name)}", null);
+                }
+            }
+        }
+
+        var wanted = new List<string> { "Id" };
+
+        if (keyAggregateName is { Length: > 0 })
+        {
+            wanted.Add(keyAggregateName + "Id");
+        }
+
+        foreach (var candidate in wanted)
+        {
+            var matched = resolved.Fields.FirstOrDefault(field => SameField(field.Name, candidate));
+
+            if (matched is not null)
+            {
+                return ($"@event.{SyncNaming.SanitizeConstName(matched.Name)}", null);
+            }
+        }
+
+        return (null, $"Read model '{readModelId}' is keyed by '{keyType}', which no field of the event '{eventId}' carries.");
+    }
+
+    /// <summary>The handler class name answering one event for one read model: Project{Model}On{Event}EventHandler.</summary>
+    /// <param name="pascal">The PascalCase document type name.</param>
+    /// <param name="eventType">The contract event type name.</param>
+    /// <returns>The handler class name.</returns>
+    private static string HandlerNameOf(string pascal, string eventType)
+    {
+        var core = eventType;
+
+        foreach (var suffix in new[] { "DomainEvent", "IntegrationEvent", "ModuleEvent" })
+        {
+            if (core.EndsWith(suffix, StringComparison.Ordinal) && core.Length > suffix.Length)
+            {
+                core = core[..^suffix.Length];
+                break;
+            }
+        }
+
+        return $"Project{pascal}On{core}EventHandler";
+    }
+
+    /// <summary>Resolves the EF Core <c>DbContext</c> type name and namespace from <c>target.DbContext</c> or the module default.</summary>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="module">The kebab-case module name.</param>
+    /// <param name="moduleNamespace">The resolved module namespace.</param>
+    /// <returns>The DbContext type name and optional namespace.</returns>
+    private static (string TypeName, string? NamespaceName) DbContextOf(SyncTarget target, string module, string moduleNamespace)
+    {
+        var qualified = target.DbContext?.Trim();
+
+        if (!string.IsNullOrEmpty(qualified))
+        {
+            var dot = qualified.LastIndexOf('.');
+
+            return dot > 0 && dot < qualified.Length - 1
+                ? (qualified[(dot + 1)..], qualified[..dot])
+                : (qualified, null);
+        }
+
+        return (SyncNaming.ModulePascal(module) + "DbContext", moduleNamespace + ".Infrastructure.Persistence");
+    }
+}
+
+/// <summary>The read-model-projectors part of the sync plan: collects one generated projector file per read-model record.</summary>
+#pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
+static partial class SyncPlan
+{
+    /// <summary>Collects generated read-model projector files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectReadModelProjectors(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors) =>
+        ReadModelProjectorsRenderer.Collect(model, target, files, errors);
+}
+#pragma warning restore SA1402

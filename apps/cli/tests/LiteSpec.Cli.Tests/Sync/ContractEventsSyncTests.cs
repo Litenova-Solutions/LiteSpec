@@ -83,7 +83,7 @@ public sealed class ContractEventsSyncTests
         Assert.Contains("public Guid MessageId { get; init; } = Guid.CreateVersion7();", text);
         Assert.Contains("public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;", text);
         Assert.Contains("public string PublishedName => EventType;", text);
-        Assert.Contains("public static LoanBorrowedIntegrationEvent From(LoanBorrowedDomainEvent domainEvent)", text);
+        Assert.Contains("internal static LoanBorrowedIntegrationEvent From(LoanBorrowedDomainEvent domainEvent)", text);
         Assert.Contains("return new LoanBorrowedIntegrationEvent(domainEvent.LoanId);", text);
     }
 

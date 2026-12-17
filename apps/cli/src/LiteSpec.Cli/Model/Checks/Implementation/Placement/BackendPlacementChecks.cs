@@ -90,6 +90,14 @@ internal static class BackendPlacementChecks
                     continue;
                 }
 
+                // An event translator implementing domain-event/<id>#translation lives in the
+                // owning module's Infrastructure/Messaging folder rather than Domain/<Aggregates>/Events.
+                if (element.Kind == CodeKind.EventTranslator
+                    && record.Type == RecordTypes.DomainEvent)
+                {
+                    continue;
+                }
+
                 // A port interface lives in its module Ports folder, and its adapter in the
                 // same-named Infrastructure folder, whatever the external system record
                 // places, since the system record sits at product level with no module

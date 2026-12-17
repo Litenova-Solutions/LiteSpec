@@ -7,10 +7,19 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the Marten store configuration of every aggregate and read model the
-///     records declare: one internal sealed partial configuration per stored type,
-///     registering the document on the store options with optimistic concurrency,
-///     the declared unique and secondary indexes, tenant scoping when an index is
-///     tenant-scoped, and one conflict refusal constant per unique index.
+///     records declare. In the standard dialect each stored type gets one internal
+///     sealed partial configuration registering the document on the store options
+///     with its snake_case plural document alias, optimistic concurrency, and its
+///     declared indexes. In the module-store dialect one per-module partial
+///     configuration implements <c>IStoreConfiguration</c>, registers every document
+///     of the module on its <c>IModuleDocumentStore</c>, and applies optimistic
+///     concurrency through one global policy to every document type that implements
+///     <c>IAggregateRootEvents</c>. A tenant-scoped index never flips a document to
+///     session multi-tenancy on its own: in row-level tenancy the index is composite
+///     over the tenant field, and only an explicit <c>martenTenancy: session</c>
+///     target option emits <c>MultiTenanted</c>. Secondary indexes are JSONB
+///     computed indexes by default, or duplicated fields when the target selects the
+///     duplicate-field strategy, and a declared index order sets the sort order.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class MartenConfigurationsRenderer
@@ -23,6 +32,9 @@ static class MartenConfigurationsRenderer
     /// <param name="HasIdentity">Whether the document carries an identity property the store registers as its identity.</param>
     /// <param name="IdentityProperty">The name of the property the store registers as the document identity.</param>
     /// <param name="Indexes">The index entries the record declares, in declaration order.</param>
+    /// <param name="Tenancy">The tenancy mode the target selects: row-level composite tenant indexes, or session multi-tenancy when explicitly configured.</param>
+    /// <param name="IndexStrategy">The secondary-index strategy the target selects: JSONB computed indexes, or duplicated fields.</param>
+    /// <param name="SchemaPerModule">Whether each document registers under its module schema; false leaves the store default schema.</param>
     public sealed record MartenConfiguration(
         string RecordId,
         string Module,
@@ -30,14 +42,17 @@ static class MartenConfigurationsRenderer
         string EntityNamespace,
         bool HasIdentity,
         string IdentityProperty,
-        IReadOnlyList<SyncPlan.IndexEntry> Indexes);
+        IReadOnlyList<SyncPlan.IndexEntry> Indexes,
+        MartenTenancyMode Tenancy = MartenTenancyMode.RowLevel,
+        MartenIndexStrategy IndexStrategy = MartenIndexStrategy.Index,
+        bool SchemaPerModule = true);
 
     /// <summary>
     ///     Renders one store configuration as C#: an internal sealed partial class whose
     ///     <c>Configure</c> method registers the document mapping on the store options,
-    ///     names its database schema, registers its identity and optimistic concurrency,
-    ///     scopes it to tenants when a declared index is tenant-scoped, and declares
-    ///     every declared index.
+    ///     names its database schema and its snake_case plural document alias, registers
+    ///     its identity and optimistic concurrency, marks it multi-tenanted only when
+    ///     the target explicitly selects session tenancy, and declares every declared index.
     /// </summary>
     /// <param name="configuration">The document, its schema and its declared indexes.</param>
     /// <param name="namespace">The C# namespace of the module the configuration belongs to.</param>
@@ -45,7 +60,6 @@ static class MartenConfigurationsRenderer
     public static string RenderDotnet(MartenConfiguration configuration, string @namespace)
     {
         var kebab = Naming.Kebab(configuration.EntityType);
-        var schema = Naming.Snake(Naming.Kebab(configuration.Module));
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
             configuration.EntityNamespace,
@@ -72,74 +86,290 @@ static class MartenConfigurationsRenderer
         lines.Add(SyncNaming.ImplementsLine(configuration.RecordId, "persistence"));
         lines.Add($"internal sealed partial class {configuration.EntityType}StoreConfiguration");
         lines.Add("{");
+        AddRefusalConstants(lines, [configuration]);
+        lines.Add("    /// <summary>Registers the document on the store options.</summary>");
+        lines.Add("    /// <param name=\"options\">The store options.</param>");
+        lines.Add("    internal static void Configure(StoreOptions options)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(options);");
+        AddMappingOf(lines, configuration, "        ", perDocumentOptimisticConcurrency: true);
+        lines.Add("    }");
+        lines.Add("}");
 
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders the module-store configuration of one module as C#: an internal
+    ///     sealed partial class implementing <c>IStoreConfiguration</c> whose
+    ///     <c>Configure</c> method registers every document of the module on the
+    ///     module document store, applies optimistic concurrency through one global
+    ///     policy to every <c>IAggregateRootEvents</c> document type, and declares
+    ///     every declared index of every document.
+    /// </summary>
+    /// <param name="configurations">The store configurations of the module documents, in record order.</param>
+    /// <param name="namespace">The C# namespace of the module the configuration belongs to.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderModuleStoreDotnet(IReadOnlyList<MartenConfiguration> configurations, string @namespace)
+    {
+        ArgumentNullException.ThrowIfNull(configurations);
+
+        if (configurations.Count == 0)
+        {
+            throw new ArgumentException("A module store configuration needs at least one document configuration.", nameof(configurations));
+        }
+
+        var ordered = configurations.OrderBy(configuration => configuration.RecordId, StringComparer.Ordinal).ToList();
+        var module = ordered[0].Module;
+        var modulePascal = SyncNaming.ModulePascal(module);
+        var root = @namespace.Split('.')[0];
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            root + ".Kernel.Domain",
+            root + ".Platform.Persistence",
+            "Marten",
+            "System",
+        };
+
+        foreach (var configuration in ordered)
+        {
+            usings.Add(configuration.EntityNamespace);
+        }
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {@namespace}.Infrastructure.Persistence;");
+        lines.Add("");
+        lines.Add($"/// <summary>The generated Marten module store configuration of the {SyncNaming.EscapeXml(Naming.Kebab(module))} module.</summary>");
+        lines.Add(SyncNaming.ImplementsLine("module/" + Naming.Kebab(module), "context"));
+
+        foreach (var configuration in ordered)
+        {
+            lines.Add(SyncNaming.ImplementsLine(configuration.RecordId, "persistence"));
+        }
+
+        lines.Add($"internal sealed partial class {modulePascal}StoreConfiguration : IStoreConfiguration");
+        lines.Add("{");
+        AddRefusalConstants(lines, ordered);
+        lines.Add("    /// <summary>Registers every document of the module on the module document store.</summary>");
+        lines.Add("    /// <param name=\"store\">The module document store.</param>");
+        lines.Add("    public void Configure(IModuleDocumentStore store)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(store);");
+        lines.Add("        store.Configure(options =>");
+        lines.Add("        {");
+        lines.Add("            options.Policies.ForAllDocuments(mapping =>");
+        lines.Add("            {");
+        lines.Add("                if (typeof(IAggregateRootEvents).IsAssignableFrom(mapping.DocumentType))");
+        lines.Add("                {");
+        lines.Add("                    mapping.UseOptimisticConcurrency = true;");
+        lines.Add("                }");
+        lines.Add("            });");
+
+        var variables = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var configuration in ordered)
+        {
+            var entityVariable = char.ToLowerInvariant(configuration.EntityType[0]) + configuration.EntityType[1..];
+            AddMappingOf(lines, configuration, "            ", perDocumentOptimisticConcurrency: false, SyncNaming.UniqueName(entityVariable + "Mapping", variables));
+        }
+
+        lines.Add("        });");
+        lines.Add("    }");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Adds one conflict refusal constant per unique index the given configurations declare, in configuration order and index name order.</summary>
+    /// <param name="lines">The output lines to append the constants to.</param>
+    /// <param name="configurations">The configurations whose unique indexes declare a refusal.</param>
+    private static void AddRefusalConstants(List<string> lines, IReadOnlyList<MartenConfiguration> configurations)
+    {
         var taken = new HashSet<string>(StringComparer.Ordinal);
         var first = true;
 
-        foreach (var index in configuration.Indexes.Where(index => index.Unique && index.Refusal.Length > 0).OrderBy(index => index.Name, StringComparer.Ordinal))
+        foreach (var configuration in configurations)
         {
-            if (!first)
+            foreach (var index in configuration.Indexes.Where(index => index.Unique && index.Refusal.Length > 0).OrderBy(index => index.Name, StringComparer.Ordinal))
             {
-                lines.Add("");
+                if (!first)
+                {
+                    lines.Add("");
+                }
+
+                first = false;
+                var constant = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(index.Name) + "ConflictRefusal", taken);
+
+                lines.Add($"    /// <summary>The refusal a repeated value of the {SyncNaming.EscapeXml(Naming.Kebab(index.Name))} unique index answers.</summary>");
+                lines.Add($"    internal const string {constant} = \"{SyncNaming.EscapeLiteral(index.Refusal)}\";");
             }
-
-            first = false;
-            var constant = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(index.Name) + "ConflictRefusal", taken);
-
-            lines.Add($"    /// <summary>The refusal a repeated value of the {SyncNaming.EscapeXml(Naming.Kebab(index.Name))} unique index answers.</summary>");
-            lines.Add($"    internal const string {constant} = \"{SyncNaming.EscapeLiteral(index.Refusal)}\";");
         }
 
         if (!first)
         {
             lines.Add("");
         }
+    }
 
-        lines.Add("    /// <summary>Registers the document on the store options.</summary>");
-        lines.Add("    /// <param name=\"options\">The store options.</param>");
-        lines.Add("    internal static void Configure(StoreOptions options)");
-        lines.Add("    {");
-        lines.Add("        ArgumentNullException.ThrowIfNull(options);");
-        lines.Add($"        var mapping = options.Schema.For<{configuration.EntityType}>();");
-        lines.Add($"        mapping.DatabaseSchemaName(\"{SyncNaming.EscapeLiteral(schema)}\");");
+    /// <summary>Adds the document mapping one configuration registers: its schema and alias, its identity, its optimistic concurrency and session tenancy when they apply, and every declared index.</summary>
+    /// <param name="lines">The output lines to append the mapping to.</param>
+    /// <param name="configuration">The document configuration being rendered.</param>
+    /// <param name="indent">The indentation of the mapping lines.</param>
+    /// <param name="perDocumentOptimisticConcurrency">Whether the mapping itself enables optimistic concurrency, or a global module policy does.</param>
+    /// <param name="variable">The mapping variable name, unique per document when one lambda configures several documents.</param>
+    private static void AddMappingOf(List<string> lines, MartenConfiguration configuration, string indent, bool perDocumentOptimisticConcurrency, string variable = "mapping")
+    {
+        var schema = Naming.Snake(Naming.Kebab(configuration.Module));
+        var alias = Naming.Snake(Naming.Plural(Naming.Kebab(configuration.EntityType)));
+
+        lines.Add($"{indent}var {variable} = options.Schema.For<{configuration.EntityType}>();");
+
+        if (configuration.SchemaPerModule)
+        {
+            lines.Add($"{indent}{variable}.DatabaseSchemaName(\"{SyncNaming.EscapeLiteral(schema)}\");");
+        }
+
+        lines.Add($"{indent}{variable}.DocumentAlias(\"{SyncNaming.EscapeLiteral(alias)}\");");
 
         if (configuration.HasIdentity)
         {
-            lines.Add($"        mapping.Identity(entity => entity.{configuration.IdentityProperty});");
+            lines.Add($"{indent}{variable}.Identity(entity => entity.{configuration.IdentityProperty});");
         }
 
-        lines.Add("        mapping.UseOptimisticConcurrency(true);");
-
-        if (configuration.Indexes.Any(index => index.TenantScoped))
+        if (perDocumentOptimisticConcurrency)
         {
-            lines.Add("        mapping.TenantingStyle(Marten.Schema.TenantingStyle.MultiTenanted);");
+            lines.Add($"{indent}{variable}.UseOptimisticConcurrency(true);");
+        }
+
+        if (configuration.Tenancy == MartenTenancyMode.Session)
+        {
+            lines.Add($"{indent}{variable}.MultiTenanted();");
         }
 
         foreach (var index in configuration.Indexes)
         {
-            var fields = index.Fields.Select(field => "entity => entity." + SyncNaming.SanitizeConstName(field)).ToList();
+            AddIndexOf(lines, configuration, index, indent, variable);
+        }
+    }
 
-            if (index.Unique)
-            {
-                lines.Add($"        mapping.UniqueIndex({string.Join(", ", fields)});");
-            }
-            else
-            {
-                foreach (var field in fields)
-                {
-                    lines.Add($"        mapping.DuplicateField({field});");
-                }
-            }
+    /// <summary>Adds the mapping of one declared index: a unique index over its fields, a JSONB computed index, or one duplicated field per indexed field under the duplicate-field strategy, composite over the tenant field when the index is tenant-scoped in row-level tenancy, with its declared sort order when it states one.</summary>
+    /// <param name="lines">The output lines to append the index mapping to.</param>
+    /// <param name="configuration">The document configuration being rendered.</param>
+    /// <param name="index">The declared index entry.</param>
+    /// <param name="indent">The indentation of the index lines.</param>
+    /// <param name="variable">The mapping variable name the index lines configure.</param>
+    private static void AddIndexOf(List<string> lines, MartenConfiguration configuration, SyncPlan.IndexEntry index, string indent, string variable)
+    {
+        var fields = index.Fields.Select(field => "entity => entity." + SyncNaming.SanitizeConstName(field)).ToList();
+        var session = configuration.Tenancy == MartenTenancyMode.Session;
+        var composite = new List<string>(fields);
+
+        if (index.TenantScoped && !session)
+        {
+            composite.Insert(0, "entity => entity.TenantId");
+        }
+        var sortOrder = SortOrderOf(index.Order);
+
+        if (index.Unique)
+        {
+            AddUniqueIndexOf(lines, index, composite, session, sortOrder, indent, variable);
+            return;
         }
 
-        lines.Add("    }");
-        lines.Add("}");
+        if (configuration.IndexStrategy == MartenIndexStrategy.DuplicateField)
+        {
+            foreach (var field in composite)
+            {
+                lines.Add(sortOrder is null
+                    ? $"{indent}{variable}.Duplicate({field});"
+                    : $"{indent}{variable}.Duplicate({field}, configure: index => index.SortOrder = Weasel.Postgresql.Tables.SortOrder.{sortOrder});");
+            }
 
-        return string.Join('\n', lines) + "\n";
+            return;
+        }
+
+        lines.Add(sortOrder is null
+            ? $"{indent}{variable}.Index({IndexFieldsOf(composite)});"
+            : $"{indent}{variable}.Index({IndexFieldsOf(composite)}, index => index.SortOrder = Weasel.Postgresql.Tables.SortOrder.{sortOrder});");
+    }
+
+    /// <summary>Adds the mapping of one unique index: a per-tenant computed unique index under session tenancy, a computed index carrying uniqueness and the declared sort order when the index states an order, or a plain unique index over its fields.</summary>
+    /// <param name="lines">The output lines to append the index mapping to.</param>
+    /// <param name="index">The declared index entry.</param>
+    /// <param name="composite">The indexed field expressions, composite over the tenant field in row-level tenancy.</param>
+    /// <param name="session">Whether the target explicitly selects session tenancy.</param>
+    /// <param name="sortOrder">The Marten sort order name, or null when the index states no order.</param>
+    /// <param name="indent">The indentation of the index lines.</param>
+    /// <param name="variable">The mapping variable name the index lines configure.</param>
+    private static void AddUniqueIndexOf(List<string> lines, SyncPlan.IndexEntry index, IReadOnlyList<string> composite, bool session, string? sortOrder, string indent, string variable)
+    {
+        var perTenant = session && index.TenantScoped;
+
+        if (sortOrder is not null)
+        {
+            var settings = new List<string> { "index.IsUnique = true" };
+
+            if (perTenant)
+            {
+                settings.Add("index.TenancyScope = Marten.Schema.Indexing.Unique.TenancyScope.PerTenant");
+            }
+
+            settings.Add($"index.SortOrder = Weasel.Postgresql.Tables.SortOrder.{sortOrder}");
+            lines.Add($"{indent}{variable}.Index({IndexFieldsOf(composite)}, index => {{ {string.Join("; ", settings)}; }});");
+            return;
+        }
+
+        if (perTenant)
+        {
+            var name = Naming.Snake(index.Name.Length > 0 ? index.Name : string.Join("_", index.Fields));
+            lines.Add($"{indent}{variable}.UniqueIndex(Marten.Schema.UniqueIndexType.Computed, \"{SyncNaming.EscapeLiteral(name)}\", Marten.Schema.Indexing.Unique.TenancyScope.PerTenant, {string.Join(", ", composite)});");
+            return;
+        }
+
+        lines.Add($"{indent}{variable}.UniqueIndex({string.Join(", ", composite)});");
+    }
+
+    /// <summary>The field expressions argument of a computed index mapping: the single expression, or a collection expression for a composite index.</summary>
+    /// <param name="fields">The indexed field expressions, in declaration order.</param>
+    /// <returns>The single expression, or the collection expression text.</returns>
+    private static string IndexFieldsOf(IReadOnlyList<string> fields) =>
+        fields.Count == 1 ? fields[0] : "[" + string.Join(", ", fields) + "]";
+
+    /// <summary>The Marten sort order name an index order states: Desc for a descending order, Asc for an ascending order, or null when the order states neither.</summary>
+    /// <param name="order">The index order text the record declares.</param>
+    /// <returns>The sort order name, or null.</returns>
+    private static string? SortOrderOf(string order)
+    {
+        var normalized = order.Trim().ToLowerInvariant();
+
+        if (normalized.Length == 0)
+        {
+            return null;
+        }
+
+        if (normalized.Contains("desc", StringComparison.Ordinal))
+        {
+            return "Desc";
+        }
+
+        return normalized.Contains("asc", StringComparison.Ordinal) ? "Asc" : null;
     }
 }
 
-/// <summary>The Marten configuration part of the sync plan: collects one generated store configuration file per aggregate and read model.</summary>
+/// <summary>The Marten configuration part of the sync plan: collects one generated store configuration file per aggregate and read model, or one per module in the module-store dialect.</summary>
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
@@ -149,6 +379,24 @@ static partial class SyncPlan
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectMartenConfigurations(ProjectModel model, SyncTarget target, List<SyncedFile> files)
     {
+        MartenDialect dialect;
+        MartenTenancyMode tenancy;
+        MartenIndexStrategy indexStrategy;
+
+        try
+        {
+            dialect = PersistenceDialects.ParseMarten(target.PersistenceDialect);
+            tenancy = PersistenceDialects.ParseMartenTenancy(target.MartenTenancy);
+            indexStrategy = PersistenceDialects.ParseMartenIndexStrategy(target.IndexStrategy);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new InvalidOperationException(exception.Message, exception);
+        }
+
+        var schemaPerModule = target.SchemaPerModule ?? true;
+        var entries = new List<(string Module, string Plural, string Pascal, MartenConfigurationsRenderer.MartenConfiguration Configuration)>();
+
         foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is not null)
             .OrderBy(record => record.Id, StringComparer.Ordinal))
@@ -169,16 +417,11 @@ static partial class SyncPlan
                 moduleNamespace + ".Domain." + plural,
                 true,
                 "Id",
-                IndexesOf(record));
-            var folder = Path.Combine(
-                ResolveDotnetFolder(model.Config.Root, target, module),
-                "Infrastructure",
-                "Persistence",
-                plural);
-
-            files.Add(new SyncedFile(
-                Path.Combine(folder, $"{pascal}StoreConfiguration.generated.cs"),
-                MartenConfigurationsRenderer.RenderDotnet(configuration, moduleNamespace)));
+                IndexesOf(record),
+                tenancy,
+                indexStrategy,
+                schemaPerModule);
+            entries.Add((module, plural, pascal, configuration));
         }
 
         foreach (var record in model.Records
@@ -218,16 +461,45 @@ static partial class SyncPlan
                 moduleNamespace + ".ReadModels." + plural,
                 identityType is not null,
                 identityProperty,
-                IndexesOf(record));
+                IndexesOf(record),
+                tenancy,
+                indexStrategy,
+                schemaPerModule);
+            entries.Add((module, plural, pascal, configuration));
+        }
+
+        if (dialect == MartenDialect.ModuleStore)
+        {
+            foreach (var group in entries.GroupBy(entry => entry.Module, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal))
+            {
+                var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, group.Key);
+                var folder = Path.Combine(
+                    ResolveDotnetFolder(model.Config.Root, target, group.Key),
+                    "Infrastructure",
+                    "Persistence");
+
+                files.Add(new SyncedFile(
+                    Path.Combine(folder, $"{SyncNaming.ModulePascal(group.Key)}StoreConfiguration.generated.cs"),
+                    MartenConfigurationsRenderer.RenderModuleStoreDotnet(
+                        group.Select(entry => entry.Configuration).ToList(),
+                        moduleNamespace)));
+            }
+
+            return;
+        }
+
+        foreach (var entry in entries)
+        {
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, entry.Module);
             var folder = Path.Combine(
-                ResolveDotnetFolder(model.Config.Root, target, module),
+                ResolveDotnetFolder(model.Config.Root, target, entry.Module),
                 "Infrastructure",
                 "Persistence",
-                plural);
+                entry.Plural);
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, $"{pascal}StoreConfiguration.generated.cs"),
-                MartenConfigurationsRenderer.RenderDotnet(configuration, moduleNamespace)));
+                Path.Combine(folder, $"{entry.Pascal}StoreConfiguration.generated.cs"),
+                MartenConfigurationsRenderer.RenderDotnet(entry.Configuration, moduleNamespace)));
         }
     }
 }

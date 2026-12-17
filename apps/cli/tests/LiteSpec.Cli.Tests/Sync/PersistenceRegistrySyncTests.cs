@@ -5,7 +5,7 @@ using LiteSpec.Cli.Tests.Model.Checks;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Proves the persistence registry renders the stored types and hierarchies every aggregate record determines.</summary>
+/// <summary>Proves the persistence registry renders the stored types and hierarchies every aggregate record determines, the executable store JSON configuration of its hierarchies, and the partial product DbContext wiring.</summary>
 public sealed class PersistenceRegistrySyncTests
 {
     /// <summary>One registry renders the generated-code class listing the typed identifiers, the value wrappers, and the closed and States hierarchies with their discriminators, and carries no implements mark.</summary>
@@ -123,5 +123,307 @@ public sealed class PersistenceRegistrySyncTests
         Assert.Contains("new(\"LoanState\", \"Library.Lending.Domain.Loans.States\",", registry.Content);
         Assert.Contains("new HierarchyCase(\"LoanActiveState\", \"active\"),", registry.Content);
         Assert.DoesNotContain("CopyBin", registry.Content);
+    }
+
+    /// <summary>One registry renders the executable store JSON configuration beside its metadata: a coded value converter per closed set keyed by code and a discriminated hierarchy converter per States hierarchy keyed by $kind.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RegistryRendersExecutableStoreJsonConfiguration()
+    {
+        var registry = new PersistenceRegistryRenderer.Registry(
+            "lending",
+            "Lending",
+            [new("LoanId", "Library.Lending.Domain.Loans.Identifiers")],
+            [new("ShelfLabel", "Library.Lending.Domain.Loans.Values")],
+            [
+                new(
+                    "PaymentMethod",
+                    "Library.Lending.Domain.Loans.Values",
+                    [new("PaymentMethodCard", "card"), new("PaymentMethodBankTransfer", "bank-transfer")]),
+            ],
+            [
+                new(
+                    "LoanState",
+                    "Library.Lending.Domain.Loans.States",
+                    [new("LoanActiveState", "active"), new("LoanReturnedState", "returned")]),
+            ]);
+
+        var text = PersistenceRegistryRenderer.RenderDotnet(registry, "Library.Lending.Infrastructure.Persistence", "7.0.0");
+
+        Assert.Contains("using System.Text.Json;", text);
+        Assert.Contains("using Library.Platform.Persistence;", text);
+        Assert.Contains("internal sealed class LendingStoreJsonConfiguration : IStoreJsonConfiguration", text);
+        Assert.Contains("public void Configure(JsonSerializerOptions options)", text);
+        Assert.Contains("options.Converters.Add(new CodedValueJsonConverter<PaymentMethod>(", text);
+        Assert.Contains("[\"card\"] = typeof(PaymentMethodCard),", text);
+        Assert.Contains("[\"bank-transfer\"] = typeof(PaymentMethodBankTransfer),", text);
+        Assert.Contains("options.Converters.Add(new DiscriminatedHierarchyJsonConverter<LoanState>(", text);
+        Assert.Contains("\"$kind\",", text);
+        Assert.Contains("[typeof(LoanActiveState)] = \"active\",", text);
+        Assert.Contains("[typeof(LoanReturnedState)] = \"returned\",", text);
+        Assert.Contains("public static IReadOnlyList<StoredType> TypedIds { get; } =", text);
+    }
+
+    /// <summary>A registry without hierarchy cases renders no executable store JSON configuration.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RegistryWithoutHierarchiesRendersNoExecutableConfiguration()
+    {
+        var registry = new PersistenceRegistryRenderer.Registry(
+            "lending",
+            "Lending",
+            [new("LoanId", "Library.Lending.Domain.Loans.Identifiers")],
+            [],
+            [],
+            []);
+
+        var text = PersistenceRegistryRenderer.RenderDotnet(registry, "Library.Lending.Infrastructure.Persistence", "7.0.0");
+
+        Assert.DoesNotContain("IStoreJsonConfiguration", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("CodedValueJsonConverter", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("DiscriminatedHierarchyJsonConverter", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("StoreJsonConfiguration", text, StringComparison.Ordinal);
+        Assert.Contains("new(\"LoanId\", \"Library.Lending.Domain.Loans.Identifiers\"),", text);
+    }
+
+    /// <summary>One DbContext wiring renders a partial context with one set per stored entity, the registration of every generated configuration, and the details hook.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DbContextWiringRendersSetsRegistrationsAndHook()
+    {
+        var wiring = new PersistenceRegistryRenderer.DbContextWiring(
+            "LibraryDbContext",
+            "Library.Platform.Persistence",
+            [
+                new("lending", "Copy", "Library.Lending.Domain.Copies", "CopyConfiguration", "Library.Lending.Infrastructure.Persistence.Copies"),
+                new("lending", "LoanSummary", "Library.Lending.ReadModels.LoanSummaries", "LoanSummaryConfiguration", "Library.Lending.Infrastructure.Persistence.LoanSummaries"),
+            ]);
+
+        var text = PersistenceRegistryRenderer.RenderDbContext(wiring, "7.0.0");
+
+        Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", text);
+        Assert.Contains("namespace Library.Platform.Persistence;", text);
+        Assert.Contains("[GeneratedCode(\"LiteSpec\", \"7.0.0\")]", text);
+        Assert.Contains("public partial class LibraryDbContext", text);
+        Assert.Contains("public DbSet<Copy> Copies => Set<Copy>();", text);
+        Assert.Contains("public DbSet<LoanSummary> LoanSummaries => Set<LoanSummary>();", text);
+        Assert.Contains("protected override void OnModelCreating(ModelBuilder modelBuilder)", text);
+        Assert.Contains("modelBuilder.ApplyConfiguration(new CopyConfiguration());", text);
+        Assert.Contains("modelBuilder.ApplyConfiguration(new LoanSummaryConfiguration());", text);
+        Assert.Contains("OnModelCreatingDetails(modelBuilder);", text);
+        Assert.Contains("partial void OnModelCreatingDetails(ModelBuilder modelBuilder);", text);
+        Assert.DoesNotContain('\r', text);
+        Assert.EndsWith("}\n", text);
+    }
+
+    /// <summary>A DbContext wiring without stored entities renders no set and no configuration registration, keeping the details hook.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DbContextWiringWithoutEntitiesRendersNoSetsOrRegistrations()
+    {
+        var wiring = new PersistenceRegistryRenderer.DbContextWiring(
+            "LibraryDbContext",
+            "Library.Platform.Persistence",
+            []);
+
+        var text = PersistenceRegistryRenderer.RenderDbContext(wiring, "7.0.0");
+
+        Assert.DoesNotContain("DbSet<", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("ApplyConfiguration", text, StringComparison.Ordinal);
+        Assert.Contains("partial void OnModelCreatingDetails(ModelBuilder modelBuilder);", text);
+    }
+
+    /// <summary>The sync plan collects the product DbContext wiring file once when the persistence registry target names a DbContext.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanCollectsProductDbContextFromPersistenceRegistryTarget()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+
+            sync:
+            - kind: persistence-registry
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              dbContext: LibraryDbContext
+
+            """);
+        var model = ModelBuilder.Build(TestModel.Config(temp.Path));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var dbContext = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public DbSet<Loan> Loans => Set<Loan>();", dbContext.Content);
+        Assert.Contains("public DbSet<Copy> Copies => Set<Copy>();", dbContext.Content);
+        Assert.Contains("modelBuilder.ApplyConfiguration(new LoanConfiguration());", dbContext.Content);
+        Assert.Contains("modelBuilder.ApplyConfiguration(new CopyConfiguration());", dbContext.Content);
+    }
+
+    /// <summary>The sync plan collects the product DbContext wiring exactly once when both the registry and the EF Core configurations targets name the same DbContext.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanCollectsProductDbContextOnceWhenBothTargetsNameIt()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+
+            sync:
+            - kind: efcore-configurations
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              dbContext: LibraryDbContext
+            - kind: persistence-registry
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              dbContext: LibraryDbContext
+
+            """);
+        var model = ModelBuilder.Build(TestModel.Config(temp.Path));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var dbContexts = plan.Files
+            .Where(file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal))
+            .ToList();
+        Assert.Single(dbContexts);
+    }
+
+    /// <summary>The sync plan collects the product DbContext wiring when efcore-configurations names a DbContext beside a DbContext-less persistence-registry target.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanCollectsProductDbContextFromEfCoreConfigurationsBesideDbContextLessPersistenceRegistry()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+
+            sync:
+            - kind: efcore-configurations
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              dbContext: LibraryDbContext
+            - kind: persistence-registry
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+
+            """);
+        var model = ModelBuilder.Build(TestModel.Config(temp.Path));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var dbContext = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public DbSet<Loan> Loans => Set<Loan>();", dbContext.Content);
+        Assert.Contains("modelBuilder.ApplyConfiguration(new LoanConfiguration());", dbContext.Content);
+    }
+
+    /// <summary>Duplicate hierarchy base names across namespaces qualify both the base type and case types in the emitted converters.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DuplicateHierarchyBaseNamesAcrossNamespacesQualifyConverterTypes()
+    {
+        var registry = new PersistenceRegistryRenderer.Registry(
+            "lending",
+            "Lending",
+            [],
+            [],
+            [
+                new(
+                    "DeliveryStatus",
+                    "Library.Lending.Domain.Loans.Values",
+                    [new("DeliveryStatusPending", "pending")]),
+                new(
+                    "DeliveryStatus",
+                    "Library.Lending.Domain.Copies.Values",
+                    [new("DeliveryStatusShipped", "shipped")]),
+            ],
+            [
+                new(
+                    "PartState",
+                    "Library.Lending.Domain.Loans.States",
+                    [new("PartActiveState", "active")]),
+                new(
+                    "PartState",
+                    "Library.Lending.Domain.Copies.States",
+                    [new("PartRetiredState", "retired")]),
+            ]);
+
+        var text = PersistenceRegistryRenderer.RenderDotnet(registry, "Library.Lending.Infrastructure.Persistence", "7.0.0");
+
+        Assert.Contains("CodedValueJsonConverter<Library.Lending.Domain.Loans.Values.DeliveryStatus>(", text);
+        Assert.Contains("typeof(Library.Lending.Domain.Loans.Values.DeliveryStatusPending)", text);
+        Assert.Contains("CodedValueJsonConverter<Library.Lending.Domain.Copies.Values.DeliveryStatus>(", text);
+        Assert.Contains("typeof(Library.Lending.Domain.Copies.Values.DeliveryStatusShipped)", text);
+        Assert.Contains("DiscriminatedHierarchyJsonConverter<Library.Lending.Domain.Loans.States.PartState>(", text);
+        Assert.Contains("typeof(Library.Lending.Domain.Loans.States.PartActiveState)", text);
+        Assert.Contains("DiscriminatedHierarchyJsonConverter<Library.Lending.Domain.Copies.States.PartState>(", text);
+        Assert.Contains("typeof(Library.Lending.Domain.Copies.States.PartRetiredState)", text);
+    }
+
+    /// <summary>A qualified dbContext name places the generated DbContext in the specified namespace with its short class name.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanCollectsQualifiedDbContextName()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+
+            sync:
+            - kind: efcore-configurations
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              dbContext: Library.Platform.Persistence.LibraryDbContext
+
+            """);
+        var model = ModelBuilder.Build(TestModel.Config(temp.Path));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var dbContext = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("namespace Library.Platform.Persistence;", dbContext.Content);
+        Assert.Contains("public partial class LibraryDbContext", dbContext.Content);
+    }
+
+    /// <summary>When two modules share a same-named stored entity type, the generated DbContext qualifies both entity and configuration type names.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DbContextWiringQualifiesDuplicateEntityAndConfigurationTypesAcrossModules()
+    {
+        var wiring = new PersistenceRegistryRenderer.DbContextWiring(
+            "LibraryDbContext",
+            "Library.Platform.Persistence",
+            [
+                new("catalog", "Copy", "Library.Catalog.Domain.Copies", "CopyConfiguration", "Library.Catalog.Infrastructure.Persistence.Copies"),
+                new("lending", "Copy", "Library.Lending.Domain.Copies", "CopyConfiguration", "Library.Lending.Infrastructure.Persistence.Copies"),
+            ]);
+
+        var text = PersistenceRegistryRenderer.RenderDbContext(wiring, "7.0.0");
+
+        Assert.Contains("public DbSet<Library.Catalog.Domain.Copies.Copy> Copies => Set<Library.Catalog.Domain.Copies.Copy>();", text);
+        Assert.Contains("public DbSet<Library.Lending.Domain.Copies.Copy> Copies2 => Set<Library.Lending.Domain.Copies.Copy>();", text);
+        Assert.Contains("modelBuilder.ApplyConfiguration(new Library.Catalog.Infrastructure.Persistence.Copies.CopyConfiguration());", text);
+        Assert.Contains("modelBuilder.ApplyConfiguration(new Library.Lending.Infrastructure.Persistence.Copies.CopyConfiguration());", text);
     }
 }

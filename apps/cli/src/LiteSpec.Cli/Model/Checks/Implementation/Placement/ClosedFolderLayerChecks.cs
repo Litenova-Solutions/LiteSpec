@@ -222,7 +222,9 @@ internal static partial class ClosedFolderChecks
         {
             var fileName = Path.GetFileName(file);
 
-            if (!fileName.EndsWith("EventHandler.cs", StringComparison.Ordinal) || !fileName.Contains(fact, StringComparison.Ordinal))
+            if ((!fileName.EndsWith("EventHandler.cs", StringComparison.Ordinal)
+                    && !fileName.EndsWith("EventHandler.generated.cs", StringComparison.Ordinal))
+                || !fileName.Contains(fact, StringComparison.Ordinal))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{fact}/', which holds only '<Action>{fact}EventHandler.cs' files.", file, 1, null));
             }
@@ -283,23 +285,27 @@ internal static partial class ClosedFolderChecks
             held.Add(fileName);
 
             var jobFile = name + "Job.cs";
+            var generatedJobFile = name + "Job.generated.cs";
             var schedule = name + "Schedule.cs";
+            var generatedSchedule = name + "Schedule.generated.cs";
             var selection = name + "Selection.cs";
 
             if (!string.Equals(fileName, jobFile, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(fileName, generatedJobFile, StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(fileName, schedule, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(fileName, generatedSchedule, StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(fileName, selection, StringComparison.OrdinalIgnoreCase))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in job '{name}', which holds only '{jobFile}', '{schedule}' and '{selection}'.", file, 1, null));
             }
         }
 
-        if (!held.Contains(name + "Job.cs"))
+        if (!held.Contains(name + "Job.cs") && !held.Contains(name + "Job.generated.cs"))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, job)}' holds no '{name}Job.cs' file for its job.", job, 1, null));
         }
 
-        if (!held.Contains(name + "Schedule.cs"))
+        if (!held.Contains(name + "Schedule.cs") && !held.Contains(name + "Schedule.generated.cs"))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, job)}' holds no '{name}Schedule.cs' file for its job.", job, 1, null));
         }
@@ -351,7 +357,9 @@ internal static partial class ClosedFolderChecks
             var fileName = Path.GetFileName(file);
 
             if (!fileName.EndsWith("ProcessOrchestrator.cs", StringComparison.Ordinal)
-                && !fileName.EndsWith("ProcessState.cs", StringComparison.Ordinal))
+                && !fileName.EndsWith("ProcessOrchestrator.generated.cs", StringComparison.Ordinal)
+                && !fileName.EndsWith("ProcessState.cs", StringComparison.Ordinal)
+                && !fileName.EndsWith("ProcessState.generated.cs", StringComparison.Ordinal))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in process '{Path.GetFileName(process)}', which holds only '<Process>ProcessOrchestrator.cs' and '<Process>ProcessState.cs'.", file, 1, null));
             }

@@ -19,6 +19,7 @@ internal sealed partial class HealthCheckStoreConfiguration
         ArgumentNullException.ThrowIfNull(options);
         var mapping = options.Schema.For<HealthCheck>();
         mapping.DatabaseSchemaName("health");
+        mapping.DocumentAlias("health_checks");
         mapping.Identity(entity => entity.Id);
         mapping.UseOptimisticConcurrency(true);
     }

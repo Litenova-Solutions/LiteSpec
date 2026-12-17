@@ -317,7 +317,7 @@ static class ContractEventsRenderer
         lines.Add($"    /// <summary>Translates a {SyncNaming.EscapeXml(contractEvent.DomainEventType)} into a {SyncNaming.EscapeXml(contractEvent.TypeName)}.</summary>");
         lines.Add("    /// <param name=\"domainEvent\">The domain event to translate.</param>");
         lines.Add($"    /// <returns>The {SyncNaming.EscapeXml(contractEvent.TypeName)} carrying the translated fields.</returns>");
-        lines.Add($"    public static {contractEvent.TypeName} From({contractEvent.DomainEventType} domainEvent)");
+        lines.Add($"    internal static {contractEvent.TypeName} From({contractEvent.DomainEventType} domainEvent)");
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(domainEvent);");
         lines.Add("");

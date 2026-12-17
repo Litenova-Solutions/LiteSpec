@@ -17,13 +17,62 @@ static class JobScaffoldRender
     {
         var moduleDir = Path.GetRelativePath(root, plan.ModuleProject);
         var dir = Path.Combine(moduleDir, "Application", "Jobs", plan.Folder);
+        var synced = ReactionScaffoldRender.IsReactionDispatchSynced(
+            root,
+            Path.Combine(root, dir, plan.Folder + "Job.generated.cs"),
+            Path.Combine(root, dir, plan.Folder + "Schedule.generated.cs"));
 
         return
         [
-            new ScaffoldPlan.ScaffoldFile(Path.Combine(dir, plan.Folder + "Job.cs"), Job(plan)),
-            new ScaffoldPlan.ScaffoldFile(Path.Combine(dir, plan.Folder + "Schedule.cs"), Schedule(plan)),
+            new ScaffoldPlan.ScaffoldFile(
+                Path.Combine(dir, plan.Folder + "Job.cs"),
+                synced ? PartialJob(plan) : Job(plan)),
+            new ScaffoldPlan.ScaffoldFile(
+                Path.Combine(dir, plan.Folder + "Schedule.cs"),
+                synced ? PartialSchedule(plan) : Schedule(plan)),
             new ScaffoldPlan.ScaffoldFile(Path.Combine(dir, plan.Folder + "Selection.cs"), Selection(plan)),
         ];
+    }
+
+    /// <summary>Renders a thin partial job companion that pairs with the synced <c>.generated.cs</c> job dispatcher.</summary>
+    /// <param name="plan">The resolved job scaffold.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string PartialJob(ScaffoldedJob plan)
+    {
+        var summary = plan.Title.Length > 0
+            ? $"{plan.Title}."
+            : $"The {LiteSpec.Model.Naming.Kebab(plan.Folder)} job.";
+        var lines = new List<string>
+        {
+            $"namespace {NamespaceOf(plan)};",
+            "",
+            $"/// <summary>{summary}</summary>",
+            ScaffoldNaming.ImplementsLine(plan.JobId),
+            $"internal sealed partial class {plan.Folder}Job",
+            "{",
+            "}",
+        };
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Renders a thin partial schedule companion that pairs with the synced <c>.generated.cs</c> job schedule.</summary>
+    /// <param name="plan">The resolved job scaffold.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string PartialSchedule(ScaffoldedJob plan)
+    {
+        var lines = new List<string>
+        {
+            $"namespace {NamespaceOf(plan)};",
+            "",
+            $"/// <summary>The schedule of the {LiteSpec.Model.Naming.Kebab(plan.Folder)} job.</summary>",
+            ScaffoldNaming.ImplementsLine(plan.JobId, "schedule"),
+            $"internal sealed partial class {plan.Folder}Schedule",
+            "{",
+            "}",
+        };
+
+        return string.Join('\n', lines) + "\n";
     }
 
     /// <summary>The job namespace of the plan.</summary>

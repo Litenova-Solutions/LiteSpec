@@ -139,10 +139,10 @@ internal static class VerifyCommand
         if (probes.Count == 0)
         {
             var emptyBaseUrl = parsed.Value("--base-url") ?? config.Verify.BaseUrl ?? string.Empty;
-            var reportPath = ProbeReport.Write(config, emptyBaseUrl, probes, []);
 
             if (!parsed.Has("--allow-empty"))
             {
+                var reportPath = ProbeReport.Write(config, emptyBaseUrl, probes, []);
                 var scope = parsed.Value("--use-case") is { Length: > 0 } useCase
                     ? $" for use case '{useCase}'"
                     : string.Empty;
@@ -153,8 +153,23 @@ internal static class VerifyCommand
                 return 1;
             }
 
+            var telemetryFindings = TelemetrySmokeAssertion.ForProbes(model);
+            var emptyReportPath = ProbeReport.Write(config, emptyBaseUrl, probes, telemetryFindings);
+
+            if (telemetryFindings.Count > 0)
+            {
+                foreach (var finding in telemetryFindings)
+                {
+                    CliHost.Out.WriteLine($"{PathText.Relative(config.Root, finding.Path)}:{finding.Line} [S] [{finding.Code}] {finding.Message}");
+                }
+
+                CliHost.Out.WriteLine($"{telemetryFindings.Count} findings across 0 probes.");
+                CliHost.Out.WriteLine($"Wrote {PathText.Relative(config.Root, emptyReportPath)}.");
+                return 1;
+            }
+
             CliHost.Out.WriteLine("All 0 probes passed.");
-            CliHost.Out.WriteLine($"Wrote {PathText.Relative(config.Root, reportPath)}.");
+            CliHost.Out.WriteLine($"Wrote {PathText.Relative(config.Root, emptyReportPath)}.");
             return 0;
         }
 
@@ -194,6 +209,7 @@ internal static class VerifyCommand
         }
 
         var findings = RunProbes(config, probes, baseUrl, preResolvedValues);
+        findings.AddRange(TelemetrySmokeAssertion.ForProbes(model));
         var report = ProbeReport.Write(config, baseUrl, probes, findings);
 
         if (findings.Any(finding => finding.Message.Contains("verify.valuesFrom", StringComparison.Ordinal)))

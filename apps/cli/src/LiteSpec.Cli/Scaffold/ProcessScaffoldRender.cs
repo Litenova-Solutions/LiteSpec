@@ -19,12 +19,58 @@ static class ProcessScaffoldRender
     {
         var moduleDir = Path.GetRelativePath(root, plan.ModuleProject);
         var dir = Path.Combine(moduleDir, "Application", "Processes", plan.Stem);
+        var synced = ReactionScaffoldRender.IsReactionDispatchSynced(
+            root,
+            Path.Combine(root, dir, plan.Stem + "ProcessOrchestrator.generated.cs"),
+            Path.Combine(root, dir, plan.Stem + "ProcessState.generated.cs"));
 
         return
         [
-            new ScaffoldPlan.ScaffoldFile(Path.Combine(dir, plan.Stem + "ProcessOrchestrator.cs"), Orchestrator(plan)),
-            new ScaffoldPlan.ScaffoldFile(Path.Combine(dir, plan.Stem + "ProcessState.cs"), ProcessState(plan)),
+            new ScaffoldPlan.ScaffoldFile(
+                Path.Combine(dir, plan.Stem + "ProcessOrchestrator.cs"),
+                synced ? PartialOrchestrator(plan) : Orchestrator(plan)),
+            new ScaffoldPlan.ScaffoldFile(
+                Path.Combine(dir, plan.Stem + "ProcessState.cs"),
+                synced ? PartialProcessState(plan) : ProcessState(plan)),
         ];
+    }
+
+    /// <summary>Renders a thin partial orchestrator companion that pairs with the synced <c>.generated.cs</c> dispatcher.</summary>
+    /// <param name="plan">The resolved process scaffold.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string PartialOrchestrator(ScaffoldedProcess plan)
+    {
+        var summary = plan.Title.Length > 0 ? $"{plan.Title}." : $"Orchestrates {plan.ProcessId}.";
+        var lines = new List<string>
+        {
+            $"namespace {plan.NamespaceBase}.Application.Processes.{plan.Stem};",
+            "",
+            $"/// <summary>{summary}</summary>",
+            ScaffoldNaming.ImplementsLine(plan.ProcessId),
+            $"internal sealed partial class {plan.Stem}ProcessOrchestrator",
+            "{",
+            "}",
+        };
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Renders a thin partial process state companion that pairs with the synced <c>.generated.cs</c> state record.</summary>
+    /// <param name="plan">The resolved process scaffold.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string PartialProcessState(ScaffoldedProcess plan)
+    {
+        var summary = plan.Title.Length > 0 ? $"The saga state of {plan.Title}." : $"The saga state of {plan.ProcessId}.";
+        var lines = new List<string>
+        {
+            $"namespace {plan.NamespaceBase}.Application.Processes.{plan.Stem};",
+            "",
+            $"/// <summary>{summary}</summary>",
+            ScaffoldNaming.ImplementsLine(plan.ProcessId, "state"),
+            $"internal sealed partial record {plan.Stem}ProcessState;",
+        };
+
+        return string.Join('\n', lines) + "\n";
     }
 
     /// <summary>Renders the orchestrator: the saga contract with one saga step per record step.</summary>

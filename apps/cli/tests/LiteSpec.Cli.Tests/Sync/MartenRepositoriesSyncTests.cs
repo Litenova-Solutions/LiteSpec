@@ -15,7 +15,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> writes one standard Marten repository file per Marten-backed aggregate.</summary>
 public sealed class MartenRepositoriesSyncTests
 {
-    /// <summary>One aggregate renders as a partial Marten repository loading through the session, refusing an unknown identity, and staging stores.</summary>
+    /// <summary>One aggregate renders as a canonical partial Marten repository over the session and collector, loading required and optional, and staging through the collector-fused stage.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void AggregateRendersAsAPartialMartenRepository()
@@ -34,17 +34,18 @@ public sealed class MartenRepositoriesSyncTests
         Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.Copies;", text);
         Assert.Contains("/// <summary>The generated Marten repository of the copy aggregate (aggregate/lending.copy).</summary>", text);
         Assert.Contains("/// <implements>aggregate/lending.copy#repository</implements>", text);
-        Assert.Contains("internal sealed partial class MartenCopyRepository : ICopyRepository", text);
-        Assert.Contains("private readonly IDocumentSession _session;", text);
-        Assert.Contains("public MartenCopyRepository(IDocumentSession session)", text);
-        Assert.Contains("public async Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken)", text);
-        Assert.Contains("var copy = await _session.LoadAsync<Copy>(id, cancellationToken).ConfigureAwait(false);", text);
-        Assert.Contains("return copy ?? throw new CopyNotFoundDomainException();", text);
+        Assert.Contains("internal sealed partial class MartenCopyRepository(IDocumentSession session, IChangedAggregateCollector collector)", text);
+        Assert.Contains(": MartenDocumentRepository<Copy, CopyId>(session, collector), ICopyRepository", text);
+        Assert.Contains("public Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken) =>", text);
+        Assert.Contains("LoadRequiredAsync<CopyNotFoundDomainException>(id, cancellationToken);", text);
+        Assert.Contains("public Task<Copy?> FindByIdAsync(CopyId id, CancellationToken cancellationToken) =>", text);
+        Assert.Contains("LoadOptionalAsync(id, cancellationToken);", text);
         Assert.Contains("/// <exception cref=\"CopyNotFoundDomainException\">No copy carries the identity.</exception>", text);
-        Assert.Contains("public void Store(Copy copy)", text);
-        Assert.Contains("_session.Store(copy);", text);
+        Assert.Contains("public void Store(Copy copy) => Stage(copy);", text);
+        Assert.Contains("public new void Stage(Copy copy) => base.Stage(copy);", text);
+        Assert.DoesNotContain("_session", text);
         Assert.DoesNotContain("public void Remove(Copy copy)", text);
-        Assert.DoesNotContain("_session.Delete(copy);", text);
+        Assert.DoesNotContain("StageRemoval", text);
         Assert.DoesNotContain("SaveChanges", text);
     }
 
@@ -58,12 +59,12 @@ public sealed class MartenRepositoriesSyncTests
             "Library.Lending");
 
         Assert.Contains("/// <summary>Stages the removal of one copy for the pipeline commit.</summary>", text);
-        Assert.Contains("public void Remove(Copy copy)", text);
-        Assert.Contains("ArgumentNullException.ThrowIfNull(copy);", text);
-        Assert.Contains("_session.Delete(copy);", text);
+        Assert.Contains("public void Remove(Copy copy) => StageRemoval(copy);", text);
         Assert.DoesNotContain("public void Delete(Copy copy)", text);
-        Assert.Contains("public async Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken)", text);
-        Assert.Contains("public void Store(Copy copy)", text);
+        Assert.DoesNotContain("_session", text);
+        Assert.Contains("public Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken) =>", text);
+        Assert.Contains("public Task<Copy?> FindByIdAsync(CopyId id, CancellationToken cancellationToken) =>", text);
+        Assert.Contains("public void Store(Copy copy) => Stage(copy);", text);
     }
 
     /// <summary>A multi-word aggregate name renders in PascalCase for its types and camelCase for its staging variable.</summary>
@@ -75,12 +76,12 @@ public sealed class MartenRepositoriesSyncTests
             new MartenRepositoriesRenderer.MartenRepository("aggregate/spending.reminder-preference", "reminder-preference", DeclaresDeletion: true, NotFoundException: "ReminderPreferenceNotFoundDomainException"),
             "Claimwick.Spending");
 
-        Assert.Contains("internal sealed partial class MartenReminderPreferenceRepository : IReminderPreferenceRepository", text);
-        Assert.Contains("public async Task<ReminderPreference> GetByIdAsync(ReminderPreferenceId id, CancellationToken cancellationToken)", text);
-        Assert.Contains("var reminderPreference = await _session.LoadAsync<ReminderPreference>(id, cancellationToken).ConfigureAwait(false);", text);
-        Assert.Contains("return reminderPreference ?? throw new ReminderPreferenceNotFoundDomainException();", text);
-        Assert.Contains("public void Store(ReminderPreference reminderPreference)", text);
-        Assert.Contains("public void Remove(ReminderPreference reminderPreference)", text);
+        Assert.Contains("internal sealed partial class MartenReminderPreferenceRepository(IDocumentSession session, IChangedAggregateCollector collector)", text);
+        Assert.Contains(": MartenDocumentRepository<ReminderPreference, ReminderPreferenceId>(session, collector), IReminderPreferenceRepository", text);
+        Assert.Contains("public Task<ReminderPreference> GetByIdAsync(ReminderPreferenceId id, CancellationToken cancellationToken) =>", text);
+        Assert.Contains("LoadRequiredAsync<ReminderPreferenceNotFoundDomainException>(id, cancellationToken);", text);
+        Assert.Contains("public void Store(ReminderPreference reminderPreference) => Stage(reminderPreference);", text);
+        Assert.Contains("public void Remove(ReminderPreference reminderPreference) => StageRemoval(reminderPreference);", text);
         Assert.Contains("using Claimwick.Spending.Domain.ReminderPreferences.Identifiers;", text);
     }
 
@@ -121,8 +122,12 @@ public sealed class MartenRepositoriesSyncTests
 
         var loanText = File.ReadAllText(loan);
         Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.Loans;", loanText);
-        Assert.Contains("internal sealed partial class MartenLoanRepository : ILoanRepository", loanText);
-        Assert.Contains("return loan ?? throw new LoanNotFoundDomainException();", loanText);
+        Assert.Contains("internal sealed partial class MartenLoanRepository(IDocumentSession session, IChangedAggregateCollector collector)", loanText);
+        Assert.Contains(": MartenDocumentRepository<Loan, LoanId>(session, collector), ILoanRepository", loanText);
+        Assert.Contains("LoadRequiredAsync<LoanNotFoundDomainException>(id, cancellationToken);", loanText);
+        var baseFile = Path.Combine(folder, "MartenDocumentRepositoryBase.generated.cs");
+        Assert.True(File.Exists(baseFile), "canonical repository base file");
+        Assert.Contains("internal abstract class MartenDocumentRepository<T, TId>(IDocumentSession session, IChangedAggregateCollector collector)", File.ReadAllText(baseFile));
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
     }
@@ -212,7 +217,7 @@ public sealed class MartenRepositoriesSyncTests
         var copy = files.Single(file => file.AbsolutePath.EndsWith("MartenCopyRepository.generated.cs", StringComparison.Ordinal));
         var loan = files.Single(file => file.AbsolutePath.EndsWith("MartenLoanRepository.generated.cs", StringComparison.Ordinal));
 
-        Assert.Contains("public void Remove(Copy copy)", copy.Content);
+        Assert.Contains("public void Remove(Copy copy) => StageRemoval(copy);", copy.Content);
         Assert.DoesNotContain("public void Remove(Loan loan)", loan.Content);
     }
 
@@ -231,10 +236,10 @@ public sealed class MartenRepositoriesSyncTests
 
         var copy = Assert.Single(MartenFiles(model));
 
-        Assert.Contains("public async Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken)", copy.Content);
-        Assert.Contains("public void Store(Copy copy)", copy.Content);
+        Assert.Contains("public Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken) =>", copy.Content);
+        Assert.Contains("public void Store(Copy copy) => Stage(copy);", copy.Content);
         Assert.DoesNotContain("public void Remove(Copy copy)", copy.Content);
-        Assert.DoesNotContain("_session.Delete(copy);", copy.Content);
+        Assert.DoesNotContain("StageRemoval(copy)", copy.Content);
     }
 
     /// <summary>An aggregate declaring a copy-unknown refusal throws its declared exception from GetByIdAsync, not the generic not-found name.</summary>
@@ -251,7 +256,7 @@ public sealed class MartenRepositoriesSyncTests
 
         var copy = Assert.Single(MartenFiles(model));
 
-        Assert.Contains("throw new CopyUnknownDomainException();", copy.Content);
+        Assert.Contains("LoadRequiredAsync<CopyUnknownDomainException>(id, cancellationToken);", copy.Content);
         Assert.Contains("<exception cref=\"CopyUnknownDomainException\">", copy.Content);
         Assert.DoesNotContain("CopyNotFoundDomainException", copy.Content);
     }
@@ -290,6 +295,169 @@ public sealed class MartenRepositoriesSyncTests
             AggregateRecord("loan", "lending"));
 
         Assert.Empty(MartenFiles(model));
+    }
+
+    /// <summary>The canonical base renders the collector contract and implementation, the per-message identity map behind LoadedAggregates and Canonical, required and optional loads, and the collector-fused stage.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void BaseRendersCollectorIdentityMapAndFusedStage()
+    {
+        var text = MartenRepositoriesRenderer.RenderBaseDotnet("Library.Lending");
+
+        Assert.Contains("namespace Library.Lending.Infrastructure.Persistence;", text);
+        Assert.Contains("internal interface IChangedAggregateCollector", text);
+        Assert.Contains("void Track(object aggregate);", text);
+        Assert.Contains("IReadOnlyCollection<object> ChangedAggregates { get; }", text);
+        Assert.Contains("internal sealed class ChangedAggregateCollector : IChangedAggregateCollector", text);
+        Assert.Contains("if (_tracked.Add(aggregate))", text);
+        Assert.Contains("internal abstract class MartenDocumentRepository<T, TId>(IDocumentSession session, IChangedAggregateCollector collector)", text);
+        Assert.Contains("where T : class, IAggregateRootEvents", text);
+        Assert.Contains("where TId : struct, ITypedId", text);
+        Assert.Contains("public IReadOnlyCollection<T> LoadedAggregates => _loaded;", text);
+        Assert.Contains("protected T Canonical(TId id, T aggregate)", text);
+        Assert.Contains("if (_loadedById.TryGetValue(id, out var loaded))", text);
+        Assert.Contains("protected async Task<T?> LoadOptionalAsync(TId id, CancellationToken cancellationToken)", text);
+        Assert.Contains("protected async Task<T> LoadRequiredAsync<TException>(TId id, CancellationToken cancellationToken)", text);
+        Assert.Contains("protected void Stage(T aggregate)", text);
+        Assert.Contains("Session.Store(aggregate);", text);
+        Assert.Contains("Collector.Track(aggregate);", text);
+        Assert.Contains("protected void StageRemoval(T aggregate)", text);
+        Assert.Contains("Session.Delete(aggregate);", text);
+        Assert.DoesNotContain("_session", text);
+        Assert.DoesNotContain("SaveChanges", text);
+        Assert.DoesNotContain('\r', text);
+        Assert.EndsWith("}\n", text);
+    }
+
+    /// <summary>A hand-written partial that declares Stage suppresses only Stage: Store then stages through the base collector-fused stage directly.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SuppressedStageDelegatesStoreToBaseStage()
+    {
+        var text = MartenRepositoriesRenderer.RenderDotnet(
+            new MartenRepositoriesRenderer.MartenRepository("aggregate/lending.copy", "copy", DeclaresDeletion: false, NotFoundException: "CopyNotFoundDomainException", SuppressedMethods: ["Stage"]),
+            "Library.Lending");
+
+        Assert.Contains("public void Store(Copy copy) => base.Stage(copy);", text);
+        Assert.DoesNotContain("public new void Stage(Copy copy)", text);
+        Assert.Contains("public Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken) =>", text);
+    }
+
+    /// <summary>A hand-written partial sibling declaring Store suppresses only Store: the generated partial still renders the loads and the stage beside the custom method.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenPartialSuppressesOnlyItsDeclaredMethod()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendMartenTarget(temp.Path);
+        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Persistence", "Copies");
+        Directory.CreateDirectory(folder);
+        var custom = Path.Combine(folder, "MartenCopyRepository.cs");
+        File.WriteAllText(
+            custom,
+            """
+            using Marten;
+
+            namespace Library.Lending.Infrastructure.Persistence.Copies;
+
+            internal sealed partial class MartenCopyRepository : ICopyRepository
+            {
+                public void Store(Copy copy)
+                {
+                }
+
+                public void CustomCopyMethod()
+                {
+                }
+            }
+            """);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+        model.Code.RepositoryImplementations.Add(new CodeRepositoryImplementation(
+            "ICopyRepository",
+            "MartenCopyRepository",
+            custom,
+            1));
+
+        var copy = Assert.Single(MartenFiles(model));
+
+        Assert.DoesNotContain("public void Store(Copy copy)", copy.Content);
+        Assert.Contains("public new void Stage(Copy copy) => base.Stage(copy);", copy.Content);
+        Assert.Contains("LoadRequiredAsync<CopyNotFoundDomainException>(id, cancellationToken);", copy.Content);
+        Assert.Contains("internal sealed partial class MartenCopyRepository(IDocumentSession session, IChangedAggregateCollector collector)", copy.Content);
+    }
+
+    /// <summary>A hand-written partial sibling that does not redeclare the repository interface still suppresses its declared CRUD method, because the generated partial declares the interface.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenPartialWithoutInterfaceStillSuppressesDeclaredMethod()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendMartenTarget(temp.Path);
+        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Persistence", "Copies");
+        Directory.CreateDirectory(folder);
+        var custom = Path.Combine(folder, "MartenCopyRepository.cs");
+        File.WriteAllText(
+            custom,
+            """
+            namespace Library.Lending.Infrastructure.Persistence.Copies;
+
+            internal sealed partial class MartenCopyRepository
+            {
+                public void Store(Copy copy)
+                {
+                }
+            }
+            """);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var copy = Assert.Single(MartenFiles(model));
+
+        Assert.DoesNotContain("public void Store(Copy copy)", copy.Content);
+        Assert.Contains("public new void Stage(Copy copy) => base.Stage(copy);", copy.Content);
+        Assert.Contains("LoadRequiredAsync<CopyNotFoundDomainException>(id, cancellationToken);", copy.Content);
+    }
+
+    /// <summary>A hand-written partial sibling whose custom method calls Store or declares an overload with another arity does not suppress the generated Store method.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CustomMethodCallingStoreDoesNotSuppressGeneratedStore()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendMartenTarget(temp.Path);
+        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Persistence", "Copies");
+        Directory.CreateDirectory(folder);
+        var custom = Path.Combine(folder, "MartenCopyRepository.cs");
+        File.WriteAllText(
+            custom,
+            """
+            using System.Threading;
+
+            namespace Library.Lending.Infrastructure.Persistence.Copies;
+
+            internal sealed partial class MartenCopyRepository
+            {
+                public void SaveWithAudit(Copy copy)
+                {
+                    Store(copy);
+                }
+
+                public void Store(Copy copy, CancellationToken cancellationToken)
+                {
+                }
+            }
+            """);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var copy = Assert.Single(MartenFiles(model));
+
+        Assert.Contains("public void Store(Copy copy) => Stage(copy);", copy.Content);
+        Assert.Contains("public new void Stage(Copy copy) => base.Stage(copy);", copy.Content);
     }
 
     /// <summary>The repository files of one sync plan, in plan order.</summary>

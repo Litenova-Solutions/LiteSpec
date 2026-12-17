@@ -1,3 +1,7 @@
+using System.Text.Json.Nodes;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Standards;
 using static LiteSpec.Cli.Scaffold.ReactionScaffoldPlan;
 
 namespace LiteSpec.Cli.Scaffold;
@@ -17,11 +21,85 @@ static class ReactionScaffoldRender
     {
         var moduleDir = Path.GetRelativePath(root, plan.ModuleProject);
         var dir = Path.Combine(moduleDir, "Application", "Reactions", plan.FactFolder);
+        var synced = IsReactionDispatchSynced(root, Path.Combine(root, dir, plan.ClassName + ".generated.cs"));
 
         return
         [
-            new ScaffoldPlan.ScaffoldFile(Path.Combine(dir, plan.ClassName + ".cs"), Handler(plan)),
+            new ScaffoldPlan.ScaffoldFile(
+                Path.Combine(dir, plan.ClassName + ".cs"),
+                synced ? PartialHandler(plan) : Handler(plan)),
         ];
+    }
+
+    /// <summary>Whether <c>reaction-dispatch</c> continuous sync is active for this consumer root or already materialized on disk.</summary>
+    /// <param name="root">The consumer repository root.</param>
+    /// <param name="generatedFiles">Any sibling <c>.generated.cs</c> files whose presence also indicates synced dispatch.</param>
+    /// <returns>True when continuous dispatch partials are emitted by sync; otherwise false.</returns>
+    internal static bool IsReactionDispatchSynced(string root, params string[] generatedFiles)
+    {
+        if (generatedFiles.Any(File.Exists))
+        {
+            return true;
+        }
+
+        var projectFile = ConsumerRoot.ProjectFile(root);
+
+        if (!File.Exists(projectFile))
+        {
+            return false;
+        }
+
+        try
+        {
+            var text = File.ReadAllText(projectFile);
+
+            if (RecordText.Parse(text, RecordText.IsYaml(projectFile)) is not JsonObject document
+                || document["sync"] is not JsonArray targets)
+            {
+                return false;
+            }
+
+            foreach (var target in targets.OfType<JsonObject>())
+            {
+                if (!string.Equals(JsonValues.PropString(target, "kind"), "reaction-dispatch", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var stack = JsonValues.PropString(target, "stack");
+
+                if (stack is null || string.Equals(stack, "dotnet", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        return false;
+    }
+
+    /// <summary>Renders a thin partial companion class that pairs with the synced <c>.generated.cs</c> reaction dispatcher.</summary>
+    /// <param name="plan">The resolved reaction scaffold.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string PartialHandler(ScaffoldedReaction plan)
+    {
+        var summary = plan.Title.Length > 0 ? $"{plan.Title}." : $"Answers {plan.EventId}.";
+        var lines = new List<string>
+        {
+            $"namespace {plan.NamespaceBase}.Application.Reactions.{plan.FactFolder};",
+            "",
+            $"/// <summary>{summary}</summary>",
+            ScaffoldNaming.ImplementsLine(plan.ReactionId),
+            $"internal sealed partial class {plan.ClassName}",
+            "{",
+            "}",
+        };
+
+        return string.Join('\n', lines) + "\n";
     }
 
     /// <summary>Renders the event handler: one subscription to the trigger event, sending its command with explicit mediation settings.</summary>

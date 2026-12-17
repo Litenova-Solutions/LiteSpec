@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.CommandLine;
@@ -97,11 +98,12 @@ static class ProductionSmokeCommand
         var explicitBaseUrl = parsed.Value("--base-url");
         var baseUrl = explicitBaseUrl ?? production.BaseUrl;
         var optionalExternalSystems = OptionalExternalSystems(config);
-        IReadOnlyList<ProductionSmokeFinding> findings;
+        var hasTelemetryWiring = TelemetrySmokeAssertion.HasTelemetryTarget(config);
+        var findings = new List<ProductionSmokeFinding>();
 
         try
         {
-            findings = ProductionSmokeRunner.Run(
+            findings.AddRange(ProductionSmokeRunner.Run(
                 production,
                 baseUrl,
                 processes,
@@ -110,12 +112,19 @@ static class ProductionSmokeCommand
                 pollInterval ?? TimeSpan.FromSeconds(2),
                 requestTimeout ?? TimeSpan.FromSeconds(10),
                 optionalExternalSystems,
-                bootCompose: explicitBaseUrl is null);
+                bootCompose: explicitBaseUrl is null,
+                hasTelemetryWiring));
         }
         catch (Exception exception) when (exception is UriFormatException or InvalidOperationException or HttpRequestException)
         {
             error.WriteLine($"Cannot run the production smoke: {exception.Message}");
             return 1;
+        }
+
+        if (hasTelemetryWiring)
+        {
+            var model = ModelBuilder.Build(config);
+            findings.AddRange(TelemetrySmokeAssertion.ForProductionSmoke(model));
         }
 
         foreach (var finding in findings)

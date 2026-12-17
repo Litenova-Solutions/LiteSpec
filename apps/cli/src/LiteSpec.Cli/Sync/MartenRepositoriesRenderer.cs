@@ -3,30 +3,59 @@ using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
-///     Renders the standard Marten repository of every aggregate the records declare: one
-///     partial class per aggregate implementing its repository interface through the scoped
-///     document session. Loading refuses an unknown identity with the aggregate's not-found
-///     domain exception, staging and removal only stage into the pipeline commit, and the
-///     partial declaration leaves room for hand-written custom methods beside the generated file.
+///     Renders the canonical Marten repository of every aggregate the records declare:
+///     one partial class per aggregate implementing its repository interface over the
+///     <c>MartenDocumentRepository</c> base the renderer emits once per module. The base
+///     holds the scoped document session and the changed-aggregate collector, keeps a
+///     per-message identity map of loaded aggregates behind <c>LoadedAggregates</c> and
+///     <c>Canonical</c>, loads through <c>LoadRequiredAsync</c> and
+///     <c>LoadOptionalAsync</c>, and fuses staging into the collector through
+///     <c>Stage</c>. The generated partial declares the standard load, find, stage and
+///     removal methods and coexists with a hand-written partial sibling that declares
+///     custom queries; a hand-written partial that declares a standard method of its
+///     own suppresses only that method. Loading refuses an unknown identity with the
+///     aggregate's not-found domain exception, and staging and removal only stage into
+///     the pipeline commit.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class MartenRepositoriesRenderer
 {
-    /// <summary>One standard Marten repository the records determine for an aggregate.</summary>
+    /// <summary>One canonical Marten repository the records determine for an aggregate.</summary>
     /// <param name="AggregateId">The aggregate identifier, such as <c>aggregate/lending.copy</c>.</param>
     /// <param name="Aggregate">The aggregate name in kebab-case, the name segment of its record identifier, such as copy.</param>
     /// <param name="DeclaresDeletion">Whether a command of the aggregate declares its removal, so the repository stages removals beside loads and stores.</param>
     /// <param name="NotFoundException">The aggregate's declared not-found refusal exception class name, such as CopyNotFoundDomainException.</param>
-    public sealed record MartenRepository(string AggregateId, string Aggregate, bool DeclaresDeletion, string NotFoundException);
+    /// <param name="SuppressedMethods">The standard method names a hand-written partial sibling already declares, so the generated partial leaves them out; null when no sibling declares any.</param>
+    public sealed record MartenRepository(
+        string AggregateId,
+        string Aggregate,
+        bool DeclaresDeletion,
+        string NotFoundException,
+        IReadOnlyList<string>? SuppressedMethods = null);
+
+    /// <summary>The standard method signatures the generated partial declares, each of which a hand-written partial sibling may declare instead.</summary>
+    private static readonly (string Name, int ParameterCount)[] CrudMethods =
+    [
+        ("GetByIdAsync", 2),
+        ("FindByIdAsync", 2),
+        ("Store", 1),
+        ("Stage", 1),
+        ("Remove", 1),
+    ];
 
     /// <summary>
-    ///     Renders one aggregate's standard Marten repository as C#: an internal sealed partial
-    ///     class over the scoped document session, loading by identity with the aggregate's
-    ///     not-found refusal exception, staging stores, and staging removals when deletion is declared.
+    ///     Renders one aggregate's canonical Marten repository as C#: an internal sealed
+    ///     partial class over the document session and the changed-aggregate collector,
+    ///     inheriting the module <c>MartenDocumentRepository</c> base, loading by identity
+    ///     with the aggregate's not-found refusal exception, finding optionally, staging
+    ///     through the collector-fused stage, and staging removals when deletion is declared.
     /// </summary>
     /// <param name="repository">The aggregate and its declared deletion.</param>
     /// <param name="namespace">The C# namespace of the module the repository belongs to.</param>
@@ -37,6 +66,7 @@ static class MartenRepositoriesRenderer
         var kebab = Naming.Kebab(repository.Aggregate);
         var variable = char.ToLowerInvariant(pascal[0]) + pascal[1..];
         var domain = @namespace + ".Domain." + Naming.PluralPascal(repository.Aggregate);
+        var suppressed = new HashSet<string>(repository.SuppressedMethods ?? [], StringComparer.Ordinal);
         var usings = new List<string>
         {
             "Marten",
@@ -66,48 +96,67 @@ static class MartenRepositoriesRenderer
         lines.Add("");
         lines.Add($"/// <summary>The generated Marten repository of the {SyncNaming.EscapeXml(kebab)} aggregate ({SyncNaming.EscapeXml(repository.AggregateId)}).</summary>");
         lines.Add(SyncNaming.ImplementsLine(repository.AggregateId, "repository"));
-        lines.Add($"internal sealed partial class Marten{pascal}Repository : I{pascal}Repository");
+        lines.Add($"internal sealed partial class Marten{pascal}Repository(IDocumentSession session, IChangedAggregateCollector collector)");
+        lines.Add($"    : MartenDocumentRepository<{pascal}, {pascal}Id>(session, collector), I{pascal}Repository");
         lines.Add("{");
-        lines.Add("    /// <summary>The scoped document session the repository loads and stages through.</summary>");
-        lines.Add("    private readonly IDocumentSession _session;");
-        lines.Add("");
-        lines.Add("    /// <summary>Creates the repository over the scoped document session.</summary>");
-        lines.Add("    /// <param name=\"session\">The scoped document session.</param>");
-        lines.Add($"    public Marten{pascal}Repository(IDocumentSession session)");
-        lines.Add("    {");
-        lines.Add("        _session = session ?? throw new ArgumentNullException(nameof(session));");
-        lines.Add("    }");
-        lines.Add("");
-        lines.Add($"    /// <summary>Loads one {SyncNaming.EscapeXml(kebab)} by its identity, refusing an unknown one.</summary>");
-        lines.Add($"    /// <param name=\"id\">The identity of the {SyncNaming.EscapeXml(kebab)}.</param>");
-        lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
-        lines.Add($"    /// <returns>The stored {SyncNaming.EscapeXml(kebab)}.</returns>");
-        lines.Add($"    /// <exception cref=\"{SyncNaming.EscapeXml(repository.NotFoundException)}\">No {SyncNaming.EscapeXml(kebab)} carries the identity.</exception>");
-        lines.Add($"    public async Task<{pascal}> GetByIdAsync({pascal}Id id, CancellationToken cancellationToken)");
-        lines.Add("    {");
-        lines.Add($"        var {variable} = await _session.LoadAsync<{pascal}>(id, cancellationToken).ConfigureAwait(false);");
-        lines.Add("");
-        lines.Add($"        return {variable} ?? throw new {repository.NotFoundException}();");
-        lines.Add("    }");
-        lines.Add("");
-        lines.Add($"    /// <summary>Stages a new or changed {SyncNaming.EscapeXml(kebab)} for the pipeline commit.</summary>");
-        lines.Add($"    /// <param name=\"{variable}\">The {SyncNaming.EscapeXml(kebab)} to stage.</param>");
-        lines.Add($"    public void Store({pascal} {variable})");
-        lines.Add("    {");
-        lines.Add($"        ArgumentNullException.ThrowIfNull({variable});");
-        lines.Add($"        _session.Store({variable});");
-        lines.Add("    }");
 
-        if (repository.DeclaresDeletion)
+        var emitted = false;
+
+        void BlankBefore()
         {
-            lines.Add("");
+            if (emitted)
+            {
+                lines.Add("");
+            }
+
+            emitted = true;
+        }
+
+        if (!suppressed.Contains("GetByIdAsync"))
+        {
+            BlankBefore();
+            lines.Add($"    /// <summary>Loads one {SyncNaming.EscapeXml(kebab)} by its identity, refusing an unknown one.</summary>");
+            lines.Add($"    /// <param name=\"id\">The identity of the {SyncNaming.EscapeXml(kebab)}.</param>");
+            lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+            lines.Add($"    /// <returns>The stored {SyncNaming.EscapeXml(kebab)}.</returns>");
+            lines.Add($"    /// <exception cref=\"{SyncNaming.EscapeXml(repository.NotFoundException)}\">No {SyncNaming.EscapeXml(kebab)} carries the identity.</exception>");
+            lines.Add($"    public Task<{pascal}> GetByIdAsync({pascal}Id id, CancellationToken cancellationToken) =>");
+            lines.Add($"        LoadRequiredAsync<{repository.NotFoundException}>(id, cancellationToken);");
+        }
+
+        if (!suppressed.Contains("FindByIdAsync"))
+        {
+            BlankBefore();
+            lines.Add($"    /// <summary>Loads one {SyncNaming.EscapeXml(kebab)} by its identity, or null when no stored {SyncNaming.EscapeXml(kebab)} carries it.</summary>");
+            lines.Add($"    /// <param name=\"id\">The identity of the {SyncNaming.EscapeXml(kebab)}.</param>");
+            lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+            lines.Add($"    /// <returns>The stored {SyncNaming.EscapeXml(kebab)}, or null when none carries the identity.</returns>");
+            lines.Add($"    public Task<{pascal}?> FindByIdAsync({pascal}Id id, CancellationToken cancellationToken) =>");
+            lines.Add("        LoadOptionalAsync(id, cancellationToken);");
+        }
+
+        if (!suppressed.Contains("Store"))
+        {
+            BlankBefore();
+            lines.Add($"    /// <summary>Stages a new or changed {SyncNaming.EscapeXml(kebab)} for the pipeline commit.</summary>");
+            lines.Add($"    /// <param name=\"{variable}\">The {SyncNaming.EscapeXml(kebab)} to stage.</param>");
+            lines.Add($"    public void Store({pascal} {variable}) => {(suppressed.Contains("Stage") ? $"base.Stage({variable});" : $"Stage({variable});")}");
+        }
+
+        if (!suppressed.Contains("Stage"))
+        {
+            BlankBefore();
+            lines.Add($"    /// <summary>Stages a new or changed {SyncNaming.EscapeXml(kebab)} for the pipeline commit and tracks it in the changed-aggregate collector.</summary>");
+            lines.Add($"    /// <param name=\"{variable}\">The {SyncNaming.EscapeXml(kebab)} to stage.</param>");
+            lines.Add($"    public new void Stage({pascal} {variable}) => base.Stage({variable});");
+        }
+
+        if (repository.DeclaresDeletion && !suppressed.Contains("Remove"))
+        {
+            BlankBefore();
             lines.Add($"    /// <summary>Stages the removal of one {SyncNaming.EscapeXml(kebab)} for the pipeline commit.</summary>");
             lines.Add($"    /// <param name=\"{variable}\">The {SyncNaming.EscapeXml(kebab)} to remove.</param>");
-            lines.Add($"    public void Remove({pascal} {variable})");
-            lines.Add("    {");
-            lines.Add($"        ArgumentNullException.ThrowIfNull({variable});");
-            lines.Add($"        _session.Delete({variable});");
-            lines.Add("    }");
+            lines.Add($"    public void Remove({pascal} {variable}) => StageRemoval({variable});");
         }
 
         lines.Add("}");
@@ -116,11 +165,178 @@ static class MartenRepositoriesRenderer
     }
 
     /// <summary>
+    ///     Renders the canonical Marten document repository base of one module as C#:
+    ///     the changed-aggregate collector contract and its tracking implementation, and
+    ///     the abstract generic repository over the scoped document session that keeps
+    ///     the per-message identity map, loads required and optional documents through
+    ///     it, and fuses staging with collector tracking. Hand-written partial siblings
+    ///     load through custom queries and return <c>Canonical</c> so one message sees
+    ///     one instance per identity.
+    /// </summary>
+    /// <param name="namespace">The C# namespace of the module the base belongs to.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderBaseDotnet(string @namespace)
+    {
+        var root = @namespace.Split('.')[0];
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            root + ".Kernel.Domain",
+            root + ".Kernel.Values",
+            "Marten",
+            "System",
+            "System.Collections.Generic",
+            "System.Threading",
+            "System.Threading.Tasks",
+        };
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {@namespace}.Infrastructure.Persistence;");
+        lines.Add("");
+        lines.Add("/// <summary>Collects the aggregates one message changed, in the order staging tracked them, for the pipeline commit.</summary>");
+        lines.Add("internal interface IChangedAggregateCollector");
+        lines.Add("{");
+        lines.Add("    /// <summary>Tracks one changed aggregate for the pipeline commit.</summary>");
+        lines.Add("    /// <param name=\"aggregate\">The changed aggregate.</param>");
+        lines.Add("    void Track(object aggregate);");
+        lines.Add("");
+        lines.Add("    /// <summary>The changed aggregates tracked so far, in tracking order.</summary>");
+        lines.Add("    IReadOnlyCollection<object> ChangedAggregates { get; }");
+        lines.Add("}");
+        lines.Add("");
+        lines.Add("/// <summary>Tracks every changed aggregate of one message once, by reference, in tracking order.</summary>");
+        lines.Add("internal sealed class ChangedAggregateCollector : IChangedAggregateCollector");
+        lines.Add("{");
+        lines.Add("    private readonly List<object> _changed = [];");
+        lines.Add("    private readonly HashSet<object> _tracked = new(ReferenceEqualityComparer.Instance);");
+        lines.Add("");
+        lines.Add("    /// <inheritdoc />");
+        lines.Add("    public IReadOnlyCollection<object> ChangedAggregates => _changed;");
+        lines.Add("");
+        lines.Add("    /// <inheritdoc />");
+        lines.Add("    public void Track(object aggregate)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(aggregate);");
+        lines.Add("");
+        lines.Add("        if (_tracked.Add(aggregate))");
+        lines.Add("        {");
+        lines.Add("            _changed.Add(aggregate);");
+        lines.Add("        }");
+        lines.Add("    }");
+        lines.Add("}");
+        lines.Add("");
+        lines.Add("/// <summary>The canonical Marten repository base: loads documents through a per-message identity map and stages changes into the session and the changed-aggregate collector together.</summary>");
+        lines.Add("/// <typeparam name=\"T\">The aggregate document type.</typeparam>");
+        lines.Add("/// <typeparam name=\"TId\">The aggregate identity type.</typeparam>");
+        lines.Add("internal abstract class MartenDocumentRepository<T, TId>(IDocumentSession session, IChangedAggregateCollector collector)");
+        lines.Add("    where T : class, IAggregateRootEvents");
+        lines.Add("    where TId : struct, ITypedId");
+        lines.Add("{");
+        lines.Add("    private readonly Dictionary<TId, T> _loadedById = [];");
+        lines.Add("    private readonly List<T> _loaded = [];");
+        lines.Add("");
+        lines.Add("    /// <summary>The scoped document session the repository loads and stages through.</summary>");
+        lines.Add("    protected IDocumentSession Session { get; } = session ?? throw new ArgumentNullException(nameof(session));");
+        lines.Add("");
+        lines.Add("    /// <summary>The collector that tracks the aggregates this repository stages.</summary>");
+        lines.Add("    protected IChangedAggregateCollector Collector { get; } = collector ?? throw new ArgumentNullException(nameof(collector));");
+        lines.Add("");
+        lines.Add("    /// <summary>The aggregates loaded in this message, in load order; one identity loads one canonical instance.</summary>");
+        lines.Add("    public IReadOnlyCollection<T> LoadedAggregates => _loaded;");
+        AddBaseMethodsOf(lines);
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Adds the identity-map, load, stage and removal methods of the canonical repository base.</summary>
+    /// <param name="lines">The output lines to append the methods to.</param>
+    private static void AddBaseMethodsOf(List<string> lines)
+    {
+        lines.Add("");
+        lines.Add("    /// <summary>Returns the canonical loaded instance for an identity, recording the aggregate on first load; a hand-written partial returns this for a document its custom query loaded.</summary>");
+        lines.Add("    /// <param name=\"id\">The identity of the document.</param>");
+        lines.Add("    /// <param name=\"aggregate\">The loaded document.</param>");
+        lines.Add("    /// <returns>The canonical loaded instance for the identity.</returns>");
+        lines.Add("    protected T Canonical(TId id, T aggregate)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(aggregate);");
+        lines.Add("");
+        lines.Add("        if (_loadedById.TryGetValue(id, out var loaded))");
+        lines.Add("        {");
+        lines.Add("            return loaded;");
+        lines.Add("        }");
+        lines.Add("");
+        lines.Add("        _loadedById.Add(id, aggregate);");
+        lines.Add("        _loaded.Add(aggregate);");
+        lines.Add("");
+        lines.Add("        return aggregate;");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <summary>Loads one document by its identity through the identity map, or null when no stored document carries it.</summary>");
+        lines.Add("    /// <param name=\"id\">The identity of the document.</param>");
+        lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+        lines.Add("    /// <returns>The canonical loaded document, or null when none carries the identity.</returns>");
+        lines.Add("    protected async Task<T?> LoadOptionalAsync(TId id, CancellationToken cancellationToken)");
+        lines.Add("    {");
+        lines.Add("        if (_loadedById.TryGetValue(id, out var loaded))");
+        lines.Add("        {");
+        lines.Add("            return loaded;");
+        lines.Add("        }");
+        lines.Add("");
+        lines.Add("        var document = await Session.LoadAsync<T>(id, cancellationToken).ConfigureAwait(false);");
+        lines.Add("");
+        lines.Add("        return document is null ? null : Canonical(id, document);");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <summary>Loads one document by its identity through the identity map, refusing an unknown one.</summary>");
+        lines.Add("    /// <typeparam name=\"TException\">The not-found refusal exception of the document type.</typeparam>");
+        lines.Add("    /// <param name=\"id\">The identity of the document.</param>");
+        lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+        lines.Add("    /// <returns>The canonical loaded document.</returns>");
+        lines.Add("    /// <exception cref=\"TException\">No document carries the identity.</exception>");
+        lines.Add("    protected async Task<T> LoadRequiredAsync<TException>(TId id, CancellationToken cancellationToken)");
+        lines.Add("        where TException : Exception, new() =>");
+        lines.Add("        await LoadOptionalAsync(id, cancellationToken).ConfigureAwait(false)");
+        lines.Add("            ?? throw new TException();");
+        lines.Add("");
+        lines.Add("    /// <summary>Stages a new or changed document for the pipeline commit and tracks it in the changed-aggregate collector.</summary>");
+        lines.Add("    /// <param name=\"aggregate\">The document to stage.</param>");
+        lines.Add("    protected void Stage(T aggregate)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(aggregate);");
+        lines.Add("        Session.Store(aggregate);");
+        lines.Add("        Collector.Track(aggregate);");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <summary>Stages the removal of one document for the pipeline commit.</summary>");
+        lines.Add("    /// <param name=\"aggregate\">The document to remove.</param>");
+        lines.Add("    protected void StageRemoval(T aggregate)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(aggregate);");
+        lines.Add("        Session.Delete(aggregate);");
+        lines.Add("    }");
+    }
+
+    /// <summary>
     ///     Collects one generated repository file for each Marten-backed aggregate of the target
-    ///     module: the consumer declares Marten as its .NET ORM, and no hand-written repository
-    ///     already implements the aggregate's repository interface. A generated file from an
-    ///     earlier sync is the standard repository itself, not an override, so it never blocks
-    ///     the next render.
+    ///     module, plus the canonical repository base file once per module that has a generated
+    ///     repository: the consumer declares Marten as its .NET ORM. A hand-written repository
+    ///     under another class name replaces the standard repository and blocks its file; a
+    ///     hand-written partial sibling of the generated class coexists with it, suppressing
+    ///     only the standard methods it declares itself. A generated file from an earlier sync
+    ///     is the standard repository itself, not an override, so it never blocks the next render.
     /// </summary>
     /// <param name="model">The built project model holding the aggregate and use case records.</param>
     /// <param name="target">The validated sync target.</param>
@@ -131,6 +347,8 @@ static class MartenRepositoriesRenderer
         {
             return;
         }
+
+        var emittedBases = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is not null)
@@ -144,8 +362,10 @@ static class MartenRepositoriesRenderer
             var pascal = SyncNaming.ModulePascal(name);
             var module = record.Module!;
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+            var generatedName = "Marten" + pascal + "Repository";
+            var suppressed = SuppressedMethodsOf(model, pascal, generatedName, moduleFolder, out var blocked);
 
-            if (HasHandWrittenRepository(model, pascal, moduleFolder))
+            if (blocked)
             {
                 continue;
             }
@@ -155,28 +375,157 @@ static class MartenRepositoriesRenderer
                 "Infrastructure",
                 "Persistence",
                 Naming.PluralPascal(name));
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
 
             files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(folder, $"Marten{pascal}Repository.generated.cs"),
+                Path.Combine(folder, $"{generatedName}.generated.cs"),
                 RenderDotnet(
-                    new MartenRepository(record.Id, name, DeclaresDeletion(model, record), NotFoundExceptionName(model, record, name)),
-                    SyncNaming.ResolveModule(target.Namespace, module))));
+                    new MartenRepository(record.Id, name, DeclaresDeletion(model, record), NotFoundExceptionName(model, record, name), suppressed),
+                    moduleNamespace)));
+
+            if (emittedBases.Add(module))
+            {
+                files.Add(new SyncPlan.SyncedFile(
+                    Path.Combine(moduleFolder, "Infrastructure", "Persistence", "MartenDocumentRepositoryBase.generated.cs"),
+                    RenderBaseDotnet(moduleNamespace)));
+            }
         }
     }
 
     /// <summary>The use-case verbs that declare the removal of the aggregate they write.</summary>
     private static readonly HashSet<string> DeletionVerbs = new(StringComparer.Ordinal) { "remove", "delete", "erase" };
 
-    /// <summary>Whether a hand-written repository already implements the aggregate's repository interface in the current module.</summary>
+    /// <summary>
+    ///     The standard methods a hand-written partial sibling of the generated repository
+    ///     already declares, or a block when a hand-written repository replaces the standard
+    ///     one: a class under another name, a same-name class that is not a partial sibling,
+    ///     or a sibling whose file cannot be read to tell the two apart.
+    /// </summary>
     /// <param name="model">The built project model holding the code read.</param>
     /// <param name="pascal">The aggregate name in PascalCase.</param>
+    /// <param name="generatedName">The generated repository class name.</param>
     /// <param name="moduleFolder">The resolved folder of the aggregate's module.</param>
-    /// <returns>True when a non-generated implementation of the interface exists in the current module folder.</returns>
-    private static bool HasHandWrittenRepository(ProjectModel model, string pascal, string moduleFolder) =>
-        model.Code.RepositoryImplementations.Any(implementation =>
+    /// <param name="blocked">True when a hand-written repository replaces the standard one.</param>
+    /// <returns>The standard method names the hand-written partial sibling declares.</returns>
+    private static List<string> SuppressedMethodsOf(ProjectModel model, string pascal, string generatedName, string moduleFolder, out bool blocked)
+    {
+        blocked = false;
+        var suppressed = new List<string>();
+        var candidateFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var implementation in model.Code.RepositoryImplementations.Where(implementation =>
             string.Equals(implementation.Interface, "I" + pascal + "Repository", StringComparison.Ordinal)
             && !Path.GetFileName(implementation.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-            && IsUnderFolder(implementation.File, moduleFolder));
+            && IsUnderFolder(implementation.File, moduleFolder)))
+        {
+            if (!string.Equals(implementation.Class, generatedName, StringComparison.Ordinal))
+            {
+                blocked = true;
+                return [];
+            }
+
+            candidateFiles.Add(Path.GetFullPath(implementation.File));
+        }
+
+        if (Directory.Exists(moduleFolder))
+        {
+            try
+            {
+                foreach (var file in EnumerateCSharpSourceFiles(moduleFolder))
+                {
+                    candidateFiles.Add(Path.GetFullPath(file));
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                blocked = true;
+                return [];
+            }
+        }
+
+        foreach (var file in candidateFiles.OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!File.Exists(file))
+            {
+                continue;
+            }
+
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                if (string.Equals(Path.GetFileNameWithoutExtension(file), generatedName, StringComparison.Ordinal))
+                {
+                    blocked = true;
+                    return [];
+                }
+
+                continue;
+            }
+
+            foreach (var type in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (type.Parent is TypeDeclarationSyntax
+                    || !string.Equals(type.Identifier.ValueText, generatedName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (!type.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+                {
+                    blocked = true;
+                    return [];
+                }
+
+                foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
+                {
+                    if (method.Body is null && method.ExpressionBody is null)
+                    {
+                        continue;
+                    }
+
+                    var name = method.Identifier.ValueText;
+                    var parameterCount = method.ParameterList.Parameters.Count;
+
+                    if (CrudMethods.Contains((name, parameterCount))
+                        && !suppressed.Contains(name, StringComparer.Ordinal))
+                    {
+                        suppressed.Add(name);
+                    }
+                }
+            }
+        }
+
+        return suppressed;
+    }
+
+    /// <summary>Enumerates non-generated C# source files under a module folder, skipping build output folders.</summary>
+    /// <param name="moduleFolder">The resolved module folder.</param>
+    /// <returns>The non-generated C# file paths under the module folder.</returns>
+    private static IEnumerable<string> EnumerateCSharpSourceFiles(string moduleFolder)
+    {
+        foreach (var file in Directory.EnumerateFiles(moduleFolder, "*.cs", SearchOption.AllDirectories))
+        {
+            if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var relative = Path.GetRelativePath(moduleFolder, file);
+            var segments = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+
+            if (segments.Any(segment => segment is "bin" or "obj"))
+            {
+                continue;
+            }
+
+            yield return file;
+        }
+    }
 
     /// <summary>Whether a file sits under a folder.</summary>
     /// <param name="file">The file path under test.</param>
@@ -255,7 +604,7 @@ static class MartenRepositoriesRenderer
 
 // The renderer and the sync plan part it implements share one file, one per sync kind.
 #pragma warning disable SA1402
-/// <summary>The standard Marten repositories part of the sync plan: the files the marten-repositories target renders.</summary>
+/// <summary>The canonical Marten repositories part of the sync plan: the files the marten-repositories target renders.</summary>
 static partial class SyncPlan
 {
     /// <summary>Collects generated Marten repository files when linked.</summary>

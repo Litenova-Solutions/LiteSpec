@@ -106,6 +106,7 @@ public static class EventProducers
                         AddCreation(creation, "translator");
                     }
 
+                    AddTranslatorFactories(tree, declaration, Add, AddQualified, semanticModel);
                     break;
                 case TypeDeclarationSyntax bridge when IsBridgeHandler(bridge):
                     foreach (var creation in BridgeCreations(bridge))
@@ -442,6 +443,47 @@ public static class EventProducers
                 || creation.Parent is ReturnStatementSyntax or YieldStatementSyntax or ArrowExpressionClauseSyntax)
             {
                 yield return creation;
+            }
+        }
+    }
+
+    /// <summary>Adds static <c>EventType.From(...)</c> or <c>EventType.For(...)</c> factory invocations inside a domain-event translator.</summary>
+    /// <param name="tree">The syntax tree being walked.</param>
+    /// <param name="declaration">The translator type declaration.</param>
+    /// <param name="add">Adds one produced type as written.</param>
+    /// <param name="addQualified">Adds one produced type by its qualified name.</param>
+    /// <param name="semanticModel">The semantic model of the tree, or null to resolve as written.</param>
+    private static void AddTranslatorFactories(
+        SyntaxTree tree,
+        TypeDeclarationSyntax declaration,
+        Action<TypeSyntax, SyntaxNode, int, string> add,
+        Action<string, int, string> addQualified,
+        SemanticModel? semanticModel)
+    {
+        foreach (var invocation in declaration.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            var receiver = FactoryReceiverOf(invocation);
+
+            if (receiver is null)
+            {
+                continue;
+            }
+
+            var line = LineOf(tree, invocation.Span);
+
+            if (SemanticQualifiedOf(receiver, semanticModel) is { } qualified)
+            {
+                if (SimpleOf(qualified).EndsWith("Event", StringComparison.Ordinal))
+                {
+                    addQualified(qualified, line, "translator");
+                }
+
+                continue;
+            }
+
+            if (receiver is TypeSyntax type && SimpleName(type).EndsWith("Event", StringComparison.Ordinal))
+            {
+                add(type, type, line, "translator");
             }
         }
     }

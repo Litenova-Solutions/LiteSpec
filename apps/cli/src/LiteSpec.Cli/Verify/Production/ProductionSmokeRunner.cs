@@ -69,11 +69,36 @@ static class ProductionSmokeRunner
         TimeSpan pollInterval,
         TimeSpan requestTimeout,
         IReadOnlySet<string> optionalExternalSystems,
-        bool bootCompose)
+        bool bootCompose) =>
+        Run(production, baseUrl, processes, workdir, healthTimeout, pollInterval, requestTimeout, optionalExternalSystems, bootCompose, hasTelemetryWiring: false);
+
+    /// <summary>Runs the whole smoke and returns its findings. Booting runs compose up, the optional migrate, and always compose down; probing an already-running host runs no container command.</summary>
+    /// <param name="production">The production settings from the verify block.</param>
+    /// <param name="baseUrl">The production address the smoke probes.</param>
+    /// <param name="processes">The runner that starts the container commands.</param>
+    /// <param name="workdir">The consumer root the container commands run in.</param>
+    /// <param name="healthTimeout">How long the health wait polls before reporting production-readiness-failed.</param>
+    /// <param name="pollInterval">How long the health wait rests between polls.</param>
+    /// <param name="requestTimeout">How long one probe request may take before it counts as no answer.</param>
+    /// <param name="optionalExternalSystems">Normalized names and record identifiers of external-system records marked optional.</param>
+    /// <param name="bootCompose">True when the smoke boots the compose stack itself; false when it only probes the already-running host at the base address.</param>
+    /// <param name="hasTelemetryWiring">True when the consumer configures a <c>telemetry-wiring</c> sync target so any telemetry metadata in the readiness payload is verified.</param>
+    /// <returns>The findings the smoke raised, in run order.</returns>
+    internal static IReadOnlyList<ProductionSmokeFinding> Run(
+        VerifyProduction production,
+        string baseUrl,
+        IProductionProcessRunner processes,
+        string workdir,
+        TimeSpan healthTimeout,
+        TimeSpan pollInterval,
+        TimeSpan requestTimeout,
+        IReadOnlySet<string> optionalExternalSystems,
+        bool bootCompose,
+        bool hasTelemetryWiring)
     {
         if (!bootCompose)
         {
-            return ProbeHost(production, baseUrl, healthTimeout, pollInterval, requestTimeout, optionalExternalSystems);
+            return ProbeHost(production, baseUrl, healthTimeout, pollInterval, requestTimeout, optionalExternalSystems, hasTelemetryWiring);
         }
 
         var up = processes.Run("docker", UpArgs(production), workdir);
@@ -111,7 +136,7 @@ static class ProductionSmokeRunner
                 }
             }
 
-            return ProbeHost(production, baseUrl, healthTimeout, pollInterval, requestTimeout, optionalExternalSystems);
+            return ProbeHost(production, baseUrl, healthTimeout, pollInterval, requestTimeout, optionalExternalSystems, hasTelemetryWiring);
         }
         finally
         {
@@ -126,6 +151,7 @@ static class ProductionSmokeRunner
     /// <param name="pollInterval">How long the health wait rests between polls.</param>
     /// <param name="requestTimeout">How long one probe request may take before it counts as no answer.</param>
     /// <param name="optionalExternalSystems">Normalized names and record identifiers of external-system records marked optional.</param>
+    /// <param name="hasTelemetryWiring">True when the consumer configures a <c>telemetry-wiring</c> sync target.</param>
     /// <returns>The findings the probes raised, in run order.</returns>
     static List<ProductionSmokeFinding> ProbeHost(
         VerifyProduction production,
@@ -133,7 +159,8 @@ static class ProductionSmokeRunner
         TimeSpan healthTimeout,
         TimeSpan pollInterval,
         TimeSpan requestTimeout,
-        IReadOnlySet<string> optionalExternalSystems)
+        IReadOnlySet<string> optionalExternalSystems,
+        bool hasTelemetryWiring)
     {
         var findings = new List<ProductionSmokeFinding>();
         var (healthy, body) = WaitForHealth(Join(baseUrl, production.Health), healthTimeout, pollInterval, requestTimeout);
@@ -148,7 +175,7 @@ static class ProductionSmokeRunner
 
         findings.AddRange(CheckLive(baseUrl, requestTimeout));
         findings.AddRange(CheckPaths(baseUrl, production.Paths, requestTimeout));
-        findings.AddRange(ReadReadiness(body, production.Health, optionalExternalSystems));
+        findings.AddRange(ReadReadiness(body, production.Health, optionalExternalSystems, hasTelemetryWiring));
         return findings;
     }
 
@@ -281,12 +308,13 @@ static class ProductionSmokeRunner
     internal static string NormalizeCapability(string value) =>
         value.Replace("-", "", StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
 
-    /// <summary>Reads the readiness body and reports stub adapters and any disabled capabilities not backed by an optional external system.</summary>
+    /// <summary>Reads the readiness body and reports stub adapters, non-optional disabled capabilities, and any declared telemetry contract mismatches.</summary>
     /// <param name="body">The readiness answer body.</param>
     /// <param name="health">The readiness path the body came from, named by an unparseable-body finding.</param>
     /// <param name="optionalExternalSystems">Normalized names and record identifiers of external-system records marked optional.</param>
-    /// <returns>One production-readiness-failed finding when the body is not a JSON object, one stub-adapter-shown finding per stubAdapters entry, plus one production-readiness-failed finding per non-optional disabled capability.</returns>
-    static List<ProductionSmokeFinding> ReadReadiness(string? body, string health, IReadOnlySet<string> optionalExternalSystems)
+    /// <param name="hasTelemetryWiring">True when the consumer configures a <c>telemetry-wiring</c> sync target.</param>
+    /// <returns>One production-readiness-failed finding when the body is not a JSON object, one stub-adapter-shown finding per stubAdapters entry, plus any disabled capability or telemetry contract findings.</returns>
+    static List<ProductionSmokeFinding> ReadReadiness(string? body, string health, IReadOnlySet<string> optionalExternalSystems, bool hasTelemetryWiring)
     {
         JsonNode? node;
 
@@ -334,7 +362,76 @@ static class ProductionSmokeRunner
             }
         }
 
+        if (hasTelemetryWiring)
+        {
+            ReadTelemetryReadiness(report, health, findings);
+        }
+
         return findings;
+    }
+
+    /// <summary>Checks optional telemetry contract fields on the readiness JSON when a <c>telemetry-wiring</c> sync target is configured.</summary>
+    /// <param name="report">The parsed readiness JSON object.</param>
+    /// <param name="health">The readiness path the body came from.</param>
+    /// <param name="findings">The findings list to append telemetry contract failures to.</param>
+    static void ReadTelemetryReadiness(JsonObject report, string health, List<ProductionSmokeFinding> findings)
+    {
+        if (!report.TryGetPropertyValue("telemetry", out var telemetryNode) || telemetryNode is null)
+        {
+            return;
+        }
+
+        if (telemetryNode is JsonValue flag && flag.TryGetValue<bool>(out var enabledFlag))
+        {
+            if (!enabledFlag)
+            {
+                findings.Add(new ProductionSmokeFinding(
+                    TelemetrySmokeAssertion.FindingCode,
+                    health,
+                    "The production readiness reports telemetry disabled."));
+            }
+
+            return;
+        }
+
+        if (telemetryNode is not JsonObject telemetryObj)
+        {
+            return;
+        }
+
+        if (telemetryObj["enabled"] is JsonValue enabledValue
+            && enabledValue.TryGetValue<bool>(out var enabled)
+            && !enabled)
+        {
+            findings.Add(new ProductionSmokeFinding(
+                TelemetrySmokeAssertion.FindingCode,
+                health,
+                "The production readiness reports telemetry disabled."));
+        }
+
+        if (telemetryObj["attributes"] is JsonArray attrs)
+        {
+            var declared = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var entry in attrs)
+            {
+                if (entry is JsonValue attrValue && attrValue.TryGetValue<string>(out var attr) && attr.Length > 0)
+                {
+                    declared.Add(attr);
+                }
+            }
+
+            foreach (var required in TelemetrySmokeAssertion.RequiredAttributes)
+            {
+                if (!declared.Contains(required))
+                {
+                    findings.Add(new ProductionSmokeFinding(
+                        TelemetrySmokeAssertion.FindingCode,
+                        required,
+                        $"The production readiness telemetry attributes omit '{required}'."));
+                }
+            }
+        }
     }
 
     /// <summary>The finding an unparseable readiness body raises instead of skipping the stub and capability inspection.</summary>
