@@ -110,6 +110,12 @@ static class SyncCommand
             CliHost.Error.WriteLine(targetError);
         }
 
+        // Non-blocking shape-gate warnings inform the caller without failing sync.
+        foreach (var warning in plan.Warnings)
+        {
+            CliHost.Error.WriteLine($"warning: {warning}");
+        }
+
         var changed = plan.Files
             .Where(file => !File.Exists(file.AbsolutePath) || File.ReadAllText(file.AbsolutePath) != file.Content)
             .ToList();

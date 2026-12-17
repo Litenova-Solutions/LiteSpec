@@ -8,6 +8,9 @@ using LiteSpec.Cli.Model.Readers.Settings;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -987,6 +990,7 @@ static class OutboxWiringRenderer
                 }
             }
 
+            var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             string? primaryCommandType = null;
             string? primaryCommandNs = null;
             var canInstantiate = false;
@@ -1000,10 +1004,10 @@ static class OutboxWiringRenderer
             {
                 primaryCommandType = resolvedCmd.MessageName;
                 primaryCommandNs = resolvedCmd.InputsNamespace;
-                canInstantiate = resolvedCmd.Inputs.Count == 0;
+                canInstantiate = resolvedCmd.Inputs.Count == 0
+                    && HasParameterlessCommandConstructor(model, target, resolvedCmd);
             }
 
-            var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var batchSourcePath = Path.Combine(moduleFolder, "Application", "Jobs", folder, $"{folder}BatchSource.cs");
             var batchSourceType = File.Exists(batchSourcePath) ? $"{folder}BatchSource" : null;
             long? errorBackoffTicks = null;
@@ -1036,6 +1040,182 @@ static class OutboxWiringRenderer
         }
 
         return jobs;
+    }
+
+    /// <summary>
+    ///     Checks via Roslyn whether any C# declaration of a recurring command requires
+    ///     constructor parameters or <c>required</c> members; returns true when no C#
+    ///     declaration is present on disk or when an accessible parameterless constructor
+    ///     exists without required members.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated <c>outbox-wiring</c> sync target.</param>
+    /// <param name="command">The resolved command descriptor.</param>
+    /// <returns>True when <c>new {Command}()</c> is valid; otherwise false.</returns>
+    private static bool HasParameterlessCommandConstructor(
+        ProjectModel model,
+        SyncTarget target,
+        ReactionDispatchRenderer.ResolvedCommand command)
+    {
+        var commandFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, command.Module);
+        var searchRoots = new List<string>();
+
+        void AddRoot(string candidate)
+        {
+            if (candidate.Length > 0 && Directory.Exists(candidate))
+            {
+                searchRoots.Add(Path.GetFullPath(candidate));
+            }
+        }
+
+        AddRoot(commandFolder);
+        AddRoot(SyncPlan.ResolveContractsFolder(commandFolder));
+
+        var declarations = new List<(TypeDeclarationSyntax Type, string? Namespace, bool IsGenerated)>();
+        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void CollectFromTree(string file, SyntaxTree tree)
+        {
+            var isGenerated = Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase);
+
+            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax
+                    || !string.Equals(declaration.Identifier.ValueText, command.MessageName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var parts = declaration.Ancestors()
+                    .OfType<BaseNamespaceDeclarationSyntax>()
+                    .Select(space => space.Name.ToString())
+                    .Reverse()
+                    .Where(name => name.Length > 0)
+                    .ToList();
+                var ns = parts.Count > 0 ? string.Join('.', parts) : null;
+                declarations.Add((declaration, ns, isGenerated));
+            }
+        }
+
+        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            var normalized = Path.IsPathFullyQualified(file)
+                ? Path.GetFullPath(file)
+                : file.Replace('/', Path.DirectorySeparatorChar);
+            seenFiles.Add(normalized);
+            CollectFromTree(normalized, tree);
+        }
+
+        foreach (var root in searchRoots.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            IEnumerable<string> files;
+
+            try
+            {
+                files = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var file in files.OrderBy(path => path, StringComparer.Ordinal))
+            {
+                var full = Path.GetFullPath(file);
+
+                if (seenFiles.Contains(full))
+                {
+                    continue;
+                }
+
+                var relative = Path.GetRelativePath(root, full);
+
+                if (relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(full);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                if (!text.Contains(command.MessageName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                seenFiles.Add(full);
+                CollectFromTree(full, CSharpSyntaxTree.ParseText(text));
+            }
+        }
+
+        var matchingNamespace = declarations
+            .Where(item => string.Equals(item.Namespace, command.InputsNamespace, StringComparison.Ordinal))
+            .ToList();
+        var active = matchingNamespace.Count > 0 ? matchingNamespace : declarations;
+
+        if (active.Count == 0)
+        {
+            return true;
+        }
+
+        var nonGenerated = active.Where(item => !item.IsGenerated).ToList();
+        var inspected = nonGenerated.Count > 0 ? nonGenerated : active;
+
+        if (inspected.Any(item => HasRequiredMembers(item.Type)))
+        {
+            return false;
+        }
+
+        var instanceConstructors = inspected
+            .SelectMany(item => item.Type.Members.OfType<ConstructorDeclarationSyntax>())
+            .Where(ctor => !ctor.Modifiers.Any(modifier => modifier.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword)))
+            .ToList();
+
+        if (instanceConstructors.Count > 0)
+        {
+            return instanceConstructors.Any(ctor =>
+                !ctor.Modifiers.Any(modifier =>
+                    modifier.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.PrivateKeyword)
+                    || modifier.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.ProtectedKeyword))
+                && ctor.ParameterList.Parameters.All(parameter => parameter.Default is not null));
+        }
+
+        return inspected.All(item =>
+            item.Type.ParameterList is null
+            || item.Type.ParameterList.Parameters.All(parameter => parameter.Default is not null));
+    }
+
+    /// <summary>Whether a type declaration contains any <c>required</c> property or field.</summary>
+    /// <param name="declaration">The type declaration syntax to inspect.</param>
+    /// <returns>True when any property or field carries the <c>required</c> modifier; otherwise false.</returns>
+    private static bool HasRequiredMembers(TypeDeclarationSyntax declaration)
+    {
+        foreach (var member in declaration.Members)
+        {
+            if (member is PropertyDeclarationSyntax prop
+                && prop.Modifiers.Any(modifier => modifier.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.RequiredKeyword)))
+            {
+                return true;
+            }
+
+            if (member is FieldDeclarationSyntax field
+                && field.Modifiers.Any(modifier => modifier.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.RequiredKeyword)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Builds scanned service, options, harvest and refusal-problem registrations for each module.</summary>

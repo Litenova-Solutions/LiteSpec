@@ -100,7 +100,7 @@ static class ScreenDataSlicesRenderer
     /// <param name="errors">The target error list.</param>
     public static void Collect(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files, List<string> errors)
     {
-        var names = GlobalNamesOf(model);
+        var (names, emittedQueryKeys) = GlobalNamesAndQueryKeysOf(model);
         var hooksPresent = model.Config.Sync.Any(candidate =>
             candidate.Kind == "svelte-use-case-hooks" && candidate.Stack == "svelte");
 
@@ -145,7 +145,7 @@ static class ScreenDataSlicesRenderer
             foreach (var contract in included)
             {
                 var queries = QuerySlicesOf(model, contract, names, openApiParams);
-                var commands = CommandSlicesOf(model, contract, names, index);
+                var commands = CommandSlicesOf(model, contract, names, index, emittedQueryKeys);
                 var restricted = ScreenContractsRenderer.TransportOf(contract.Transport) == "server-session"
                     || contract.OfflineCapable;
                 var isStatic = audience == "static";
@@ -1164,12 +1164,14 @@ static class ScreenDataSlicesRenderer
     /// <param name="contract">The screen contract.</param>
     /// <param name="names">The global use-case export names by identifier.</param>
     /// <param name="index">The merged OpenAPI operation index of the declared client contracts.</param>
+    /// <param name="emittedQueryKeys">The query identifiers for which <see cref="SvelteHooksRenderer"/> emits key factories.</param>
     /// <returns>The command slices.</returns>
     private static List<CommandSlice> CommandSlicesOf(
         ProjectModel model,
         ScreenContractsRenderer.ScreenContract contract,
         Dictionary<string, (string Camel, string Pascal)> names,
-        OpenApiMetadataIndex index)
+        OpenApiMetadataIndex index,
+        IReadOnlySet<string> emittedQueryKeys)
     {
         var commands = new List<CommandSlice>();
 
@@ -1183,7 +1185,7 @@ static class ScreenDataSlicesRenderer
                 pascal,
                 OperationCamelOf(operation),
                 refusals,
-                InvalidatesOf(model, operation.UseCaseId, names, index),
+                InvalidatesOf(model, operation.UseCaseId, names, index, emittedQueryKeys),
                 RefusalCopyOf(model, operation.UseCaseId, refusals)));
         }
 
@@ -1309,17 +1311,19 @@ static class ScreenDataSlicesRenderer
             _ => "string",
         };
 
-    /// <summary>The queries one command invalidates, in identifier order: the invalidations its OpenAPI operation declares plus every HTTP query that reads an aggregate the command writes, with each read model resolved to the aggregate it is keyed by.</summary>
+    /// <summary>The queries one command invalidates, in identifier order, restricted to HTTP queries whose key factory <see cref="SvelteHooksRenderer"/> emits: the invalidations its OpenAPI operation declares plus every HTTP query that reads an aggregate the command writes, with each read model resolved to the aggregate it is keyed by.</summary>
     /// <param name="model">The built project model holding the use-case records.</param>
     /// <param name="commandId">The command use-case identifier.</param>
     /// <param name="names">The global use-case export names by identifier.</param>
     /// <param name="index">The merged OpenAPI operation index.</param>
+    /// <param name="emittedQueryKeys">The query identifiers for which <see cref="SvelteHooksRenderer"/> emits key factories.</param>
     /// <returns>The invalidated queries.</returns>
     private static List<InvalidatedQuery> InvalidatesOf(
         ProjectModel model,
         string commandId,
         Dictionary<string, (string Camel, string Pascal)> names,
-        OpenApiMetadataIndex index)
+        OpenApiMetadataIndex index,
+        IReadOnlySet<string> emittedQueryKeys)
     {
         var ids = new SortedSet<string>(StringComparer.Ordinal);
 
@@ -1352,7 +1356,7 @@ static class ScreenDataSlicesRenderer
 
         foreach (var id in ids)
         {
-            if (!model.ById.ContainsKey(id))
+            if (!emittedQueryKeys.Contains(id) || !model.ById.ContainsKey(id))
             {
                 continue;
             }
@@ -1479,26 +1483,22 @@ static class ScreenDataSlicesRenderer
         }
     }
 
-    /// <summary>The global export names of the HTTP use cases the hook file covers: the screen-offered ones when any screen offers one, else every HTTP use case, ordered by module then identifier with a numeric suffix on a repeated name.</summary>
+    /// <summary>
+    ///     The global export names of the HTTP use cases <see cref="SvelteHooksRenderer"/> covers
+    ///     and the query identifiers for which it emits <c>*Keys</c> factories, matching
+    ///     <see cref="SvelteHooksRenderer.SelectedHookRecordsOf"/> ordering and disambiguation.
+    /// </summary>
     /// <param name="model">The built project model holding the use-case and screen records.</param>
-    /// <returns>The camelCase and PascalCase export bases by use-case identifier.</returns>
-    private static Dictionary<string, (string Camel, string Pascal)> GlobalNamesOf(ProjectModel model)
+    /// <returns>The camelCase and PascalCase export bases by use-case identifier, and the emitted query key identifiers.</returns>
+    private static (Dictionary<string, (string Camel, string Pascal)> Names, HashSet<string> EmittedQueryKeys) GlobalNamesAndQueryKeysOf(ProjectModel model)
     {
-        var httpUseCases = model.Records
-            .Where(record => record.Type == RecordTypes.UseCase && !record.Derived)
-            .Where(record => record.Field(RecordFields.Kind) is "query" or "command")
-            .Where(record => IsHttpReachable(model, record))
-            .OrderBy(record => record.Module ?? "", StringComparer.Ordinal)
+        var (selected, _) = SvelteHooksRenderer.SelectedHookRecordsOf(model);
+        var covered = selected
+            .OrderBy(record => ModuleOf(record), StringComparer.Ordinal)
             .ThenBy(record => record.Id, StringComparer.Ordinal)
             .ToList();
-        var offered = new HashSet<string>(
-            model.Records
-                .Where(record => record.Type == RecordTypes.Screen && !record.Derived)
-                .SelectMany(record => record.Ids(RecordFields.Offers)),
-            StringComparer.Ordinal);
-        var selected = httpUseCases.Where(record => offered.Contains(record.Id)).ToList();
-        var covered = selected.Count > 0 ? selected : httpUseCases;
         var names = new Dictionary<string, (string Camel, string Pascal)>(StringComparer.Ordinal);
+        var emittedQueryKeys = new HashSet<string>(StringComparer.Ordinal);
         var takenCamel = new HashSet<string>(StringComparer.Ordinal);
         var takenPascal = new HashSet<string>(StringComparer.Ordinal);
 
@@ -1508,9 +1508,29 @@ static class ScreenDataSlicesRenderer
             names[record.Id] = (
                 SyncNaming.UniqueName(SyncNaming.Camel(SanitizeStem(stem)), takenCamel),
                 SyncNaming.UniqueName(SyncNaming.SanitizeConstName(stem), takenPascal));
+
+            if (record.Field(RecordFields.Kind) == "query")
+            {
+                emittedQueryKeys.Add(record.Id);
+            }
         }
 
-        return names;
+        return (names, emittedQueryKeys);
+    }
+
+    /// <summary>Resolves the module segment of a use-case record for deterministic global name ordering.</summary>
+    /// <param name="record">The use-case record.</param>
+    /// <returns>The module name, or empty when undeclared.</returns>
+    private static string ModuleOf(Record record)
+    {
+        if (!string.IsNullOrEmpty(record.Module))
+        {
+            return record.Module;
+        }
+
+        return Identifiers.TrySplit(record.Id, out _, out var home, out _) && home is { Length: > 0 }
+            ? home
+            : "";
     }
 
     /// <summary>The export names of one use case: its global hook names when the hook file covers it, else the stem-derived names.</summary>

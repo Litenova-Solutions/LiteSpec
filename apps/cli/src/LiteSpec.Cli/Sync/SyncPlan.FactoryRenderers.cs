@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Xml.Linq;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Dotnet;
@@ -529,7 +530,7 @@ static partial class SyncPlan
     /// <param name="typeText">The rendered C# type text.</param>
     /// <param name="simpleName">The simple type name to find.</param>
     /// <returns>True when the type text holds the name as one word.</returns>
-    private static bool HoldsFieldType(string typeText, string simpleName)
+    internal static bool HoldsFieldType(string typeText, string simpleName)
     {
         foreach (var part in typeText.Split(['<', '>', '[', ']', ' ', '.', '?'], StringSplitOptions.RemoveEmptyEntries))
         {
@@ -540,6 +541,96 @@ static partial class SyncPlan
         }
 
         return false;
+    }
+
+    /// <summary>
+    ///     Reads the <c>&lt;ProjectReference&gt;</c> targets declared by any <c>*.csproj</c>
+    ///     file directly inside <paramref name="projectFolder" />, returning <c>null</c> when no
+    ///     <c>.csproj</c> exists on disk there.
+    /// </summary>
+    /// <param name="projectFolder">The project directory to inspect.</param>
+    /// <returns>The resolved referenced project directories and project names, or null when no <c>.csproj</c> exists.</returns>
+    internal static (HashSet<string> Directories, HashSet<string> ProjectNames)? ReferencedProjectsOf(string projectFolder)
+    {
+        if (projectFolder.Length == 0 || !Directory.Exists(projectFolder))
+        {
+            return null;
+        }
+
+        List<string> projectFiles;
+
+        try
+        {
+            projectFiles = Directory.EnumerateFiles(projectFolder, "*.csproj", SearchOption.TopDirectoryOnly)
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        if (projectFiles.Count == 0)
+        {
+            return null;
+        }
+
+        var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var projectFile in projectFiles)
+        {
+            XDocument document;
+
+            try
+            {
+                document = XDocument.Load(projectFile);
+            }
+            catch (Exception exception) when (exception is System.Xml.XmlException or IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            var folder = Path.GetDirectoryName(projectFile) ?? projectFile;
+
+            foreach (var element in document.Descendants())
+            {
+                if (!string.Equals(element.Name.LocalName, "ProjectReference", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var include = element.Attribute("Include")?.Value;
+
+                if (include is not { Length: > 0 })
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var fullProject = Path.GetFullPath(Path.Combine(folder, include.Replace('\\', Path.DirectorySeparatorChar)));
+                    var targetDir = Path.GetDirectoryName(fullProject)?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    var targetName = Path.GetFileNameWithoutExtension(fullProject);
+
+                    if (targetDir is { Length: > 0 })
+                    {
+                        directories.Add(targetDir);
+                    }
+
+                    if (targetName is { Length: > 0 })
+                    {
+                        names.Add(targetName);
+                    }
+                }
+                catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+                {
+                    // Skip malformed ProjectReference paths.
+                }
+            }
+        }
+
+        return (directories, names);
     }
 }
 #pragma warning restore SA1649

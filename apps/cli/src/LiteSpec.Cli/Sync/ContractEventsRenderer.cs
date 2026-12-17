@@ -1,9 +1,13 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -410,8 +414,10 @@ static partial class SyncPlan
             var plural = Naming.PluralPascal(aggregate ?? name);
             var moduleFolder = ResolveDotnetFolder(model.Config.Root, target, module);
             var separateContracts = HasSeparateContractsProject(moduleFolder);
+            var contractsFolder = ResolveContractsFolder(moduleFolder);
+            fields = ResolveCrossModuleContractFields(model, target, module, contractsFolder, fields);
             var folder = Path.Combine(
-                ResolveContractsFolder(moduleFolder),
+                contractsFolder,
                 plural,
                 "Events");
 
@@ -491,8 +497,10 @@ static partial class SyncPlan
             var plural = Naming.PluralPascal(aggregate ?? name);
             var moduleFolder = ResolveDotnetFolder(model.Config.Root, target, module);
             var separateContracts = HasSeparateContractsProject(moduleFolder);
+            var contractsFolder = ResolveContractsFolder(moduleFolder);
+            fields = ResolveCrossModuleContractFields(model, target, module, contractsFolder, fields);
             var folder = Path.Combine(
-                ResolveContractsFolder(moduleFolder),
+                contractsFolder,
                 plural,
                 "Events");
 
@@ -678,6 +686,221 @@ static partial class SyncPlan
         }
 
         return children;
+    }
+
+    /// <summary>
+    ///     When a separate <c>{Module}.Contracts</c> project file exists on disk, downgrades
+    ///     any cross-module typed ID whose target <c>.Contracts</c> project is not referenced
+    ///     by <c>&lt;ProjectReference&gt;</c> to its underlying scalar type (<c>Guid</c> or
+    ///     <c>string</c>) so generated contracts compile without circular project references.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The active sync target.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="contractsFolder">The resolved Contracts folder of the owning module.</param>
+    /// <param name="fields">The contract event fields to resolve.</param>
+    /// <returns>The resolved fields, recursively including nested object and list row fields.</returns>
+    private static List<DomainEventsRenderer.DomainEventField> ResolveCrossModuleContractFields(
+        ProjectModel model,
+        SyncTarget target,
+        string module,
+        string contractsFolder,
+        List<DomainEventsRenderer.DomainEventField> fields)
+    {
+        var contractsRefs = ReferencedProjectsOf(contractsFolder);
+
+        if (contractsRefs is null)
+        {
+            return fields;
+        }
+
+        DomainEventsRenderer.DomainEventField ResolveField(DomainEventsRenderer.DomainEventField field)
+        {
+            var nested = field.NestedFields is not null
+                ? field.NestedFields.Select(ResolveField).ToList()
+                : null;
+
+            if (!SyncNaming.TrySplitAggregateIdentifies(field.Identifies, out var targetModule, out var aggName))
+            {
+                return nested is not null ? field with { NestedFields = nested } : field;
+            }
+
+            if (targetModule is null)
+            {
+                var bare = SyncNaming.StripFragment(field.Identifies!);
+                targetModule = model.Records
+                    .FirstOrDefault(record => record.Type == RecordTypes.Aggregate
+                        && string.Equals(record.Id, bare, StringComparison.Ordinal))
+                    ?.Module;
+            }
+
+            if (targetModule is not { Length: > 0 }
+                || string.Equals(targetModule, module, StringComparison.Ordinal))
+            {
+                return nested is not null ? field with { NestedFields = nested } : field;
+            }
+
+            var idTypeName = SyncNaming.ModulePascal(aggName) + "Id";
+
+            if (!HoldsFieldType(field.CSharpType, idTypeName))
+            {
+                return nested is not null ? field with { NestedFields = nested } : field;
+            }
+
+            var targetModuleFolder = ResolveDotnetFolder(model.Config.Root, target, targetModule);
+            var targetContractsFolder = ResolveContractsFolder(targetModuleFolder);
+
+            if (IsCrossModuleContractsReferenced(contractsRefs.Value, targetModule, targetModuleFolder, targetContractsFolder))
+            {
+                return nested is not null ? field with { NestedFields = nested } : field;
+            }
+
+            var scalarType = UnderlyingIdScalarType(model, targetModuleFolder, targetContractsFolder, idTypeName);
+            var replacedType = Regex.Replace(field.CSharpType, $@"\b{Regex.Escape(idTypeName)}\b", scalarType);
+
+            return field with
+            {
+                CSharpType = replacedType,
+                Identifies = null,
+                NestedFields = nested,
+            };
+        }
+
+        return fields.Select(ResolveField).ToList();
+    }
+
+    /// <summary>Whether <paramref name="contractsRefs" /> references the target module's Contracts project.</summary>
+    /// <param name="contractsRefs">The resolved project references of the owning module's Contracts project.</param>
+    /// <param name="targetModule">The target module name in kebab-case.</param>
+    /// <param name="targetModuleFolder">The resolved module folder of the target module.</param>
+    /// <param name="targetContractsFolder">The resolved Contracts folder of the target module.</param>
+    /// <returns>True when the target module's Contracts project is referenced; otherwise false.</returns>
+    private static bool IsCrossModuleContractsReferenced(
+        (HashSet<string> Directories, HashSet<string> ProjectNames) contractsRefs,
+        string targetModule,
+        string targetModuleFolder,
+        string targetContractsFolder)
+    {
+        var normalizedContracts = targetContractsFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var normalizedModule = targetModuleFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        if (contractsRefs.Directories.Contains(normalizedContracts)
+            || contractsRefs.Directories.Contains(normalizedModule))
+        {
+            return true;
+        }
+
+        var targetModulePascal = SyncNaming.ModulePascal(targetModule);
+
+        return contractsRefs.ProjectNames.Any(projectName =>
+            projectName.Equals($"{targetModulePascal}.Contracts", StringComparison.OrdinalIgnoreCase)
+            || projectName.EndsWith($".{targetModulePascal}.Contracts", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Inspects any declared <c>{Aggregate}Id</c> type in the target module to determine whether it wraps <c>string</c> or <c>Guid</c>.</summary>
+    /// <param name="model">The built project model holding source syntax trees.</param>
+    /// <param name="targetModuleFolder">The target module directory.</param>
+    /// <param name="targetContractsFolder">The target module's Contracts directory.</param>
+    /// <param name="idTypeName">The typed identifier C# name to inspect.</param>
+    /// <returns><c>string</c> when the typed identifier wraps a string value; otherwise <c>Guid</c>.</returns>
+    private static string UnderlyingIdScalarType(
+        ProjectModel model,
+        string targetModuleFolder,
+        string targetContractsFolder,
+        string idTypeName)
+    {
+        string? ScalarFromTree(SyntaxTree tree)
+        {
+            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax
+                    || !string.Equals(declaration.Identifier.ValueText, idTypeName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var paramType = declaration.ParameterList?.Parameters.FirstOrDefault()?.Type?.ToString().Trim();
+
+                if (paramType is "string" or "String" or "System.String")
+                {
+                    return "string";
+                }
+
+                var valueProperty = declaration.Members
+                    .OfType<PropertyDeclarationSyntax>()
+                    .FirstOrDefault(prop => string.Equals(prop.Identifier.ValueText, "Value", StringComparison.Ordinal));
+                var propType = valueProperty?.Type.ToString().Trim();
+
+                if (propType is "string" or "String" or "System.String")
+                {
+                    return "string";
+                }
+            }
+
+            return null;
+        }
+
+        foreach (var tree in model.SourceTrees.Values)
+        {
+            if (ScalarFromTree(tree) is { } scalar)
+            {
+                return scalar;
+            }
+        }
+
+        foreach (var root in new[] { targetContractsFolder, targetModuleFolder })
+        {
+            if (!Directory.Exists(root))
+            {
+                continue;
+            }
+
+            IEnumerable<string> files;
+
+            try
+            {
+                files = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var file in files.OrderBy(path => path, StringComparer.Ordinal))
+            {
+                var relative = Path.GetRelativePath(root, file);
+
+                if (relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                if (!text.Contains(idTypeName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (ScalarFromTree(CSharpSyntaxTree.ParseText(text)) is { } scalar)
+                {
+                    return scalar;
+                }
+            }
+        }
+
+        return "Guid";
     }
 }
 #pragma warning restore SA1402

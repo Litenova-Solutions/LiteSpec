@@ -34,19 +34,35 @@ static partial class SyncPlan
     /// <param name="ReplacedBy">The absolute path of the file that replaces it.</param>
     public sealed record DeletedFile(string AbsolutePath, string ReplacedBy);
 
-    /// <summary>The rendered files with the target errors that stopped nothing else: an invalid target reports and renders nothing.</summary>
+    /// <summary>The rendered files with the target errors and non-blocking shape warnings: an invalid target reports and renders nothing.</summary>
     /// <param name="Files">The rendered files in target then module order.</param>
     /// <param name="Deletions">The replaced files that exist on disk, in the order of the files that replace them.</param>
     /// <param name="Errors">The target errors, one per invalid target, in target order.</param>
-    public sealed record Plan(IReadOnlyList<SyncedFile> Files, IReadOnlyList<DeletedFile> Deletions, IReadOnlyList<string> Errors);
+    /// <param name="Warnings">Non-blocking shape-gate warnings from opt-in ceiling generators that leave exit codes clean.</param>
+    public sealed record Plan(
+        IReadOnlyList<SyncedFile> Files,
+        IReadOnlyList<DeletedFile> Deletions,
+        IReadOnlyList<string> Errors,
+        IReadOnlyList<string> Warnings)
+    {
+        /// <summary>Initializes a new instance of the <see cref="Plan"/> class with no non-blocking warnings.</summary>
+        /// <param name="files">The rendered files in target then module order.</param>
+        /// <param name="deletions">The replaced files that exist on disk, in the order of the files that replace them.</param>
+        /// <param name="errors">The target errors, one per invalid target, in target order.</param>
+        public Plan(IReadOnlyList<SyncedFile> files, IReadOnlyList<DeletedFile> deletions, IReadOnlyList<string> errors)
+            : this(files, deletions, errors, [])
+        {
+        }
+    }
 
     /// <summary>Renders every configured target and every frontend client in memory from the built model.</summary>
     /// <param name="model">The built project model the files render from.</param>
-    /// <returns>The rendered files with the target errors.</returns>
+    /// <returns>The rendered files with the target errors and non-blocking warnings.</returns>
     public static Plan Build(ProjectModel model)
     {
         var files = new List<SyncedFile>();
         var errors = new List<string>();
+        var warnings = new List<string>();
 
         foreach (var target in model.Config.Sync)
         {
@@ -63,13 +79,13 @@ static partial class SyncPlan
                 continue;
             }
 
-            files.AddRange(RenderTarget(model, target, errors));
+            files.AddRange(RenderTarget(model, target, errors, warnings));
         }
 
         files.AddRange(RenderFrontends(model));
         files.AddRange(RenderBrowserFrontends(model, errors));
 
-        return new Plan(files, DeletionsOf(model, files), errors);
+        return new Plan(files, DeletionsOf(model, files), errors, warnings);
     }
 
     /// <summary>Whether the target names a supported kind, stack, and path combination.</summary>
@@ -166,12 +182,13 @@ static partial class SyncPlan
     /// <param name="model">The built project model the files render from.</param>
     /// <param name="target">The validated target.</param>
     /// <param name="errors">The target error list that receives sync-time contract errors.</param>
+    /// <param name="warnings">The non-blocking warning list that receives opt-in shape-gate skips.</param>
     /// <returns>The rendered files in module or target order.</returns>
-    private static List<SyncedFile> RenderTarget(ProjectModel model, SyncTarget target, List<string> errors)
+    private static List<SyncedFile> RenderTarget(ProjectModel model, SyncTarget target, List<string> errors, List<string> warnings)
     {
         try
         {
-            return RenderTargetCore(model, target, errors);
+            return RenderTargetCore(model, target, errors, warnings);
         }
         catch (InvalidOperationException exception)
         {
@@ -184,8 +201,9 @@ static partial class SyncPlan
     /// <param name="model">The built project model the files render from.</param>
     /// <param name="target">The validated target.</param>
     /// <param name="errors">The target error list that receives sync-time contract errors.</param>
+    /// <param name="warnings">The non-blocking warning list that receives opt-in shape-gate skips.</param>
     /// <returns>The rendered files in module or target order.</returns>
-    private static List<SyncedFile> RenderTargetCore(ProjectModel model, SyncTarget target, List<string> errors)
+    private static List<SyncedFile> RenderTargetCore(ProjectModel model, SyncTarget target, List<string> errors, List<string> warnings)
     {
         switch (target.Kind)
         {
@@ -388,13 +406,13 @@ static partial class SyncPlan
             case "command-handlers":
             {
                 var files = new List<SyncedFile>();
-                CollectCommandHandlers(model, target, files, errors);
+                CollectCommandHandlers(model, target, files, errors, warnings);
                 return files;
             }
             case "query-handlers":
             {
                 var files = new List<SyncedFile>();
-                CollectQueryHandlers(model, target, files, errors);
+                CollectQueryHandlers(model, target, files, errors, warnings);
                 return files;
             }
             case "external-systems":

@@ -619,6 +619,33 @@ public sealed class QueryHandlersSyncTests
         Assert.Contains(plan.Errors, error => error.Contains("does not support persistenceDialect 'mongo-documents'", StringComparison.Ordinal));
     }
 
+    /// <summary>A ReadById query without a single identifying aggregate input skips with a non-blocking warning and leaves sync --check green.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "ReadById without a single identifying input skips with warning and zero errors")]
+    public void ReadByIdWithoutSingleIdentifyingInputWarnsAndSkips()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "marten-standard");
+        DeleteFixtureListLoansFolder(temp.Path);
+
+        var lookupByCode = ReadLoanRecord(
+            temp.Path,
+            "use-case/lending.read-loan-by-code",
+            "read-loan-by-code",
+            """{"title": "Read Loan By Code", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "code", "meaning": "The loan code.", "type": "text", "required": true, "origin": "caller", "classification": "internal"}], "outputs": {"include": {"loan": {"fields": [{"name": "id", "meaning": "The loan identity.", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "code", "meaning": "The loan code.", "type": "text"}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "none", "reason": "Reads one loan by code."}}""");
+
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            lookupByCode));
+
+        Assert.Empty(plan.Files);
+        Assert.Empty(plan.Errors);
+        Assert.Contains(plan.Warnings, warning =>
+            warning.Contains("use-case/lending.read-loan-by-code", StringComparison.Ordinal)
+            && warning.Contains("ReadById requires exactly one", StringComparison.Ordinal));
+    }
+
     /// <summary>The generated relational ReadById handler compiles with zero CS8795 errors both without a companion and with a companion defining BeforeQueryAsync and ApplyCustomFilter.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact(DisplayName = "Generated relational handler compiles with zero CS8795 errors with and without a companion")]

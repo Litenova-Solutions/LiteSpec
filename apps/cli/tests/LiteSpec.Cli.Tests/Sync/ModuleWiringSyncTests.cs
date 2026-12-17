@@ -339,6 +339,89 @@ public sealed class ModuleWiringSyncTests
     }
 
     /// <summary>
+    ///     Recurring jobs whose target command requires constructor parameters (in YAML or in a hand-written C#
+    ///     command class/record) are skipped from automatic <c>commands.AddRecurring(() => new ...())</c> wiring,
+    ///     while parameterless commands still register automatically.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RecurringJobSkipsCommandsRequiringConstructorParameters()
+    {
+        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: true);
+
+        // 1. Hand-written command with constructor parameters despite zero YAML inputs.
+        var commandPath = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Claimwick.Spending",
+            "Application",
+            "UseCases",
+            "Expenses",
+            "SubmitExpense",
+            "Inputs",
+            "SubmitExpenseCommand.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(commandPath)!);
+        File.WriteAllText(
+            commandPath,
+            """
+            using System;
+
+            namespace Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;
+
+            public sealed record SubmitExpenseCommand(DateTimeOffset Cutoff);
+            """);
+
+        // 2. Second scheduled job with YAML caller inputs and no hand-written C# file.
+        Directory.CreateDirectory(Path.Combine(temp.Path, ".litespec", "behavior", "modules", "spending", "aggregates", "expenses", "use-cases", "reconcile-expenses"));
+        File.WriteAllText(
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "spending", "aggregates", "expenses", "use-cases", "reconcile-expenses", "reconcile-expenses.yaml"),
+            """
+            type: use-case
+            id: use-case/spending.reconcile-expenses
+            title: Reconcile Expenses
+            kind: command
+            inputs:
+            - name: batchLimit
+              meaning: Maximum expenses to reconcile.
+              type: integer
+              required: true
+              origin: caller
+            """);
+        Directory.CreateDirectory(Path.Combine(temp.Path, ".litespec", "behavior", "modules", "spending", "jobs", "reconcile-daily"));
+        File.WriteAllText(
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "spending", "jobs", "reconcile-daily", "reconcile-daily.yaml"),
+            """
+            type: job
+            id: job/spending.reconcile-daily
+            title: Reconcile Daily
+            kind: scheduled
+            schedule:
+              cron: 0 3 * * *
+              timeZone: UTC
+            effects:
+            - runs: use-case/spending.reconcile-expenses
+              timing: async
+            """);
+
+        var config = ConsumerRoot.Open(temp.Path, json: false, out _)!;
+        var model = ModelBuilder.Build(config);
+        var target = model.Config.Sync.First(item => item.Kind == "outbox-wiring");
+        var files = new List<SyncPlan.SyncedFile>();
+        var errors = new List<string>();
+        OutboxWiringRenderer.Collect(model, target, files, errors);
+
+        Assert.Empty(errors);
+        var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingOutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.DoesNotContain("new SubmitExpenseCommand()", wiring);
+        Assert.DoesNotContain("new ReconcileExpensesCommand()", wiring);
+        Assert.Contains("// Configure job/spending.sweep-overdue via ConfigureSweepOverdueOptions(RecurringCommandHostOptions).", wiring);
+        Assert.Contains("// Configure job/spending.reconcile-daily via ConfigureReconcileDailyOptions(RecurringCommandHostOptions).", wiring);
+    }
+
+    /// <summary>
     ///     A contract event whose fields do not match its translated domain event raises a sync error unless a
     ///     hand-written translator overriding TranslateAsync replaces the generated translator.
     /// </summary>

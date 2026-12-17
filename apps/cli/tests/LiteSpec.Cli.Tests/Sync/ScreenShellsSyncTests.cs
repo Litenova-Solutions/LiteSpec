@@ -94,6 +94,12 @@ public sealed class ScreenShellsSyncTests
             Assert.Contains("dialogs?: Snippet", content);
             Assert.Contains("money: 'code-and-decimals-with-the-column-totals-at-the-foot'", content);
             Assert.Contains("moment: 'grouped-by-day-so-the-column-is-the-day'", content);
+            Assert.Contains("import { onMount, type Snippet } from 'svelte';", content);
+            Assert.Contains("onMount(() => {\n\t\tforced = readForcedState(drawableStates);\n\t});", content);
+            Assert.DoesNotContain("$effect(", content, StringComparison.Ordinal);
+            Assert.Contains("<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->\n\t\t\t\t\t\t", content.Replace("\t\t\t\t\t\t\t\t", "\t\t\t\t\t\t", StringComparison.Ordinal));
+            Assert.DoesNotContain(" != ", content, StringComparison.Ordinal);
+            Assert.DoesNotContain(" == ", content, StringComparison.Ordinal);
         }
 
         var list = shells["ListScreenShell.generated.svelte"];
@@ -395,6 +401,90 @@ public sealed class ScreenShellsSyncTests
         Assert.Contains("EntityPage as DetailPage,", detail);
         Assert.DoesNotContain("#lib/components/", list, StringComparison.Ordinal);
         Assert.DoesNotContain("#lib/utils.js", list, StringComparison.Ordinal);
+    }
+
+    /// <summary>When local block adapters exist under src/lib/components/blocks/ alongside ui.package, generated shells import the local adapters and primitives with the frontend lib alias instead of ui.package floorplans.</summary>
+    /// <param name="declareHashLibImport">Whether <c>package.json</c> declares a <c>#lib/*</c> subpath import.</param>
+    /// <param name="expectedAlias">The expected library import alias (<c>#lib</c> or <c>$lib</c>).</param>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Theory(DisplayName = "Local block adapters take precedence over ui.package floorplans using #lib or $lib")]
+    [InlineData(true, "#lib")]
+    [InlineData(false, "$lib")]
+    public void LocalBlockAdaptersTakePrecedenceOverUiPackage(bool declareHashLibImport, string expectedAlias)
+    {
+        using var temp = PrepareBaseProject(uiPackageYaml: """
+            ui:
+              package:
+                name: '@claimwick/ui'
+                path: packages/ui
+                publicExports:
+                - ./floorplans
+                - ./primitives/*
+                - ./utils
+            """);
+        WriteReadLoanQuery(temp.Path);
+        WriteCrudScreen(temp.Path, "loan-list", "/loans", "list", ["use-case/lending.list-loans"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-detail", "/loans/{loanId}", "detail", ["use-case/lending.read-loan"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-extend", "/loans/{loanId}/extend", "form", ["use-case/lending.extend-loan"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-settings", "/settings", "settings", ["use-case/lending.extend-loan"], shell: "generated");
+
+        var webRoot = Path.Combine(temp.Path, "apps", "web");
+        Directory.CreateDirectory(webRoot);
+        var importsBlock = declareHashLibImport
+            ? "\"imports\": { \"#lib/*\": \"./src/lib/*\" }, "
+            : "";
+        File.WriteAllText(
+            Path.Combine(webRoot, "package.json"),
+            $"{{ \"name\": \"web\", {importsBlock}\"dependencies\": {{ \"@sveltejs/kit\": \"^3.0.0\" }} }}\n");
+
+        var blocksDir = Path.Combine(webRoot, "src", "lib", "components", "blocks");
+        Directory.CreateDirectory(blocksDir);
+        foreach (var file in new[]
+        {
+            "ListPage.svelte",
+            "DetailPage.svelte",
+            "FormPage.svelte",
+            "SettingsPage.svelte",
+            "template-helpers.ts",
+            "table-helpers.ts",
+            "Combobox.svelte",
+            "FormFields.svelte",
+        })
+        {
+            File.WriteAllText(Path.Combine(blocksDir, file), "// local adapter\n");
+        }
+
+        Directory.CreateDirectory(Path.Combine(webRoot, "src", "lib", "components", "ui", "alert"));
+        Directory.CreateDirectory(Path.Combine(webRoot, "src", "lib", "components", "ui", "button"));
+        File.WriteAllText(Path.Combine(webRoot, "src", "lib", "utils.ts"), "export const cn = () => '';\n");
+
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var shells = plan.Files
+            .Where(file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal))
+            .ToDictionary(file => Path.GetFileName(file.AbsolutePath), file => file.Content, StringComparer.Ordinal);
+
+        Assert.Empty(plan.Errors);
+        Assert.Equal(4, shells.Count);
+
+        foreach (var (_, content) in shells)
+        {
+            Assert.DoesNotContain("@claimwick/ui/floorplans", content, StringComparison.Ordinal);
+            Assert.DoesNotContain("@claimwick/ui/primitives", content, StringComparison.Ordinal);
+            Assert.DoesNotContain("@claimwick/ui/utils", content, StringComparison.Ordinal);
+            Assert.Contains($"import * as Alert from '{expectedAlias}/components/ui/alert/index.js';", content);
+            Assert.Contains($"import {{ Button }} from '{expectedAlias}/components/ui/button/index.js';", content);
+            Assert.Contains($"from '{expectedAlias}/components/blocks/template-helpers.js';", content);
+            Assert.Contains($"import {{ cn }} from '{expectedAlias}/utils.js';", content);
+        }
+
+        Assert.Contains($"import ListPage, {{", shells["ListScreenShell.generated.svelte"]);
+        Assert.Contains($"}} from '{expectedAlias}/components/blocks/ListPage.svelte';", shells["ListScreenShell.generated.svelte"]);
+        Assert.Contains($"import DetailPage, {{", shells["DetailScreenShell.generated.svelte"]);
+        Assert.Contains($"}} from '{expectedAlias}/components/blocks/DetailPage.svelte';", shells["DetailScreenShell.generated.svelte"]);
+        Assert.DoesNotContain("EntityPage as DetailPage", shells["DetailScreenShell.generated.svelte"], StringComparison.Ordinal);
+        Assert.Contains($"import FormPage, {{ type FormContract, type FormPageLabels }} from '{expectedAlias}/components/blocks/FormPage.svelte';", shells["FormScreenShell.generated.svelte"]);
+        Assert.Contains($"import SettingsPage, {{", shells["SettingsScreenShell.generated.svelte"]);
+        Assert.Contains($"}} from '{expectedAlias}/components/blocks/SettingsPage.svelte';", shells["SettingsScreenShell.generated.svelte"]);
     }
 
     /// <summary>Prepares the small library fixture configured with a browser entry point, web frontend, formats, and screen-shells sync target.</summary>

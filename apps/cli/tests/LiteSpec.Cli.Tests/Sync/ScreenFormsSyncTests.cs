@@ -90,6 +90,8 @@ public sealed class ScreenFormsSyncTests
         Assert.Contains("export function fieldErrorsFromProblem(problem: unknown): Record<string, string>", text);
         Assert.Contains("export function createSubmitExpenseForm(", text);
         Assert.Contains("options?.extendSchema ? options.extendSchema(zSubmitExpenseBody) : zSubmitExpenseBody", text);
+        Assert.Contains(") as unknown as StandardFormSchema<SubmitExpenseFormValues>;", text);
+        Assert.Contains("interface StandardFormSchema<T> {", text);
         Assert.Contains("onSubmit: schema,", text);
         Assert.Contains("let refusalCode = $state<SubmitExpenseRefusalCode | null>(null);", text);
         Assert.Contains("let problem = $state<unknown>(null);", text);
@@ -635,6 +637,7 @@ public sealed class ScreenFormsSyncTests
         Assert.DoesNotContain("zod.gen.ts", returnLoanFile.Content);
         Assert.DoesNotContain("zReturnLoanBody", returnLoanFile.Content);
         Assert.DoesNotContain("extendSchema", returnLoanFile.Content);
+        Assert.DoesNotContain("StandardFormSchema", returnLoanFile.Content);
         Assert.Contains("export type ReturnLoanFormValues = Record<string, never>;", returnLoanFile.Content);
         Assert.Contains("const variables = hasPath ? { path: resolvedPath } : {};", returnLoanFile.Content);
         Assert.Contains("variables as unknown as Parameters<typeof mutation.mutateAsync>[0],", returnLoanFile.Content);

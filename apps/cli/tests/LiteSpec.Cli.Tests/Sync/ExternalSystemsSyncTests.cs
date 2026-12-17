@@ -540,10 +540,10 @@ public sealed class ExternalSystemsSyncTests
         Assert.Contains(errors, error => error.Contains("erasure mode call", StringComparison.Ordinal));
     }
 
-    /// <summary>A system record outside every module folder records a sync error and generates no files.</summary>
+    /// <summary>A product-level external system outside every module folder skips silently without errors or generated files.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SystemOutsideModuleFolderErrors()
+    public void ProductLevelSystemSkipsSilently()
     {
         using var temp = TestCli.Temp("sync");
         var record = SystemRecord(SystemJson(ChargeJson), module: null);
@@ -551,7 +551,7 @@ public sealed class ExternalSystemsSyncTests
         var (files, errors) = Collect(temp.Path, Target(), record);
 
         Assert.Empty(files);
-        Assert.Contains(errors, error => error.Contains("outside any module folder", StringComparison.Ordinal));
+        Assert.Empty(errors);
     }
 
     /// <summary>A hand-written interface file of the port name suppresses the whole system silently.</summary>

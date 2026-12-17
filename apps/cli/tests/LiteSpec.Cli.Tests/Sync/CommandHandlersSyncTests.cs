@@ -862,6 +862,18 @@ public sealed class CommandHandlersSyncTests
         Assert.Contains("IAuditScope auditScope", text);
     }
 
+    /// <summary>Asserts one non-blocking Tier A/B shape-gate skip: a warning for extend-loan, empty errors, and no generated handler file.</summary>
+    /// <param name="plan">The rendered sync plan.</param>
+    /// <param name="fragment">The distinguishing warning fragment.</param>
+    private static void AssertTierGateSkipped(SyncPlan.Plan plan, string fragment)
+    {
+        Assert.Empty(plan.Errors);
+        Assert.Contains(plan.Warnings, warning =>
+            warning.Contains("use-case/lending.extend-loan", StringComparison.Ordinal)
+            && warning.Contains(fragment, StringComparison.Ordinal));
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+    }
+
     /// <summary>Asserts one refusal: an actionable error for extend-loan and no generated handler file.</summary>
     /// <param name="plan">The rendered sync plan.</param>
     /// <param name="fragment">The distinguishing error fragment.</param>
@@ -873,26 +885,26 @@ public sealed class CommandHandlersSyncTests
         Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
     }
 
-    /// <summary>A command writing another aggregate than the one holding it refuses generation.</summary>
+    /// <summary>A command writing another aggregate than the one holding it skips as a non-blocking warning without failing sync.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Writes mismatch refuses generation")]
+    [Fact(DisplayName = "Writes mismatch skips with warning and zero errors")]
     public void WritesMismatchRefuses()
     {
         using var temp = Prepare();
         PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.copy\naccess:");
 
-        AssertRefused(BuildPlan(temp.Path), "writes");
+        AssertTierGateSkipped(BuildPlan(temp.Path), "writes");
     }
 
-    /// <summary>A command reading another aggregate refuses generation.</summary>
+    /// <summary>A command reading another aggregate skips as a non-blocking warning without failing sync.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Non-empty reads refuses generation")]
+    [Fact(DisplayName = "Non-empty reads skips with warning and zero errors")]
     public void ReadsRefuses()
     {
         using var temp = Prepare();
         PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.loan\nreads:\n- aggregate/lending.copy\naccess:");
 
-        AssertRefused(BuildPlan(temp.Path), "reads");
+        AssertTierGateSkipped(BuildPlan(temp.Path), "reads");
     }
 
     /// <summary>A command reading only the same aggregate it writes generates its handler.</summary>
@@ -1042,9 +1054,9 @@ public sealed class CommandHandlersSyncTests
         AssertRefused(BuildPlan(temp.Path), "exactly one loader");
     }
 
-    /// <summary>A stateful command with no input identifying the written aggregate refuses generation.</summary>
+    /// <summary>A stateful command with no input identifying the written aggregate skips as a non-blocking warning without failing sync.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Missing loader input refuses generation")]
+    [Fact(DisplayName = "Missing loader input skips with warning and zero errors")]
     public void MissingLoaderRefuses()
     {
         using var temp = Prepare();
@@ -1053,7 +1065,23 @@ public sealed class CommandHandlersSyncTests
             "- name: loanId\n  meaning: The loan the reader extends.\n  type: id\n  identifies: aggregate/lending.loan",
             "- name: loanId\n  meaning: The loan the reader extends.\n  type: id\n  identifies: aggregate/lending.copy");
 
-        AssertRefused(BuildPlan(temp.Path), "names no input identifying");
+        AssertTierGateSkipped(BuildPlan(temp.Path), "names no input identifying");
+    }
+
+    /// <summary>Running litespec sync and litespec sync --check exits 0 when eligible commands fail Tier A/B shape gates and 0 files would change.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "sync --check exits 0 when shape gates skip without file drift")]
+    public void SyncCheckExitsZeroWhenShapeGateSkipsAndZeroFilesDrift()
+    {
+        using var temp = Prepare();
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.loan\nreads:\n- aggregate/lending.copy\naccess:");
+
+        var sync = TestCli.Run("sync", "--root", temp.Path);
+        Assert.Equal(0, sync.Status);
+
+        var check = TestCli.Run("sync", "--root", temp.Path, "--check");
+        Assert.Equal(0, check.Status);
+        Assert.Contains("0 files would change.", check.Stdout);
     }
 
     /// <summary>The stub contracts the generated handler compiles against.</summary>

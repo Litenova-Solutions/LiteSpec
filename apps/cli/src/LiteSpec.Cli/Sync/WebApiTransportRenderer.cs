@@ -634,7 +634,7 @@ static class WebApiTransportRenderer
 
         lines.Add("    /// <returns>The HTTP response.</returns>");
         var successType = !hasResponse
-            ? "NoContentHttpResult"
+            ? "NoContent"
             : creation ? $"Created<{stem}Response>" : $"Ok<{stem}Response>";
         var returnType = problemStatuses.Count > 0
             ? $"Task<Results<{successType}, ProblemHttpResult>>"

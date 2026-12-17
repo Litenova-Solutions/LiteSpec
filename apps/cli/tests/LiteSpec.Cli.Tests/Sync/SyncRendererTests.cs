@@ -705,6 +705,47 @@ public sealed class SyncRendererTests
         Assert.DoesNotContain("MapEndpoint", fallbackEndpoint);
     }
 
+    /// <summary>A void endpoint with no outputs emits <c>NoContent</c> (not <c>NoContentHttpResult</c>) in both direct and <c>Results</c> union signatures.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void VoidCommandRendersNoContentResultType()
+    {
+        using var temp = TestCli.Temp("sync");
+        var plain = TestModel.Record(
+            "use-case", "use-case/lending.retire-copy", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "Retire Copy", "kind": "command", "http": {"method": "DELETE", "route": "/api/lending/copies/{copyId}"}, "inputs": [{"name": "copyId", "meaning": "The copy to retire.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": []}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), plain);
+
+        var plainEndpoint = WebApiTransportRenderer.RenderEndpointDotnet(
+            plain, "RetireCopy", "Library.Lending.WebApi.Copies.RetireCopy",
+            "Library.Lending.Application.UseCases.Copies.RetireCopy.Inputs",
+            "Library.Lending.Application.UseCases.Copies.RetireCopy.Outputs",
+            "Library.Lending.WebApi.Copies.RetireCopy.Requests",
+            "Library.Lending.WebApi.Copies.RetireCopy.Responses",
+            "Library.{Module}", model);
+
+        Assert.Contains("private static async Task<NoContent> HandleAsync(", plainEndpoint);
+        Assert.Contains("return TypedResults.NoContent();", plainEndpoint);
+        Assert.DoesNotContain("NoContentHttpResult", plainEndpoint);
+
+        var withRefusal = TestModel.Records(
+            "use-case", "use-case/lending.retire-copy", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "Retire Copy", "kind": "command", "http": {"method": "DELETE", "route": "/api/lending/copies/{copyId}"}, "inputs": [{"name": "copyId", "meaning": "The copy to retire.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [], "results": [{"outcome": "refusal", "meaning": "The copy is on loan.", "refusal": "refusal/lending.copy-on-loan"}]}""")[0];
+        var refusalModel = TestModel.Model(TestModel.Config(temp.Path), withRefusal);
+        refusalModel.RefusalSets.Add(new RefusalEntry("lending", "lending.copy-on-loan", "The copy is on loan.", "refusals.yaml", "copies") { Status = 409 });
+
+        var refusalEndpoint = WebApiTransportRenderer.RenderEndpointDotnet(
+            withRefusal, "RetireCopy", "Library.Lending.WebApi.Copies.RetireCopy",
+            "Library.Lending.Application.UseCases.Copies.RetireCopy.Inputs",
+            "Library.Lending.Application.UseCases.Copies.RetireCopy.Outputs",
+            "Library.Lending.WebApi.Copies.RetireCopy.Requests",
+            "Library.Lending.WebApi.Copies.RetireCopy.Responses",
+            "Library.{Module}", refusalModel);
+
+        Assert.Contains("private static async Task<Results<NoContent, ProblemHttpResult>> HandleAsync(", refusalEndpoint);
+        Assert.DoesNotContain("NoContentHttpResult", refusalEndpoint);
+    }
+
     /// <summary>Reads the rendered decision word by event id from the dictionary entries of a synced table.</summary>
     /// <param name="text">The synced table text.</param>
     /// <returns>The decision word by event identifier.</returns>

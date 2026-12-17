@@ -218,7 +218,7 @@ public sealed class WebApiTransportSyncTests
         Assert.Contains(".WithMetadata(new LiteSpecEndpointMetadata(\"use-case/lending.retire-copy\", \"command\", [\"permission/manage-copies\"], [], []));", endpoint.Content);
         Assert.Contains("[AsParameters] RetireCopyRoute route", endpoint.Content);
         Assert.Contains("[AsParameters] RetireCopyQueryString query", endpoint.Content);
-        Assert.Contains("Task<NoContentHttpResult>", endpoint.Content);
+        Assert.Contains("Task<NoContent>", endpoint.Content);
         Assert.Contains("new RetireCopyCommand(route.CopyId, query.Reason)", endpoint.Content);
         Assert.Contains("return TypedResults.NoContent();", endpoint.Content);
     }

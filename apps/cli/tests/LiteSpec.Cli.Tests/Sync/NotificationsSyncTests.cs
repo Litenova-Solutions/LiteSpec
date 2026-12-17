@@ -411,9 +411,10 @@ public sealed class NotificationsSyncTests
         var notification = FileOf(plan, "LoanDueReminderNotification.generated.cs");
         Assert.Contains(
             "internal sealed partial record LoanDueReminderNotification(\n"
-            + "    IReadOnlyList<ReaderId> Audience,\n"
+            + "    IReadOnlyList<string> Audience,\n"
             + "    string Locale)\n",
             notification.Content);
+        Assert.DoesNotContain("using Library.Kernel.Values;", notification.Content);
         Assert.Contains("public IReadOnlyDictionary<string, string> ToTemplateValues() => new Dictionary<string, string>();", notification.Content);
 
         var key = FileOf(plan, "LoanDueReminderNotificationDeduplicationKey.generated.cs");
@@ -543,6 +544,91 @@ public sealed class NotificationsSyncTests
         Assert.Contains("TemplateKey: \"custom-loan-key\",", dispatcher.Content);
         var registry = FileOf(plan, "NotificationRegistry.generated.cs");
         Assert.Contains("new(\"custom-loan-key\"", registry.Content);
+    }
+
+    /// <summary>An actor typed ID declared in Kernel or a referenced module Contracts namespace is resolved with its exact type and using; an absent or inaccessible actor typed ID falls back to string.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ActorTypedIdResolvesFromKernelOrContractsAndFallsBackToString()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var kernelValues = Path.Combine(temp.Path, "apps", "api", "src", "Library.Kernel", "Values");
+        Directory.CreateDirectory(kernelValues);
+        File.WriteAllText(
+            Path.Combine(kernelValues, "ReaderId.cs"),
+            "using System;\n\nnamespace Library.Kernel.Values;\n\npublic readonly record struct ReaderId(Guid Value);\n");
+
+        var orgContractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Organizations.Contracts", "Organizers", "Identifiers");
+        Directory.CreateDirectory(orgContractsDir);
+        File.WriteAllText(
+            Path.Combine(orgContractsDir, "OrganizerId.cs"),
+            "using System;\n\nnamespace Library.Organizations.Contracts.Organizers.Identifiers;\n\npublic readonly record struct OrganizerId(Guid Value);\n");
+        File.WriteAllText(
+            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Organizations.Contracts", "Library.Organizations.Contracts.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+
+        var lendingProjectDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        Directory.CreateDirectory(lendingProjectDir);
+        File.WriteAllText(
+            Path.Combine(lendingProjectDir, "Library.Lending.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n    <ProjectReference Include=\"../Library.Organizations.Contracts/Library.Organizations.Contracts.csproj\" />\n  </ItemGroup>\n</Project>\n");
+
+        var unreferencedContractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Billing.Contracts", "Sponsors", "Identifiers");
+        Directory.CreateDirectory(unreferencedContractsDir);
+        File.WriteAllText(
+            Path.Combine(unreferencedContractsDir, "SponsorId.cs"),
+            "using System;\n\nnamespace Library.Billing.Contracts.Sponsors.Identifiers;\n\npublic readonly record struct SponsorId(Guid Value);\n");
+        File.WriteAllText(
+            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Billing.Contracts", "Library.Billing.Contracts.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+
+        static Record NamedNotification(string root, string name, string actor) => TestModel.Record(
+            "notification",
+            $"notification/lending.{name}",
+            Path.Combine(root, ".litespec", "behavior", "modules", "lending", "notifications", name, $"{name}.yaml"),
+            NotificationJson(
+                typedParameters: "[]",
+                parameters: "[]",
+                deduplicationKey: $"{name}-key",
+                template: $"\"template\":\"{name}\",",
+                audience: $"[\"actor/{actor}\"]"));
+
+        var plan = PlanFor(
+            temp.Path,
+            withMessenger: true,
+            withPortStub: false,
+            NamedNotification(temp.Path, "reader-alert", "reader"),
+            NamedNotification(temp.Path, "organizer-alert", "organizer"),
+            NamedNotification(temp.Path, "buyer-alert", "buyer"),
+            NamedNotification(temp.Path, "sponsor-alert", "sponsor"),
+            MailSystem(temp.Path));
+
+        Assert.Empty(plan.Errors);
+
+        var readerNotification = FileOf(plan, "ReaderAlertNotification.generated.cs");
+        Assert.Contains("using Library.Kernel.Values;", readerNotification.Content);
+        Assert.Contains("IReadOnlyList<ReaderId> Audience", readerNotification.Content);
+        var readerDispatcher = FileOf(plan, "ReaderAlertNotificationDispatcher.generated.cs");
+        Assert.Contains("Audience: notification.Audience.Select(audience => audience.Value.ToString()).ToArray()", readerDispatcher.Content);
+
+        var organizerNotification = FileOf(plan, "OrganizerAlertNotification.generated.cs");
+        Assert.Contains("using Library.Organizations.Contracts.Organizers.Identifiers;", organizerNotification.Content);
+        Assert.Contains("IReadOnlyList<OrganizerId> Audience", organizerNotification.Content);
+        Assert.DoesNotContain("using Library.Kernel.Values;", organizerNotification.Content);
+        var organizerDispatcher = FileOf(plan, "OrganizerAlertNotificationDispatcher.generated.cs");
+        Assert.Contains("Audience: notification.Audience.Select(audience => audience.Value.ToString()).ToArray()", organizerDispatcher.Content);
+
+        var buyerNotification = FileOf(plan, "BuyerAlertNotification.generated.cs");
+        Assert.Contains("IReadOnlyList<string> Audience", buyerNotification.Content);
+        Assert.DoesNotContain("BuyerId", buyerNotification.Content);
+        Assert.DoesNotContain("using Library.Kernel.Values;", buyerNotification.Content);
+        var buyerDispatcher = FileOf(plan, "BuyerAlertNotificationDispatcher.generated.cs");
+        Assert.Contains("Audience: notification.Audience.ToArray(),", buyerDispatcher.Content);
+        Assert.DoesNotContain("audience.Value", buyerDispatcher.Content);
+
+        var sponsorNotification = FileOf(plan, "SponsorAlertNotification.generated.cs");
+        Assert.Contains("IReadOnlyList<string> Audience", sponsorNotification.Content);
+        Assert.DoesNotContain("SponsorId", sponsorNotification.Content);
     }
 
     /// <summary>The JSON body of the loan due reminder notification record, with the fragments a test varies.</summary>

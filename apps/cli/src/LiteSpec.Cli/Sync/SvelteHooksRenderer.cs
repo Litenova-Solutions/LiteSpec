@@ -77,45 +77,7 @@ static class SvelteHooksRenderer
     /// <param name="files">The output list to append generated files to.</param>
     public static void Collect(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files)
     {
-        var httpUseCases = model.Records
-            .Where(record => record.Type == RecordTypes.UseCase && !record.Derived)
-            .Where(record => record.Field(RecordFields.Kind) is "query" or "command")
-            .Where(record =>
-                Identifiers.TrySplit(record.Id, out var prefix, out var home, out var name)
-                && prefix == "use-case"
-                && home is { Length: > 0 }
-                && name.Length > 0)
-            .Where(record => IsHttpReachable(model, record))
-            .ToList();
-        var offered = new HashSet<string>(
-            model.Records
-                .Where(record => record.Type == RecordTypes.Screen && !record.Derived)
-                .SelectMany(record => record.Ids(RecordFields.Offers)),
-            StringComparer.Ordinal);
-        var called = httpUseCases.Where(record => offered.Contains(record.Id)).ToList();
-        var queries = httpUseCases
-            .Where(record => record.Field(RecordFields.Kind) == "query")
-            .Select(record => (Record: record, Id: record.Id, Reads: ReadsOf(model, record)))
-            .ToList();
-        var selected = called.Count > 0 ? called : httpUseCases;
-
-        if (called.Count > 0)
-        {
-            var selectedIds = new HashSet<string>(selected.Select(record => record.Id), StringComparer.Ordinal);
-            var writtenBySelected = new HashSet<string>(
-                selected
-                    .Where(record => record.Field(RecordFields.Kind) == "command")
-                    .SelectMany(record => record.Ids(RecordFields.Writes)),
-                StringComparer.Ordinal);
-
-            foreach (var query in queries)
-            {
-                if (query.Reads.Overlaps(writtenBySelected) && selectedIds.Add(query.Id))
-                {
-                    selected.Add(query.Record);
-                }
-            }
-        }
+        var (selected, queries) = SelectedHookRecordsOf(model);
         var hooks = new List<UseCaseHook>();
         var recordById = new Dictionary<string, Record>(StringComparer.Ordinal);
 
@@ -209,6 +171,59 @@ static class SvelteHooksRenderer
         files.Add(new SyncPlan.SyncedFile(
             Path.Combine(compositionFolder, "use-case-hooks.generated.ts"),
             RenderCompositionTypeScript(resolved, index.TypedIdSchemas, generatedDir, sdkExports, tanStackExports, zodExports)));
+    }
+
+    /// <summary>
+    ///     Selects the HTTP-reachable use-case records covered by <c>use-case-hooks.generated.ts</c>
+    ///     (screen-offered HTTP use cases plus HTTP queries reading any aggregate written by a selected
+    ///     command, or every HTTP use case when no screen offers one), along with all HTTP queries and
+    ///     their resolved read sets.
+    /// </summary>
+    /// <param name="model">The built project model holding use-case and screen records.</param>
+    /// <returns>The selected hook records and all HTTP queries with their read sets.</returns>
+    internal static (List<Record> Selected, List<(Record Record, string Id, HashSet<string> Reads)> Queries) SelectedHookRecordsOf(ProjectModel model)
+    {
+        var httpUseCases = model.Records
+            .Where(record => record.Type == RecordTypes.UseCase && !record.Derived)
+            .Where(record => record.Field(RecordFields.Kind) is "query" or "command")
+            .Where(record =>
+                Identifiers.TrySplit(record.Id, out var prefix, out var home, out var name)
+                && prefix == "use-case"
+                && home is { Length: > 0 }
+                && name.Length > 0)
+            .Where(record => IsHttpReachable(model, record))
+            .ToList();
+        var offered = new HashSet<string>(
+            model.Records
+                .Where(record => record.Type == RecordTypes.Screen && !record.Derived)
+                .SelectMany(record => record.Ids(RecordFields.Offers)),
+            StringComparer.Ordinal);
+        var called = httpUseCases.Where(record => offered.Contains(record.Id)).ToList();
+        var queries = httpUseCases
+            .Where(record => record.Field(RecordFields.Kind) == "query")
+            .Select(record => (Record: record, Id: record.Id, Reads: ReadsOf(model, record)))
+            .ToList();
+        var selected = called.Count > 0 ? called : httpUseCases;
+
+        if (called.Count > 0)
+        {
+            var selectedIds = new HashSet<string>(selected.Select(record => record.Id), StringComparer.Ordinal);
+            var writtenBySelected = new HashSet<string>(
+                selected
+                    .Where(record => record.Field(RecordFields.Kind) == "command")
+                    .SelectMany(record => record.Ids(RecordFields.Writes)),
+                StringComparer.Ordinal);
+
+            foreach (var query in queries)
+            {
+                if (query.Reads.Overlaps(writtenBySelected) && selectedIds.Add(query.Id))
+                {
+                    selected.Add(query.Record);
+                }
+            }
+        }
+
+        return (selected, queries);
     }
 
     /// <summary>

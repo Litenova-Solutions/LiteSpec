@@ -112,12 +112,15 @@ static class CommandHandlersRenderer
     /// <param name="target">The validated <c>command-handlers</c> sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="errors">The error list to append sync-time contract errors to.</param>
+    /// <param name="warnings">The optional warning list for non-blocking Tier A/B shape-gate skips; defaults to <paramref name="errors" /> when null.</param>
     internal static void Collect(
         ProjectModel model,
         SyncTarget target,
         List<SyncPlan.SyncedFile> files,
-        List<string> errors)
+        List<string> errors,
+        List<string>? warnings = null)
     {
+        var shapeWarnings = warnings ?? errors;
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.UseCase && !candidate.Derived)
             .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
@@ -171,7 +174,7 @@ static class CommandHandlersRenderer
 
             if (writes.Count != 1 || !string.Equals(writes[0], aggregate.Id, StringComparison.Ordinal))
             {
-                errors.Add(
+                shapeWarnings.Add(
                     $"Use case '{record.Id}' writes {(writes.Count == 0 ? "nothing" : string.Join(", ", writes))} but sits under aggregate '{aggregate.Id}'; command-handlers generates only commands writing exactly their aggregate.");
                 continue;
             }
@@ -182,7 +185,7 @@ static class CommandHandlersRenderer
 
             if (otherReads.Count > 0)
             {
-                errors.Add($"Use case '{record.Id}' reads {string.Join(", ", otherReads)}; command-handlers generates only commands that read nothing.");
+                shapeWarnings.Add($"Use case '{record.Id}' reads {string.Join(", ", otherReads)}; command-handlers generates only commands that read nothing.");
                 continue;
             }
 
@@ -222,7 +225,7 @@ static class CommandHandlersRenderer
             {
                 if (loaders.Count == 0)
                 {
-                    errors.Add($"Use case '{record.Id}' names no input identifying {aggregatePascal}Id to load; add one or declare a creation transition moved by the use case.");
+                    shapeWarnings.Add($"Use case '{record.Id}' names no input identifying {aggregatePascal}Id to load; add one or declare a creation transition moved by the use case.");
                     continue;
                 }
 
@@ -1403,8 +1406,9 @@ static partial class SyncPlan
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="errors">The target error list.</param>
-    static partial void CollectCommandHandlers(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors) =>
-        CommandHandlersRenderer.Collect(model, target, files, errors);
+    /// <param name="warnings">The non-blocking warning list.</param>
+    static partial void CollectCommandHandlers(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors, List<string> warnings) =>
+        CommandHandlersRenderer.Collect(model, target, files, errors, warnings);
 }
 #pragma warning restore SA1402
 

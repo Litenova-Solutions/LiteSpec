@@ -812,9 +812,9 @@ static class ExternalSystemsRenderer
     ///     receive operations never generate a port method, an untyped send operation,
     ///     a duplicate operation name, a year or month timeout, and a dedupe-key operation
     ///     without a deduplicationKey field each record a sync error while typed siblings
-    ///     still generate. A system outside every module folder records a sync error, and
-    ///     a system a hand-written port or implementation already serves is suppressed
-    ///     silently with every file it would have rendered.
+    ///     still generate. A product-level system outside every module folder and a system
+    ///     a hand-written port or implementation already serves are skipped silently with
+    ///     every file they would have rendered.
     /// </summary>
     /// <param name="model">The built project model holding the external-system records.</param>
     /// <param name="target">The validated sync target.</param>
@@ -835,7 +835,6 @@ static class ExternalSystemsRenderer
 
             if (record.Module is null)
             {
-                errors.Add($"External system '{record.Id}' sits outside any module folder, so no typed port can be generated for it; place it in a module's external-systems folder.");
                 continue;
             }
 

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
@@ -114,7 +115,7 @@ static class ScreenShellsRenderer
             }
 
             var fileName = ShellFileName(archetype);
-            var content = RenderShell(archetype, moneyPattern, momentPattern, model.Config.UiPackage);
+            var content = RenderShell(archetype, moneyPattern, momentPattern, model.Config.UiPackage, servingFrontend?.Path);
             files.Add(new SyncPlan.SyncedFile(Path.Combine(targetDir, fileName), content));
         }
     }
@@ -124,14 +125,16 @@ static class ScreenShellsRenderer
     /// <param name="moneyPattern">The entry point money formatting pattern.</param>
     /// <param name="momentPattern">The entry point moment formatting pattern.</param>
     /// <param name="uiPackage">Optional shared UI package declaration resolving external floorplan and primitive imports.</param>
+    /// <param name="frontendPath">Optional absolute frontend directory used to detect local block adapters and lib alias.</param>
     /// <returns>The rendered Svelte 5 component text with LF line endings.</returns>
     internal static string RenderShell(
         string archetype,
         string moneyPattern = DefaultMoneyPattern,
         string momentPattern = DefaultMomentPattern,
-        UiPackageConfig? uiPackage = null)
+        UiPackageConfig? uiPackage = null,
+        string? frontendPath = null)
     {
-        var imports = ShellImports.Resolve(uiPackage);
+        var imports = ShellImports.Resolve(uiPackage, frontendPath);
         return archetype switch
         {
             "list" => RenderListShell(moneyPattern, momentPattern, imports),
@@ -150,7 +153,10 @@ static class ScreenShellsRenderer
         string DetailPage,
         string FormPage,
         string SettingsPage,
-        bool NamedFloorplans,
+        bool ListPageNamed,
+        bool DetailPageNamed,
+        bool FormPageNamed,
+        bool SettingsPageNamed,
         bool DetailAsEntityPage,
         string TemplateHelpers,
         string TableHelpers,
@@ -158,30 +164,39 @@ static class ScreenShellsRenderer
         string FormFields,
         string CnUtils)
     {
-        /// <summary>Default local starter imports under <c>#lib/components/</c>.</summary>
-        private static readonly ShellImports LocalDefaults = new(
-            "#lib/components/ui/alert/index.js",
-            "#lib/components/ui/button/index.js",
-            "#lib/components/blocks/ListPage.svelte",
-            "#lib/components/blocks/DetailPage.svelte",
-            "#lib/components/blocks/FormPage.svelte",
-            "#lib/components/blocks/SettingsPage.svelte",
-            NamedFloorplans: false,
+        /// <summary>Creates default local starter imports under <paramref name="libAlias"/>.</summary>
+        /// <param name="libAlias">The frontend library import alias, such as <c>#lib</c> or <c>$lib</c>.</param>
+        /// <returns>The local starter import specifiers.</returns>
+        private static ShellImports LocalFor(string libAlias) => new(
+            $"{libAlias}/components/ui/alert/index.js",
+            $"{libAlias}/components/ui/button/index.js",
+            $"{libAlias}/components/blocks/ListPage.svelte",
+            $"{libAlias}/components/blocks/DetailPage.svelte",
+            $"{libAlias}/components/blocks/FormPage.svelte",
+            $"{libAlias}/components/blocks/SettingsPage.svelte",
+            ListPageNamed: false,
+            DetailPageNamed: false,
+            FormPageNamed: false,
+            SettingsPageNamed: false,
             DetailAsEntityPage: false,
-            "#lib/components/blocks/template-helpers.js",
-            "#lib/components/blocks/table-helpers.js",
-            "#lib/components/blocks/Combobox.svelte",
-            "#lib/components/blocks/FormFields.svelte",
-            "#lib/utils.js");
+            $"{libAlias}/components/blocks/template-helpers.js",
+            $"{libAlias}/components/blocks/table-helpers.js",
+            $"{libAlias}/components/blocks/Combobox.svelte",
+            $"{libAlias}/components/blocks/FormFields.svelte",
+            $"{libAlias}/utils.js");
 
-        /// <summary>Resolves shell imports for an optional shared UI package declaration.</summary>
+        /// <summary>Resolves shell imports for an optional shared UI package declaration and frontend root.</summary>
         /// <param name="uiPackage">The configured <c>ui.package</c>, or null for local starter imports.</param>
+        /// <param name="frontendPath">Optional absolute frontend directory used to detect local block adapters and lib alias.</param>
         /// <returns>The resolved import specifiers.</returns>
-        public static ShellImports Resolve(UiPackageConfig? uiPackage)
+        public static ShellImports Resolve(UiPackageConfig? uiPackage, string? frontendPath = null)
         {
+            var libAlias = ResolveLibAlias(frontendPath);
+            var localDefaults = LocalFor(libAlias);
+
             if (uiPackage is null || string.IsNullOrWhiteSpace(uiPackage.Name))
             {
-                return LocalDefaults;
+                return localDefaults;
             }
 
             var pkg = uiPackage.Name.Trim();
@@ -209,79 +224,256 @@ static class ScreenShellsRenderer
             var hasRoot = normalized.Contains("");
             var hasFloorplans = HasExport("/floorplans");
             var hasBlocksWildcard = HasExport("/blocks/ListPage.svelte");
+            var packageNamedFloorplan = hasFloorplans || (!hasBlocksWildcard && hasRoot);
 
-            string Floorplan(string localPath, string namedBlock) =>
-                hasFloorplans ? $"{pkg}/floorplans"
+            var hasLocalListPage = LocalFileExists(frontendPath, "src/lib/components/blocks/ListPage.svelte");
+            var hasLocalDetailPage = LocalFileExists(frontendPath, "src/lib/components/blocks/DetailPage.svelte");
+            var hasLocalFormPage = LocalFileExists(frontendPath, "src/lib/components/blocks/FormPage.svelte");
+            var hasLocalSettingsPage = LocalFileExists(frontendPath, "src/lib/components/blocks/SettingsPage.svelte");
+            var hasLocalTemplateHelpers =
+                LocalFileExists(frontendPath, "src/lib/components/blocks/template-helpers.ts")
+                || LocalFileExists(frontendPath, "src/lib/components/blocks/template-helpers.js");
+            var hasLocalTableHelpers =
+                LocalFileExists(frontendPath, "src/lib/components/blocks/table-helpers.ts")
+                || LocalFileExists(frontendPath, "src/lib/components/blocks/table-helpers.js");
+            var hasLocalCombobox = LocalFileExists(frontendPath, "src/lib/components/blocks/Combobox.svelte");
+            var hasLocalFormFields = LocalFileExists(frontendPath, "src/lib/components/blocks/FormFields.svelte");
+            var hasLocalAlert = LocalDirOrFileExists(frontendPath, "src/lib/components/ui/alert");
+            var hasLocalButton = LocalDirOrFileExists(frontendPath, "src/lib/components/ui/button");
+            var hasLocalUtils =
+                LocalFileExists(frontendPath, "src/lib/utils.ts")
+                || LocalFileExists(frontendPath, "src/lib/utils.js");
+
+            string Floorplan(bool isLocal, string localPath, string namedBlock) =>
+                isLocal ? localPath
+                : hasFloorplans ? $"{pkg}/floorplans"
                 : HasExport($"/blocks/{namedBlock}") ? $"{pkg}/blocks/{namedBlock}"
                 : hasRoot ? pkg
                 : localPath;
 
-            var alert =
-                HasExport("/primitives/alert") ? $"{pkg}/primitives/alert"
+            var alert = hasLocalAlert
+                ? localDefaults.Alert
+                : HasExport("/primitives/alert") ? $"{pkg}/primitives/alert"
                 : HasExport("/feedback") ? $"{pkg}/feedback"
                 : HasExport("/feedback/alert") ? $"{pkg}/feedback/alert"
                 : HasExport("/ui/alert") ? $"{pkg}/ui/alert"
-                : LocalDefaults.Alert;
+                : localDefaults.Alert;
 
-            var button =
-                HasExport("/primitives/button") ? $"{pkg}/primitives/button"
+            var button = hasLocalButton
+                ? localDefaults.Button
+                : HasExport("/primitives/button") ? $"{pkg}/primitives/button"
                 : HasExport("/ui/button") ? $"{pkg}/ui/button"
                 : HasExport("/primitives") ? $"{pkg}/primitives"
                 : hasRoot ? pkg
-                : LocalDefaults.Button;
+                : localDefaults.Button;
 
-            var templateHelpers =
-                HasExport("/template-helpers") ? $"{pkg}/template-helpers"
+            var templateHelpers = hasLocalTemplateHelpers
+                ? localDefaults.TemplateHelpers
+                : HasExport("/template-helpers") ? $"{pkg}/template-helpers"
                 : HasExport("/helpers") ? $"{pkg}/helpers"
                 : HasExport("/blocks/template-helpers.js") ? $"{pkg}/blocks/template-helpers.js"
                 : hasFloorplans ? $"{pkg}/floorplans"
                 : hasRoot ? pkg
-                : LocalDefaults.TemplateHelpers;
+                : localDefaults.TemplateHelpers;
 
-            var tableHelpers =
-                HasExport("/table-helpers") ? $"{pkg}/table-helpers"
+            var tableHelpers = hasLocalTableHelpers
+                ? localDefaults.TableHelpers
+                : HasExport("/table-helpers") ? $"{pkg}/table-helpers"
                 : HasExport("/helpers") ? $"{pkg}/helpers"
                 : HasExport("/data") ? $"{pkg}/data"
                 : HasExport("/blocks/table-helpers.js") ? $"{pkg}/blocks/table-helpers.js"
                 : hasFloorplans ? $"{pkg}/floorplans"
                 : hasRoot ? pkg
-                : LocalDefaults.TableHelpers;
+                : localDefaults.TableHelpers;
 
-            var combobox =
-                HasExport("/fields") ? $"{pkg}/fields"
+            var combobox = hasLocalCombobox
+                ? localDefaults.Combobox
+                : HasExport("/fields") ? $"{pkg}/fields"
                 : HasExport("/inputs") ? $"{pkg}/inputs"
                 : HasExport("/blocks/Combobox.svelte") ? $"{pkg}/blocks/Combobox.svelte"
                 : hasFloorplans ? $"{pkg}/floorplans"
                 : hasRoot ? pkg
-                : LocalDefaults.Combobox;
+                : localDefaults.Combobox;
 
-            var formFields =
-                HasExport("/fields") ? $"{pkg}/fields"
+            var formFields = hasLocalFormFields
+                ? localDefaults.FormFields
+                : HasExport("/fields") ? $"{pkg}/fields"
                 : HasExport("/inputs") ? $"{pkg}/inputs"
                 : HasExport("/blocks/FormFields.svelte") ? $"{pkg}/blocks/FormFields.svelte"
                 : hasFloorplans ? $"{pkg}/floorplans"
                 : hasRoot ? pkg
-                : LocalDefaults.FormFields;
+                : localDefaults.FormFields;
 
-            var cnUtils =
-                HasExport("/utils") ? $"{pkg}/utils"
+            var cnUtils = hasLocalUtils
+                ? localDefaults.CnUtils
+                : HasExport("/utils") ? $"{pkg}/utils"
                 : hasRoot ? pkg
-                : LocalDefaults.CnUtils;
+                : localDefaults.CnUtils;
 
             return new ShellImports(
                 alert,
                 button,
-                Floorplan(LocalDefaults.ListPage, "ListPage.svelte"),
-                Floorplan(LocalDefaults.DetailPage, "DetailPage.svelte"),
-                Floorplan(LocalDefaults.FormPage, "FormPage.svelte"),
-                Floorplan(LocalDefaults.SettingsPage, "SettingsPage.svelte"),
-                NamedFloorplans: hasFloorplans || (!hasBlocksWildcard && hasRoot),
-                DetailAsEntityPage: hasFloorplans || (!hasBlocksWildcard && hasRoot),
+                Floorplan(hasLocalListPage, localDefaults.ListPage, "ListPage.svelte"),
+                Floorplan(hasLocalDetailPage, localDefaults.DetailPage, "DetailPage.svelte"),
+                Floorplan(hasLocalFormPage, localDefaults.FormPage, "FormPage.svelte"),
+                Floorplan(hasLocalSettingsPage, localDefaults.SettingsPage, "SettingsPage.svelte"),
+                ListPageNamed: !hasLocalListPage && packageNamedFloorplan,
+                DetailPageNamed: !hasLocalDetailPage && packageNamedFloorplan,
+                FormPageNamed: !hasLocalFormPage && packageNamedFloorplan,
+                SettingsPageNamed: !hasLocalSettingsPage && packageNamedFloorplan,
+                DetailAsEntityPage: !hasLocalDetailPage && packageNamedFloorplan,
                 templateHelpers,
                 tableHelpers,
                 combobox,
                 formFields,
                 cnUtils);
+        }
+
+        /// <summary>Resolves the frontend library alias (<c>#lib</c> or <c>$lib</c>) from <c>package.json</c> and local block files.</summary>
+        /// <param name="frontendPath">The absolute frontend directory path, or null.</param>
+        /// <returns>The library import alias without trailing slash.</returns>
+        private static string ResolveLibAlias(string? frontendPath)
+        {
+            if (string.IsNullOrWhiteSpace(frontendPath))
+            {
+                return "#lib";
+            }
+
+            var srcLib = Path.GetFullPath(Path.Combine(frontendPath, "src", "lib"));
+            var manifest = Path.Combine(frontendPath, "package.json");
+
+            if (File.Exists(manifest))
+            {
+                try
+                {
+                    using var document = JsonDocument.Parse(File.ReadAllText(manifest));
+                    var root = document.RootElement;
+
+                    if (root.ValueKind == JsonValueKind.Object
+                        && root.TryGetProperty("imports", out var imports)
+                        && imports.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var entry in imports.EnumerateObject())
+                        {
+                            if (entry.Name.EndsWith("/*", StringComparison.Ordinal)
+                                && entry.Value.ValueKind == JsonValueKind.String
+                                && entry.Value.GetString() is { } target
+                                && target.EndsWith("/*", StringComparison.Ordinal))
+                            {
+                                var resolvedTarget = Path.GetFullPath(Path.Combine(frontendPath, target[..^2]));
+
+                                if (string.Equals(resolvedTarget, srcLib, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    return entry.Name[..^2];
+                                }
+                            }
+                        }
+                    }
+
+                    if (HasDependency(root, "@sveltejs/kit"))
+                    {
+                        return "$lib";
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+                {
+                    // Fall through to local file inspection and #lib default.
+                }
+            }
+
+            var blocksDir = Path.Combine(srcLib, "components", "blocks");
+
+            if (Directory.Exists(blocksDir))
+            {
+                try
+                {
+                    var files = Directory.GetFiles(blocksDir);
+                    var sawDollarLib = false;
+                    var sawHashLib = false;
+
+                    foreach (var file in files)
+                    {
+                        if (!file.EndsWith(".svelte", StringComparison.OrdinalIgnoreCase)
+                            && !file.EndsWith(".ts", StringComparison.OrdinalIgnoreCase)
+                            && !file.EndsWith(".js", StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        var text = File.ReadAllText(file);
+
+                        if (text.Contains("'$lib/", StringComparison.Ordinal)
+                            || text.Contains("\"$lib/", StringComparison.Ordinal))
+                        {
+                            sawDollarLib = true;
+                        }
+
+                        if (text.Contains("'#lib/", StringComparison.Ordinal)
+                            || text.Contains("\"#lib/", StringComparison.Ordinal))
+                        {
+                            sawHashLib = true;
+                        }
+                    }
+
+                    if (sawDollarLib && !sawHashLib)
+                    {
+                        return "$lib";
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // Default to #lib when block files cannot be read.
+                }
+            }
+
+            return "#lib";
+        }
+
+        /// <summary>Checks whether <paramref name="root"/> declares <paramref name="packageName"/> in any dependency section.</summary>
+        /// <param name="root">The parsed <c>package.json</c> root element.</param>
+        /// <param name="packageName">The package name to look up.</param>
+        /// <returns>True when the dependency is present; otherwise false.</returns>
+        private static bool HasDependency(JsonElement root, string packageName)
+        {
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            foreach (var section in new[] { "dependencies", "devDependencies", "peerDependencies", "optionalDependencies" })
+            {
+                if (root.TryGetProperty(section, out var deps)
+                    && deps.ValueKind == JsonValueKind.Object
+                    && deps.TryGetProperty(packageName, out _))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Checks whether a relative file path exists under <paramref name="frontendPath"/>.</summary>
+        /// <param name="frontendPath">The absolute frontend directory path, or null.</param>
+        /// <param name="relativePath">The forward-slash relative file path.</param>
+        /// <returns>True when the file exists on disk; otherwise false.</returns>
+        private static bool LocalFileExists(string? frontendPath, string relativePath) =>
+            !string.IsNullOrWhiteSpace(frontendPath)
+            && File.Exists(Path.Combine(frontendPath, relativePath.Replace('/', Path.DirectorySeparatorChar)));
+
+        /// <summary>Checks whether a relative directory or file prefix exists under <paramref name="frontendPath"/>.</summary>
+        /// <param name="frontendPath">The absolute frontend directory path, or null.</param>
+        /// <param name="relativePath">The forward-slash relative directory or file stem.</param>
+        /// <returns>True when the directory or matching source file exists on disk; otherwise false.</returns>
+        private static bool LocalDirOrFileExists(string? frontendPath, string relativePath)
+        {
+            if (string.IsNullOrWhiteSpace(frontendPath))
+            {
+                return false;
+            }
+
+            var path = Path.Combine(frontendPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            return Directory.Exists(path) || File.Exists(path + ".svelte") || File.Exists(path + ".ts") || File.Exists(path + ".js");
         }
 
         /// <summary>Normalizes declared package export entries into leading-slash subpaths (or empty string for the root export).</summary>
@@ -452,7 +644,7 @@ static class ScreenShellsRenderer
     /// <returns>The Svelte 5 file text.</returns>
     private static string RenderListShell(string moneyPattern, string momentPattern, ShellImports imports)
     {
-        var listImportOpen = imports.NamedFloorplans
+        var listImportOpen = imports.ListPageNamed
             ? "\timport {\n\t\tListPage,"
             : "\timport ListPage, {";
         var lines = new List<string>
@@ -518,7 +710,7 @@ static class ScreenShellsRenderer
             "\t\ttype TemplateCommand",
             $"\t}} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
             $"\timport {{ cn }} from '{SyncNaming.EscapeLiteral(imports.CnUtils)}';",
-            "\timport type { Snippet } from 'svelte';",
+            "\timport { onMount, type Snippet } from 'svelte';",
             "",
             "\tconst defaultEntryFormats: ListEntryFormats = {",
             $"\t\tmoney: '{SyncNaming.EscapeLiteral(moneyPattern)}',",
@@ -733,7 +925,7 @@ static class ScreenShellsRenderer
     private static string RenderDetailShell(string moneyPattern, string momentPattern, ShellImports imports)
     {
         var detailComponent = imports.DetailAsEntityPage ? "EntityPage as DetailPage" : "DetailPage";
-        var detailImportOpen = imports.NamedFloorplans
+        var detailImportOpen = imports.DetailPageNamed
             ? $"\timport {{\n\t\t{detailComponent},"
             : $"\timport {detailComponent}, {{";
         var lines = new List<string>
@@ -772,7 +964,7 @@ static class ScreenShellsRenderer
             "\t\ttype TemplateCommand",
             $"\t}} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
             $"\timport {{ cn }} from '{SyncNaming.EscapeLiteral(imports.CnUtils)}';",
-            "\timport type { Snippet } from 'svelte';",
+            "\timport { onMount, type Snippet } from 'svelte';",
             "",
             "\tconst defaultEntryFormats: DetailEntryFormats = {",
             $"\t\tmoney: '{SyncNaming.EscapeLiteral(moneyPattern)}',",
@@ -931,7 +1123,7 @@ static class ScreenShellsRenderer
     /// <returns>The Svelte 5 file text.</returns>
     private static string RenderFormShell(string moneyPattern, string momentPattern, ShellImports imports)
     {
-        var formImportLine = imports.NamedFloorplans
+        var formImportLine = imports.FormPageNamed
             ? $"\timport {{ FormPage, type FormContract, type FormPageLabels }} from '{SyncNaming.EscapeLiteral(imports.FormPage)}';"
             : $"\timport FormPage, {{ type FormContract, type FormPageLabels }} from '{SyncNaming.EscapeLiteral(imports.FormPage)}';";
         var lines = new List<string>
@@ -980,7 +1172,7 @@ static class ScreenShellsRenderer
             "\t\ttype TemplateCommand",
             $"\t}} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
             $"\timport {{ cn }} from '{SyncNaming.EscapeLiteral(imports.CnUtils)}';",
-            "\timport type { Snippet } from 'svelte';",
+            "\timport { onMount, type Snippet } from 'svelte';",
             "",
             "\tconst defaultEntryFormats: FormEntryFormats = {",
             $"\t\tmoney: '{SyncNaming.EscapeLiteral(moneyPattern)}',",
@@ -1062,7 +1254,7 @@ static class ScreenShellsRenderer
             "\t}",
             "\tconst drawableStates = templateStates.filter((token) => token !== 'signedOut' && token !== 'noBusiness');",
             "\tlet forced = $state<TemplateState | null>(null);",
-            "\t$effect(() => {",
+            "\tonMount(() => {",
             "\t\tforced = readForcedState(drawableStates);",
             "\t});",
             "\tconst resolvedErrors = $derived(errors ?? controller?.fieldErrors ?? controller?.errors ?? {});",
@@ -1128,7 +1320,7 @@ static class ScreenShellsRenderer
             "\t{#if tabs !== undefined}",
             "\t\t<div data-region=\"tabs\">{@render tabs()}</div>",
             "\t{/if}",
-            "\t{#if effectiveError != null || resolvedRefusal !== undefined || effectiveState === 'error' || effectiveState === 'refused'}",
+            "\t{#if effectiveError !== null && effectiveError !== undefined || resolvedRefusal !== undefined || effectiveState === 'error' || effectiveState === 'refused'}",
             "\t\t{#if problemSlot !== undefined}",
             "\t\t\t<div data-region=\"problem\">{@render problemSlot(effectiveError ?? resolvedRefusal)}</div>",
             "\t\t{:else if problem !== null}",
@@ -1189,7 +1381,7 @@ static class ScreenShellsRenderer
     /// <returns>The Svelte 5 file text.</returns>
     private static string RenderSettingsShell(string moneyPattern, string momentPattern, ShellImports imports)
     {
-        var settingsImportOpen = imports.NamedFloorplans
+        var settingsImportOpen = imports.SettingsPageNamed
             ? "\timport {\n\t\tSettingsPage,"
             : "\timport SettingsPage, {";
         var lines = new List<string>
@@ -1243,7 +1435,7 @@ static class ScreenShellsRenderer
             "\t\ttype TemplateCommand",
             $"\t}} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
             $"\timport {{ cn }} from '{SyncNaming.EscapeLiteral(imports.CnUtils)}';",
-            "\timport type { Snippet } from 'svelte';",
+            "\timport { onMount, type Snippet } from 'svelte';",
             "",
             "\tconst defaultEntryFormats: FormEntryFormats = {",
             $"\t\tmoney: '{SyncNaming.EscapeLiteral(moneyPattern)}',",
@@ -1439,7 +1631,7 @@ static class ScreenShellsRenderer
         lines.AddRange([
             "\tconst drawableStates = templateStates.filter((token) => token !== 'signedOut' && token !== 'noBusiness');",
             "\tlet forced = $state<TemplateState | null>(null);",
-            "\t$effect(() => {",
+            "\tonMount(() => {",
             "\t\tforced = readForcedState(drawableStates);",
             "\t});",
             "\tconst effectiveState = $derived<TemplateState>(",
@@ -1536,6 +1728,7 @@ static class ScreenShellsRenderer
                 "\t\t\t\t\t\t{#each trail as crumb, index (crumb.label + ':' + index)}",
                 "\t\t\t\t\t\t\t{#if index > 0}<span aria-hidden=\"true\">/</span>{/if}",
                 "\t\t\t\t\t\t\t{#if crumb.href !== undefined}",
+                "\t\t\t\t\t\t\t\t<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->",
                 "\t\t\t\t\t\t\t\t<a href={crumb.href} class=\"hover:text-foreground hover:underline\">{crumb.label}</a>",
                 "\t\t\t\t\t\t\t{:else}",
                 "\t\t\t\t\t\t\t\t<span class=\"font-medium text-foreground\">{crumb.label}</span>",
@@ -1561,6 +1754,7 @@ static class ScreenShellsRenderer
             "\t\t\t\t\t{#each trail as crumb, index (crumb.label + ':' + index)}",
             "\t\t\t\t\t\t{#if index > 0}<span aria-hidden=\"true\">/</span>{/if}",
             "\t\t\t\t\t\t{#if crumb.href !== undefined}",
+            "\t\t\t\t\t\t\t<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->",
             "\t\t\t\t\t\t\t<a href={crumb.href} class=\"hover:text-foreground hover:underline\">{crumb.label}</a>",
             "\t\t\t\t\t\t{:else}",
             "\t\t\t\t\t\t\t<span class=\"font-medium text-foreground\">{crumb.label}</span>",

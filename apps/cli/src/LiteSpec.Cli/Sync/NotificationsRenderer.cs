@@ -54,6 +54,7 @@ static class NotificationsRenderer
     /// <param name="Channels">The delivery channels the notification declares, such as email.</param>
     /// <param name="ConsentRule">The consent rule identifier, or null when the notification declares none.</param>
     /// <param name="DeduplicationKeyTemplate">The deduplication key template with its validated placeholders.</param>
+    /// <param name="ActorTypeNamespace">The resolved C# namespace of <paramref name="ActorTypeName" />, or null when the audience uses <c>string</c> or relies on the default Kernel Values namespace.</param>
     public sealed record NotificationSpec(
         string RecordId,
         string Name,
@@ -64,7 +65,8 @@ static class NotificationsRenderer
         string TemplateKey,
         IReadOnlyList<string> Channels,
         string? ConsentRule,
-        string DeduplicationKeyTemplate);
+        string DeduplicationKeyTemplate,
+        string? ActorTypeNamespace = null);
 
     /// <summary>One expected template of the module registry: its template key, its required parameter names, and its channels.</summary>
     /// <param name="TemplateKey">The declared template key.</param>
@@ -108,11 +110,21 @@ static class NotificationsRenderer
                 parameter.CSharpType,
                 parameter.Identifies))
             .ToList();
-        var usings = new SortedSet<string>(StringComparer.Ordinal) { "System.Collections.Generic", root + ".Kernel.Values" };
+        var usings = new SortedSet<string>(StringComparer.Ordinal) { "System.Collections.Generic" };
+
+        if (spec.ActorTypeNamespace is { Length: > 0 } actorNamespace)
+        {
+            usings.Add(actorNamespace);
+        }
+        else if (model is null && !string.Equals(spec.ActorTypeName, "string", StringComparison.Ordinal))
+        {
+            usings.Add(root + ".Kernel.Values");
+        }
 
         usings.UnionWith(model is not null
             ? SyncPlan.FieldUsingsOf(fields, @namespace, model, target)
             : SyncPlan.FieldUsingsOf(fields, @namespace));
+        usings.Remove(@namespace);
 
         if (spec.Parameters.Any(NeedsCulture))
         {
@@ -432,13 +444,17 @@ static class NotificationsRenderer
             lines.Add("            return;");
             lines.Add("        }");
             lines.Add("");
+            var audienceExpression = string.Equals(spec.ActorTypeName, "string", StringComparison.Ordinal)
+                ? "notification.Audience.ToArray()"
+                : "notification.Audience.Select(audience => audience.Value.ToString()).ToArray()";
+
             lines.Add("        var envelope = new NotificationEnvelope(");
             lines.Add($"            TemplateKey: \"{SyncNaming.EscapeLiteral(spec.TemplateKey)}\",");
             lines.Add($"            Channels: {channels},");
             lines.Add($"            ConsentRule: {consent},");
             lines.Add($"            Locale: \"{SyncNaming.EscapeLiteral(spec.Locale)}\",");
             lines.Add($"            DeduplicationKey: {typeName}DeduplicationKey.Of(notification),");
-            lines.Add("            Audience: notification.Audience.Select(audience => audience.Value.ToString()).ToArray(),");
+            lines.Add($"            Audience: {audienceExpression},");
             lines.Add("            Parameters: notification.ToTemplateValues());");
             lines.Add("");
             lines.Add("        await _messenger.SendAsync(envelope, cancellationToken).ConfigureAwait(false);");
@@ -777,8 +793,14 @@ static class NotificationsRenderer
     /// <param name="model">The built project model holding the external system records.</param>
     /// <param name="errors">The error list receiving the refusal.</param>
     /// <param name="spec">The built specification, or null when the record refuses.</param>
+    /// <param name="target">The active sync target used to resolve module folders and typed identifier placement.</param>
     /// <returns>True when the specification built; otherwise false.</returns>
-    internal static bool TryBuildSpec(Record record, ProjectModel model, List<string> errors, out NotificationSpec? spec)
+    internal static bool TryBuildSpec(
+        Record record,
+        ProjectModel model,
+        List<string> errors,
+        out NotificationSpec? spec,
+        SyncTarget? target = null)
     {
         spec = null;
         var message = MessageOf(record);
@@ -853,10 +875,12 @@ static class NotificationsRenderer
             return false;
         }
 
-        if (ActorTypeNameOf(record, errors) is not { } actorTypeName)
+        if (ResolveActorType(record, model, target, errors) is not { } resolvedActor)
         {
             return false;
         }
+
+        var (actorTypeName, actorTypeNamespace) = resolvedActor;
 
         var deduplicationTemplate = record.Field(RecordFields.DeduplicationKey) ?? "";
 
@@ -894,7 +918,8 @@ static class NotificationsRenderer
             templateKey,
             record.Strings(RecordFields.Channels),
             record.Field(RecordFields.ConsentRule),
-            deduplicationTemplate);
+            deduplicationTemplate,
+            actorTypeNamespace);
         return true;
     }
 
@@ -969,11 +994,23 @@ static class NotificationsRenderer
         return true;
     }
 
-    /// <summary>The actor identifier type name of one notification audience: the identifier type of its single actor, reporting a refusal when the audience mixes actors.</summary>
+    /// <summary>
+    ///     Resolves the audience actor type and namespace for one notification: validates
+    ///     a single actor audience, searches declared C# typed IDs (and configured
+    ///     <c>typed-ids</c> aggregates) in Kernel, the owning module, and referenced
+    ///     <c>.Contracts</c> projects, and falls back to <c>string</c> when no accessible
+    ///     typed ID exists.
+    /// </summary>
     /// <param name="record">The notification record.</param>
-    /// <param name="errors">The error list receiving the refusal.</param>
-    /// <returns>The actor identifier type name, or null when the audience refuses.</returns>
-    private static string? ActorTypeNameOf(Record record, List<string> errors)
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The active sync target, or null when built directly.</param>
+    /// <param name="errors">The error list receiving audience validation refusals.</param>
+    /// <returns>The resolved C# type name and optional namespace, or null when the audience refuses.</returns>
+    private static (string TypeName, string? Namespace)? ResolveActorType(
+        Record record,
+        ProjectModel model,
+        SyncTarget? target,
+        List<string> errors)
     {
         var audience = record.Ids(RecordFields.Audience);
 
@@ -1006,7 +1043,337 @@ static class NotificationsRenderer
             }
         }
 
-        return SyncNaming.ModulePascal(actorName!) + "Id";
+        var candidateType = SyncNaming.ModulePascal(actorName!) + "Id";
+        var effectiveTarget = target ?? model.Config.Sync.FirstOrDefault(item => item.Kind == "notifications" && item.Stack == "dotnet");
+        Identifiers.TrySplit(record.Id, out _, out var home, out var recordName);
+        var module = record.Module ?? home ?? recordName;
+        var modulePascal = SyncNaming.ModulePascal(module);
+        var rootNamespace = effectiveTarget is { Namespace.Length: > 0 }
+            ? effectiveTarget.Namespace.Split('.')[0]
+            : "";
+        var moduleFolder = effectiveTarget is not null && module.Length > 0
+            ? SyncPlan.ResolveDotnetFolder(model.Config.Root, effectiveTarget, module)
+            : "";
+        var moduleRefs = moduleFolder.Length > 0 ? SyncPlan.ReferencedProjectsOf(moduleFolder) : null;
+        var candidates = CollectTypedIdCandidates(model, effectiveTarget, candidateType);
+
+        var bestTier = int.MaxValue;
+        string? bestNamespace = null;
+
+        foreach (var (ns, fileOrProject) in candidates)
+        {
+            var tier = AccessibilityTierOf(model.Config, ns, fileOrProject, rootNamespace, modulePascal, moduleFolder, moduleRefs);
+
+            if (tier < bestTier || (tier == bestTier && string.CompareOrdinal(ns, bestNamespace) < 0))
+            {
+                bestTier = tier;
+                bestNamespace = ns;
+            }
+        }
+
+        return bestNamespace is not null
+            ? (candidateType, bestNamespace)
+            : ("string", null);
+    }
+
+    /// <summary>Collects all declared <c>{Actor}Id</c> type namespaces from <see cref="ProjectModel.SourceTrees" />, C# source files under the consumer root, and configured <c>typed-ids</c> aggregates.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The active or fallback sync target.</param>
+    /// <param name="typeName">The candidate typed identifier name, such as <c>OrganizerId</c>.</param>
+    /// <returns>Pairs of declared namespace and source file or project folder path.</returns>
+    private static List<(string Namespace, string FileOrFolder)> CollectTypedIdCandidates(
+        ProjectModel model,
+        SyncTarget? target,
+        string typeName)
+    {
+        var results = new List<(string Namespace, string FileOrFolder)>();
+        var checkedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            var normalized = Path.IsPathFullyQualified(file)
+                ? Path.GetFullPath(file)
+                : file.Replace('/', Path.DirectorySeparatorChar);
+            checkedFiles.Add(normalized);
+
+            if (IsIgnoredSourcePath(model.Config, file))
+            {
+                continue;
+            }
+
+            if (FindDeclaredTypeNamespace(tree, typeName) is { } ns)
+            {
+                results.Add((ns, normalized));
+            }
+        }
+
+        if (model.Config.Root.Length > 0 && Directory.Exists(model.Config.Root))
+        {
+            IEnumerable<string> files;
+
+            try
+            {
+                files = Directory.EnumerateFiles(model.Config.Root, "*.cs", SearchOption.AllDirectories);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                files = [];
+            }
+
+            foreach (var file in files.OrderBy(path => path, StringComparer.Ordinal))
+            {
+                var full = Path.GetFullPath(file);
+
+                if (checkedFiles.Contains(full) || IsIgnoredSourcePath(model.Config, full))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(full);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                if (!text.Contains(typeName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (FindDeclaredTypeNamespace(CSharpSyntaxTree.ParseText(text), typeName) is { } ns)
+                {
+                    results.Add((ns, full));
+                }
+            }
+        }
+
+        var typedIdsTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "typed-ids" && item.Stack == "dotnet");
+
+        if (typedIdsTarget is not null)
+        {
+            var effective = target ?? typedIdsTarget;
+            var placement = SyncPlan.TypedIdsPlacementOf(model, effective);
+
+            foreach (var aggregate in model.Records
+                .Where(candidate => candidate.Type == RecordTypes.Aggregate && !candidate.Derived && candidate.Module is not null)
+                .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+            {
+                if (!Identifiers.TrySplit(aggregate.Id, out _, out _, out var aggName) || aggName.Length == 0)
+                {
+                    continue;
+                }
+
+                if (!string.Equals(SyncNaming.ModulePascal(aggName) + "Id", typeName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var aggModule = aggregate.Module!;
+                var ns = SyncPlan.TypedIdNamespaceOf(model, effective, aggModule, aggName);
+                var aggFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, effective, aggModule);
+                var targetFolder = placement == "contracts"
+                    ? SyncPlan.ResolveContractsFolder(aggFolder)
+                    : Path.Combine(aggFolder, "Domain");
+                results.Add((ns, targetFolder));
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>Ranks a typed-ID candidate's accessibility for a notification module: 0 for Kernel, 1 for same module, 2 for accessible Contracts, and <see cref="int.MaxValue" /> when inaccessible.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <param name="namespace">The declared namespace of the candidate typed identifier.</param>
+    /// <param name="fileOrFolder">The source file or target folder path of the candidate.</param>
+    /// <param name="rootNamespace">The product root namespace segment.</param>
+    /// <param name="modulePascal">The PascalCase name of the notification's owning module.</param>
+    /// <param name="moduleFolder">The resolved directory of the notification's owning module.</param>
+    /// <param name="moduleRefs">The resolved project references of the owning module, or null when no <c>.csproj</c> exists.</param>
+    /// <returns>The accessibility tier (0, 1, or 2), or <see cref="int.MaxValue" /> when inaccessible.</returns>
+    private static int AccessibilityTierOf(
+        ConsumerConfig config,
+        string @namespace,
+        string fileOrFolder,
+        string rootNamespace,
+        string modulePascal,
+        string moduleFolder,
+        (HashSet<string> Directories, HashSet<string> ProjectNames)? moduleRefs)
+    {
+        if (HasNamespaceSegment(@namespace, "Kernel")
+            || (config.KernelRoot.Length > 0 && IsUnderDirectory(config.KernelRoot, fileOrFolder))
+            || HasFolderNamed(fileOrFolder, "Kernel", ".Kernel"))
+        {
+            return 0;
+        }
+
+        if (modulePascal.Length > 0
+            && (HasNamespaceSegment(@namespace, modulePascal)
+                || (moduleFolder.Length > 0
+                    && (IsUnderDirectory(moduleFolder, fileOrFolder)
+                        || IsUnderDirectory(SyncPlan.ResolveContractsFolder(moduleFolder), fileOrFolder)))))
+        {
+            if (rootNamespace.Length == 0 || @namespace.StartsWith(rootNamespace + ".", StringComparison.Ordinal) || HasNamespaceSegment(@namespace, modulePascal))
+            {
+                return 1;
+            }
+        }
+
+        if (HasNamespaceSegment(@namespace, "Contracts") || HasFolderNamed(fileOrFolder, "Contracts", ".Contracts"))
+        {
+            if (moduleRefs is null)
+            {
+                return 2;
+            }
+
+            if (IsReferencedByModule(fileOrFolder, @namespace, moduleRefs.Value))
+            {
+                return 2;
+            }
+        }
+
+        return int.MaxValue;
+    }
+
+    /// <summary>Whether a candidate file or folder belongs to a project referenced by the module's <c>.csproj</c>.</summary>
+    /// <param name="fileOrFolder">The candidate source file or project directory path.</param>
+    /// <param name="namespace">The declared namespace of the candidate typed identifier.</param>
+    /// <param name="moduleRefs">The resolved project references of the owning module.</param>
+    /// <returns>True when the candidate belongs to a referenced project; otherwise false.</returns>
+    private static bool IsReferencedByModule(
+        string fileOrFolder,
+        string @namespace,
+        (HashSet<string> Directories, HashSet<string> ProjectNames) moduleRefs)
+    {
+        if (Path.IsPathFullyQualified(fileOrFolder))
+        {
+            var normalized = Path.GetFullPath(fileOrFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+            foreach (var dir in moduleRefs.Directories)
+            {
+                if (string.Equals(normalized, dir, StringComparison.OrdinalIgnoreCase)
+                    || normalized.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        var segments = @namespace.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        var contractsIndex = Array.FindIndex(segments, segment => string.Equals(segment, "Contracts", StringComparison.Ordinal));
+
+        if (contractsIndex >= 1)
+        {
+            var prefix = string.Join('.', segments[..(contractsIndex + 1)]);
+
+            if (moduleRefs.ProjectNames.Contains(prefix))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Finds the declared namespace of a top-level type declaration in a syntax tree.</summary>
+    /// <param name="tree">The syntax tree to inspect.</param>
+    /// <param name="typeName">The simple C# type name to find.</param>
+    /// <returns>The declared namespace, or null when not declared inside a namespace.</returns>
+    private static string? FindDeclaredTypeNamespace(SyntaxTree tree, string typeName)
+    {
+        foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declaration.Parent is TypeDeclarationSyntax
+                || !string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var parts = declaration.Ancestors()
+                .OfType<BaseNamespaceDeclarationSyntax>()
+                .Select(space => space.Name.ToString())
+                .Reverse()
+                .Where(name => name.Length > 0)
+                .ToList();
+
+            if (parts.Count > 0)
+            {
+                return string.Join('.', parts);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether a source file path lies in build outputs, hidden metadata, or test roots that cannot supply production types.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <param name="file">The candidate source file path.</param>
+    /// <returns>True when the path should be excluded from production type scanning; otherwise false.</returns>
+    private static bool IsIgnoredSourcePath(ConsumerConfig config, string file)
+    {
+        if (Path.IsPathFullyQualified(file))
+        {
+            foreach (var testRoot in config.TestRoots)
+            {
+                if (testRoot.Length > 0 && IsUnderDirectory(testRoot, file))
+                {
+                    return true;
+                }
+            }
+        }
+
+        var relative = config.Root.Length > 0 && Path.IsPathFullyQualified(file)
+            ? Path.GetRelativePath(config.Root, file)
+            : file;
+
+        return relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(segment, "node_modules", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(segment, ".git", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(segment, ".litespec", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(segment, "tests", StringComparison.OrdinalIgnoreCase)
+                || segment.EndsWith(".Tests", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Whether a dotted namespace contains an exact segment.</summary>
+    /// <param name="namespace">The dotted namespace to inspect.</param>
+    /// <param name="segment">The exact segment name to match.</param>
+    /// <returns>True when any segment matches; otherwise false.</returns>
+    private static bool HasNamespaceSegment(string @namespace, string segment) =>
+        @namespace.Split('.', StringSplitOptions.RemoveEmptyEntries)
+            .Any(part => string.Equals(part, segment, StringComparison.Ordinal));
+
+    /// <summary>Whether a file path contains a folder segment equal to <paramref name="exact" /> or ending with <paramref name="suffix" />.</summary>
+    /// <param name="fileOrFolder">The path to inspect.</param>
+    /// <param name="exact">The exact folder segment to match.</param>
+    /// <param name="suffix">The folder suffix to match.</param>
+    /// <returns>True when any path segment matches; otherwise false.</returns>
+    private static bool HasFolderNamed(string fileOrFolder, string exact, string suffix) =>
+        fileOrFolder.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .Any(segment => string.Equals(segment, exact, StringComparison.OrdinalIgnoreCase)
+                || segment.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Whether <paramref name="candidate" /> equals or sits inside <paramref name="directory" />.</summary>
+    /// <param name="directory">The parent directory path.</param>
+    /// <param name="candidate">The candidate file or directory path.</param>
+    /// <returns>True when <paramref name="candidate" /> is equal to or under <paramref name="directory" />; otherwise false.</returns>
+    private static bool IsUnderDirectory(string directory, string candidate)
+    {
+        if (!Path.IsPathFullyQualified(candidate))
+        {
+            return false;
+        }
+
+        var normalizedDir = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var normalizedCandidate = Path.GetFullPath(candidate).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        return string.Equals(normalizedCandidate, normalizedDir, StringComparison.OrdinalIgnoreCase)
+            || normalizedCandidate.StartsWith(normalizedDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Whether a hand-written non-generated type of one name stands non-partial in a folder, so generation of that type is suppressed.</summary>
@@ -1262,7 +1629,7 @@ static partial class SyncPlan
             var pascal = SyncNaming.ModulePascal(name);
             var typeName = pascal + "Notification";
 
-            if (!NotificationsRenderer.TryBuildSpec(record, model, errors, out var spec) || spec is null)
+            if (!NotificationsRenderer.TryBuildSpec(record, model, errors, out var spec, target) || spec is null)
             {
                 continue;
             }

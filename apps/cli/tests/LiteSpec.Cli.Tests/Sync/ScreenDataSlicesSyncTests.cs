@@ -653,6 +653,65 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.Contains("from \"../../../lib/screens/check-ins/queries.generated.ts\";", loader);
     }
 
+    /// <summary>Invalidations in commands.generated.ts include only HTTP-exposed queries whose key factories SvelteHooksRenderer emits, omitting non-HTTP queries.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CommandsGeneratedSkipsNonHttpInvalidatedQueries()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session");
+        var folder = Path.Combine(temp.Path, "packages", "api", "openapi");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "openapi.json"),
+            """
+            {"openapi": "3.1.0", "paths": {
+              "/api/health/check-ins": {
+                "get": {"operationId": "ListCheckIns", "x-litespec-use-case": "use-case/health.list-check-ins", "x-litespec-kind": "query", "x-litespec-refusals": []},
+                "post": {
+                  "operationId": "RecordCheckIn",
+                  "x-litespec-use-case": "use-case/health.record-check-in",
+                  "x-litespec-kind": "command",
+                  "x-litespec-refusals": [],
+                  "x-litespec-invalidates": ["use-case/health.list-check-ins", "use-case/health.internal-summary"]
+                }
+              },
+              "/api/health/ping": {
+                "post": {
+                  "operationId": "PingCheckIns",
+                  "x-litespec-use-case": "use-case/health.ping-check-ins",
+                  "x-litespec-kind": "command",
+                  "x-litespec-refusals": [],
+                  "x-litespec-invalidates": ["use-case/health.internal-summary"]
+                }
+              }
+            }}
+            """);
+
+        var internalQuery = UseCase(
+            "use-case/health.internal-summary",
+            """{"title": "Internal Summary", "kind": "query", "reads": ["aggregate/health.health-check"]}""");
+        var pingCommand = UseCase(
+            "use-case/health.ping-check-ins",
+            """{"title": "Ping Check-ins", "kind": "command", "http": {"method": "POST", "route": "/api/health/ping"}}""");
+        var screen = Screen(
+            "screen/health.check-ins",
+            """
+            {"title": "Check-ins", "route": "/check-ins", "archetype": "list",
+             "offers": ["use-case/health.list-check-ins", "use-case/health.record-check-in", "use-case/health.ping-check-ins"]}
+            """);
+
+        var (files, errors) = Collect(Model(temp.Path, ListQuery(), internalQuery, RecordCommand(), pingCommand, screen));
+
+        Assert.Empty(errors);
+        var commands = FileText(files, "/screens/check-ins/commands.generated.ts");
+        Assert.Contains("import { listCheckInsKeys } from \"", commands);
+        Assert.Contains("use-case-hooks.generated.ts\";", commands);
+        Assert.DoesNotContain("internalSummaryKeys", commands);
+        Assert.Contains("await queryClient.invalidateQueries({ queryKey: listCheckInsKeys.all });", commands);
+        Assert.Contains("export function pingCheckInsMutationOptions(_queryClient: QueryClient) {", commands);
+    }
+
     /// <summary>Collects the slice files of the model through the collect hook.</summary>
     /// <param name="model">The built project model.</param>
     /// <returns>The collected files and the sync errors.</returns>

@@ -480,4 +480,99 @@ public sealed class ContractEventsSyncTests
         Assert.Contains("using Library.Kernel.Messaging.Contracts;", rendered.Content);
         Assert.DoesNotContain("using Library.Kernel.Messaging;", rendered.Content);
     }
+
+    /// <summary>
+    ///     When a separate <c>{Module}.Contracts.csproj</c> exists on disk, unreferenced cross-module typed IDs
+    ///     fall back to their underlying scalar type (<c>Guid</c> or <c>string</c>), while referenced cross-module
+    ///     <c>.Contracts</c> typed IDs keep their typed ID and namespace using.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SeparateContractsProjectDowngradesUnreferencedCrossModuleTypedIdsToScalar()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: typed-ids
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              placement: contracts
+              visibility: public
+            - kind: contract-events
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var lendingContractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts");
+        var admissionContractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Admission.Contracts");
+        var billingContractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Billing.Contracts");
+        var catalogContractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Catalog.Contracts");
+        Directory.CreateDirectory(lendingContractsDir);
+        Directory.CreateDirectory(admissionContractsDir);
+        Directory.CreateDirectory(Path.Combine(billingContractsDir, "Accounts", "Identifiers"));
+        Directory.CreateDirectory(catalogContractsDir);
+
+        File.WriteAllText(
+            Path.Combine(lendingContractsDir, "Library.Lending.Contracts.csproj"),
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup>
+                <ProjectReference Include="../Library.Admission.Contracts/Library.Admission.Contracts.csproj" />
+              </ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(
+            Path.Combine(admissionContractsDir, "Library.Admission.Contracts.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        File.WriteAllText(
+            Path.Combine(billingContractsDir, "Library.Billing.Contracts.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        File.WriteAllText(
+            Path.Combine(billingContractsDir, "Accounts", "Identifiers", "AccountId.cs"),
+            "namespace Library.Billing.Contracts.Accounts.Identifiers;\n\npublic readonly record struct AccountId(string Value);\n");
+        File.WriteAllText(
+            Path.Combine(catalogContractsDir, "Library.Catalog.Contracts.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+
+        var integrationEvent = TestModel.Record(
+            "integration-event",
+            "integration-event/lending.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "integration-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """
+            {
+              "title": "Loan borrowed",
+              "summary": "A copy was lent.",
+              "direction": "send",
+              "eventType": "lending.loan-borrowed.v1",
+              "source": "/lending/loans",
+              "subject": "loans",
+              "fields": [
+                {"name": "loanId", "meaning": "Same-module loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true},
+                {"name": "ticketId", "meaning": "Referenced cross-module ticket.", "type": "id", "identifies": "aggregate/admission.ticket", "required": true},
+                {"name": "accountId", "meaning": "Unreferenced string-backed account.", "type": "id", "identifies": "aggregate/billing.account", "required": true},
+                {"name": "editionIds", "meaning": "Unreferenced guid-backed editions.", "type": "list", "items": {"type": "id", "identifies": "aggregate/catalog.edition"}, "required": false}
+              ],
+              "via": "entry-point/library-app",
+              "compatibility": "v1"
+            }
+            """);
+
+        var model = TestModel.Model(TestModel.Config(temp.Path), integrationEvent);
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var rendered = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts.Loans.Identifiers;", rendered.Content);
+        Assert.Contains("using Library.Admission.Contracts.Tickets.Identifiers;", rendered.Content);
+        Assert.DoesNotContain("Library.Billing.Contracts", rendered.Content);
+        Assert.DoesNotContain("Library.Catalog.Contracts", rendered.Content);
+        Assert.Contains("    LoanId LoanId,\n", rendered.Content);
+        Assert.Contains("    TicketId TicketId,\n", rendered.Content);
+        Assert.Contains("    string AccountId,\n", rendered.Content);
+        Assert.Contains("    IReadOnlyList<Guid>? EditionIds)", rendered.Content);
+    }
 }

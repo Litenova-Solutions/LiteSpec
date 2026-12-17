@@ -59,7 +59,7 @@
 		type TemplateCommand
 	} from '#lib/components/blocks/template-helpers.js';
 	import { cn } from '#lib/utils.js';
-	import type { Snippet } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 
 	const defaultEntryFormats: ListEntryFormats = {
 		money: 'code-and-the-currency-s-own-decimals',
@@ -148,7 +148,7 @@
 
 	const drawableStates = templateStates.filter((token) => token !== 'signedOut' && token !== 'noBusiness');
 	let forced = $state<TemplateState | null>(null);
-	$effect(() => {
+	onMount(() => {
 		forced = readForcedState(drawableStates);
 	});
 	const effectiveState = $derived<TemplateState>(
@@ -220,6 +220,7 @@
 						{#each trail as crumb, index (crumb.label + ':' + index)}
 							{#if index > 0}<span aria-hidden="true">/</span>{/if}
 							{#if crumb.href !== undefined}
+								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- consumer routes pass final internal hrefs -->
 								<a href={crumb.href} class="hover:text-foreground hover:underline">{crumb.label}</a>
 							{:else}
 								<span class="font-medium text-foreground">{crumb.label}</span>

@@ -198,6 +198,12 @@ static class ScreenFormsRenderer
         lines.Add("");
         lines.AddRange(FieldProblemHelpers.Split('\n'));
 
+        if (specs.Any(spec => spec.HasBody))
+        {
+            lines.Add("");
+            lines.AddRange(StandardFormSchemaType.Split('\n'));
+        }
+
         if (!isSettings)
         {
             lines.Add("");
@@ -884,7 +890,7 @@ static class ScreenFormsRenderer
         {
             lines.Add("  const schema = (");
             lines.Add($"    options?.extendSchema ? options.extendSchema({spec.ZodBodyName}) : {spec.ZodBodyName}");
-            lines.Add($"  ) as typeof {spec.ZodBodyName};");
+            lines.Add($"  ) as unknown as StandardFormSchema<{spec.Pascal}FormValues>;");
             lines.Add("");
         }
         lines.Add($"  let refusalCode = $state<{spec.Pascal}RefusalCode | null>(null);");
@@ -1154,6 +1160,33 @@ static class ScreenFormsRenderer
             }
           }
           return mapped;
+        }
+        """;
+
+    /// <summary>
+    ///     Structural Standard Schema v1 view matching <c>FormValues</c> so coerced or defaulted
+    ///     Zod v4 field schemas (such as <c>z.coerce.bigint()</c> or <c>z.boolean().default(false)</c>)
+    ///     satisfy <c>@tanstack/svelte-form</c>'s <c>StandardSchemaV1&lt;TFormData, unknown&gt;</c>
+    ///     check against <c>defaultValues</c>.
+    /// </summary>
+    private const string StandardFormSchemaType = """
+        interface StandardFormSchema<T> {
+          readonly "~standard": {
+            readonly version: 1;
+            readonly vendor: string;
+            readonly validate: (
+              value: unknown,
+              options?: { readonly libraryOptions?: Record<string, unknown> | undefined } | undefined,
+            ) =>
+              | { readonly value: T; readonly issues?: undefined }
+              | { readonly issues: readonly { readonly message: string; readonly path?: readonly (PropertyKey | { readonly key: PropertyKey })[] | undefined }[] }
+              | Promise<
+                  | { readonly value: T; readonly issues?: undefined }
+                  | { readonly issues: readonly { readonly message: string; readonly path?: readonly (PropertyKey | { readonly key: PropertyKey })[] | undefined }[] }
+                >;
+            readonly types?: { readonly input: T; readonly output: T } | undefined;
+          };
+          parse: (input: unknown) => T;
         }
         """;
 

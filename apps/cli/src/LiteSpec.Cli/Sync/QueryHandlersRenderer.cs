@@ -182,12 +182,15 @@ static class QueryHandlersRenderer
     /// <param name="target">The validated <c>query-handlers</c> sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="errors">The error list to append sync-time contract errors to.</param>
+    /// <param name="warnings">The optional warning list for non-blocking Tier A/B shape-gate skips; defaults to <paramref name="errors" /> when null.</param>
     internal static void Collect(
         ProjectModel model,
         SyncTarget target,
         List<SyncPlan.SyncedFile> files,
-        List<string> errors)
+        List<string> errors,
+        List<string>? warnings = null)
     {
+        var shapeWarnings = warnings ?? errors;
         var dialect = DialectOf(model, target);
 
         if (dialect is null)
@@ -251,9 +254,10 @@ static class QueryHandlersRenderer
                     dialect,
                     inspection.HasBeforeQueryHook,
                     out var spec,
-                    out var error))
+                    out var error,
+                    out var isWarning))
             {
-                errors.Add(error!);
+                (isWarning ? shapeWarnings : errors).Add(error!);
                 continue;
             }
 
@@ -311,6 +315,7 @@ static class QueryHandlersRenderer
     /// <param name="hasBeforeQueryHook">Whether a partial companion defines BeforeQueryAsync.</param>
     /// <param name="spec">The resolved specification when resolution succeeds.</param>
     /// <param name="error">The refusal message when resolution fails.</param>
+    /// <param name="isWarning">True when the refusal is a non-blocking shape-gate skip rather than a blocking sync error.</param>
     /// <returns>True when the query has a supported shape; otherwise false.</returns>
     private static bool TryBuildSpec(
         ProjectModel model,
@@ -327,10 +332,12 @@ static class QueryHandlersRenderer
         string dialect,
         bool hasBeforeQueryHook,
         out QueryHandlerSpec? spec,
-        out string? error)
+        out string? error,
+        out bool isWarning)
     {
         spec = null;
         error = null;
+        isWarning = false;
         var paging = ObjectOf(record.Raw, RecordFields.Paging);
         var mode = paging is { } declaredPaging ? SyncPlan.EntryText(declaredPaging, RecordFields.Mode) : "";
 
@@ -488,6 +495,7 @@ static class QueryHandlersRenderer
 
             if (identifying.Count != 1)
             {
+                isWarning = true;
                 error = $"Query '{record.Id}' declares {identifying.Count} identifying inputs for '{expectedIdentityId}'; ReadById requires exactly one.";
                 return false;
             }
@@ -2062,7 +2070,8 @@ static partial class SyncPlan
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="errors">The target error list.</param>
-    static partial void CollectQueryHandlers(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors) =>
-        QueryHandlersRenderer.Collect(model, target, files, errors);
+    /// <param name="warnings">The non-blocking warning list.</param>
+    static partial void CollectQueryHandlers(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors, List<string> warnings) =>
+        QueryHandlersRenderer.Collect(model, target, files, errors, warnings);
 }
 #pragma warning restore SA1402
