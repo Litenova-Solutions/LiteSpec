@@ -35,7 +35,7 @@ internal sealed partial class CheckInMailerAdapter(IHttpClientFactory httpClient
         BuildSendCheckInNoticeRequest(request, ref message);
         message ??= new HttpRequestMessage(HttpMethod.Post, options.BaseAddress)
         {
-            Content = JsonContent.Create(new CheckInMailerSendCheckInNoticeWireRequest(request.CheckInId, request.RecordedAt, request.Note, request.DeduplicationKey), WebJsonOptions),
+            Content = JsonContent.Create(new CheckInMailerSendCheckInNoticeWireRequest(request.CheckInId, request.RecordedAt, request.Note, request.DeduplicationKey), options: WebJsonOptions),
         };
         try
         {

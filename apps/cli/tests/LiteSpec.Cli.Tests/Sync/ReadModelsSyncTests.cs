@@ -491,7 +491,7 @@ public sealed class ReadModelsSyncTests
 
         Assert.Contains("namespace Library.Lending.Contracts.ReimbursedLoans;", iface);
         Assert.Contains("/// <implements>read-model/lending.reimbursed-loan#reader</implements>", iface);
-        Assert.Contains("internal interface IReimbursedLoanReader", iface);
+        Assert.Contains("public interface IReimbursedLoanReader", iface);
         Assert.Contains("Task<ReimbursedLoan?> FindByIdAsync(LoanId id, CancellationToken cancellationToken = default);", iface);
         Assert.Contains("Task<IReadOnlyList<ReimbursedLoan>> FindByShelfLabelAsync(string shelfLabel, CancellationToken cancellationToken = default);", iface);
         Assert.Contains("namespace Library.Lending.Infrastructure.Readers.ReimbursedLoans;", impl);
