@@ -792,7 +792,7 @@ static class SvelteHooksRenderer
 
         if (requestZod is not null)
         {
-            lines.Add("          body: body as typeof variables.body,");
+            lines.Add("          body: body as unknown as typeof variables.body,");
         }
 
         if (branded.Count > 0)
