@@ -105,7 +105,7 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.Contains("const { queryClient, capabilityToken } = await parent();", loader);
         Assert.Contains("const auth = capabilityToken ? { secret: capabilityToken } : undefined;", loader);
         Assert.Contains("params.checkInId ?? \"\"", loader);
-        Assert.Contains("error(404, \"Not found\");", loader);
+        Assert.Contains("error(404, { code: \"not-found\", message: \"Not found\" } as unknown as App.Error);", loader);
         Assert.Contains("await queryClient.prefetchQuery(readCheckInQueryOptions({ path: { checkInId: params.checkInId } } as unknown as Parameters<typeof readCheckInQueryOptions>[0], auth)).catch(() => undefined);", loader);
         Assert.Contains("return { ...params };", loader);
         Assert.DoesNotContain("localStorage", loader);

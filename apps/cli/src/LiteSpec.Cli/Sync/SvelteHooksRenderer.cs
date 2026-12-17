@@ -93,11 +93,29 @@ static class SvelteHooksRenderer
                 .SelectMany(record => record.Ids(RecordFields.Offers)),
             StringComparer.Ordinal);
         var called = httpUseCases.Where(record => offered.Contains(record.Id)).ToList();
-        var selected = called.Count > 0 ? called : httpUseCases;
         var queries = httpUseCases
             .Where(record => record.Field(RecordFields.Kind) == "query")
-            .Select(record => (record.Id, Reads: ReadsOf(model, record)))
+            .Select(record => (Record: record, Id: record.Id, Reads: ReadsOf(model, record)))
             .ToList();
+        var selected = called.Count > 0 ? called : httpUseCases;
+
+        if (called.Count > 0)
+        {
+            var selectedIds = new HashSet<string>(selected.Select(record => record.Id), StringComparer.Ordinal);
+            var writtenBySelected = new HashSet<string>(
+                selected
+                    .Where(record => record.Field(RecordFields.Kind) == "command")
+                    .SelectMany(record => record.Ids(RecordFields.Writes)),
+                StringComparer.Ordinal);
+
+            foreach (var query in queries)
+            {
+                if (query.Reads.Overlaps(writtenBySelected) && selectedIds.Add(query.Id))
+                {
+                    selected.Add(query.Record);
+                }
+            }
+        }
         var hooks = new List<UseCaseHook>();
         var recordById = new Dictionary<string, Record>(StringComparer.Ordinal);
 

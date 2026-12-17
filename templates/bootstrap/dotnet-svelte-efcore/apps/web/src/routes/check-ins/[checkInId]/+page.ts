@@ -8,7 +8,7 @@ import { readCheckInQueryOptions } from "../../../lib/screens/check-in-record/qu
 export const load: PageLoad = async ({ parent, params, fetch }) => {
   const { queryClient } = await parent();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.checkInId ?? "")) {
-    error(404, "Not found");
+    error(404, { code: "not-found", message: "Not found" } as unknown as App.Error);
   }
   await queryClient.prefetchQuery(listCheckInsQueryOptions(undefined, { fetch })).catch(() => undefined);
   await queryClient.prefetchQuery(readCheckInQueryOptions({ path: { checkInId: params.checkInId } } as unknown as Parameters<typeof readCheckInQueryOptions>[0], { fetch })).catch(() => undefined);

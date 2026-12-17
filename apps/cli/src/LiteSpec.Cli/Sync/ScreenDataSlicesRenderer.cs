@@ -175,7 +175,7 @@ static class ScreenDataSlicesRenderer
                         RenderPrefetch(contract, audience, queries, tanStackExports)));
                     files.Add(new SyncPlan.SyncedFile(
                         Path.Combine(RouteFolderOf(frontend, contract.Route), "+page.ts"),
-                        RenderLoader(contract, audience, queries, sliceFolder, RouteFolderOf(frontend, contract.Route), tanStackExports)));
+                        RenderLoader(model, contract, audience, queries, sliceFolder, RouteFolderOf(frontend, contract.Route), tanStackExports)));
                 }
             }
         }
@@ -564,6 +564,7 @@ static class ScreenDataSlicesRenderer
     }
 
     /// <summary>Renders the route loader <c>+page.ts</c> of one screen: it validates the UUID route parameters, parses the declared search parameters with their defaults, prefetches every offered query whose required path and query parameters are covered by the route and search parameters, and returns the route and search parameters for the page.</summary>
+    /// <param name="model">The built project model holding offered use-case input types.</param>
     /// <param name="contract">The screen contract.</param>
     /// <param name="audience">The serving frontend audience profile.</param>
     /// <param name="queries">Every offered query of the screen, in contract order.</param>
@@ -572,6 +573,7 @@ static class ScreenDataSlicesRenderer
     /// <param name="tanStackExports">Exported symbol names from <c>@tanstack/svelte-query.gen.ts</c>, or null when absent on disk.</param>
     /// <returns>The file text with LF line endings.</returns>
     private static string RenderLoader(
+        ProjectModel model,
         ScreenContractsRenderer.ScreenContract contract,
         string audience,
         List<QuerySlice> queries,
@@ -580,6 +582,7 @@ static class ScreenDataSlicesRenderer
         IReadOnlySet<string>? tanStackExports)
     {
         var routeParams = RouteParamNames(contract.Route);
+        var uuidRouteParams = UuidRouteParamsOf(model, contract, routeParams);
         var searchParameters = contract.SearchParameters ?? [];
         var availableExprByName = BuildAvailableParamExpressions(routeParams, searchParameters);
         var authArg = audience == "session" ? "{ fetch }" : "auth";
@@ -609,7 +612,7 @@ static class ScreenDataSlicesRenderer
             lines.Add("import { browser } from \"$app/environment\";");
         }
 
-        if (routeParams.Count > 0)
+        if (uuidRouteParams.Count > 0)
         {
             lines.Add("import { error } from \"@sveltejs/kit\";");
         }
@@ -667,10 +670,10 @@ static class ScreenDataSlicesRenderer
             }
         }
 
-        foreach (var param in routeParams)
+        foreach (var param in uuidRouteParams)
         {
             lines.Add($"  if (!/^[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}$/i.test(params.{param} ?? \"\")) {{");
-            lines.Add("    error(404, \"Not found\");");
+            lines.Add("    error(404, { code: \"not-found\", message: \"Not found\" } as unknown as App.Error);");
             lines.Add("  }");
         }
 
@@ -1684,6 +1687,68 @@ static class ScreenDataSlicesRenderer
         }
 
         return names;
+    }
+
+    /// <summary>The route parameters that identify UUID records: parameters whose name ends with <c>Id</c> or matches an offered use-case input typed <c>id</c>.</summary>
+    /// <param name="model">The built project model holding offered use-case records.</param>
+    /// <param name="contract">The screen contract.</param>
+    /// <param name="routeParams">The route parameter names in template order.</param>
+    /// <returns>The subset of route parameters that must match a UUID.</returns>
+    private static List<string> UuidRouteParamsOf(
+        ProjectModel model,
+        ScreenContractsRenderer.ScreenContract contract,
+        List<string> routeParams)
+    {
+        if (routeParams.Count == 0)
+        {
+            return [];
+        }
+
+        var idInputNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var nonIdInputNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var offerId in contract.Offers)
+        {
+            if (!model.ById.TryGetValue(offerId, out var useCase))
+            {
+                continue;
+            }
+
+            foreach (var input in useCase.Objects(RecordFields.Inputs))
+            {
+                if (TextOf(input, RecordFields.Name) is not { Length: > 0 } name)
+                {
+                    continue;
+                }
+
+                if (string.Equals(TextOf(input, RecordFields.Type), "id", StringComparison.Ordinal))
+                {
+                    idInputNames.Add(name);
+                    idInputNames.Add(name + "Id");
+                }
+                else
+                {
+                    nonIdInputNames.Add(name);
+                }
+            }
+        }
+
+        var result = new List<string>();
+
+        foreach (var param in routeParams)
+        {
+            if (nonIdInputNames.Contains(param) && !idInputNames.Contains(param))
+            {
+                continue;
+            }
+
+            if (param.EndsWith("Id", StringComparison.Ordinal) || idInputNames.Contains(param))
+            {
+                result.Add(param);
+            }
+        }
+
+        return result;
     }
 
     /// <summary>The route parameters of one HTTP route template, in template order.</summary>
