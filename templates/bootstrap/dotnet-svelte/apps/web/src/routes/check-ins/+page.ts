@@ -4,8 +4,8 @@ import type { PageLoad } from "./$types";
 import { listCheckInsQueryOptions } from "../../lib/screens/check-in-list/queries.generated.ts";
 import { readCheckInQueryOptions } from "../../lib/screens/check-in-list/queries.generated.ts";
 
-export const load: PageLoad = async ({ parent }) => {
-  const { queryClient, fetch } = await parent();
+export const load: PageLoad = async ({ parent, fetch }) => {
+  const { queryClient } = await parent();
   const prefetchParams = {  };
   await queryClient.prefetchQuery(listCheckInsQueryOptions(prefetchParams, { fetch })).catch(() => undefined);
   await queryClient.prefetchQuery(readCheckInQueryOptions(prefetchParams, { fetch })).catch(() => undefined);

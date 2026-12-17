@@ -46,6 +46,7 @@ static class SvelteHooksRenderer
     /// <param name="OperationId">The OpenAPI operationId of the use case in composition mode, or empty in the legacy fallback.</param>
     /// <param name="Audience">The transport audience profile of the hook in composition mode: session, capability-token, device-key, or static.</param>
     /// <param name="Keyed">Whether a command declares keyed idempotency, so its wrapper mints a request identifier.</param>
+    /// <param name="HasRequiredArgs">Whether the operation declares required path, query, or body arguments.</param>
     public sealed record UseCaseHook(
         string Module,
         string Name,
@@ -57,7 +58,8 @@ static class SvelteHooksRenderer
         IReadOnlyList<string> Invalidates,
         string OperationId = "",
         string Audience = "session",
-        bool Keyed = false);
+        bool Keyed = false,
+        bool HasRequiredArgs = false);
 
     /// <summary>
     ///     Collects the one generated hook file of the svelte-use-case-hooks target: every
@@ -150,18 +152,25 @@ static class SvelteHooksRenderer
                 .OrderBy(id => id, StringComparer.Ordinal)
                 .ToList();
 
+            var method = operation.Method.Length > 0 ? operation.Method : hook.Method;
+            var path = operation.Path.Length > 0 ? operation.Path : hook.Path;
+            var hasRequiredArgs = RouteParamsOf(path).Count > 0
+                || HasRequiredCallerInputs(record)
+                || (hook.Kind == "command" && method is "POST" or "PUT" or "PATCH");
+
             resolved.Add(new UseCaseHook(
                 hook.Module,
                 hook.Name,
                 hook.Id,
                 hook.Kind,
-                operation.Method.Length > 0 ? operation.Method : hook.Method,
-                operation.Path.Length > 0 ? operation.Path : hook.Path,
+                method,
+                path,
                 refusals,
                 invalidates,
                 operation.OperationId.Length > 0 ? operation.OperationId : SyncNaming.SanitizeConstName(hook.Name),
                 AudienceOf(model, record),
-                IsKeyedIdempotency(record)));
+                IsKeyedIdempotency(record),
+                hasRequiredArgs));
         }
 
         if (!hasComposed)
@@ -172,9 +181,11 @@ static class SvelteHooksRenderer
             return;
         }
 
+        var compositionFolder = CompositionFolderOf(model, target);
+        var generatedDir = GeneratedImportDir(model, compositionFolder);
         files.Add(new SyncPlan.SyncedFile(
-            Path.Combine(CompositionFolderOf(model, target), "use-case-hooks.generated.ts"),
-            RenderCompositionTypeScript(resolved, index.TypedIdSchemas)));
+            Path.Combine(compositionFolder, "use-case-hooks.generated.ts"),
+            RenderCompositionTypeScript(resolved, index.TypedIdSchemas, generatedDir)));
     }
 
     /// <summary>
@@ -231,10 +242,12 @@ static class SvelteHooksRenderer
     /// </summary>
     /// <param name="hooks">Every use-case hook the composition covers, each carrying its operationId and audience.</param>
     /// <param name="typedIdSchemas">Component schema names mapped to their typed identifier names, keyed by schema name.</param>
+    /// <param name="generatedDir">The relative import directory for HeyAPI generated client files.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderCompositionTypeScript(
         IReadOnlyList<UseCaseHook> hooks,
-        IReadOnlyDictionary<string, string> typedIdSchemas)
+        IReadOnlyDictionary<string, string> typedIdSchemas,
+        string generatedDir = "../generated")
     {
         var ordered = hooks
             .OrderBy(hook => hook.Module, StringComparer.Ordinal)
@@ -249,8 +262,9 @@ static class SvelteHooksRenderer
             "",
             "import type { QueryClient } from \"@tanstack/svelte-query\";",
         };
-        AddSdkImports(lines, composed);
-        AddZodImports(lines, composed);
+        AddSdkImports(lines, composed, generatedDir);
+        AddTanStackImports(lines, composed, generatedDir);
+        AddZodImports(lines, composed, generatedDir);
         AddBrandedIds(lines, typedIds);
         lines.AddRange(SharedHelpers.Split('\n'));
 
@@ -295,7 +309,13 @@ static class SvelteHooksRenderer
                 .Select(id => namesById[id].Camel)
                 .ToList();
 
-            lines.Add($"export type {pascal}HookArgs = Parameters<typeof {OperationCamelOf(hook)}>[0] & {{ timeoutMs?: number; secret?: string; contentType?: string }};");
+            lines.Add($"export type {pascal}HookArgs = Omit<NonNullable<Parameters<typeof {OperationCamelOf(hook)}>[0]>, \"signal\"> & {{ signal?: AbortSignal | undefined; timeoutMs?: number; secret?: string; contentType?: string }};");
+            if (hook.Kind == "query")
+            {
+                AddComposedQueryKeys(lines, hook, camel);
+                lines.Add("");
+            }
+
             AddRefusalCodeType(lines, hook, pascal);
             lines.Add("");
             lines.Add($"export type {pascal}ApiProblem = ApiProblem<{pascal}RefusalCode>;");
@@ -333,7 +353,7 @@ static class SvelteHooksRenderer
         } as const satisfies Record<AudienceProfile, TransportProfile>;
 
         export interface TransportCallOptions {
-          signal?: AbortSignal;
+          signal?: AbortSignal | undefined;
           timeoutMs?: number;
           contentType?: string;
         }
@@ -406,6 +426,22 @@ static class SvelteHooksRenderer
         }
         """;
 
+    /// <summary>Adds the composed query-key factory of one composed query hook, backed by the HeyAPI query-key helper.</summary>
+    /// <param name="lines">The file lines so far, appended in place.</param>
+    /// <param name="hook">The query use-case hook.</param>
+    /// <param name="camel">The camelCase export base of the hook.</param>
+    private static void AddComposedQueryKeys(List<string> lines, UseCaseHook hook, string camel)
+    {
+        var operation = OperationCamelOf(hook);
+        var paramSignature = HasRequiredArgs(hook)
+            ? $"args: Parameters<typeof {operation}QueryKey>[0]"
+            : $"args?: Parameters<typeof {operation}QueryKey>[0]";
+        lines.Add($"export const {camel}Keys = {{");
+        lines.Add($"  all: [{{ _id: \"{SyncNaming.EscapeLiteral(operation)}\" }}] as const,");
+        lines.Add($"  detail: ({paramSignature}) => {operation}QueryKey(args),");
+        lines.Add("} as const;");
+    }
+
     /// <summary>Adds the legacy query-key factory of one uncomposed query hook.</summary>
     /// <param name="lines">The file lines so far, appended in place.</param>
     /// <param name="hook">The query use-case hook.</param>
@@ -446,17 +482,38 @@ static class SvelteHooksRenderer
         lines.Add("} as const;");
     }
 
-    /// <summary>Adds the generated SDK import of the composition module: per query its function, options and query-key factories, per command its function and mutation factory.</summary>
+    /// <summary>Adds the generated SDK import of the composition module: the operation function of every composed operation.</summary>
     /// <param name="lines">The file lines so far, appended in place.</param>
     /// <param name="ordered">Every composed hook in file order.</param>
-    private static void AddSdkImports(List<string> lines, IReadOnlyList<UseCaseHook> ordered)
+    /// <param name="generatedDir">The relative import directory for HeyAPI generated client files.</param>
+    private static void AddSdkImports(List<string> lines, IReadOnlyList<UseCaseHook> ordered, string generatedDir)
+    {
+        var names = ordered
+            .Select(OperationCamelOf)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        lines.Add("import {");
+
+        foreach (var name in names)
+        {
+            lines.Add($"  {name},");
+        }
+
+        lines.Add($"}} from \"{SyncNaming.EscapeLiteral(generatedDir)}/sdk.gen.ts\";");
+    }
+
+    /// <summary>Adds the generated TanStack Svelte Query import of the composition module: per query its options and query-key factories, per command its mutation factory.</summary>
+    /// <param name="lines">The file lines so far, appended in place.</param>
+    /// <param name="ordered">Every composed hook in file order.</param>
+    /// <param name="generatedDir">The relative import directory for HeyAPI generated client files.</param>
+    private static void AddTanStackImports(List<string> lines, IReadOnlyList<UseCaseHook> ordered, string generatedDir)
     {
         var names = new List<string>();
 
         foreach (var hook in ordered)
         {
             var operation = OperationCamelOf(hook);
-            names.Add(operation);
             names.Add(hook.Kind == "query" ? operation + "Options" : operation + "Mutation");
 
             if (hook.Kind == "query")
@@ -472,13 +529,14 @@ static class SvelteHooksRenderer
             lines.Add($"  {name},");
         }
 
-        lines.Add("} from \"../generated/sdk.gen.ts\";");
+        lines.Add($"}} from \"{SyncNaming.EscapeLiteral(generatedDir)}/@tanstack/svelte-query.gen.ts\";");
     }
 
     /// <summary>Adds the generated Zod import of the composition module: the response schema of every operation and the request schema of every body-carrying command.</summary>
     /// <param name="lines">The file lines so far, appended in place.</param>
     /// <param name="ordered">Every composed hook in file order.</param>
-    private static void AddZodImports(List<string> lines, IReadOnlyList<UseCaseHook> ordered)
+    /// <param name="generatedDir">The relative import directory for HeyAPI generated client files.</param>
+    private static void AddZodImports(List<string> lines, IReadOnlyList<UseCaseHook> ordered, string generatedDir)
     {
         var names = new List<string>();
 
@@ -499,7 +557,7 @@ static class SvelteHooksRenderer
             lines.Add($"  {name},");
         }
 
-        lines.Add("} from \"../generated/zod.gen.ts\";");
+        lines.Add($"}} from \"{SyncNaming.EscapeLiteral(generatedDir)}/zod.gen.ts\";");
     }
 
     /// <summary>Adds one branded type and its branding function per distinct typed identifier the contract declares.</summary>
@@ -555,13 +613,17 @@ static class SvelteHooksRenderer
         var operation = OperationCamelOf(hook);
         var branded = BrandedParamsOf(hook, typedIds);
 
+        var argsParam = HasRequiredArgs(hook)
+            ? $"args: {pascal}HookArgs"
+            : $"args: {pascal}HookArgs = {{}}";
+
         AddHookHeader(lines, hook, camel);
         lines.Add("  invalidateKeys: [] as const,");
         lines.Add("  invalidates: [] as const,");
         lines.Add($"  queryKey: {operation}QueryKey,");
-        lines.Add($"  queryOptions: (args: {pascal}HookArgs) => ({{");
+        lines.Add($"  queryOptions: ({argsParam}) => ({{");
         lines.Add($"    ...{operation}Options(args),");
-        lines.Add("    queryFn: async ({ signal }: { signal?: AbortSignal }) => {");
+        lines.Add("    queryFn: async ({ signal }: { signal?: AbortSignal | undefined }) => {");
         lines.Add("      try {");
 
         if (branded.Count > 0)
@@ -577,7 +639,7 @@ static class SvelteHooksRenderer
             lines.Add("          path,");
         }
 
-        lines.Add("          signal: transportSignal({ signal: args.signal ?? signal, timeoutMs: args.timeoutMs, contentType: args.contentType }),");
+        lines.Add("          signal: transportSignal({ signal: args.signal ?? signal ?? undefined, timeoutMs: args.timeoutMs, contentType: args.contentType }),");
         lines.Add($"          headers: {{ ...args.headers, ...transportHeaders(transportProfiles{AudienceKeyOf(hook.Audience)}, args.secret) }},");
         lines.Add("          throwOnError: true,");
         lines.Add("        });");
@@ -614,7 +676,7 @@ static class SvelteHooksRenderer
         AddHookHeader(lines, hook, camel);
         lines.Add($"  invalidateKeys: [{string.Join(", ", keyFns)}] as const,");
         lines.Add($"  invalidates: [{string.Join(", ", keyFns)}] as const,");
-        lines.Add($"  mutationOptions: (queryClient: QueryClient, args: {pascal}HookArgs = {{}}) => ({{");
+        lines.Add($"  mutationOptions: (queryClient: QueryClient, args: Partial<{pascal}HookArgs> = {{}}) => ({{");
         lines.Add($"    ...{operation}Mutation(),");
         lines.Add($"    mutationFn: async (variables: {pascal}HookArgs) => {{");
         lines.Add("      try {");
@@ -642,7 +704,7 @@ static class SvelteHooksRenderer
             lines.Add("          path,");
         }
 
-        lines.Add("          signal: transportSignal({ signal: variables.signal ?? args.signal, timeoutMs: args.timeoutMs ?? variables.timeoutMs, contentType: args.contentType ?? variables.contentType }),");
+        lines.Add("          signal: transportSignal({ signal: variables.signal ?? args.signal ?? undefined, timeoutMs: args.timeoutMs ?? variables.timeoutMs, contentType: args.contentType ?? variables.contentType }),");
 
         var headers = $"          headers: {{ ...variables.headers, ...transportHeaders(transportProfiles{AudienceKeyOf(hook.Audience)}, args.secret)";
         headers += hook.Keyed ? ", \"Idempotency-Key\": crypto.randomUUID() }," : " },";
@@ -697,7 +759,29 @@ static class SvelteHooksRenderer
     /// <param name="hook">The use-case hook.</param>
     /// <returns>True for a body-carrying method.</returns>
     private static bool HasBodyOf(UseCaseHook hook) =>
-        hook.Method is "POST" or "PUT" or "PATCH";
+        HasBodyOf(hook.Method);
+
+    /// <summary>Whether an HTTP method carries a request body: POST, PUT or PATCH.</summary>
+    /// <param name="method">The uppercase HTTP method.</param>
+    /// <returns>True for a body-carrying method.</returns>
+    private static bool HasBodyOf(string method) =>
+        method is "POST" or "PUT" or "PATCH";
+
+    /// <summary>Whether a hook operation requires at least one argument (path parameter, required caller input, or request body).</summary>
+    /// <param name="hook">The use-case hook.</param>
+    /// <returns>True when arguments are required.</returns>
+    private static bool HasRequiredArgs(UseCaseHook hook) =>
+        hook.HasRequiredArgs || RouteParamsOf(hook.Path).Count > 0 || HasBodyOf(hook);
+
+    /// <summary>Whether a use-case record declares any required caller input.</summary>
+    /// <param name="record">The use-case record.</param>
+    /// <returns>True when at least one caller input is required.</returns>
+    private static bool HasRequiredCallerInputs(Record record) =>
+        record.Objects(RecordFields.Inputs).Any(entry =>
+            (TextOf(entry, RecordFields.Origin) ?? "caller") == "caller"
+            && entry.ValueKind == JsonValueKind.Object
+            && entry.TryGetProperty(RecordFields.Required, out var requiredNode)
+            && requiredNode.ValueKind == JsonValueKind.True);
 
     /// <summary>The distinct typed identifier type names of the contract index, in identifier order.</summary>
     /// <param name="typedIdSchemas">Component schema names mapped to their typed identifier names.</param>
@@ -903,6 +987,40 @@ static class SvelteHooksRenderer
             ? Path.Combine(model.Config.ApiClientSrc, "litespec")
             : FolderOf(model.Config.Root, target.Path));
 
+    /// <summary>Computes the POSIX relative import folder from <paramref name="compositionFolder" /> to the generated HeyAPI directory.</summary>
+    /// <param name="model">The built project model holding client configurations.</param>
+    /// <param name="compositionFolder">The absolute composition module folder.</param>
+    /// <returns>The relative import folder without a trailing slash.</returns>
+    private static string GeneratedImportDir(ProjectModel model, string compositionFolder)
+    {
+        var generatedFolder = model.Config.Frontends
+            .FirstOrDefault(candidate => candidate.Client is not null)
+            ?.Client?.Generated;
+
+        if (string.IsNullOrWhiteSpace(generatedFolder) && model.Config.ApiClientSrc.Length > 0)
+        {
+            generatedFolder = Path.Combine(model.Config.ApiClientSrc, "generated");
+        }
+
+        if (string.IsNullOrWhiteSpace(generatedFolder))
+        {
+            return "../generated";
+        }
+
+        var relative = Path.GetRelativePath(Path.GetFullPath(compositionFolder), Path.GetFullPath(generatedFolder))
+            .Replace('\\', '/')
+            .TrimEnd('/');
+
+        if (relative.Length == 0 || relative == ".")
+        {
+            return ".";
+        }
+
+        return relative.StartsWith("./", StringComparison.Ordinal) || relative.StartsWith("../", StringComparison.Ordinal)
+            ? relative
+            : "./" + relative;
+    }
+
     /// <summary>The camelCase export base of one use-case name, such as listCheckIns for list-check-ins.</summary>
     /// <param name="name">The use-case name in kebab-case.</param>
     /// <returns>The camelCase base name.</returns>
@@ -1088,6 +1206,19 @@ static class SvelteHooksRenderer
             if (RefusalCode.Of(result) is { Length: > 0 } code)
             {
                 codes.Add(code);
+            }
+        }
+
+        if (model.DerivedRefusals.TryGetValue(record.Id, out var derived))
+        {
+            foreach (var code in derived)
+            {
+                codes.Add(code switch
+                {
+                    "forbidden" => model.Config.ForbiddenCode,
+                    "invalid-input" => model.Config.InvalidInputCode,
+                    _ => code,
+                });
             }
         }
 

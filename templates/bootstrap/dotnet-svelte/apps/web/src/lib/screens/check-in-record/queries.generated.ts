@@ -3,7 +3,7 @@
 import {
   listCheckInsOptions,
   readCheckInOptions,
-} from "../../../../../../packages/api/src/generated/sdk.gen.ts";
+} from "../../../../../../packages/api/src/generated/@tanstack/svelte-query.gen.ts";
 import { listCheckInsContract, listCheckInsKeys } from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
 import type { ListCheckInsRefusalCode } from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
 import { readCheckInContract, readCheckInKeys } from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
@@ -26,7 +26,7 @@ export type { ListCheckInsRefusalCode };
 export interface ReadCheckInParams {
   checkInId: string;
 }
-export function readCheckInQueryOptions(params: ReadCheckInParams = {}, auth?: { fetch?: typeof fetch }) {
+export function readCheckInQueryOptions(params: ReadCheckInParams, auth?: { fetch?: typeof fetch }) {
   return readCheckInOptions({
     path: { checkInId: params.checkInId },
     fetch: auth?.fetch,

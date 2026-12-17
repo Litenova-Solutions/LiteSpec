@@ -14,9 +14,10 @@ namespace LiteSpec.Cli.Sync;
 ///     metadata of a tenant-scoped index, and one conflict refusal constant per
 ///     unique index. The hybrid-sqlite dialect maps each aggregate through the
 ///     platform hybrid aggregate mapping instead: a shadow payload beside indexed
-///     scalar columns, unmapped properties ignored, and no inline identifier
-///     converters, because the platform typed identifier convention and its SQLite
-///     UTC ticks mapping own those conversions.
+///     scalar columns, unmapped properties ignored, no CLR Version property mapping
+///     (because the hybrid mapping owns the shadow version concurrency token), and no
+///     inline identifier converters, because the platform typed identifier convention
+///     and its SQLite UTC ticks mapping own those conversions.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class EfCoreConfigurationsRenderer
@@ -99,9 +100,12 @@ static class EfCoreConfigurationsRenderer
     public static string RenderDotnet(EfCoreConfiguration configuration, string @namespace, ProjectModel? projectModel = null, SyncTarget? target = null)
     {
         var kebab = Naming.Kebab(configuration.EntityType);
+        var pluralNamespace = Naming.PluralPascal(kebab);
         var table = Naming.Snake(Naming.Plural(kebab));
         var root = @namespace.Split('.')[0];
         var usings = UsingsOf(configuration, root, projectModel, target);
+        var configurationNamespace = $"{@namespace}.Infrastructure.Persistence.{pluralNamespace}";
+        var entityTypeReference = EntityTypeReferenceOf(configuration, configurationNamespace);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -116,11 +120,11 @@ static class EfCoreConfigurationsRenderer
         }
 
         lines.Add("");
-        lines.Add($"namespace {@namespace}.Infrastructure.Persistence.{Naming.PluralPascal(kebab)};");
+        lines.Add($"namespace {configurationNamespace};");
         lines.Add("");
         lines.Add($"/// <summary>The generated EF Core configuration of the {SyncNaming.EscapeXml(kebab)} ({SyncNaming.EscapeXml(configuration.RecordId)}).</summary>");
         lines.Add(SyncNaming.ImplementsLine(configuration.RecordId, "persistence"));
-        lines.Add($"internal sealed partial class {configuration.EntityType}Configuration : IEntityTypeConfiguration<{configuration.EntityType}>");
+        lines.Add($"internal sealed partial class {configuration.EntityType}Configuration : IEntityTypeConfiguration<{entityTypeReference}>");
         lines.Add("{");
 
         var hybrid = IsHybridAggregate(configuration);
@@ -181,13 +185,13 @@ static class EfCoreConfigurationsRenderer
         }
 
         lines.Add("    /// <inheritdoc />");
-        lines.Add($"    public void Configure(EntityTypeBuilder<{configuration.EntityType}> builder)");
+        lines.Add($"    public void Configure(EntityTypeBuilder<{entityTypeReference}> builder)");
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(builder);");
 
         if (hybrid)
         {
-            lines.Add($"        builder.MapHybridAggregate<{configuration.EntityType}>(\"{SyncNaming.EscapeLiteral(table)}\");");
+            lines.Add($"        builder.MapHybridAggregate<{entityTypeReference}>(\"{SyncNaming.EscapeLiteral(table)}\");");
             lines.Add("        builder.IgnoreUnmappedProperties();");
             AddHybridScalarColumnsOf(lines, configuration, closedSetComparers);
         }
@@ -211,10 +215,32 @@ static class EfCoreConfigurationsRenderer
         lines.Add("");
         lines.Add("    /// <summary>Maps the remaining declared properties the records determine no converter for; a hand-written partial part implements it.</summary>");
         lines.Add("    /// <param name=\"builder\">The entity type builder.</param>");
-        lines.Add($"    partial void ConfigureDetails(EntityTypeBuilder<{configuration.EntityType}> builder);");
+        lines.Add($"    partial void ConfigureDetails(EntityTypeBuilder<{entityTypeReference}> builder);");
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The C# type reference for the configured entity inside its configuration namespace: qualified when the simple type name matches an enclosing namespace segment so C# does not resolve it as a namespace (CS0118).</summary>
+    /// <param name="configuration">The entity configuration being rendered.</param>
+    /// <param name="configurationNamespace">The full C# namespace of the generated configuration class.</param>
+    /// <returns>The simple or namespace-qualified entity type name.</returns>
+    private static string EntityTypeReferenceOf(EfCoreConfiguration configuration, string configurationNamespace)
+    {
+        if (string.IsNullOrEmpty(configuration.EntityNamespace))
+        {
+            return configuration.EntityType;
+        }
+
+        foreach (var segment in configurationNamespace.Split('.'))
+        {
+            if (string.Equals(segment, configuration.EntityType, StringComparison.Ordinal))
+            {
+                return $"{configuration.EntityNamespace}.{configuration.EntityType}";
+            }
+        }
+
+        return configuration.EntityType;
     }
 
     /// <summary>Whether the hybrid-sqlite dialect maps the entity as a hybrid aggregate: the dialect selects it and the entity is a stored aggregate root.</summary>
@@ -549,7 +575,7 @@ static class EfCoreConfigurationsRenderer
         }
     }
 
-    /// <summary>Adds the state discriminator and the version concurrency token of an aggregate: the closed-set code converter with its value comparer, and the version token, typed as an integer column in the hybrid dialect.</summary>
+    /// <summary>Adds the state discriminator and, for relational entities, the version concurrency token of an aggregate: the closed-set code converter with its value comparer, and the version token when the hybrid mapping does not own the shadow version column.</summary>
     /// <param name="lines">The output lines to append the mappings to.</param>
     /// <param name="configuration">The entity configuration being rendered.</param>
     /// <param name="hybrid">Whether the hybrid aggregate mapping applies.</param>
@@ -564,15 +590,9 @@ static class EfCoreConfigurationsRenderer
             lines.Add("                StateComparer);");
         }
 
-        if (configuration.IsStoredAggregate)
+        if (configuration.IsStoredAggregate && !hybrid)
         {
             lines.Add("        builder.Property(entity => entity.Version)");
-
-            if (hybrid)
-            {
-                lines.Add("            .HasColumnType(\"integer\")");
-            }
-
             lines.Add("            .IsConcurrencyToken()");
             lines.Add("            .ValueGeneratedNever();");
         }

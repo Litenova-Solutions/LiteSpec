@@ -16,7 +16,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> writes one deterministic strongly typed identifier file per aggregate record.</summary>
 public sealed class TypedIdsSyncTests
 {
-    /// <summary>One aggregate renders as an internal readonly record struct on the shared typed identifier contract, with every factory turning away the empty value.</summary>
+    /// <summary>One aggregate renders as an internal readonly partial record struct on the shared typed identifier contract, with every factory turning away the empty value.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void AggregateRendersAsAReadonlyRecordStructWithEveryFactory()
@@ -30,7 +30,7 @@ public sealed class TypedIdsSyncTests
         Assert.Contains("using System;", text);
         Assert.Contains("using System.Diagnostics.CodeAnalysis;", text);
         Assert.Contains("namespace Claimwick.Spending.Domain.Expenses.Identifiers;", text);
-        Assert.Contains("internal readonly record struct ExpenseId : ITypedId, IParsable<ExpenseId>", text);
+        Assert.Contains("internal readonly partial record struct ExpenseId : ITypedId, IParsable<ExpenseId>", text);
         Assert.Contains("private ExpenseId(Guid value)", text);
         Assert.Contains("public Guid Value { get; }", text);
         Assert.Contains("public static ExpenseId New() => new(Guid.CreateVersion7());", text);
@@ -53,7 +53,7 @@ public sealed class TypedIdsSyncTests
     {
         var text = TypedIdsRenderer.RenderDotnet("reminder-preference", "Claimwick.Spending.Domain.ReminderPreferences.Identifiers");
 
-        Assert.Contains("internal readonly record struct ReminderPreferenceId : ITypedId, IParsable<ReminderPreferenceId>", text);
+        Assert.Contains("internal readonly partial record struct ReminderPreferenceId : ITypedId, IParsable<ReminderPreferenceId>", text);
         Assert.Contains("throw new ArgumentException(\"The reminder-preference identifier is empty.\", nameof(value));", text);
         Assert.Contains("/// <summary>The identifier of the reminder-preference aggregate.</summary>", text);
     }
@@ -95,7 +95,7 @@ public sealed class TypedIdsSyncTests
         var loanText = File.ReadAllText(loan);
         Assert.Contains("namespace Library.Lending.Domain.Loans.Identifiers;", loanText);
         Assert.Contains("using Library.Kernel.Values;", loanText);
-        Assert.Contains("internal readonly record struct LoanId : ITypedId, IParsable<LoanId>", loanText);
+        Assert.Contains("internal readonly partial record struct LoanId : ITypedId, IParsable<LoanId>", loanText);
         Assert.Contains("public static LoanId New() => new(Guid.CreateVersion7());", loanText);
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
@@ -141,7 +141,7 @@ public sealed class TypedIdsSyncTests
         Assert.Empty(TypedIdFiles(model));
     }
 
-    /// <summary>Contracts placement writes public readonly record structs under Contracts/{Plural}/Identifiers with New() enabled by default.</summary>
+    /// <summary>Contracts placement writes public readonly partial record structs under Contracts/{Plural}/Identifiers with New() enabled by default.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ContractsPlacementEmitsPublicIdsWithNewByDefault()
@@ -165,9 +165,9 @@ public sealed class TypedIdsSyncTests
         var file = Assert.Single(TypedIdFiles(model));
         Assert.EndsWith(Path.Combine("Library.Lending", "Contracts", "Loans", "Identifiers", "LoanId.generated.cs"), file.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Contracts.Loans.Identifiers;", file.Content);
-        Assert.Contains("public readonly record struct LoanId : ITypedId, IParsable<LoanId>", file.Content);
+        Assert.Contains("public readonly partial record struct LoanId : ITypedId, IParsable<LoanId>", file.Content);
         Assert.Contains("public static LoanId New() => new(Guid.CreateVersion7());", file.Content);
-        Assert.DoesNotContain("internal readonly record struct LoanId", file.Content);
+        Assert.DoesNotContain("internal readonly partial record struct LoanId", file.Content);
     }
 
     /// <summary>Setting allowNewInContracts to false omits New() on contracts placement while domain placement still emits New().</summary>
@@ -194,7 +194,7 @@ public sealed class TypedIdsSyncTests
 
         var contractsFile = Assert.Single(TypedIdFiles(contractsModel));
         Assert.Contains("namespace Library.Lending.Contracts.Loans.Identifiers;", contractsFile.Content);
-        Assert.Contains("public readonly record struct LoanId : ITypedId, IParsable<LoanId>", contractsFile.Content);
+        Assert.Contains("public readonly partial record struct LoanId : ITypedId, IParsable<LoanId>", contractsFile.Content);
         Assert.DoesNotContain("New()", contractsFile.Content);
         Assert.Contains("public static LoanId From(Guid value)", contractsFile.Content);
 
@@ -217,7 +217,7 @@ public sealed class TypedIdsSyncTests
 
         var domainFile = Assert.Single(TypedIdFiles(domainModel));
         Assert.Contains("namespace Library.Lending.Domain.Loans.Identifiers;", domainFile.Content);
-        Assert.Contains("internal readonly record struct LoanId : ITypedId, IParsable<LoanId>", domainFile.Content);
+        Assert.Contains("internal readonly partial record struct LoanId : ITypedId, IParsable<LoanId>", domainFile.Content);
         Assert.Contains("public static LoanId New() => new(Guid.CreateVersion7());", domainFile.Content);
     }
 
@@ -244,7 +244,7 @@ public sealed class TypedIdsSyncTests
             AggregateRecord("aggregate/lending.loan", "lending"));
         var internalFile = Assert.Single(TypedIdFiles(internalModel));
         Assert.Contains("namespace Library.Lending.Contracts.Loans.Identifiers;", internalFile.Content);
-        Assert.Contains("internal readonly record struct LoanId : ITypedId, IParsable<LoanId>", internalFile.Content);
+        Assert.Contains("internal readonly partial record struct LoanId : ITypedId, IParsable<LoanId>", internalFile.Content);
 
         using var publicDomain = ModelFixture.Prepare("small");
         File.AppendAllText(
@@ -264,7 +264,7 @@ public sealed class TypedIdsSyncTests
             AggregateRecord("aggregate/lending.loan", "lending"));
         var publicFile = Assert.Single(TypedIdFiles(publicModel));
         Assert.Contains("namespace Library.Lending.Domain.Loans.Identifiers;", publicFile.Content);
-        Assert.Contains("public readonly record struct LoanId : ITypedId, IParsable<LoanId>", publicFile.Content);
+        Assert.Contains("public readonly partial record struct LoanId : ITypedId, IParsable<LoanId>", publicFile.Content);
     }
 
     /// <summary>Generated public and internal typed IDs compile with zero warnings, expose no public constructor, mint v7 GUIDs, reject empty GUIDs, and satisfy public message signatures without CS0051.</summary>
@@ -339,6 +339,64 @@ public sealed class TypedIdsSyncTests
         var auditIdType = assembly.GetType("Claimwick.Spending.Domain.AuditEntries.Identifiers.AuditEntryId")!;
         Assert.True(auditIdType.IsNotPublic);
         Assert.NotNull(auditIdType.GetMethod("New"));
+    }
+
+    /// <summary>A thin hand-written partial record struct companion with custom factory methods compiles beside the generated typed ID with zero warnings or CS0260.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PartialCompanionCompilesCleanlyBesideGeneratedTypedId()
+    {
+        var generated = TypedIdsRenderer.RenderDotnet(
+            "expense",
+            "Claimwick.Spending.Contracts.Expenses.Identifiers",
+            visibility: "public",
+            includeNew: true);
+
+        const string support = """
+            #nullable enable
+            using System;
+
+            namespace Claimwick.Kernel.Values
+            {
+                /// <summary>Shared typed identifier contract.</summary>
+                public interface ITypedId
+                {
+                    /// <summary>The underlying GUID value.</summary>
+                    Guid Value { get; }
+                }
+            }
+            """;
+
+        const string companion = """
+            #nullable enable
+            using System;
+            using System.Security.Cryptography;
+            using System.Text;
+
+            namespace Claimwick.Spending.Contracts.Expenses.Identifiers;
+
+            public readonly partial record struct ExpenseId
+            {
+                /// <summary>Creates a deterministic expense identifier for a named segment.</summary>
+                /// <param name="segment">The non-empty segment key.</param>
+                /// <returns>The deterministic expense identifier.</returns>
+                public static ExpenseId ForSegment(string segment)
+                {
+                    ArgumentException.ThrowIfNullOrWhiteSpace(segment);
+                    var hash = SHA256.HashData(Encoding.UTF8.GetBytes(segment));
+                    return From(new Guid(hash.AsSpan(0, 16)));
+                }
+            }
+            """;
+
+        var assembly = CompileIds(support, generated, companion);
+
+        var expenseIdType = assembly.GetType("Claimwick.Spending.Contracts.Expenses.Identifiers.ExpenseId")!;
+        var forSegment = expenseIdType.GetMethod("ForSegment")!;
+        var first = forSegment.Invoke(null, ["travel"])!;
+        var second = forSegment.Invoke(null, ["travel"])!;
+        Assert.Equal(first, second);
+        Assert.NotEqual(Guid.Empty, (Guid)expenseIdType.GetProperty("Value")!.GetValue(first)!);
     }
 
     /// <summary>Invalid visibility throws ArgumentOutOfRangeException rather than emitting malformed C#.</summary>

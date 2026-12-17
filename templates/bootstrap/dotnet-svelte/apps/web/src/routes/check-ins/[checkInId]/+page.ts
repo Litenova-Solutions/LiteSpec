@@ -5,10 +5,10 @@ import type { PageLoad } from "./$types";
 import { listCheckInsQueryOptions } from "../../../lib/screens/check-in-record/queries.generated.ts";
 import { readCheckInQueryOptions } from "../../../lib/screens/check-in-record/queries.generated.ts";
 
-export const load: PageLoad = async ({ parent, params }) => {
-  const { queryClient, fetch } = await parent();
+export const load: PageLoad = async ({ parent, params, fetch }) => {
+  const { queryClient } = await parent();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.checkInId ?? "")) {
-    error(404);
+    error(404, "Not found");
   }
   const prefetchParams = { checkInId: params.checkInId };
   await queryClient.prefetchQuery(listCheckInsQueryOptions(prefetchParams, { fetch })).catch(() => undefined);

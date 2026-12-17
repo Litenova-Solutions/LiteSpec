@@ -121,7 +121,7 @@ static class ScreenDataSlicesRenderer
             }
 
             var audience = NormalizeAudience(frontend.Audience);
-            var sdkFile = Path.GetFullPath(Path.Combine(client!.Generated, "sdk.gen.ts"));
+            var svelteQueryFile = Path.GetFullPath(Path.Combine(client!.Generated, "@tanstack", "svelte-query.gen.ts"));
             var hooksFile = HooksFileOf(model, frontend);
             var index = SvelteHooksRenderer.OperationsIndexOf(model);
 
@@ -142,13 +142,13 @@ static class ScreenDataSlicesRenderer
                 var sliceFolder = SliceFolderOf(model, target, contract.Id);
                 files.Add(new SyncPlan.SyncedFile(
                     Path.Combine(sliceFolder, "queries.generated.ts"),
-                    RenderQueries(contract, audience, queries, queryBuilders, sliceFolder, hooksFile, sdkFile)));
+                    RenderQueries(contract, audience, queries, queryBuilders, sliceFolder, hooksFile, svelteQueryFile)));
 
                 if (!restricted && commands.Count > 0)
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         Path.Combine(sliceFolder, "commands.generated.ts"),
-                        RenderCommands(contract, commands, sliceFolder, hooksFile, sdkFile)));
+                        RenderCommands(contract, commands, sliceFolder, hooksFile, svelteQueryFile)));
                 }
 
                 if (queryBuilders && queries.Count > 0)
@@ -171,7 +171,7 @@ static class ScreenDataSlicesRenderer
     /// <param name="queryBuilders">Whether direct HeyAPI query builders are emitted; false keeps only the route parameter helpers and the permission tuple.</param>
     /// <param name="sliceFolder">The absolute slice folder of the screen.</param>
     /// <param name="hooksFile">The absolute path of the generated use-case hooks file.</param>
-    /// <param name="sdkFile">The absolute path of the HeyAPI generated SDK file.</param>
+    /// <param name="svelteQueryFile">The absolute path of the HeyAPI generated TanStack Svelte Query file.</param>
     /// <returns>The file text with LF line endings.</returns>
     private static string RenderQueries(
         ScreenContractsRenderer.ScreenContract contract,
@@ -180,7 +180,7 @@ static class ScreenDataSlicesRenderer
         bool queryBuilders,
         string sliceFolder,
         string hooksFile,
-        string sdkFile)
+        string svelteQueryFile)
     {
         var folder = ScreenScaffoldRender.FolderOf(contract.Id);
         var screenCamel = SyncNaming.Camel(folder);
@@ -192,7 +192,7 @@ static class ScreenDataSlicesRenderer
         }
         else if (queries.Count > 0)
         {
-            var sdkImport = RelativeImport(sliceFolder, sdkFile);
+            var svelteQueryImport = RelativeImport(sliceFolder, svelteQueryFile);
             var hooksImport = RelativeImport(sliceFolder, hooksFile);
             lines.Add("import {");
 
@@ -201,7 +201,7 @@ static class ScreenDataSlicesRenderer
                 lines.Add($"  {query.OperationCamel}Options,");
             }
 
-            lines.Add("} from \"" + SyncNaming.EscapeLiteral(sdkImport) + "\";");
+            lines.Add("} from \"" + SyncNaming.EscapeLiteral(svelteQueryImport) + "\";");
 
             foreach (var query in queries)
             {
@@ -249,7 +249,11 @@ static class ScreenDataSlicesRenderer
         }
 
         var paramName = query.Params.Count == 0 ? "_params" : "params";
-        lines.Add($"export function {query.Camel}QueryOptions({paramName}: {query.Pascal}Params = {{}}, auth?: {AuthTypeOf(audience)}) {{");
+        var hasRequiredParams = query.Params.Any(field => field.Required);
+        var paramsArg = hasRequiredParams
+            ? $"{paramName}: {query.Pascal}Params"
+            : $"{paramName}: {query.Pascal}Params = {{}}";
+        lines.Add($"export function {query.Camel}QueryOptions({paramsArg}, auth?: {AuthTypeOf(audience)}) {{");
         var entries = QueryArgEntries(query, audience);
 
         if (entries.Count == 0)
@@ -377,16 +381,16 @@ static class ScreenDataSlicesRenderer
     /// <param name="commands">Every offered command of the screen, in contract order.</param>
     /// <param name="sliceFolder">The absolute slice folder of the screen.</param>
     /// <param name="hooksFile">The absolute path of the generated use-case hooks file.</param>
-    /// <param name="sdkFile">The absolute path of the HeyAPI generated SDK file.</param>
+    /// <param name="svelteQueryFile">The absolute path of the HeyAPI generated TanStack Svelte Query file.</param>
     /// <returns>The file text with LF line endings.</returns>
     private static string RenderCommands(
         ScreenContractsRenderer.ScreenContract contract,
         IReadOnlyList<CommandSlice> commands,
         string sliceFolder,
         string hooksFile,
-        string sdkFile)
+        string svelteQueryFile)
     {
-        var sdkImport = RelativeImport(sliceFolder, sdkFile);
+        var svelteQueryImport = RelativeImport(sliceFolder, svelteQueryFile);
         var hooksImport = RelativeImport(sliceFolder, hooksFile);
         var lines = HeaderLines();
         lines.Add("import type { QueryClient } from \"@tanstack/svelte-query\";");
@@ -397,7 +401,7 @@ static class ScreenDataSlicesRenderer
             lines.Add($"  {command.OperationCamel}Mutation,");
         }
 
-        lines.Add("} from \"" + SyncNaming.EscapeLiteral(sdkImport) + "\";");
+        lines.Add("} from \"" + SyncNaming.EscapeLiteral(svelteQueryImport) + "\";");
 
         var invalidated = commands
             .SelectMany(command => command.Invalidates)
@@ -557,6 +561,11 @@ static class ScreenDataSlicesRenderer
             destructured.Add("url");
         }
 
+        if (audience is not ("capability-token" or "device-key"))
+        {
+            destructured.Add("fetch");
+        }
+
         lines.Add("");
         lines.Add($"export const load: PageLoad = async ({{ {string.Join(", ", destructured)} }}) => {{");
 
@@ -571,14 +580,14 @@ static class ScreenDataSlicesRenderer
                 lines.Add("  const auth = deviceKey ? { secret: deviceKey } : undefined;");
                 break;
             default:
-                lines.Add("  const { queryClient, fetch } = await parent();");
+                lines.Add("  const { queryClient } = await parent();");
                 break;
         }
 
         foreach (var param in routeParams)
         {
             lines.Add($"  if (!/^[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}$/i.test(params.{param} ?? \"\")) {{");
-            lines.Add("    error(404);");
+            lines.Add("    error(404, \"Not found\");");
             lines.Add("  }");
         }
 
@@ -709,7 +718,7 @@ static class ScreenDataSlicesRenderer
         foreach (var operation in OperationsOf(model, contract).Where(operation => operation.Kind == "command"))
         {
             var (camel, pascal) = NamesOf(operation.UseCaseId, names);
-            var refusals = operation.Refusals.Distinct(StringComparer.Ordinal).OrderBy(code => code, StringComparer.Ordinal).ToList();
+            var refusals = RefusalsOf(model, operation);
             commands.Add(new CommandSlice(
                 operation.UseCaseId,
                 camel,
@@ -721,6 +730,30 @@ static class ScreenDataSlicesRenderer
         }
 
         return commands;
+    }
+
+    /// <summary>The declared and derived refusal codes of one offered operation, in identifier order.</summary>
+    /// <param name="model">The built project model holding derived refusals and configured standard codes.</param>
+    /// <param name="operation">The offered operation metadata.</param>
+    /// <returns>The deduplicated refusal codes in ordinal order.</returns>
+    private static List<string> RefusalsOf(ProjectModel model, ScreenContractsRenderer.OfferedOperation operation)
+    {
+        var codes = new SortedSet<string>(operation.Refusals, StringComparer.Ordinal);
+
+        if (model.DerivedRefusals.TryGetValue(operation.UseCaseId, out var derived))
+        {
+            foreach (var code in derived)
+            {
+                codes.Add(code switch
+                {
+                    "forbidden" => model.Config.ForbiddenCode,
+                    "invalid-input" => model.Config.InvalidInputCode,
+                    _ => code,
+                });
+            }
+        }
+
+        return [.. codes];
     }
 
     /// <summary>The offered operations of one screen contract: its explicit operation metadata when the contract carries it, else derived from its offers and the use-case records.</summary>

@@ -188,6 +188,29 @@ public sealed class ScreenShellsSyncTests
         Assert.Contains("directoryGroups?: Snippet", settings);
     }
 
+    /// <summary>Types imported in &lt;script module&gt; are never duplicated in the instance &lt;script&gt; block of any generated shell.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Module-script imported types are not duplicated in instance script blocks")]
+    public void DoesNotDuplicateModuleImportedTypesInInstanceScript()
+    {
+        foreach (var archetype in new[] { "list", "detail", "form", "settings" })
+        {
+            var content = ScreenShellsRenderer.RenderShell(archetype);
+            var instanceScriptStart = content.IndexOf("<script lang=\"ts\"", content.IndexOf("</script>", StringComparison.Ordinal), StringComparison.Ordinal);
+            Assert.True(instanceScriptStart > 0, $"{archetype} should have an instance <script> block");
+            var instanceScriptEnd = content.IndexOf("</script>", instanceScriptStart, StringComparison.Ordinal);
+            var instanceScript = content[instanceScriptStart..instanceScriptEnd];
+
+            Assert.DoesNotContain("type TemplateState", instanceScript);
+            Assert.DoesNotContain("type FormValues", instanceScript);
+
+            if (archetype == "form")
+            {
+                Assert.DoesNotContain("type FormRefusal", instanceScript);
+            }
+        }
+    }
+
     /// <summary>Declaring shell: generated on any non-CRUD archetype reports a clear sync error and emits no shell.</summary>
     /// <param name="archetype">The non-CRUD archetype under test.</param>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>

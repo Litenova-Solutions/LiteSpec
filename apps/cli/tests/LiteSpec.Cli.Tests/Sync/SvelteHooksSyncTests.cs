@@ -439,11 +439,28 @@ public sealed class SvelteHooksSyncTests
 
         Assert.Contains("import type { QueryClient } from \"@tanstack/svelte-query\";", text);
         Assert.Contains("} from \"../generated/sdk.gen.ts\";", text);
+        Assert.Contains("} from \"../generated/@tanstack/svelte-query.gen.ts\";", text);
         Assert.Contains("  listCheckIns,", text);
+        Assert.Contains("  readCheckIn,", text);
+        Assert.Contains("  recordCheckIn,", text);
         Assert.Contains("  listCheckInsOptions,", text);
         Assert.Contains("  listCheckInsQueryKey,", text);
+        Assert.Contains("  readCheckInOptions,", text);
         Assert.Contains("  readCheckInQueryKey,", text);
         Assert.Contains("  recordCheckInMutation,", text);
+        Assert.Contains("export const listCheckInsKeys = {", text);
+        Assert.Contains("  all: [{ _id: \"listCheckIns\" }] as const,", text);
+        Assert.Contains("  detail: (args?: Parameters<typeof listCheckInsQueryKey>[0]) => listCheckInsQueryKey(args),", text);
+        Assert.Contains("export const readCheckInKeys = {", text);
+        Assert.Contains("  all: [{ _id: \"readCheckIn\" }] as const,", text);
+        Assert.Contains("  detail: (args: Parameters<typeof readCheckInQueryKey>[0]) => readCheckInQueryKey(args),", text);
+        Assert.Contains("  signal?: AbortSignal | undefined;", text);
+        Assert.Contains("  queryOptions: (args: ListCheckInsHookArgs = {}) => ({", text);
+        Assert.Contains("  queryOptions: (args: ReadCheckInHookArgs) => ({", text);
+        Assert.Contains("  mutationOptions: (queryClient: QueryClient, args: Partial<RecordCheckInHookArgs> = {}) => ({", text);
+        Assert.Contains("signal: args.signal ?? signal ?? undefined", text);
+        Assert.Contains("signal: variables.signal ?? args.signal ?? undefined", text);
+        Assert.DoesNotContain("AbortSignal | null", text);
         Assert.Contains("} from \"../generated/zod.gen.ts\";", text);
         Assert.Contains("  zListCheckInsResponse,", text);
         Assert.Contains("  zRecordCheckInRequest,", text);
@@ -733,6 +750,33 @@ public sealed class SvelteHooksSyncTests
         var findings = FrontendFindings(temp.Path);
 
         Assert.DoesNotContain(findings, finding => finding.Code == "frontend-hooks-disabled");
+    }
+
+    /// <summary>Composed hooks import TanStack helpers from @tanstack/svelte-query.gen.ts (not sdk.gen.ts), omit = {} on required-param queries, and carry derived refusals into RefusalCode.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ComposedModuleSplitsTanStackImportsAndIncludesDerivedRefusals()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session", hooksEnabled: true);
+        WriteOpenApi(temp.Path);
+        var model = CompositionModel(temp.Path, keyed: false);
+        model.DerivedRefusals["use-case/health.record-check-in"] = ["forbidden", "invalid-input", "not-found", "rule-not-stated"];
+
+        var files = CollectFiles(model);
+        var text = Assert.Single(files).Content;
+
+        var sdkStart = text.IndexOf("} from \"../generated/sdk.gen.ts\";", StringComparison.Ordinal);
+        Assert.True(sdkStart > 0);
+        var sdkHeader = text[..sdkStart];
+        Assert.DoesNotContain("Options", sdkHeader);
+        Assert.DoesNotContain("QueryKey", sdkHeader);
+        Assert.DoesNotContain("Mutation", sdkHeader);
+
+        Assert.Contains("export type RecordCheckInRefusalCode = \"authorization.forbidden\" | \"health.note-too-long\" | \"not-found\" | \"request.validation-failed\" | \"rule-not-stated\";", text);
+        Assert.DoesNotContain("args: ReadCheckInHookArgs = {}", text);
+        Assert.DoesNotContain("args: RecordCheckInHookArgs = {}", text);
+        Assert.DoesNotContain("args?: Parameters<typeof readCheckInQueryKey>", text);
     }
 
     /// <summary>Collects the hook files of the model through the collect hook.</summary>

@@ -4,14 +4,16 @@
 import type { QueryClient } from "@tanstack/svelte-query";
 import {
   listCheckIns,
+  readCheckIn,
+  recordCheckIn,
+} from "../generated/sdk.gen.ts";
+import {
   listCheckInsOptions,
   listCheckInsQueryKey,
-  readCheckIn,
   readCheckInOptions,
   readCheckInQueryKey,
-  recordCheckIn,
   recordCheckInMutation,
-} from "../generated/sdk.gen.ts";
+} from "../generated/@tanstack/svelte-query.gen.ts";
 import {
   zListCheckInsResponse,
   zReadCheckInResponse,
@@ -34,7 +36,7 @@ export const transportProfiles = {
 } as const satisfies Record<AudienceProfile, TransportProfile>;
 
 export interface TransportCallOptions {
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   timeoutMs?: number;
   contentType?: string;
 }
@@ -106,7 +108,12 @@ export function asProblem<Code extends string = string>(value: unknown): ApiProb
   return { status: 0, code: "unknown" as Code, title: "The request failed." };
 }
 
-export type ListCheckInsHookArgs = Parameters<typeof listCheckIns>[0] & { timeoutMs?: number; secret?: string; contentType?: string };
+export type ListCheckInsHookArgs = Omit<NonNullable<Parameters<typeof listCheckIns>[0]>, "signal"> & { signal?: AbortSignal | undefined; timeoutMs?: number; secret?: string; contentType?: string };
+export const listCheckInsKeys = {
+  all: [{ _id: "listCheckIns" }] as const,
+  detail: (args?: Parameters<typeof listCheckInsQueryKey>[0]) => listCheckInsQueryKey(args),
+} as const;
+
 export type ListCheckInsRefusalCode = "authorization.forbidden" | "unauthenticated";
 
 export type ListCheckInsApiProblem = ApiProblem<ListCheckInsRefusalCode>;
@@ -130,13 +137,13 @@ export const listCheckInsHook = {
   invalidateKeys: [] as const,
   invalidates: [] as const,
   queryKey: listCheckInsQueryKey,
-  queryOptions: (args: ListCheckInsHookArgs) => ({
+  queryOptions: (args: ListCheckInsHookArgs = {}) => ({
     ...listCheckInsOptions(args),
-    queryFn: async ({ signal }: { signal?: AbortSignal }) => {
+    queryFn: async ({ signal }: { signal?: AbortSignal | undefined }) => {
       try {
         const result = await listCheckIns({
           ...args,
-          signal: transportSignal({ signal: args.signal ?? signal, timeoutMs: args.timeoutMs, contentType: args.contentType }),
+          signal: transportSignal({ signal: args.signal ?? signal ?? undefined, timeoutMs: args.timeoutMs, contentType: args.contentType }),
           headers: { ...args.headers, ...transportHeaders(transportProfiles.session, args.secret) },
           throwOnError: true,
         });
@@ -148,7 +155,12 @@ export const listCheckInsHook = {
   }),
 } as const;
 
-export type ReadCheckInHookArgs = Parameters<typeof readCheckIn>[0] & { timeoutMs?: number; secret?: string; contentType?: string };
+export type ReadCheckInHookArgs = Omit<NonNullable<Parameters<typeof readCheckIn>[0]>, "signal"> & { signal?: AbortSignal | undefined; timeoutMs?: number; secret?: string; contentType?: string };
+export const readCheckInKeys = {
+  all: [{ _id: "readCheckIn" }] as const,
+  detail: (args: Parameters<typeof readCheckInQueryKey>[0]) => readCheckInQueryKey(args),
+} as const;
+
 export type ReadCheckInRefusalCode = "authorization.forbidden" | "health.check-in-unknown" | "not-found" | "unauthenticated";
 
 export type ReadCheckInApiProblem = ApiProblem<ReadCheckInRefusalCode>;
@@ -174,11 +186,11 @@ export const readCheckInHook = {
   queryKey: readCheckInQueryKey,
   queryOptions: (args: ReadCheckInHookArgs) => ({
     ...readCheckInOptions(args),
-    queryFn: async ({ signal }: { signal?: AbortSignal }) => {
+    queryFn: async ({ signal }: { signal?: AbortSignal | undefined }) => {
       try {
         const result = await readCheckIn({
           ...args,
-          signal: transportSignal({ signal: args.signal ?? signal, timeoutMs: args.timeoutMs, contentType: args.contentType }),
+          signal: transportSignal({ signal: args.signal ?? signal ?? undefined, timeoutMs: args.timeoutMs, contentType: args.contentType }),
           headers: { ...args.headers, ...transportHeaders(transportProfiles.session, args.secret) },
           throwOnError: true,
         });
@@ -190,7 +202,7 @@ export const readCheckInHook = {
   }),
 } as const;
 
-export type RecordCheckInHookArgs = Parameters<typeof recordCheckIn>[0] & { timeoutMs?: number; secret?: string; contentType?: string };
+export type RecordCheckInHookArgs = Omit<NonNullable<Parameters<typeof recordCheckIn>[0]>, "signal"> & { signal?: AbortSignal | undefined; timeoutMs?: number; secret?: string; contentType?: string };
 export type RecordCheckInRefusalCode = "authorization.forbidden" | "not-found" | "unauthenticated";
 
 export type RecordCheckInApiProblem = ApiProblem<RecordCheckInRefusalCode>;
@@ -214,7 +226,7 @@ export const recordCheckInHook = {
   refusals: ["authorization.forbidden", "not-found", "unauthenticated"] as const,
   invalidateKeys: [listCheckInsQueryKey, readCheckInQueryKey] as const,
   invalidates: [listCheckInsQueryKey, readCheckInQueryKey] as const,
-  mutationOptions: (queryClient: QueryClient, args: RecordCheckInHookArgs = {}) => ({
+  mutationOptions: (queryClient: QueryClient, args: Partial<RecordCheckInHookArgs> = {}) => ({
     ...recordCheckInMutation(),
     mutationFn: async (variables: RecordCheckInHookArgs) => {
       try {
@@ -222,7 +234,7 @@ export const recordCheckInHook = {
         const result = await recordCheckIn({
           ...variables,
           body,
-          signal: transportSignal({ signal: variables.signal ?? args.signal, timeoutMs: args.timeoutMs ?? variables.timeoutMs, contentType: args.contentType ?? variables.contentType }),
+          signal: transportSignal({ signal: variables.signal ?? args.signal ?? undefined, timeoutMs: args.timeoutMs ?? variables.timeoutMs, contentType: args.contentType ?? variables.contentType }),
           headers: { ...variables.headers, ...transportHeaders(transportProfiles.session, args.secret), "Idempotency-Key": crypto.randomUUID() },
           throwOnError: true,
         });

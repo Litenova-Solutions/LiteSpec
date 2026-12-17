@@ -56,8 +56,7 @@
 	import {
 		readForcedState,
 		templateStates,
-		type TemplateCommand,
-		type TemplateState
+		type TemplateCommand
 	} from '#lib/components/blocks/template-helpers.js';
 	import { cn } from '#lib/utils.js';
 	import type { Snippet } from 'svelte';

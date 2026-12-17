@@ -3,7 +3,7 @@
 import type { QueryClient } from "@tanstack/svelte-query";
 import {
   recordCheckInMutation,
-} from "../../../../../../packages/api/src/generated/sdk.gen.ts";
+} from "../../../../../../packages/api/src/generated/@tanstack/svelte-query.gen.ts";
 import { listCheckInsKeys } from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
 import { readCheckInKeys } from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
 import type { RecordCheckInRefusalCode } from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";

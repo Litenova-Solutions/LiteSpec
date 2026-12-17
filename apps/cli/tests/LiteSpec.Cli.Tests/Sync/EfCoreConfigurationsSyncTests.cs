@@ -4,6 +4,8 @@ using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Sync;
@@ -105,7 +107,7 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Contains("/// <implements>aggregate/lending.copy#persistence</implements>", file.Content);
     }
 
-    /// <summary>A hybrid-sqlite aggregate renders the platform hybrid mapping with indexed scalar columns and no inline Guid converter, keeping the state code converter with its comparer and the integer version token.</summary>
+    /// <summary>A hybrid-sqlite aggregate renders the platform hybrid mapping with indexed scalar columns, no inline Guid converter, and no CLR Version property mapping, keeping the state code converter with its comparer.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void HybridAggregateRendersHybridMappingWithoutInlineGuidConverters()
@@ -137,14 +139,15 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Contains(".HasColumnName(\"shelf_label\");", text);
         Assert.Contains("code => CopyState.FromCode(code),", text);
         Assert.Contains("StateComparer);", text);
-        Assert.Contains(".HasColumnType(\"integer\")", text);
-        Assert.Contains(".IsConcurrencyToken()", text);
+        Assert.DoesNotContain("entity.Version", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("HasColumnType(\"integer\")", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("IsConcurrencyToken", text, StringComparison.Ordinal);
         Assert.Contains("builder.Metadata.SetAnnotation(\"LiteSpec.IndexOrder:shelf-label\", \"by shelf label, newest first\");", text);
         Assert.Contains("builder.HasIndex(entity => entity.ShelfLabel)", text);
         Assert.Contains("internal const string ShelfLabelConflictRefusal = \"lending.copy-already-registered\";", text);
     }
 
-    /// <summary>The relational dialect renders no hybrid mapping and keeps the inline typed identifier converter.</summary>
+    /// <summary>The relational dialect renders no hybrid mapping, keeps the inline typed identifier converter, and keeps the CLR Version concurrency token.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void RelationalAggregateRendersNoHybridMapping()
@@ -168,6 +171,9 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.DoesNotContain("HasColumnType(\"integer\")", text, StringComparison.Ordinal);
         Assert.Contains("builder.ToTable(\"copies\");", text);
         Assert.Contains("new ValueConverter<CopyId, Guid>(", text);
+        Assert.Contains("builder.Property(entity => entity.Version)", text);
+        Assert.Contains(".IsConcurrencyToken()", text);
+        Assert.Contains(".ValueGeneratedNever();", text);
     }
 
     /// <summary>A tuple-keyed read model renders a key over its composite key struct with a string converter that joins and parses every component.</summary>
@@ -429,7 +435,7 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Contains("new ValueConverter<BranchId, Guid>(", file.Content);
     }
 
-    /// <summary>A stateless hybrid-sqlite aggregate emits hybrid mapping and integer version concurrency without a state comparer or state property mapping.</summary>
+    /// <summary>A stateless hybrid-sqlite aggregate emits hybrid mapping without a state comparer, state property mapping, or CLR Version property mapping.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void StatelessHybridAggregateRendersWithoutStateComparer()
@@ -451,8 +457,9 @@ public sealed class EfCoreConfigurationsSyncTests
 
         Assert.Contains("builder.MapHybridAggregate<Copy>(\"copies\");", text);
         Assert.Contains("builder.IgnoreUnmappedProperties();", text);
-        Assert.Contains(".HasColumnType(\"integer\")", text);
-        Assert.Contains(".IsConcurrencyToken()", text);
+        Assert.DoesNotContain("entity.Version", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("HasColumnType(\"integer\")", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("IsConcurrencyToken", text, StringComparison.Ordinal);
         Assert.DoesNotContain("StateComparer", text, StringComparison.Ordinal);
         Assert.DoesNotContain("entity.State", text, StringComparison.Ordinal);
     }
@@ -552,6 +559,186 @@ public sealed class EfCoreConfigurationsSyncTests
         var error = Assert.Single(plan.Errors);
         Assert.Contains("marten-standard", error);
         Assert.Empty(plan.Files);
+    }
+
+    /// <summary>An aggregate whose singular and plural PascalCase names are identical qualifies its entity type in the generated configuration so C# does not hit CS0118 against the enclosing namespace.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PluralNamedAggregateQualifiesEntityTypeToAvoidNamespaceCollision()
+    {
+        var hybridText = EfCoreConfigurationsRenderer.RenderDotnet(
+            new EfCoreConfigurationsRenderer.EfCoreConfiguration(
+                "aggregate/spending.expense-settings",
+                "ExpenseSettings",
+                "Claimwick.Spending.Domain.ExpenseSettings",
+                "ExpenseSettingsId",
+                "Claimwick.Spending.Domain.ExpenseSettings.Identifiers",
+                "Id",
+                StateType: null,
+                IsStoredAggregate: true,
+                Properties: [],
+                Indexes: [],
+                Dialect: EfCoreDialect.HybridSqlite),
+            "Claimwick.Spending");
+
+        Assert.Contains("namespace Claimwick.Spending.Infrastructure.Persistence.ExpenseSettings;", hybridText);
+        Assert.Contains(
+            "internal sealed partial class ExpenseSettingsConfiguration : IEntityTypeConfiguration<Claimwick.Spending.Domain.ExpenseSettings.ExpenseSettings>",
+            hybridText);
+        Assert.Contains(
+            "public void Configure(EntityTypeBuilder<Claimwick.Spending.Domain.ExpenseSettings.ExpenseSettings> builder)",
+            hybridText);
+        Assert.Contains(
+            "builder.MapHybridAggregate<Claimwick.Spending.Domain.ExpenseSettings.ExpenseSettings>(\"expense_settings\");",
+            hybridText);
+        Assert.Contains(
+            "partial void ConfigureDetails(EntityTypeBuilder<Claimwick.Spending.Domain.ExpenseSettings.ExpenseSettings> builder);",
+            hybridText);
+        Assert.DoesNotContain("entity.Version", hybridText, StringComparison.Ordinal);
+
+        var relationalText = EfCoreConfigurationsRenderer.RenderDotnet(
+            new EfCoreConfigurationsRenderer.EfCoreConfiguration(
+                "aggregate/lending.series",
+                "Series",
+                "Library.Lending.Domain.Series",
+                "SeriesId",
+                "Library.Lending.Domain.Series.Identifiers",
+                "Id",
+                StateType: null,
+                IsStoredAggregate: true,
+                Properties: [],
+                Indexes: [],
+                Dialect: EfCoreDialect.Relational),
+            "Library.Lending");
+
+        Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.Series;", relationalText);
+        Assert.Contains(
+            "internal sealed partial class SeriesConfiguration : IEntityTypeConfiguration<Library.Lending.Domain.Series.Series>",
+            relationalText);
+        Assert.Contains("builder.Property(entity => entity.Version)", relationalText);
+    }
+
+    /// <summary>Generated hybrid-sqlite configurations for plural-named aggregates without a CLR Version property compile with zero errors or warnings (no CS0118 and no missing Version property).</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HybridPluralNamedAggregateCompilesCleanlyWithoutVersionOrCs0118()
+    {
+        var generated = EfCoreConfigurationsRenderer.RenderDotnet(
+            new EfCoreConfigurationsRenderer.EfCoreConfiguration(
+                "aggregate/spending.expense-settings",
+                "ExpenseSettings",
+                "Claimwick.Spending.Domain.ExpenseSettings",
+                "ExpenseSettingsId",
+                "Claimwick.Spending.Domain.ExpenseSettings.Identifiers",
+                "Id",
+                StateType: null,
+                IsStoredAggregate: true,
+                Properties: [],
+                Indexes: [],
+                Dialect: EfCoreDialect.HybridSqlite),
+            "Claimwick.Spending");
+
+        const string stubs = """
+            #nullable enable
+            using System;
+            using System.Linq.Expressions;
+
+            namespace Microsoft.EntityFrameworkCore
+            {
+                public interface IEntityTypeConfiguration<TEntity> where TEntity : class
+                {
+                    void Configure(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity> builder);
+                }
+            }
+
+            namespace Microsoft.EntityFrameworkCore.Metadata.Builders
+            {
+                public sealed class EntityTypeBuilder<TEntity> where TEntity : class
+                {
+                    public IMutableEntityType Metadata { get; } = new MutableEntityType();
+
+                    public PropertyBuilder<TProperty> Property<TProperty>(Expression<Func<TEntity, TProperty>> propertyExpression) => new();
+                }
+
+                public sealed class PropertyBuilder<TProperty>
+                {
+                    public PropertyBuilder<TProperty> HasColumnName(string name) => this;
+                }
+
+                public interface IMutableEntityType
+                {
+                    void SetAnnotation(string name, object? value);
+                }
+
+                internal sealed class MutableEntityType : IMutableEntityType
+                {
+                    public void SetAnnotation(string name, object? value) { }
+                }
+            }
+
+            namespace Claimwick.Platform.Persistence
+            {
+                using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+                public static class HybridAggregateExtensions
+                {
+                    public static EntityTypeBuilder<TEntity> MapHybridAggregate<TEntity>(this EntityTypeBuilder<TEntity> builder, string table)
+                        where TEntity : class => builder;
+
+                    public static EntityTypeBuilder<TEntity> IgnoreUnmappedProperties<TEntity>(this EntityTypeBuilder<TEntity> builder)
+                        where TEntity : class => builder;
+                }
+            }
+
+            namespace Claimwick.Spending.Domain.ExpenseSettings.Identifiers
+            {
+                public readonly record struct ExpenseSettingsId(Guid Value);
+            }
+
+            namespace Claimwick.Spending.Domain.ExpenseSettings
+            {
+                using Claimwick.Spending.Domain.ExpenseSettings.Identifiers;
+
+                // Deliberately omits CLR Version property because hybrid-sqlite owns the shadow version concurrency token.
+                public sealed class ExpenseSettings
+                {
+                    public ExpenseSettingsId Id { get; init; }
+                }
+            }
+            """;
+
+        var trees = new[]
+        {
+            CSharpSyntaxTree.ParseText(stubs, cancellationToken: TestContext.Current.CancellationToken),
+            CSharpSyntaxTree.ParseText(generated, cancellationToken: TestContext.Current.CancellationToken),
+        };
+        var references = new List<MetadataReference>();
+        var platformAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
+
+        if (!string.IsNullOrEmpty(platformAssemblies))
+        {
+            foreach (var path in platformAssemblies.Split(Path.PathSeparator))
+            {
+                references.Add(MetadataReference.CreateFromFile(path));
+            }
+        }
+
+        var compilation = CSharpCompilation.Create(
+            "EfCoreConfigurationProbe",
+            trees,
+            references,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                generalDiagnosticOption: ReportDiagnostic.Error,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        using var stream = new MemoryStream();
+        var emit = compilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+        var diagnostics = emit.Diagnostics
+            .Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
+            .Select(diagnostic => diagnostic.ToString())
+            .ToList();
+        Assert.True(emit.Success && diagnostics.Count == 0, string.Join("\n", diagnostics));
     }
 
     /// <summary>One aggregate record with the given identifier and module folder.</summary>

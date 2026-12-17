@@ -35,17 +35,10 @@ public sealed class ScreenFormsSyncTests
                   "title": "Submit Expense",
                   "kind": "command",
                   "http": {"method": "POST", "route": "/api/spending/expenses"},
-                  "inputs": {
-                    "include": {
-                      "submit": {
-                        "origin": "caller",
-                        "fields": [
-                          {"name": "note", "type": "string", "required": true},
-                          {"name": "amount", "type": "decimal", "required": true}
-                        ]
-                      }
-                    }
-                  },
+                  "inputs": [
+                    {"name": "note", "type": "string", "required": true, "origin": "caller"},
+                    {"name": "amount", "type": "decimal", "required": true, "origin": "caller"}
+                  ],
                   "results": [
                     {"id": "result/submit-expense.submitted", "outcome": "success"},
                     {"id": "result/submit-expense.over-limit", "outcome": "refusal", "refusal": "refusal/spending.over-limit"}
@@ -112,6 +105,8 @@ public sealed class ScreenFormsSyncTests
         Assert.Contains("submit,", text);
         Assert.Contains("leadsToHref,", text);
         Assert.Contains("return `/expenses/${encodeURIComponent(String(param_expenseId))}`;", text);
+        Assert.Contains("variables as unknown as Parameters<typeof mutation.mutateAsync>[0],", text);
+        Assert.DoesNotContain("as void | undefined", text);
         Assert.DoesNotContain(": any", text);
         Assert.DoesNotContain("as any", text);
         Assert.DoesNotContain("\r", text);
@@ -186,14 +181,9 @@ public sealed class ScreenFormsSyncTests
                   "title": "Submit Expense",
                   "kind": "command",
                   "http": {"method": "POST", "route": "/api/spending/expenses"},
-                  "inputs": {
-                    "include": {
-                      "submit": {
-                        "origin": "caller",
-                        "fields": [{"name": "note", "type": "string", "required": true}]
-                      }
-                    }
-                  }
+                  "inputs": [
+                    {"name": "note", "type": "string", "required": true, "origin": "caller"}
+                  ]
                 }
                 """),
             Screen(
@@ -220,6 +210,7 @@ public sealed class ScreenFormsSyncTests
         Assert.Contains("export function createSubmitExpenseForm(", file.Content);
         Assert.Contains("leadsToHref,", file.Content);
         Assert.Contains("return \"/expenses\";", file.Content);
+        Assert.DoesNotContain("return \"/expenses\";\n  return undefined;", file.Content);
         Assert.DoesNotContain("page.params", file.Content);
         Assert.DoesNotContain("from \"$app/state\"", file.Content);
         Assert.DoesNotContain("currentStep", file.Content);
@@ -248,7 +239,7 @@ public sealed class ScreenFormsSyncTests
                   "title": "Update Limits",
                   "kind": "command",
                   "http": {"method": "PUT", "route": "/api/spending/limits"},
-                  "inputs": {"include": {"limits": {"origin": "caller", "fields": [{"name": "dailyCap", "type": "integer", "required": true}]}}}
+                  "inputs": [{"name": "dailyCap", "type": "integer", "required": true, "origin": "caller"}]
                 }
                 """),
             UseCase(
@@ -258,7 +249,7 @@ public sealed class ScreenFormsSyncTests
                   "title": "Update Policy",
                   "kind": "command",
                   "http": {"method": "PUT", "route": "/api/spending/policy"},
-                  "inputs": {"include": {"policy": {"origin": "caller", "fields": [{"name": "requireReceipt", "type": "boolean", "required": true}]}}}
+                  "inputs": [{"name": "requireReceipt", "type": "boolean", "required": true, "origin": "caller"}]
                 }
                 """),
             Screen(
@@ -315,7 +306,7 @@ public sealed class ScreenFormsSyncTests
                   "title": "Submit Expense",
                   "kind": "command",
                   "http": {"method": "POST", "route": "/api/spending/expenses"},
-                  "inputs": {"include": {"submit": {"origin": "caller", "fields": [{"name": "note", "type": "string", "required": true}]}}}
+                  "inputs": [{"name": "note", "type": "string", "required": true, "origin": "caller"}]
                 }
                 """),
             Screen(
@@ -492,7 +483,7 @@ public sealed class ScreenFormsSyncTests
                   "title": "Approve Entry",
                   "kind": "command",
                   "http": {"method": "POST", "route": "/api/accounting/approve"},
-                  "inputs": {"include": {"approve": {"origin": "caller", "fields": [{"name": "note", "type": "string", "required": true}]}}}
+                  "inputs": [{"name": "note", "type": "string", "required": true, "origin": "caller"}]
                 }
                 """),
             UseCase(
@@ -502,7 +493,7 @@ public sealed class ScreenFormsSyncTests
                   "title": "Approve Expense",
                   "kind": "command",
                   "http": {"method": "POST", "route": "/api/spending/approve"},
-                  "inputs": {"include": {"approve": {"origin": "caller", "fields": [{"name": "note", "type": "string", "required": true}]}}}
+                  "inputs": [{"name": "note", "type": "string", "required": true, "origin": "caller"}]
                 }
                 """),
             Screen(
@@ -554,7 +545,7 @@ public sealed class ScreenFormsSyncTests
                   "title": "Submit Expense",
                   "kind": "command",
                   "http": {"method": "POST", "route": "/api/spending/expenses"},
-                  "inputs": {"include": {"submit": {"origin": "caller", "fields": [{"name": "note", "type": "string", "required": true}]}}}
+                  "inputs": [{"name": "note", "type": "string", "required": true, "origin": "caller"}]
                 }
                 """),
             Screen(
@@ -573,6 +564,140 @@ public sealed class ScreenFormsSyncTests
         Assert.Empty(plan.Errors);
         Assert.Contains(plan.Files, file =>
             file.AbsolutePath.Replace('\\', '/').EndsWith("apps/web/src/lib/screens/submit-expense/forms.generated.svelte.ts", StringComparison.Ordinal));
+    }
+
+    /// <summary>Bodyless commands (with only route-bound params or zero inputs) omit Zod body imports and submit without a body field.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Bodyless commands omit Zod body import and submit cleanly without body schema")]
+    public void BodylessCommandsOmitZodBodyImport()
+    {
+        using var temp = TestCli.Temp("screen-forms");
+        WriteProject(temp.Path, withClient: true);
+        WriteWebPackageJson(temp.Path, withTanStackForm: true);
+        WriteOpenApi(
+            temp.Path,
+            ("ReturnLoan", "use-case/lending.return-loan", "/api/lending/loans/{loanId}/return"),
+            ("CloseMonth", "use-case/accounting.close-month", "/api/accounting/close-month"));
+
+        var model = Model(
+            temp.Path,
+            EntryPoint("entry-point/library-app", """{"title": "Library Web", "kind": "browser"}"""),
+            Aggregate("aggregate/lending.loan", """{"title": "Loan"}"""),
+            UseCase(
+                "use-case/lending.return-loan",
+                """
+                {
+                  "title": "Return Loan",
+                  "kind": "command",
+                  "http": {"method": "POST", "route": "/api/lending/loans/{loanId}/return"},
+                  "inputs": [
+                    {"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller", "classification": "internal"}
+                  ]
+                }
+                """),
+            UseCase(
+                "use-case/accounting.close-month",
+                """
+                {
+                  "title": "Close Month",
+                  "kind": "command",
+                  "http": {"method": "POST", "route": "/api/accounting/close-month"}
+                }
+                """),
+            Screen(
+                "screen/library-app.return-loan",
+                """
+                {
+                  "title": "Return Loan",
+                  "route": "/loans/{loanId}/return",
+                  "archetype": "form",
+                  "offers": ["use-case/lending.return-loan"]
+                }
+                """),
+            Screen(
+                "screen/library-app.close-month",
+                """
+                {
+                  "title": "Close Month",
+                  "route": "/accounting/close",
+                  "archetype": "form",
+                  "offers": ["use-case/accounting.close-month"]
+                }
+                """));
+
+        var errors = new List<string>();
+        var files = CollectFiles(model, Target, errors);
+
+        Assert.Empty(errors);
+        Assert.Equal(2, files.Count);
+
+        var returnLoanFile = files.Single(f => f.AbsolutePath.Replace('\\', '/').EndsWith("/return-loan/forms.generated.svelte.ts", StringComparison.Ordinal));
+        Assert.DoesNotContain("zod.gen.ts", returnLoanFile.Content);
+        Assert.DoesNotContain("zReturnLoanBody", returnLoanFile.Content);
+        Assert.DoesNotContain("extendSchema", returnLoanFile.Content);
+        Assert.Contains("export type ReturnLoanFormValues = Record<string, never>;", returnLoanFile.Content);
+        Assert.Contains("const variables = hasPath ? { path: resolvedPath } : {};", returnLoanFile.Content);
+        Assert.Contains("variables as unknown as Parameters<typeof mutation.mutateAsync>[0],", returnLoanFile.Content);
+
+        var closeMonthFile = files.Single(f => f.AbsolutePath.Replace('\\', '/').EndsWith("/close-month/forms.generated.svelte.ts", StringComparison.Ordinal));
+        Assert.DoesNotContain("zod.gen.ts", closeMonthFile.Content);
+        Assert.DoesNotContain("zCloseMonthBody", closeMonthFile.Content);
+        Assert.Contains("const variables = hasPath ? { path: resolvedPath } : {};", closeMonthFile.Content);
+    }
+
+    /// <summary>When a screen lists both a parameterized leadsTo target and a static fallback, resolveLeadsToHref returns the static fallback without an unreachable trailing return.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "resolveLeadsToHref omits unreachable return after static or optional-only target")]
+    public void ResolveLeadsToHrefOmitsUnreachableReturnAfterStaticTarget()
+    {
+        using var temp = TestCli.Temp("screen-forms");
+        WriteProject(temp.Path, withClient: true);
+        WriteWebPackageJson(temp.Path, withTanStackForm: true);
+        WriteOpenApi(temp.Path, "SubmitExpense", "use-case/spending.submit-expense");
+
+        var model = Model(
+            temp.Path,
+            EntryPoint("entry-point/claimwick-app", """{"title": "Claimwick Web", "kind": "browser"}"""),
+            UseCase(
+                "use-case/spending.submit-expense",
+                """
+                {
+                  "title": "Submit Expense",
+                  "kind": "command",
+                  "http": {"method": "POST", "route": "/api/spending/expenses"},
+                  "inputs": [{"name": "note", "type": "string", "required": true, "origin": "caller"}]
+                }
+                """),
+            Screen(
+                "screen/claimwick-app.submit-expense",
+                """
+                {
+                  "title": "Submit Expense",
+                  "route": "/expenses/new",
+                  "archetype": "form",
+                  "offers": ["use-case/spending.submit-expense"],
+                  "leadsTo": ["screen/claimwick-app.expense-detail", "screen/claimwick-app.expense-list"]
+                }
+                """),
+            Screen(
+                "screen/claimwick-app.expense-detail",
+                """{"title": "Expense Detail", "route": "/expenses/{expenseId}", "archetype": "detail", "offers": []}"""),
+            Screen(
+                "screen/claimwick-app.expense-list",
+                """{"title": "Expenses", "route": "/expenses", "archetype": "list", "offers": []}"""));
+
+        var errors = new List<string>();
+        var files = CollectFiles(model, Target, errors);
+
+        Assert.Empty(errors);
+        var text = Assert.Single(files).Content;
+        var start = text.IndexOf("function resolveLeadsToHref(", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var end = text.IndexOf("\nexport ", start, StringComparison.Ordinal);
+        var fn = end < 0 ? text[start..] : text[start..end];
+
+        Assert.Contains("return \"/expenses\";", fn);
+        Assert.DoesNotContain("return undefined;", fn);
     }
 
     /// <summary>Collects generated files through <see cref="ScreenFormsRenderer.Collect" />.</summary>

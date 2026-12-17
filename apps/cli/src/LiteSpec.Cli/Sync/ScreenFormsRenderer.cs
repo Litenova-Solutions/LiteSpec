@@ -35,7 +35,11 @@ static class ScreenFormsRenderer
         string Camel,
         string Pascal,
         string ZodBodyName,
-        IReadOnlyList<ScreenContractsRenderer.ScreenFormField> Fields);
+        IReadOnlyList<ScreenContractsRenderer.ScreenFormField> Fields)
+    {
+        /// <summary>Gets a value indicating whether the command accepts at least one non-route-bound HTTP body field.</summary>
+        public bool HasBody => Fields.Any(entry => string.IsNullOrWhiteSpace(entry.FromRoute));
+    }
 
     /// <summary>One resolved <c>leadsTo</c> route target for <c>leadsToHref()</c>.</summary>
     /// <param name="Id">The target screen record identifier.</param>
@@ -148,17 +152,22 @@ static class ScreenFormsRenderer
         lines.Add("import { createMutation, type QueryClient } from \"@tanstack/svelte-query\";");
 
         var zodImports = specs
+            .Where(spec => spec.HasBody)
             .Select(spec => spec.ZodBodyName)
             .Distinct(StringComparer.Ordinal)
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToList();
-        lines.Add("import {");
-        foreach (var zodImport in zodImports)
-        {
-            lines.Add($"  {zodImport},");
-        }
 
-        lines.Add($"}} from \"{SyncNaming.EscapeLiteral(zodModule)}\";");
+        if (zodImports.Count > 0)
+        {
+            lines.Add("import {");
+            foreach (var zodImport in zodImports)
+            {
+                lines.Add($"  {zodImport},");
+            }
+
+            lines.Add($"}} from \"{SyncNaming.EscapeLiteral(zodModule)}\";");
+        }
 
         lines.Add("import {");
         foreach (var spec in specs)
@@ -674,33 +683,42 @@ static class ScreenFormsRenderer
             .OrderByDescending(target => target.RequiredParams.Count > 0 ? 1 : 0)
             .ThenBy(target => target.Id, StringComparer.Ordinal)
             .ToList();
+        var needsHelpers = ordered[0].Tokens.Count > 0;
 
-        lines.Add("function readRouteParamValue(");
-        lines.Add("  sources: readonly Record<string, unknown>[],");
-        lines.Add("  name: string,");
-        lines.Add("): string | number | undefined {");
-        lines.Add("  for (const source of sources) {");
-        lines.Add("    const value = source[name];");
-        lines.Add("    if (typeof value === \"string\" && value.length > 0) {");
-        lines.Add("      return value;");
-        lines.Add("    }");
-        lines.Add("    if (typeof value === \"number\" && Number.isFinite(value)) {");
-        lines.Add("      return value;");
-        lines.Add("    }");
-        lines.Add("  }");
-        lines.Add("  return undefined;");
-        lines.Add("}");
-        lines.Add("");
+        if (needsHelpers)
+        {
+            lines.Add("function readRouteParamValue(");
+            lines.Add("  sources: readonly Record<string, unknown>[],");
+            lines.Add("  name: string,");
+            lines.Add("): string | number | undefined {");
+            lines.Add("  for (const source of sources) {");
+            lines.Add("    const value = source[name];");
+            lines.Add("    if (typeof value === \"string\" && value.length > 0) {");
+            lines.Add("      return value;");
+            lines.Add("    }");
+            lines.Add("    if (typeof value === \"number\" && Number.isFinite(value)) {");
+            lines.Add("      return value;");
+            lines.Add("    }");
+            lines.Add("  }");
+            lines.Add("  return undefined;");
+            lines.Add("}");
+            lines.Add("");
+        }
+
+        var sourcesParam = needsHelpers ? "sources" : "_sources";
         lines.Add("function resolveLeadsToHref(");
-        lines.Add("  sources: readonly Record<string, unknown>[],");
+        lines.Add($"  {sourcesParam}: readonly Record<string, unknown>[],");
         lines.Add("): string | undefined {");
+
+        var guaranteedReturn = false;
 
         foreach (var target in ordered)
         {
             if (target.Tokens.Count == 0)
             {
                 lines.Add($"  return \"{SyncNaming.EscapeLiteral(target.Route)}\";");
-                continue;
+                guaranteedReturn = true;
+                break;
             }
 
             lines.Add("  {");
@@ -728,12 +746,19 @@ static class ScreenFormsRenderer
             else
             {
                 lines.Add($"    return `{BuildLeadsToTemplate(target)}`;");
+                lines.Add("  }");
+                guaranteedReturn = true;
+                break;
             }
 
             lines.Add("  }");
         }
 
-        lines.Add("  return undefined;");
+        if (!guaranteedReturn)
+        {
+            lines.Add("  return undefined;");
+        }
+
         lines.Add("}");
     }
 
@@ -807,14 +832,27 @@ static class ScreenFormsRenderer
             .Where(field => !string.IsNullOrWhiteSpace(field.FromRoute))
             .ToList();
 
-        lines.Add($"export type {spec.Pascal}FormValues = ReturnType<typeof {spec.ZodBodyName}[\"parse\"]>;");
+        if (spec.HasBody)
+        {
+            lines.Add($"export type {spec.Pascal}FormValues = ReturnType<typeof {spec.ZodBodyName}[\"parse\"]>;");
+        }
+        else
+        {
+            lines.Add($"export type {spec.Pascal}FormValues = Record<string, never>;");
+        }
+
         lines.Add($"export type {spec.Pascal}RefusalCode = Parameters<typeof refusalCopyFor{spec.Pascal}>[0];");
         lines.Add("");
         lines.Add($"export interface Create{spec.Pascal}FormOptions {{");
         lines.Add($"  initial?: Partial<{spec.Pascal}FormValues>;");
         lines.Add("  pathParams?: Partial<Record<string, string | number>>;");
-        lines.Add($"  extendSchema?: (base: typeof {spec.ZodBodyName}) => {{ readonly \"~standard\"?: unknown; parse: (input: unknown) => unknown }};");
-        lines.Add("  validateOnChange?: boolean;");
+
+        if (spec.HasBody)
+        {
+            lines.Add($"  extendSchema?: (base: typeof {spec.ZodBodyName}) => {{ readonly \"~standard\"?: unknown; parse: (input: unknown) => unknown }};");
+            lines.Add("  validateOnChange?: boolean;");
+        }
+
         lines.Add("  applyFieldProblems?: (form: unknown, error: unknown) => void;");
         lines.Add("  onSuccess?: (result: unknown) => void | Promise<void>;");
         lines.Add($"  onRefusal?: (code: {spec.Pascal}RefusalCode, error: unknown) => void | Promise<void>;");
@@ -824,10 +862,14 @@ static class ScreenFormsRenderer
         lines.Add("  queryClient: QueryClient,");
         lines.Add($"  options?: Create{spec.Pascal}FormOptions,");
         lines.Add(") {");
-        lines.Add("  const schema = (");
-        lines.Add($"    options?.extendSchema ? options.extendSchema({spec.ZodBodyName}) : {spec.ZodBodyName}");
-        lines.Add($"  ) as typeof {spec.ZodBodyName};");
-        lines.Add("");
+
+        if (spec.HasBody)
+        {
+            lines.Add("  const schema = (");
+            lines.Add($"    options?.extendSchema ? options.extendSchema({spec.ZodBodyName}) : {spec.ZodBodyName}");
+            lines.Add($"  ) as typeof {spec.ZodBodyName};");
+            lines.Add("");
+        }
         lines.Add($"  let refusalCode = $state<{spec.Pascal}RefusalCode | null>(null);");
         lines.Add("  let problem = $state<unknown>(null);");
         lines.Add("  let fieldErrors = $state<Record<string, string>>({});");
@@ -873,20 +915,39 @@ static class ScreenFormsRenderer
         lines.Add("");
         lines.Add("  const form = createForm(() => ({");
         lines.Add("    defaultValues,");
-        lines.Add("    validators: {");
-        lines.Add("      onSubmit: schema,");
-        lines.Add("      ...(options?.validateOnChange ? { onChange: schema } : {}),");
-        lines.Add("    },");
-        lines.Add("    onSubmit: async ({ value }) => {");
+
+        if (spec.HasBody)
+        {
+            lines.Add("    validators: {");
+            lines.Add("      onSubmit: schema,");
+            lines.Add("      ...(options?.validateOnChange ? { onChange: schema } : {}),");
+            lines.Add("    },");
+            lines.Add("    onSubmit: async ({ value }) => {");
+        }
+        else
+        {
+            lines.Add("    onSubmit: async () => {");
+        }
+
         lines.Add("      refusalCode = null;");
         lines.Add("      problem = null;");
         lines.Add("      fieldErrors = {};");
         lines.Add("      try {");
-        lines.Add("        const parsed = schema.parse(value);");
-        lines.Add("        const hasPath = Object.keys(resolvedPath).length > 0;");
-        lines.Add("        const variables = hasPath ? { body: parsed, path: resolvedPath } : { body: parsed };");
+
+        if (spec.HasBody)
+        {
+            lines.Add("        const parsed = schema.parse(value);");
+            lines.Add("        const hasPath = Object.keys(resolvedPath).length > 0;");
+            lines.Add("        const variables = hasPath ? { body: parsed, path: resolvedPath } : { body: parsed };");
+        }
+        else
+        {
+            lines.Add("        const hasPath = Object.keys(resolvedPath).length > 0;");
+            lines.Add("        const variables = hasPath ? { path: resolvedPath } : {};");
+        }
+
         lines.Add("        const result = await mutation.mutateAsync(");
-        lines.Add("          variables as Parameters<typeof mutation.mutateAsync>[0],");
+        lines.Add("          variables as unknown as Parameters<typeof mutation.mutateAsync>[0],");
         lines.Add("        );");
         if (!isSettings)
         {

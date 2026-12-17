@@ -30,8 +30,8 @@ internal static class FrontendDataChecks
     /// <summary>The invalidates list field of one generated command contract body.</summary>
     private static readonly Regex InvalidatesList = new(@"invalidates:\s*\[(?<items>[^\]]*)\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    /// <summary>One generated SDK import block of a composition hooks file.</summary>
-    private static readonly Regex SdkImportBlock = new(@"import\s*\{([^}]*)\}\s*from\s*""[^""]*sdk\.gen[^""]*""", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    /// <summary>One generated SDK or TanStack Query import block of a composition hooks file.</summary>
+    private static readonly Regex SdkImportBlock = new(@"import\s*\{([^}]*)\}\s*from\s*""[^""]*(?:sdk|svelte-query)\.gen[^""]*""", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>One double-quoted string literal.</summary>
     private static readonly Regex StringLiteral = new(@"""(?<value>[^""]*)""", RegexOptions.Compiled | RegexOptions.CultureInvariant);
