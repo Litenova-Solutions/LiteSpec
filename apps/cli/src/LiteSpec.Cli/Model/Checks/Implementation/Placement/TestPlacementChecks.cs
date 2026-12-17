@@ -505,6 +505,7 @@ internal static class TestPlacementChecks
     {
         var aggregates = ClosedFolderChecks.DeclaredAggregates(model);
         var useCases = ClosedFolderChecks.DeclaredUseCases(model);
+        var portStubFolders = ClosedTestFolderChecks.ConfiguredPortStubFolders(model, DeclaredModuleNames(model));
 
         if (aggregates.Count == 0 && useCases.Count == 0)
         {
@@ -520,7 +521,7 @@ internal static class TestPlacementChecks
 
             foreach (var project in ChildFolders(root))
             {
-                CheckTestProject(model, project, aggregates, useCases, findings);
+                CheckTestProject(model, project, aggregates, useCases, findings, portStubFolders);
             }
         }
     }
@@ -531,7 +532,8 @@ internal static class TestPlacementChecks
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="useCases">The declared use cases by module, aggregate and name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckTestProject(ProjectModel model, string project, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, List<Finding> findings)
+    /// <param name="portStubFolders">The absolute folders the portStubPath sync option names.</param>
+    private static void CheckTestProject(ProjectModel model, string project, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, List<Finding> findings, HashSet<string> portStubFolders)
     {
         if (PerModuleModule(model, Path.GetFileName(project)) is { } moduleName)
         {
@@ -549,7 +551,7 @@ internal static class TestPlacementChecks
 
             foreach (var child in ChildFolders(project))
             {
-                CheckTestModuleChild(model, moduleName, child, ownedAggregates, ownedUseCases, findings);
+                CheckTestModuleChild(model, moduleName, child, ownedAggregates, ownedUseCases, findings, portStubFolders);
             }
 
             return;
@@ -578,7 +580,7 @@ internal static class TestPlacementChecks
 
             foreach (var child in ChildFolders(module))
             {
-                CheckTestModuleChild(model, name, child, ownedAggregates, ownedUseCases, findings);
+                CheckTestModuleChild(model, name, child, ownedAggregates, ownedUseCases, findings, portStubFolders);
             }
         }
     }
@@ -590,11 +592,17 @@ internal static class TestPlacementChecks
     /// <param name="ownedAggregates">The declared aggregates of the module.</param>
     /// <param name="ownedUseCases">The declared use cases of the module.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckTestModuleChild(ProjectModel model, string moduleName, string child, IReadOnlyList<(string Module, string Aggregate, string Expected)> ownedAggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> ownedUseCases, List<Finding> findings)
+    /// <param name="portStubFolders">The absolute folders the portStubPath sync option names.</param>
+    private static void CheckTestModuleChild(ProjectModel model, string moduleName, string child, IReadOnlyList<(string Module, string Aggregate, string Expected)> ownedAggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> ownedUseCases, List<Finding> findings, HashSet<string> portStubFolders)
     {
         var name = Path.GetFileName(child);
 
         if (ExemptTestFolder(name))
+        {
+            return;
+        }
+
+        if (IsPortStubFolder(portStubFolders, child))
         {
             return;
         }
@@ -627,6 +635,20 @@ internal static class TestPlacementChecks
         }
 
         findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(model.Config.Root, child)}' names no declared aggregate or module-level use case of module '{moduleName}'.", child, 1, null));
+    }
+
+    /// <summary>Whether a folder is a configured port stub folder, sits inside one, or holds one under it.</summary>
+    /// <param name="portStubFolders">The absolute folders the portStubPath sync option names.</param>
+    /// <param name="folder">The absolute folder to judge.</param>
+    /// <returns>True when the folder is part of a configured port stub folder path; otherwise false.</returns>
+    private static bool IsPortStubFolder(HashSet<string> portStubFolders, string folder)
+    {
+        var full = Path.GetFullPath(folder);
+
+        return portStubFolders.Any(stub =>
+            string.Equals(full, stub, StringComparison.OrdinalIgnoreCase)
+            || full.StartsWith(stub + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || stub.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Whether a test folder is exempt from the aggregate/use-case mirror: shared support, adapter tests under Infrastructure, synced Generated suites, trigger suites under Reactions, Jobs, and Processes, rule suites, and the seam, flow, plumbing, security, surface, kernel, rulebook and adapter homes.</summary>

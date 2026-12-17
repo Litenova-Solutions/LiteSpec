@@ -42,6 +42,10 @@ internal static partial class ClosedFolderChecks
                 {
                     CheckProcessesLevel(config, child, moduleName, homes, findings);
                 }
+                else if (string.Equals(name, "Notifications", StringComparison.OrdinalIgnoreCase))
+                {
+                    CheckNotificationsLevel(config, child, moduleName, homes, findings);
+                }
                 else if (string.Equals(name, "Settings", StringComparison.OrdinalIgnoreCase))
                 {
                     CheckSettingsLevel(config, child, moduleName, findings);
@@ -60,22 +64,22 @@ internal static partial class ClosedFolderChecks
 
                 if (foreign.Module is not null)
                 {
-                    findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names the aggregate '{foreign.Aggregate}' of module '{foreign.Module}'; Application/ holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/.", child, 1, null));
+                    findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names the aggregate '{foreign.Aggregate}' of module '{foreign.Module}'; Application/ holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/.", child, 1, null));
                 }
                 else
                 {
-                    findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/; use cases sit in 'UseCases/'.", child, 1, null));
+                    findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/; use cases sit in 'UseCases/'.", child, 1, null));
                 }
 
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/.", child, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/.", child, 1, null));
         }
 
         foreach (var file in ChildFiles(application))
         {
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/.", file, 1, null));
         }
     }
 
@@ -362,6 +366,70 @@ internal static partial class ClosedFolderChecks
                 && !fileName.EndsWith("ProcessState.generated.cs", StringComparison.Ordinal))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in process '{Path.GetFileName(process)}', which holds only '<Process>ProcessOrchestrator.cs' and '<Process>ProcessState.cs'.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>Reports every folder under a module Application Notifications folder that names no declared notification of the module, and every file directly in Notifications/ outside the generated registry.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="notifications">The absolute Notifications folder under Application of one module.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
+    /// <param name="homes">The declared trigger, process, notification and read model folders by module, container and folder name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
+    private static void CheckNotificationsLevel(ConsumerConfig config, string notifications, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
+    {
+        var wanted = homes
+            .Where(home => SameName(moduleName, home.Module) && string.Equals(home.Container, "Notifications", StringComparison.OrdinalIgnoreCase))
+            .Select(home => home.Folder)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var child in ChildFolders(notifications))
+        {
+            var name = Path.GetFileName(child);
+
+            if (wanted.Count > 0 && !wanted.Contains(name))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no notification of module '{moduleName}'.", child, 1, null));
+            }
+
+            CheckNotificationHomeLevel(config, child, findings);
+        }
+
+        foreach (var file in ChildFiles(notifications))
+        {
+            if (!string.Equals(Path.GetFileName(file), "NotificationRegistry.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Notifications/, which holds only one '{{Notification}}/' folder per notification and 'NotificationRegistry.generated.cs'.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>Reports every subfolder under one Notifications notification folder, which holds files only, and every file in it outside the notification, deduplication key and dispatcher files with their hand-written partial companions.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="notification">The absolute notification folder under Notifications.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckNotificationHomeLevel(ConsumerConfig config, string notification, List<Finding> findings)
+    {
+        var name = Path.GetFileName(notification);
+
+        CheckUseCaseFilesOnly(config, notification, "notification", findings);
+
+        var admitted = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            name + "Notification.generated.cs",
+            name + "NotificationDeduplicationKey.generated.cs",
+            name + "NotificationDispatcher.generated.cs",
+            name + "Notification.cs",
+            name + "NotificationDeduplicationKey.cs",
+            name + "NotificationDispatcher.cs",
+        };
+
+        foreach (var file in ChildFiles(notification))
+        {
+            if (!admitted.Contains(Path.GetFileName(file)))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in notification '{name}', which holds only '{name}Notification.generated.cs', '{name}NotificationDeduplicationKey.generated.cs', '{name}NotificationDispatcher.generated.cs' and their hand-written partial companions '{name}Notification.cs', '{name}NotificationDeduplicationKey.cs' and '{name}NotificationDispatcher.cs'.", file, 1, null));
             }
         }
     }

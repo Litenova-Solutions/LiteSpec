@@ -53,7 +53,7 @@ public sealed class ApplicationLayerFolderCheckTests
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/;", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/;", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 
@@ -70,7 +70,7 @@ public sealed class ApplicationLayerFolderCheckTests
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/.", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/.", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 

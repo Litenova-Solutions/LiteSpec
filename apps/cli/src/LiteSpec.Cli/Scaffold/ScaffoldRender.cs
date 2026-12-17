@@ -1,4 +1,5 @@
 using System.Globalization;
+using LiteSpec.Cli.Model.Configuration;
 using static LiteSpec.Cli.Scaffold.ScaffoldPlan;
 
 namespace LiteSpec.Cli.Scaffold;
@@ -16,8 +17,9 @@ static class ScaffoldRender
     /// <summary>Renders every scaffold file of the plan, in write order.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
     /// <param name="root">The consumer root the relative paths resolve under.</param>
+    /// <param name="syncTargets">The project sync targets; when a command-handlers or query-handlers target is active, the handler is a thin partial companion instead of a full stub.</param>
     /// <returns>The rendered files with consumer-relative paths.</returns>
-    public static IReadOnlyList<ScaffoldFile> Render(ScaffoldedUseCase plan, string root)
+    public static IReadOnlyList<ScaffoldFile> Render(ScaffoldedUseCase plan, string root, IReadOnlyList<SyncTarget>? syncTargets = null)
     {
         var names = NamesOf(plan);
         var moduleDir = Path.GetRelativePath(root, plan.ModuleProject);
@@ -29,6 +31,10 @@ static class ScaffoldRender
         var definitionsDir = Path.Combine(appDir, "Definitions");
         var messageRows = MessageRows(plan, names.Message);
         var resultRows = ResultRows(plan, names.Result);
+        var commandHandlersActive = syncTargets?.Any(target => target.Kind == "command-handlers") == true;
+        var queryTarget = syncTargets?.FirstOrDefault(target => target.Kind == "query-handlers");
+        var queryHandlersActive = queryTarget is not null;
+
         var files = new List<ScaffoldFile>
         {
             new(At(inputsDir, names.Message + ".cs"), Message(plan, names)),
@@ -39,7 +45,8 @@ static class ScaffoldRender
             files.Add(new(At(inputsDir, row.Name + ".cs"), RowFile(names.Inputs, plan, row, "inputs")));
         }
 
-        files.Add(new(At(appDir, names.Message + "Handler.cs"), Handler(plan, names)));
+        var handlerCompanion = plan.Kind == "command" ? commandHandlersActive : queryHandlersActive;
+        files.Add(new(At(appDir, names.Message + "Handler.cs"), Handler(plan, names, handlerCompanion, queryTarget?.PersistenceDialect)));
 
         if (HasStructuralRules(plan))
         {
@@ -391,9 +398,18 @@ static class ScaffoldRender
     /// <summary>Renders the command or query handler: load, call and stage for a command, projection for a query.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
     /// <param name="names">The computed namespaces and type names.</param>
+    /// <param name="companion">Whether to emit a thin partial companion with commented hook stubs instead of a full handler stub.</param>
+    /// <param name="queryDialect">The persistence dialect of the query-handlers sync target, or null when none is active.</param>
     /// <returns>The file text with LF line endings.</returns>
-    private static string Handler(ScaffoldedUseCase plan, ScaffoldNames names)
+    private static string Handler(ScaffoldedUseCase plan, ScaffoldNames names, bool companion, string? queryDialect)
     {
+        if (companion)
+        {
+            return plan.Kind == "command"
+                ? string.Join('\n', CommandHandlerCompanion(plan, names)) + "\n"
+                : string.Join('\n', QueryHandlerCompanion(plan, names, queryDialect)) + "\n";
+        }
+
         var lines = new List<string>
         {
             plan.Kind == "command" ? "using LiteBus.Commands.Abstractions;" : "using LiteBus.Queries.Abstractions;",
@@ -415,6 +431,79 @@ static class ScaffoldRender
         return plan.Kind == "command"
             ? string.Join('\n', CommandHandler(plan, names, lines)) + "\n"
             : string.Join('\n', QueryHandler(plan, names, lines)) + "\n";
+    }
+
+    /// <summary>Renders a thin partial command handler companion with commented hook stubs, used when a command-handlers sync target is active.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <param name="names">The computed namespaces and type names.</param>
+    /// <returns>The file lines.</returns>
+    private static List<string> CommandHandlerCompanion(ScaffoldedUseCase plan, ScaffoldNames names)
+    {
+        var lines = new List<string>
+        {
+            $"using {names.Inputs};",
+        };
+
+        if (names.Aggregate.Length > 0)
+        {
+            lines.Add($"using {names.Domain};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {names.App};");
+        lines.Add("");
+        lines.Add($"/// <summary>Optional hook companion for <see cref=\"{names.Message}Handler\"/>.</summary>");
+        lines.Add(ScaffoldNaming.ImplementsLine(plan.UseCaseId));
+        lines.Add($"internal sealed partial class {names.Message}Handler");
+        lines.Add("{");
+
+        if (names.Aggregate.Length > 0)
+        {
+            lines.Add($"    // partial void OnAfterAct({names.Message} command, {names.Aggregate} aggregate);");
+            lines.Add($"    // partial void ConfigureAudit({names.Message} command, {names.Aggregate} aggregate, IAuditScope auditScope);");
+        }
+
+        lines.Add("}");
+
+        return lines;
+    }
+
+    /// <summary>Renders a thin partial query handler companion with a commented ApplyCustomFilter stub, used when a query-handlers sync target is active.</summary>
+    /// <param name="plan">The resolved use case scaffold.</param>
+    /// <param name="names">The computed namespaces and type names.</param>
+    /// <param name="dialect">The persistence dialect of the query-handlers sync target, or null when the target names none.</param>
+    /// <returns>The file lines.</returns>
+    private static List<string> QueryHandlerCompanion(ScaffoldedUseCase plan, ScaffoldNames names, string? dialect)
+    {
+        var marten = dialect switch
+        {
+            "marten-standard" or "marten-module-store" => true,
+            "relational" or "hybrid-sqlite" => false,
+            _ => string.Equals(plan.PersistenceOrm, "marten", StringComparison.OrdinalIgnoreCase),
+        };
+        var sourceType = marten ? "IMartenQueryable<TSource>" : "IQueryable<TSource>";
+
+        var lines = new List<string>
+        {
+            $"using {names.Inputs};",
+            "",
+            $"namespace {names.App};",
+            "",
+            $"/// <summary>Optional hook companion for <see cref=\"{names.Message}Handler\"/>.</summary>",
+            ScaffoldNaming.ImplementsLine(plan.UseCaseId),
+            $"internal sealed partial class {names.Message}Handler",
+            "{",
+            $"    // partial void ApplyCustomFilter({names.Message} query, ref {sourceType} source);",
+        };
+
+        if (string.Equals(dialect, "hybrid-sqlite", StringComparison.Ordinal))
+        {
+            lines.Add($"    // partial void ApplyPostLoadFilter({names.Message} query, ref IEnumerable<TSource> rows);");
+        }
+
+        lines.Add("}");
+
+        return lines;
     }
 
     /// <summary>Appends the command handler body: load the aggregate, call the act, and stage it.</summary>

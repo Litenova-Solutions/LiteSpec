@@ -251,7 +251,7 @@ static class ScaffoldPlan
             model.Config.DotnetPersistenceOrm,
             model.Config.DotnetPersistenceProvider);
 
-        files.AddRange(ScaffoldRender.Render(resolved, model.Config.Root));
+        files.AddRange(ScaffoldRender.Render(resolved, model.Config.Root, model.Config.Sync));
 
         if (includeTests)
         {

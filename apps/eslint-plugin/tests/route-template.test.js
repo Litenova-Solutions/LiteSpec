@@ -37,6 +37,7 @@ export const screens = {
     route: "/expenses",
     archetype: "list",
     template: "ListPage",
+    shell: "ListScreenShell",
     href: (): string => "/expenses",
     offers: ["use-case/spending.list-expenses", "use-case/spending.submit-expense"] as const,
     permissions: ["permission/list-expenses", "permission/request-expense"] as const,
@@ -59,7 +60,19 @@ export const screens = {
     id: "screen/claimwick-app.bare",
     route: "/bare",
     archetype: "custom",
+    shell: null,
     href: (): string => "/bare",
+    offers: [] as const,
+    permissions: [] as const,
+    states: [] as const,
+    leadsTo: {} as const,
+  },
+  "screen/claimwick-app.shell-only": {
+    id: "screen/claimwick-app.shell-only",
+    route: "/shell-only",
+    archetype: "detail",
+    shell: "DetailScreenShell",
+    href: (): string => "/shell-only",
     offers: [] as const,
     permissions: [] as const,
     states: [] as const,
@@ -235,6 +248,52 @@ describe("route-template", () => {
         },
       ],
       invalid: [],
+    });
+  });
+
+  it("accepts a reachable shell render in place of the template", () => {
+    ruleTester.run("route-template", routeTemplate, {
+      valid: [
+        {
+          code: `${markOf(expenseList)}<ListScreenShell title="Expenses" />`,
+          filename: expenses,
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf("screen/claimwick-app.shell-only")}<DetailScreenShell title="Expense" />`,
+          filename: pageOf(withContract, "shell-only"),
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf("screen/claimwick-app.bare")}<p>Bare</p>`,
+          filename: pageOf(withContract, "bare"),
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `${markOf("screen/claimwick-app.shell-only")}<p>Expense</p>`,
+          filename: pageOf(withContract, "shell-only"),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingTemplate",
+              data: { route: "shell-only", screen: "screen/claimwick-app.shell-only", template: "DetailScreenShell" },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}{#if false}<ListScreenShell title="Expenses" />{/if}`,
+          filename: expenses,
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingTemplate",
+              data: { route: "expenses", screen: expenseList, template: "ListPage" },
+            },
+          ],
+        },
+      ],
     });
   });
 

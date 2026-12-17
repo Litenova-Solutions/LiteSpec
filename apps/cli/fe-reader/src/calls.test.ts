@@ -791,6 +791,146 @@ try {
     marks: [],
     facet: null,
   }]);
+
+  const panelMarks = [
+    "use-case/library.borrow-copy#mutation",
+    "use-case/library.extend-loan#mutation",
+    "use-case/library.renew-loan#form",
+    "screen/library-app.settings#route",
+  ];
+  const panelFile = joinPath(refusalApp, "src/lib/screens/settings-panel/panel.ts");
+  mkdirSync(parentDir(panelFile), { recursive: true });
+  writeFileSync(panelFile, source([
+    "export const litespec = { implements: [\"use-case/library.borrow-copy#mutation\", \"use-case/library.extend-loan#mutation\", \"use-case/library.renew-loan#form\", \"screen/library-app.settings#route\"] } as const;",
+    "",
+    "export function refusalCopyForBorrowCopy(code: string): string {",
+    "  switch (code) {",
+    "    case \"lending.copy-not-available\":",
+    "      return \"Unavailable.\";",
+    "    default:",
+    "      return \"Unknown.\";",
+    "  }",
+    "}",
+    "",
+    "export function refusalCopyForExtendLoan(code: string): string {",
+    "  switch (code) {",
+    "    case \"lending.loan-already-extended\":",
+    "      return \"Extended.\";",
+    "    default:",
+    "      return \"Unknown.\";",
+    "  }",
+    "}",
+    "",
+    "export function refusalCopyForRenewLoan(code: string): string {",
+    "  switch (code) {",
+    "    case \"lending.loan-not-renewable\":",
+    "      return \"Not renewable.\";",
+    "    default:",
+    "      return \"Unknown.\";",
+    "  }",
+    "}",
+  ]), "utf8");
+  check("refusal switches attribute by mutation and form stem", readRefusalSwitches([joinPath(refusalApp, "src/lib/screens/settings-panel")], refusalContext), [
+    {
+      file: "src/lib/screens/settings-panel/panel.ts",
+      line: 4,
+      useCase: "use-case/library.borrow-copy",
+      handledCodes: ["lending.copy-not-available"],
+      usesSharedPresenter: false,
+      marks: panelMarks,
+      facet: "mutation",
+    },
+    {
+      file: "src/lib/screens/settings-panel/panel.ts",
+      line: 13,
+      useCase: "use-case/library.extend-loan",
+      handledCodes: ["lending.loan-already-extended"],
+      usesSharedPresenter: false,
+      marks: panelMarks,
+      facet: "mutation",
+    },
+    {
+      file: "src/lib/screens/settings-panel/panel.ts",
+      line: 22,
+      useCase: "use-case/library.renew-loan",
+      handledCodes: ["lending.loan-not-renewable"],
+      usesSharedPresenter: false,
+      marks: panelMarks,
+      facet: "form",
+    },
+  ]);
+
+  const otherFile = joinPath(refusalApp, "src/lib/screens/other-panel/other.ts");
+  mkdirSync(parentDir(otherFile), { recursive: true });
+  writeFileSync(otherFile, source([
+    "export const litespec = { implements: [\"use-case/library.borrow-copy#mutation\", \"screen/library-app.settings#route\"] } as const;",
+    "",
+    "export function refusalCopyForSomethingElse(code: string): string {",
+    "  switch (code) {",
+    "    case \"lending.copy-not-available\":",
+    "      return \"Unavailable.\";",
+    "    default:",
+    "      return \"Unknown.\";",
+    "  }",
+    "}",
+  ]), "utf8");
+  check("refusal switch falls through to screen facet when no stem matches", readRefusalSwitches([joinPath(refusalApp, "src/lib/screens/other-panel")], refusalContext), [{
+    file: "src/lib/screens/other-panel/other.ts",
+    line: 4,
+    useCase: "screen/library-app.settings",
+    handledCodes: ["lending.copy-not-available"],
+    usesSharedPresenter: false,
+    marks: ["use-case/library.borrow-copy#mutation", "screen/library-app.settings#route"],
+    facet: "route",
+  }]);
+
+  const handlerFile = joinPath(refusalApp, "src/lib/screens/handler-panel/handler.ts");
+  mkdirSync(parentDir(handlerFile), { recursive: true });
+  writeFileSync(handlerFile, source([
+    "export const litespec = { implements: [\"use-case/library.borrow-copy#refusal-handler\", \"use-case/library.extend-loan#mutation\"] } as const;",
+    "",
+    "export function refusalCopyForExtendLoan(code: string): string {",
+    "  switch (code) {",
+    "    case \"lending.loan-already-extended\":",
+    "      return \"Extended.\";",
+    "    default:",
+    "      return \"Unknown.\";",
+    "  }",
+    "}",
+  ]), "utf8");
+  check("refusal-handler mark wins over matching mutation stem", readRefusalSwitches([joinPath(refusalApp, "src/lib/screens/handler-panel")], refusalContext), [{
+    file: "src/lib/screens/handler-panel/handler.ts",
+    line: 4,
+    useCase: "use-case/library.borrow-copy",
+    handledCodes: ["lending.loan-already-extended"],
+    usesSharedPresenter: false,
+    marks: ["use-case/library.borrow-copy#refusal-handler", "use-case/library.extend-loan#mutation"],
+    facet: "refusal-handler",
+  }]);
+
+  const unmatchedFile = joinPath(refusalApp, "src/lib/screens/plain-panel/plain.ts");
+  mkdirSync(parentDir(unmatchedFile), { recursive: true });
+  writeFileSync(unmatchedFile, source([
+    "export const litespec = { implements: \"use-case/library.borrow-copy#mutation\" } as const;",
+    "",
+    "export function refusalCopyForSomethingElse(code: string): string {",
+    "  switch (code) {",
+    "    case \"lending.copy-not-available\":",
+    "      return \"Unavailable.\";",
+    "    default:",
+    "      return \"Unknown.\";",
+    "  }",
+    "}",
+  ]), "utf8");
+  check("refusal switch without matching stem keeps enclosing name", readRefusalSwitches([joinPath(refusalApp, "src/lib/screens/plain-panel")], refusalContext), [{
+    file: "src/lib/screens/plain-panel/plain.ts",
+    line: 4,
+    useCase: "refusalCopyForSomethingElse",
+    handledCodes: ["lending.copy-not-available"],
+    usesSharedPresenter: false,
+    marks: ["use-case/library.borrow-copy#mutation"],
+    facet: null,
+  }]);
 } finally {
   rmSync(tmpRoot, { recursive: true, force: true });
 }

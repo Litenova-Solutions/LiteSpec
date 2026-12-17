@@ -4,7 +4,10 @@
 // across forms. A route, screen, or module component that draws a form
 // element without importing that creator or binding a generated schema,
 // or triggers a command mutation from a dialog or button outside a form,
-// bypasses that shared contract.
+// bypasses that shared contract. A hand-written runes module under the
+// same folders builds its form the same way: a bare `createForm` call
+// binds a generated schema, or the module calls a generated form factory
+// that binds the schema itself.
 
 import { fileNameOf } from "./markup.js";
 
@@ -15,7 +18,10 @@ import { fileNameOf } from "./markup.js";
  * @returns {boolean} true for a covered file.
  */
 function isScopedFile(fileName) {
-  if (!fileName.endsWith(".svelte")) {
+  if (fileName.endsWith(".generated.ts") || fileName.endsWith(".generated.svelte.ts")) {
+    return false;
+  }
+  if (!fileName.endsWith(".svelte") && !fileName.endsWith(".svelte.ts")) {
     return false;
   }
   return (
@@ -23,6 +29,36 @@ function isScopedFile(fileName) {
     fileName.includes("src/lib/screens/") ||
     fileName.includes("src/lib/modules/")
   );
+}
+
+/**
+ * Whether the file is a hand-written runes module the rule checks for
+ * bare form creation: a `.svelte.ts` file in a scoped folder.
+ * @param {string} fileName the normalized file name.
+ * @returns {boolean} true for a scoped runes module.
+ */
+function isRunesModuleFile(fileName) {
+  return isScopedFile(fileName) && fileName.endsWith(".svelte.ts");
+}
+
+/**
+ * Whether an import source names the generated forms module of a screen
+ * slice (`./forms.generated.svelte.ts`).
+ * @param {string} source the import specifier.
+ * @returns {boolean} true for the generated forms module.
+ */
+function isGeneratedFormsSource(source) {
+  return source.endsWith("forms.generated.svelte.ts");
+}
+
+/**
+ * Whether an imported name names a generated form factory, such as
+ * `createSubmitExpenseForm`: a `create...Form` name.
+ * @param {string} name the imported binding name.
+ * @returns {boolean} true for a generated form factory name.
+ */
+function isGeneratedFormFactoryName(name) {
+  return /^create[A-Za-z]*Form$/.test(name);
 }
 
 /**
@@ -423,7 +459,7 @@ const useSharedFormCreator = {
     type: "problem",
     docs: {
       description:
-        "Require every form in a route, screen, or module component to build on the shared form creator with a schema originating from @*/api/zod or @*/api/schemas, and refuse command mutations triggered from dialogs or buttons outside <form> elements.",
+        "Require every form in a route, screen, or module component to build on the shared form creator with a schema originating from @*/api/zod or @*/api/schemas, refuse command mutations triggered from dialogs or buttons outside <form> elements, and refuse a bare createForm call with no generated schema binding in a hand-written .svelte.ts module. A generated form factory import stands because the generated controller binds the schema internally.",
     },
     messages: {
       missingFormCreator:
@@ -436,11 +472,14 @@ const useSharedFormCreator = {
     schema: [],
   },
   create(context) {
-    if (!isScopedFile(fileNameOf(context))) {
+    const fileName = fileNameOf(context);
+    if (!isScopedFile(fileName)) {
       return {};
     }
     /** @type {Set<string>} */
     const creatorImports = new Set();
+    /** @type {Set<string>} */
+    const generatedCreatorImports = new Set();
     /** @type {Set<string>} */
     const schemaImports = new Set();
     /** @type {object[]} */
@@ -474,6 +513,20 @@ const useSharedFormCreator = {
           if (isFormCreatorName(local)) {
             creatorImports.add(local);
           }
+          const imported =
+            specifier.imported?.type === "Identifier"
+              ? specifier.imported.name
+              : specifier.imported?.type === "Literal" && typeof specifier.imported.value === "string"
+                ? specifier.imported.value
+                : null;
+          if (
+            typeof source === "string" &&
+            isGeneratedFormsSource(source) &&
+            typeof imported === "string" &&
+            isGeneratedFormFactoryName(imported)
+          ) {
+            generatedCreatorImports.add(local);
+          }
           if (typeof source === "string" && isSchemaImportSource(source)) {
             schemaImports.add(local);
           }
@@ -505,6 +558,18 @@ const useSharedFormCreator = {
         }
       },
       "Program:exit"() {
+        if (isRunesModuleFile(fileName)) {
+          const schemaBindings = resolveSchemaBindings(schemaImports, declarators);
+          for (const call of calls) {
+            if (callNameOf(call) !== "createForm" || generatedCreatorImports.has(callNameOf(call))) {
+              continue;
+            }
+            if (!referencesAnyIdentifier(call.arguments, schemaBindings)) {
+              context.report({ node: call, messageId: "missingFormSchema" });
+            }
+          }
+        }
+
         if (forms.length > 0) {
           if (creatorImports.size === 0) {
             for (const form of forms) {
@@ -512,8 +577,11 @@ const useSharedFormCreator = {
             }
           } else {
             const schemaBindings = resolveSchemaBindings(schemaImports, declarators);
-            const creatorCalls = calls.filter((call) => creatorImports.has(callNameOf(call)));
-            if (creatorCalls.length === 0) {
+            const creatorCalls = calls.filter(
+              (call) => creatorImports.has(callNameOf(call)) && !generatedCreatorImports.has(callNameOf(call)),
+            );
+            const generatedCalls = calls.filter((call) => generatedCreatorImports.has(callNameOf(call)));
+            if (creatorCalls.length === 0 && generatedCalls.length === 0) {
               for (const form of forms) {
                 context.report({ node: form, messageId: "missingFormSchema" });
               }

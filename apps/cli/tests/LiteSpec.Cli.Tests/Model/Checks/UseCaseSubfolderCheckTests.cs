@@ -60,17 +60,20 @@ public sealed class UseCaseSubfolderCheckTests
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A Notifications folder directly under Application reports the fixed homes it belongs in.</summary>
+    /// <summary>An undeclared folder directly under Application reports the fixed homes it belongs in, while Notifications is allowed.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void NotificationsFolderUnderApplicationReportsDrift()
+    public void UndeclaredFolderUnderApplicationReportsDriftWhileNotificationsIsAllowed()
     {
         using var temp = TestCli.Temp("placement");
         var model = FolderModel(temp.Path);
         Directory.CreateDirectory(ModuleDir(temp.Path, "Application", "Notifications"));
+        Assert.Empty(Run(model));
+
+        Directory.CreateDirectory(ModuleDir(temp.Path, "Application", "Helpers"));
 
         var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
-        Assert.Contains("which holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 
@@ -84,7 +87,7 @@ public sealed class UseCaseSubfolderCheckTests
         Directory.CreateDirectory(ModuleDir(temp.Path, "Application", "ExternalSystems"));
 
         var finding = Assert.Single(Run(model), found => found.Code == "code-placement-drift");
-        Assert.Contains("which holds only UseCases/, Reactions/, Jobs/, Processes/, Settings/ and Startup/", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 

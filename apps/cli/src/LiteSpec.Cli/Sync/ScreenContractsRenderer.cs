@@ -126,6 +126,17 @@ static class ScreenContractsRenderer
         IReadOnlyList<string> Refusals,
         IReadOnlyList<string>? QueryKey = null);
 
+    /// <summary>One typed URL search parameter declared on a screen for generated route loaders.</summary>
+    /// <param name="Name">The URL query parameter name.</param>
+    /// <param name="Type">The parameter value type: <c>string</c>, <c>integer</c>, <c>boolean</c>, or <c>choice</c>.</param>
+    /// <param name="Choices">The allowed choices when <c>Type</c> is <c>choice</c>, in record order, or null otherwise.</param>
+    /// <param name="Default">The optional default value text when the parameter is absent from the URL, or null.</param>
+    public sealed record ScreenSearchParameter(
+        string Name,
+        string Type,
+        IReadOnlyList<string>? Choices = null,
+        string? Default = null);
+
     /// <summary>One route parameter token parsed from a screen route template.</summary>
     /// <param name="Start">The zero-based start index of the token in the route string.</param>
     /// <param name="Length">The character length of the token in the route string.</param>
@@ -152,6 +163,10 @@ static class ScreenContractsRenderer
     /// <param name="Forms">Every submitted command of a form or wizard screen in record order; null when the screen is not one or offers no command. Its first entry is also the form.</param>
     /// <param name="Reports">Every qualifying report query of a report screen in record order; null when the screen is not a report or offers none. Its first entry is also the report.</param>
     /// <param name="Operations">Per-offered-use-case operation metadata (operationId, kind, refusals, query key), or null when derived from offers alone.</param>
+    /// <param name="Shell">The opt-in shell setting from the screen record (<c>generated</c> or <c>custom</c>), or null when absent.</param>
+    /// <param name="Transport">The client data transport mode (<c>api-client</c> or <c>server-session</c>), or null for the default <c>api-client</c>.</param>
+    /// <param name="OfflineCapable">True when the screen keeps an offline queue and hand-owned loader; otherwise false.</param>
+    /// <param name="SearchParameters">The typed URL search parameters declared on the screen, in record order, or null when none.</param>
     public sealed record ScreenContract(
         string Id,
         string Route,
@@ -170,7 +185,39 @@ static class ScreenContractsRenderer
         ScreenWorkbench? Workbench = null,
         IReadOnlyList<ScreenCommand>? Forms = null,
         IReadOnlyList<ScreenReport>? Reports = null,
-        IReadOnlyList<OfferedOperation>? Operations = null);
+        IReadOnlyList<OfferedOperation>? Operations = null,
+        string? Shell = null,
+        string? Transport = null,
+        bool OfflineCapable = false,
+        IReadOnlyList<ScreenSearchParameter>? SearchParameters = null);
+
+    /// <summary>
+    ///     Maps a screen's opt-in <c>shell</c> setting and archetype to the generated Svelte shell component name,
+    ///     returning a component name only when <paramref name="shell"/> is <c>generated</c> and <paramref name="archetype"/>
+    ///     is one of <c>list</c>, <c>detail</c>, <c>form</c>, or <c>settings</c>.
+    /// </summary>
+    /// <param name="archetype">The screen archetype.</param>
+    /// <param name="shell">The raw <c>shell</c> setting from the screen record.</param>
+    /// <returns>The generated shell component name, or null.</returns>
+    public static string? ShellComponentOf(string? archetype, string? shell) =>
+        string.Equals(shell, "generated", StringComparison.Ordinal)
+            ? archetype switch
+            {
+                "list" => "ListScreenShell",
+                "detail" => "DetailScreenShell",
+                "form" => "FormScreenShell",
+                "settings" => "SettingsScreenShell",
+                _ => null,
+            }
+            : null;
+
+    /// <summary>Normalizes a screen's client data transport mode to <c>api-client</c> (default) or <c>server-session</c>.</summary>
+    /// <param name="transport">The raw <c>transport</c> setting from the screen record, or null.</param>
+    /// <returns><c>server-session</c> when specified; otherwise <c>api-client</c>.</returns>
+    public static string TransportOf(string? transport) =>
+        string.Equals(transport, "server-session", StringComparison.Ordinal)
+            ? "server-session"
+            : "api-client";
 
     /// <summary>
     ///     Maps the type of one record field to the table column kind a list shows it with. This is the only
@@ -230,11 +277,18 @@ static class ScreenContractsRenderer
 
         foreach (var screen in ordered)
         {
+            var shellComponent = ShellComponentOf(screen.Archetype, screen.Shell);
             lines.Add($"  \"{SyncNaming.EscapeLiteral(screen.Id)}\": {{");
             lines.Add($"    id: \"{SyncNaming.EscapeLiteral(screen.Id)}\",");
             lines.Add($"    route: \"{SyncNaming.EscapeLiteral(screen.Route)}\",");
             lines.Add($"    archetype: \"{SyncNaming.EscapeLiteral(screen.Archetype)}\",");
             lines.Add($"    template: \"{SyncNaming.EscapeLiteral(screen.Template)}\",");
+            lines.Add(shellComponent is null
+                ? "    shell: null,"
+                : $"    shell: \"{SyncNaming.EscapeLiteral(shellComponent)}\",");
+            lines.Add($"    transport: \"{TransportOf(screen.Transport)}\",");
+            lines.Add($"    offlineCapable: {(screen.OfflineCapable ? "true" : "false")},");
+            lines.AddRange(SearchParametersLines(screen.SearchParameters));
             lines.Add($"    href: {HrefBuilder(screen.Route)},");
             lines.Add($"    offers: [{OffersList(screen.Offers)}] as const,");
             lines.Add($"    permissions: [{OffersList(screen.Permissions)}] as const,");
@@ -1115,6 +1169,52 @@ static class ScreenContractsRenderer
         if (field.FromRoute is { Length: > 0 } fromRoute)
         {
             parts.Add($"fromRoute: \"{SyncNaming.EscapeLiteral(fromRoute)}\"");
+        }
+
+        return "{ " + string.Join(", ", parts) + " }";
+    }
+
+    /// <summary>Renders the <c>searchParameters</c> array of one screen: empty tuple when absent, or one typed descriptor per declared parameter.</summary>
+    /// <param name="parameters">The search parameters in record order, or null when none.</param>
+    /// <returns>The lines of the searchParameters property.</returns>
+    private static List<string> SearchParametersLines(IReadOnlyList<ScreenSearchParameter>? parameters)
+    {
+        if (parameters is not { Count: > 0 })
+        {
+            return ["    searchParameters: [] as const,"];
+        }
+
+        var lines = new List<string> { "    searchParameters: [" };
+
+        foreach (var parameter in parameters)
+        {
+            lines.Add($"      {SearchParameterLiteral(parameter)},");
+        }
+
+        lines.Add("    ] as const,");
+        return lines;
+    }
+
+    /// <summary>Formats one typed URL search parameter descriptor as a single TypeScript object literal.</summary>
+    /// <param name="parameter">The search parameter descriptor.</param>
+    /// <returns>The object literal text.</returns>
+    private static string SearchParameterLiteral(ScreenSearchParameter parameter)
+    {
+        var type = string.IsNullOrWhiteSpace(parameter.Type) ? "string" : parameter.Type;
+        var parts = new List<string>
+        {
+            $"name: \"{SyncNaming.EscapeLiteral(parameter.Name)}\"",
+            $"type: \"{SyncNaming.EscapeLiteral(type)}\"",
+        };
+
+        if (string.Equals(type, "choice", StringComparison.Ordinal) && parameter.Choices is { Count: > 0 } choices)
+        {
+            parts.Add($"choices: [{OffersList(choices)}]");
+        }
+
+        if (parameter.Default is { Length: > 0 } defaultValue)
+        {
+            parts.Add($"default: \"{SyncNaming.EscapeLiteral(defaultValue)}\"");
         }
 
         return "{ " + string.Join(", ", parts) + " }";

@@ -1218,6 +1218,203 @@ public sealed class ScreenContractsRendererTests
         Assert.Contains("    operations: {} as const,", about);
     }
 
+    /// <summary>When optional shell, transport, offlineCapable, and searchParameters fields are omitted, contracts render safe defaults deterministically.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void OptionalMetadataFieldsRenderSafeDefaultsDeterministically()
+    {
+        var list = new ScreenContractsRenderer.ScreenContract(
+            "screen/library-app.loan-list",
+            "/loans",
+            "list",
+            "ListPage",
+            [],
+            [],
+            [],
+            ["first-use"]);
+        var detail = new ScreenContractsRenderer.ScreenContract(
+            "screen/library-app.loan-record",
+            "/loans/{loanId}",
+            "detail",
+            "DetailPage",
+            [],
+            [],
+            [],
+            ["loading"]);
+
+        var first = ScreenContractsRenderer.RenderTypeScript([detail, list]);
+        var second = ScreenContractsRenderer.RenderTypeScript([list, detail]);
+        var listBlock = ScreenBlockOf(first, "screen/library-app.loan-list");
+
+        Assert.Equal(first, second);
+        Assert.Contains(
+            "    template: \"ListPage\",\n"
+            + "    shell: null,\n"
+            + "    transport: \"api-client\",\n"
+            + "    offlineCapable: false,\n"
+            + "    searchParameters: [] as const,\n"
+            + "    href:",
+            listBlock);
+    }
+
+    /// <summary>Generated shell names emit beside template only when shell is generated and the archetype is list, detail, form, or settings.</summary>
+    /// <param name="archetype">The screen archetype.</param>
+    /// <param name="template">The default template name.</param>
+    /// <param name="shellSetting">The raw shell setting on the screen contract.</param>
+    /// <param name="expectedShell">The expected emitted shell component name, or null.</param>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Theory]
+    [InlineData("list", "ListPage", "generated", "ListScreenShell")]
+    [InlineData("detail", "DetailPage", "generated", "DetailScreenShell")]
+    [InlineData("form", "FormPage", "generated", "FormScreenShell")]
+    [InlineData("settings", "SettingsPage", "generated", "SettingsScreenShell")]
+    [InlineData("list", "ListPage", "custom", null)]
+    [InlineData("detail", "DetailPage", null, null)]
+    [InlineData("form", "FormPage", "FormScreenShell", null)]
+    [InlineData("workbench", "WorkbenchPage", "generated", null)]
+    [InlineData("report", "ReportPage", "generated", null)]
+    [InlineData("wizard", "WizardPage", "generated", null)]
+    [InlineData("home", "HomePage", "generated", null)]
+    [InlineData("landing", "LandingPage", "generated", null)]
+    [InlineData("auth", "AuthPage", "generated", null)]
+    [InlineData("custom", "PageFrame", "generated", null)]
+    [InlineData("", "PageFrame", "generated", null)]
+    public void ShellEmitsNonNullOnlyForGeneratedCrudArchetypes(
+        string archetype,
+        string template,
+        string? shellSetting,
+        string? expectedShell)
+    {
+        Assert.Equal(expectedShell, ScreenContractsRenderer.ShellComponentOf(archetype, shellSetting));
+
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/claimwick-app.target",
+                "/target",
+                archetype,
+                template,
+                [],
+                [],
+                [],
+                [],
+                Shell: shellSetting),
+        };
+
+        var block = ScreenBlockOf(ScreenContractsRenderer.RenderTypeScript(screens), "screen/claimwick-app.target");
+        var expectedLine = expectedShell is null
+            ? $"    template: \"{template}\",\n    shell: null,\n"
+            : $"    template: \"{template}\",\n    shell: \"{expectedShell}\",\n";
+
+        Assert.Contains(expectedLine, block);
+    }
+
+    /// <summary>Transport emits server-session when specified and defaults to api-client; offlineCapable emits true or false.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void TransportAndOfflineCapableRenderExplicitAndFallbackValues()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/claimwick-app.bff-offline",
+                "/offline",
+                "form",
+                "FormPage",
+                [],
+                [],
+                [],
+                [],
+                Transport: "server-session",
+                OfflineCapable: true),
+            new(
+                "screen/claimwick-app.standard",
+                "/standard",
+                "list",
+                "ListPage",
+                [],
+                [],
+                [],
+                [],
+                Transport: "api-client",
+                OfflineCapable: false),
+            new(
+                "screen/claimwick-app.unknown-transport",
+                "/unknown",
+                "detail",
+                "DetailPage",
+                [],
+                [],
+                [],
+                [],
+                Transport: "websocket"),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+        var bff = ScreenBlockOf(text, "screen/claimwick-app.bff-offline");
+        var standard = ScreenBlockOf(text, "screen/claimwick-app.standard");
+        var unknown = ScreenBlockOf(text, "screen/claimwick-app.unknown-transport");
+
+        Assert.Contains("    transport: \"server-session\",\n    offlineCapable: true,\n", bff);
+        Assert.Contains("    transport: \"api-client\",\n    offlineCapable: false,\n", standard);
+        Assert.Contains("    transport: \"api-client\",\n    offlineCapable: false,\n", unknown);
+    }
+
+    /// <summary>Typed searchParameters render string, integer, boolean, and choice descriptors in record order, ignoring stray choices on non-choice parameters.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SearchParametersRenderAllSupportedTypesAndIgnoreStrayChoices()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/claimwick-app.expense-list",
+                "/expenses",
+                "list",
+                "ListPage",
+                [],
+                [],
+                [],
+                ["first-use"],
+                SearchParameters:
+                [
+                    new ScreenContractsRenderer.ScreenSearchParameter("q", "string", Choices: ["ignored"]),
+                    new ScreenContractsRenderer.ScreenSearchParameter("page", "integer", Default: "1"),
+                    new ScreenContractsRenderer.ScreenSearchParameter("includeArchived", "boolean", Default: "false"),
+                    new ScreenContractsRenderer.ScreenSearchParameter(
+                        "status",
+                        "choice",
+                        Choices: ["Submitted", "Approved"],
+                        Default: "Submitted"),
+                ]),
+            new(
+                "screen/claimwick-app.empty-params",
+                "/empty-params",
+                "list",
+                "ListPage",
+                [],
+                [],
+                [],
+                [],
+                SearchParameters: []),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+        var expenses = ScreenBlockOf(text, "screen/claimwick-app.expense-list");
+        var emptyParams = ScreenBlockOf(text, "screen/claimwick-app.empty-params");
+
+        Assert.Contains(
+            "    searchParameters: [\n"
+            + "      { name: \"q\", type: \"string\" },\n"
+            + "      { name: \"page\", type: \"integer\", default: \"1\" },\n"
+            + "      { name: \"includeArchived\", type: \"boolean\", default: \"false\" },\n"
+            + "      { name: \"status\", type: \"choice\", choices: [\"Submitted\", \"Approved\"], default: \"Submitted\" },\n"
+            + "    ] as const,\n",
+            expenses);
+        Assert.DoesNotContain("ignored", expenses);
+        Assert.Contains("    searchParameters: [] as const,\n", emptyParams);
+    }
+
     /// <summary>The text of one screen's object in rendered contracts, from its key to its closing line.</summary>
     /// <param name="text">The rendered contracts file.</param>
     /// <param name="screenId">The screen record id.</param>

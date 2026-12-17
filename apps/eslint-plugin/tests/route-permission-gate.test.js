@@ -257,3 +257,103 @@ describe("route-permission-gate", () => {
     });
   });
 });
+
+/**
+ * Write the generated queries file of the expense list slice under a
+ * project root, or leave it absent when the tuple text is null.
+ * @param {string} root the project root.
+ * @param {string | null} tuple the permissions tuple line, or null.
+ */
+function writeSliceQueries(root, tuple) {
+  if (tuple === null) {
+    return;
+  }
+  const file = path.join(root, "src", "lib", "screens", "expense-list", "queries.generated.ts");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `export const expenseListPermissions = ${tuple} as const;\n`);
+}
+
+const withExactTuple = projectRoot(contract);
+writeSliceQueries(withExactTuple, `["permission/list-expenses", "permission/request-expense"]`);
+const withDriftedTuple = projectRoot(contract);
+writeSliceQueries(withDriftedTuple, `["permission/list-expenses"]`);
+const withReorderedTuple = projectRoot(contract);
+writeSliceQueries(withReorderedTuple, `["permission/request-expense", "permission/list-expenses"]`);
+const withoutTupleFile = projectRoot(contract);
+
+/**
+ * The screen slice view file of the expense list screen under a root.
+ * @param {string} root the project root.
+ * @returns {string} the view file path.
+ */
+function sliceViewOf(root) {
+  return path.join(root, "src", "lib", "screens", "expense-list", "view.svelte");
+}
+
+describe("route-permission-gate generated permissions tuple", () => {
+  it("credits a generated tuple that matches the contract permissions exactly", () => {
+    ruleTester.run("route-permission-gate", routePermissionGate, {
+      valid: [
+        {
+          code: `${markOf(expenseList)}<script>import { expenseListPermissions } from "./queries.generated.ts";\nconst allowed = expenseListPermissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
+          filename: sliceViewOf(withExactTuple),
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}<script>import { expenseListPermissions } from "./queries.generated.ts";\nconst required = expenseListPermissions;\nconst allowed = required.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
+          filename: sliceViewOf(withExactTuple),
+          languageOptions: svelte,
+        },
+        {
+          code: `${markOf(expenseList)}<script>import { expenseListPermissions } from "../../lib/screens/expense-list/queries.generated.ts";\nconst allowed = checkPermissions(expenseListPermissions);</script>{#if allowed}<ListPage />{/if}`,
+          filename: pageOf(withExactTuple, "expenses"),
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `${markOf(expenseList)}<script>import { expenseListPermissions } from "./queries.generated.ts";\nconst allowed = expenseListPermissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
+          filename: sliceViewOf(withDriftedTuple),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}<script>import { expenseListPermissions } from "./queries.generated.ts";\nconst allowed = expenseListPermissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
+          filename: sliceViewOf(withReorderedTuple),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+        {
+          code: `${markOf(expenseList)}<script>import { expenseListPermissions } from "./queries.generated.ts";\nconst allowed = expenseListPermissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
+          filename: sliceViewOf(withoutTupleFile),
+          languageOptions: svelte,
+          errors: [
+            {
+              messageId: "missingPermissionGate",
+              data: {
+                screen: expenseList,
+                permissions: "permission/list-expenses, permission/request-expense",
+              },
+            },
+          ],
+        },
+      ],
+    });
+  });
+});

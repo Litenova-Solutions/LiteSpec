@@ -29,7 +29,7 @@ const { readdirSync, realpathSync } = fs as unknown as {
 };
 import * as ts from "typescript";
 import { absolute, baseName, canonical, isDirectory, isFile, isWithin, joinPath, listFilesRecursive, parentDir, readText, relativeTo, toPosix } from "./files";
-import { CallSite, collectFrontendFacetMarks, collectMarks, FileFacts, FileKind, lineOf, parseSvelteScripts, parseTypeScript, plainText, readFacts, walk } from "./parse";
+import { CallSite, collectFrontendFacetMarks, collectMarks, FacetMark, FileFacts, FileKind, lineOf, parseSvelteScripts, parseTypeScript, plainText, readFacts, walk } from "./parse";
 import { semanticCallBinding, semanticCallSitesOf } from "./program";
 import { CallFacts, InvalidationFacts, LinkFacts, NavigationFacts, ReaderContext, RefusalSwitchFacts } from "./protocol";
 
@@ -934,6 +934,27 @@ function usesRefusalPresenterOf(units: SourceUnit[]): boolean {
   return found;
 }
 
+// The use-case stem of one facet mark: the text after the last dot of
+// the record part, or the whole record part when it carries no dot.
+function facetStemOf(id: string): string {
+  const record = id.startsWith("use-case/") ? id.slice("use-case/".length) : id;
+  const dot = record.lastIndexOf(".");
+  return dot >= 0 ? record.slice(dot + 1) : record;
+}
+
+function normalizedNameOf(name: string): string {
+  return name.replace(/[^a-z0-9]/gi, "").toLowerCase();
+}
+
+// Whether a mutation or form facet mark belongs to the function holding
+// a switch: the normalized function name carries the normalized stem of
+// the mark, as `refusalCopyForBorrowCopy` carries `borrow-copy`.
+function facetMatchesFunction(mark: FacetMark, functionName: string | null): boolean {
+  if (functionName === null) return false;
+  const stem = normalizedNameOf(facetStemOf(mark.id));
+  return stem !== "" && normalizedNameOf(functionName).includes(stem);
+}
+
 interface FileRefusalSwitch {
   line: number;
   useCase: string;
@@ -949,8 +970,9 @@ function extractRefusalSwitches(absPath: string, context: ReaderContext): FileRe
   const sites = units.flatMap(unit => collectMarks(unit.sourceFile).map(site => ({ values: site.values, line: site.line + unit.lineOffset })));
   const marks = sites.flatMap(site => site.values);
   const facetMarks = collectFrontendFacetMarks(sites);
-  const handler = facetMarks.find(mark => mark.facet === "refusal-handler")
-    ?? facetMarks.find(mark => mark.id.startsWith("screen/")
+  const refusalHandler = facetMarks.find(mark => mark.facet === "refusal-handler");
+  const mutationOrFormMarks = facetMarks.filter(mark => mark.facet === "mutation" || mark.facet === "form");
+  const screenMark = facetMarks.find(mark => mark.id.startsWith("screen/")
       && (mark.facet === "route" || mark.facet === "cell" || mark.facet === "permission-gate" || mark.facet === "prefetch"));
   const found: FileRefusalSwitch[] = [];
   for (const unit of units) {
@@ -958,6 +980,9 @@ function extractRefusalSwitches(absPath: string, context: ReaderContext): FileRe
       if (!ts.isSwitchStatement(node)) return;
       const handledCodes = handledCodesOf(node);
       if (handledCodes === null) return;
+      const handler = refusalHandler
+        ?? mutationOrFormMarks.find(mark => facetMatchesFunction(mark, enclosingName(node)))
+        ?? screenMark;
       found.push({
         line: lineOf(unit.sourceFile, node) + unit.lineOffset,
         useCase: handler !== undefined ? handler.id : switchUseCase(absPath, node),
@@ -975,9 +1000,11 @@ function extractRefusalSwitches(absPath: string, context: ReaderContext): FileRe
 // A switch counts when a string-literal case matches the refusal code
 // pattern, or when its scrutinee names a refusal or a code and every case
 // is a string literal. The shared-presenter flag holds when the file names
-// a refusal presenter through an identifier. A file whose mark names a
-// use-case refusal-handler facet attributes its switches to that use case
-// directly, and every switch carries the file's mark values with it.
+// a refusal presenter through an identifier. Attribution runs in order: a
+// use-case refusal-handler facet mark attributes every switch to that use
+// case; then a mutation or form facet mark whose use-case stem matches the
+// enclosing function name attributes that switch; then a screen facet
+// mark. Every switch carries the file's mark values with it.
 export function readRefusalSwitches(rootsAbs: string[], context: ReaderContext): RefusalSwitchFacts[] {
   const facts: RefusalSwitchFacts[] = [];
   for (const absPath of listSliceFiles(rootsAbs)) {

@@ -898,6 +898,16 @@ static partial class SyncPlan
 
             var openApiIndex = OpenApiMetadataReader.ForContract(model, frontend.Client?.Contract);
             var offeredOperations = OfferedOperationsOf(model, offers, openApiIndex);
+            var offlineCapable = screen.Raw.TryGetProperty("offlineCapable", out var offlineProp)
+                && offlineProp.ValueKind == JsonValueKind.True;
+            var searchParameters = ObjectsIn(screen.Raw, "searchParameters")
+                .Select(param => new ScreenContractsRenderer.ScreenSearchParameter(
+                    JsonString(param, RecordFields.Name) ?? "",
+                    JsonString(param, RecordFields.Type) ?? "string",
+                    JsonStrings(param, RecordFields.Choices) is { Count: > 0 } choices ? choices : null,
+                    JsonString(param, "default")))
+                .Where(param => param.Name.Length > 0)
+                .ToList();
 
             contracts.Add(new ScreenContractsRenderer.ScreenContract(
                 screen.Id,
@@ -917,7 +927,11 @@ static partial class SyncPlan
                 workbench,
                 forms,
                 reports,
-                offeredOperations.Count > 0 ? offeredOperations : null));
+                offeredOperations.Count > 0 ? offeredOperations : null,
+                screen.Field("shell"),
+                screen.Field("transport"),
+                offlineCapable,
+                searchParameters.Count > 0 ? searchParameters : null));
         }
 
         return contracts;

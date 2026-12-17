@@ -349,6 +349,175 @@ public sealed class PlacementV7ContractTests
         Assert.Contains(TestDrift(model), finding => finding.Message.Contains("carries no closed test suffix in 'BorrowACopyFlowSteps'; rename it with a closed test role suffix.", StringComparison.Ordinal));
     }
 
+    /// <summary>A notification folder with its generated files, hand-written companions, and the module registry reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void NotificationFilesInNotificationFolderPass()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        model.Records.Add(Rec("notification", "notification/spending.expense-submitted", "spending", "notifications/expense-submitted", """{"summary": "The approver hears of a submitted expense."}""", temp.Path));
+        var folder = ModuleFile(temp.Path, "Application", "Notifications", "ExpenseSubmitted");
+
+        foreach (var file in new[]
+        {
+            "ExpenseSubmittedNotification.generated.cs",
+            "ExpenseSubmittedNotificationDeduplicationKey.generated.cs",
+            "ExpenseSubmittedNotificationDispatcher.generated.cs",
+            "ExpenseSubmittedNotification.cs",
+            "ExpenseSubmittedNotificationDeduplicationKey.cs",
+            "ExpenseSubmittedNotificationDispatcher.cs",
+        })
+        {
+            WriteSource(Path.Combine(folder, file), "namespace Library.Spending.Application.Notifications.ExpenseSubmitted;\n\npublic sealed partial class Fixture\n{\n}\n");
+        }
+
+        WriteSource(
+            ModuleFile(temp.Path, "Application", "Notifications", "NotificationRegistry.generated.cs"),
+            "namespace Library.Spending.Application.Notifications;\n\npublic static class NotificationRegistry\n{\n}\n");
+
+        Assert.Empty(ClosedDrift(model));
+    }
+
+    /// <summary>A stray file in a notification folder reports the notification files.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void StrayFileInNotificationFolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        model.Records.Add(Rec("notification", "notification/spending.expense-submitted", "spending", "notifications/expense-submitted", """{"summary": "The approver hears of a submitted expense."}""", temp.Path));
+        WriteSource(
+            ModuleFile(temp.Path, "Application", "Notifications", "ExpenseSubmitted", "ExpenseSubmittedNotification.generated.cs"),
+            "namespace Library.Spending.Application.Notifications.ExpenseSubmitted;\n\npublic sealed partial record ExpenseSubmittedNotification;\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Application", "Notifications", "ExpenseSubmitted", "Notes.cs"),
+            "namespace Library.Spending.Application.Notifications.ExpenseSubmitted;\n\npublic sealed class Notes\n{\n}\n");
+
+        Assert.Contains(ClosedDrift(model), finding => finding.Message.Contains("sits in notification 'ExpenseSubmitted', which holds only 'ExpenseSubmittedNotification.generated.cs'", StringComparison.Ordinal));
+    }
+
+    /// <summary>A notification folder naming no declared notification reports the module notifications.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void NotificationFolderNamingNoDeclaredNotificationReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        model.Records.Add(Rec("notification", "notification/spending.expense-submitted", "spending", "notifications/expense-submitted", """{"summary": "The approver hears of a submitted expense."}""", temp.Path));
+        WriteSource(
+            ModuleFile(temp.Path, "Application", "Notifications", "UnknownNotification", "UnknownNotificationNotification.generated.cs"),
+            "namespace Library.Spending.Application.Notifications.UnknownNotification;\n\npublic sealed partial record UnknownNotificationNotification;\n");
+
+        Assert.Contains(ClosedDrift(model), finding => finding.Message.Contains("names no notification of module 'Spending'.", StringComparison.Ordinal));
+    }
+
+    /// <summary>A stray file directly in Notifications reports the folders and the registry.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void StrayFileInNotificationsFolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            ModuleFile(temp.Path, "Application", "Notifications", "Notes.cs"),
+            "namespace Library.Spending.Application.Notifications;\n\npublic sealed class Notes\n{\n}\n");
+
+        Assert.Contains(ClosedDrift(model), finding => finding.Message.Contains("sits directly in Notifications/, which holds only one '{Notification}/' folder per notification and 'NotificationRegistry.generated.cs'.", StringComparison.Ordinal));
+    }
+
+    /// <summary>A screen slice with its generated slice files beside the hand-written files reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ScreenSliceWithGeneratedFilesPasses()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = FrontendModel(temp.Path);
+
+        foreach (var file in new[] { "commands.ts", "queries.generated.ts", "commands.generated.ts", "prefetch.generated.ts", "forms.generated.svelte.ts" })
+        {
+            WriteSource(FrontendFile(temp.Path, "src", "lib", "screens", "expense-list", file), "export {};\n");
+        }
+
+        Assert.Empty(ClosedDrift(model));
+    }
+
+    /// <summary>A generated file outside the admitted slice names in a screen folder reports the screen files.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ScreenSliceWithStrayGeneratedFileReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = FrontendModel(temp.Path);
+        WriteSource(FrontendFile(temp.Path, "src", "lib", "screens", "expense-list", "extra.generated.ts"), "export {};\n");
+
+        Assert.Contains(ClosedDrift(model), finding => finding.Message.Contains("sits in screen 'expense-list', which holds only 'commands.ts'", StringComparison.Ordinal));
+    }
+
+    /// <summary>Generated port stubs in the folder the portStubPath option names report nothing.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void PortStubsInConfiguredFolderPass()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = TestStubModel(temp.Path, "apps/api/tests/Library.Application.Tests/Spending/PortStubs");
+        WriteSource(
+            TestFile(temp.Path, "Library.Application.Tests", "Spending", "PortStubs", "ReceiptPortStub.generated.cs"),
+            "namespace Library.Application.Tests.Spending.PortStubs;\n\npublic sealed partial class ReceiptPortStub\n{\n}\n");
+        WriteSource(
+            TestFile(temp.Path, "Library.Application.Tests", "Spending", "PortStubs", "FaultInjectingReceiptPortStub.generated.cs"),
+            "namespace Library.Application.Tests.Spending.PortStubs;\n\npublic sealed partial class FaultInjectingReceiptPortStub\n{\n}\n");
+
+        Assert.Empty(ClosedTestDrift(model));
+    }
+
+    /// <summary>Generated port stubs outside every port stub folder report the stub folders.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void PortStubsOutsideStubFoldersReportDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = TestStubModel(temp.Path, "apps/api/tests/Library.Application.Tests/Spending/PortStubs");
+        WriteSource(
+            TestFile(temp.Path, "Library.Application.Tests", "Spending", "Expenses", "SubmitExpense", "ReceiptPortStub.generated.cs"),
+            "namespace Library.Application.Tests.Spending.Expenses.SubmitExpense;\n\npublic sealed partial class ReceiptPortStub\n{\n}\n");
+        WriteSource(
+            TestFile(temp.Path, "Library.Application.Tests", "Spending", "Expenses", "SubmitExpense", "FaultInjectingReceiptPortStub.generated.cs"),
+            "namespace Library.Application.Tests.Spending.Expenses.SubmitExpense;\n\npublic sealed partial class FaultInjectingReceiptPortStub\n{\n}\n");
+
+        var drift = ClosedTestDrift(model);
+        Assert.Contains(drift, finding => finding.Message.Contains("ReceiptPortStub.generated.cs", StringComparison.Ordinal) && finding.Message.Contains("is a generated port stub", StringComparison.Ordinal));
+        Assert.Contains(drift, finding => finding.Message.Contains("FaultInjectingReceiptPortStub.generated.cs", StringComparison.Ordinal) && finding.Message.Contains("is a generated port stub", StringComparison.Ordinal));
+    }
+
+    /// <summary>A generated port stub in Support/Ports reports nothing without a portStubPath option.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void PortStubInSupportPortsPasses()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = TestStubModel(temp.Path, null);
+        WriteSource(
+            TestFile(temp.Path, "Library.Application.Tests", "Support", "Ports", "ReceiptPortStub.generated.cs"),
+            "namespace Library.Application.Tests.Support.Ports;\n\npublic sealed partial class ReceiptPortStub\n{\n}\n");
+
+        Assert.Empty(ClosedTestDrift(model));
+    }
+
+    /// <summary>A configured port stub folder under a test module passes the test mirror check.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void ConfiguredPortStubFolderPassesTestMirrorCheck()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = TestStubModel(temp.Path, "apps/api/tests/Library.Application.Tests/Spending/PortStubs");
+        WriteSource(
+            TestFile(temp.Path, "Library.Application.Tests", "Spending", "PortStubs", "ReceiptPortStub.generated.cs"),
+            "namespace Library.Application.Tests.Spending.PortStubs;\n\npublic sealed partial class ReceiptPortStub\n{\n}\n");
+
+        Assert.Empty(TestDrift(model));
+    }
+
     /// <summary>Runs the closed folder check and keeps the code placement findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The code placement findings.</returns>
@@ -393,6 +562,17 @@ public sealed class PlacementV7ContractTests
         return findings.Where(finding => finding.Code == "code-placement-drift").ToList();
     }
 
+    /// <summary>Runs the closed test folder check and keeps the code placement findings.</summary>
+    /// <param name="model">The project model to check.</param>
+    /// <returns>The code placement findings.</returns>
+    static List<Finding> ClosedTestDrift(ProjectModel model)
+    {
+        var findings = new List<Finding>();
+        ClosedTestFolderChecks.Run(model, findings);
+
+        return findings.Where(finding => finding.Code == "code-placement-drift").ToList();
+    }
+
     /// <summary>A model with the single modules project and the spending module, expense aggregate and submit expense use case.</summary>
     /// <param name="root">The fixture root folder.</param>
     /// <returns>The project model holding the records.</returns>
@@ -419,6 +599,26 @@ public sealed class PlacementV7ContractTests
             "{\"owners\": [\"spending-team\"], \"marks\": \"xml\", \"frontends\": [{\"name\": \"web\", \"path\": \"apps/web\", \"platform\": \"svelte\"}], \"stackConfig\": {\"dotnet\": {\"modules\": \"apps/api/src/Library.Modules\", \"kernel\": \"apps/api/src/Library.Kernel\", \"platform\": \"apps/api/src/Library.Platform\"}}}");
         var model = new ProjectModel { Config = ConsumerConfig.Load(root) };
         model.Records.Add(Rec("module", "module/spending", "spending", "", """{"summary": "Spending tracks employee expenses."}""", root));
+
+        return model;
+    }
+
+    /// <summary>A model with the spending module and an external-systems sync target naming its port stub folder when one is given.</summary>
+    /// <param name="root">The fixture root folder.</param>
+    /// <param name="portStubPath">The portStubPath option value, or null for no sync target.</param>
+    /// <returns>The project model holding the records.</returns>
+    static ProjectModel TestStubModel(string root, string? portStubPath)
+    {
+        var sync = portStubPath is null
+            ? ""
+            : ", \"sync\": [{\"kind\": \"external-systems\", \"stack\": \"dotnet\", \"path\": \"apps/api/src/Library.Modules/{Module}/Ports\", \"portStubPath\": \"" + portStubPath + "\"}]";
+        File.WriteAllText(
+            Path.Combine(root, ".litespec/project.yaml"),
+            "{\"owners\": [\"spending-team\"], \"marks\": \"xml\", \"paths\": {\"testRoots\": [\"apps/api/tests\"]}" + sync + ", \"stackConfig\": {\"dotnet\": {\"modules\": \"apps/api/src/Library.Modules\", \"kernel\": \"apps/api/src/Library.Kernel\", \"platform\": \"apps/api/src/Library.Platform\"}}}");
+        var model = new ProjectModel { Config = ConsumerConfig.Load(root) };
+        model.Records.Add(Rec("module", "module/spending", "spending", "", """{"summary": "Spending tracks employee expenses."}""", root));
+        model.Records.Add(Rec("aggregate", "aggregate/spending.expense", "spending", "aggregates/expenses", """{"summary": "An employee expense."}""", root));
+        model.Records.Add(Rec("use-case", "use-case/spending.submit-expense", "spending", "aggregates/expenses/use-cases/submit-expense", """{"kind": "command"}""", root));
 
         return model;
     }

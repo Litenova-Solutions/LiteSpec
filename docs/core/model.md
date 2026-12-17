@@ -428,6 +428,8 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `affects` | problem | actor | affects | is affected by |
 | `evidence.source` | problem | research | cites as evidence | is cited as evidence by |
 | `advances` | feature | goal | advances | is advanced by |
+| `request.identifies` | requirement | identifies | identifies | is identified by |
+| `response.identifies` | requirement | identifies | identifies | is identified by |
 | `basedOn` | requirement | goal, direction, problem, feature, constraint, research, decision | is based on | is a basis for |
 | `except.fallback` | requirement | requirement | falls back to | is the fallback for |
 | `holds` | actor | role | holds | is held by |
@@ -493,6 +495,8 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `claims.requirement` | notification | requirement | claims | is claimed by |
 | `represents` | external system | actor | represents | is represented by |
 | `processes.aggregate` | external system | aggregate | processes | is processed by |
+| `operations.request.identifies` | external system | identifies | identifies | is identified by |
+| `operations.response.identifies` | external system | identifies | identifies | is identified by |
 | `erasure.operation` | external system | external operation | is erased through | erases |
 | `erasure.event` | external system | published event | is erased through | carries the erasure of |
 | `basedOn` | external system | decision, requirement | is based on | is a basis for |

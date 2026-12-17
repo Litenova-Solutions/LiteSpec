@@ -1,8 +1,11 @@
 // The route template rule. A route marks the screen it implements with
 // `export const litespec = { implements: "screen/..." }`, and the generated
 // screen contract names the page template that screen composes. A route
-// renders that template and passes its content in. The rule reads the
-// template name from the generated contract, so a project writes no options.
+// renders that template and passes its content in. A screen that opts into
+// a generated shell names it in `shell` in the contract, and rendering that
+// shell component stands in for the template. The rule reads the template
+// and shell names from the generated contract, so a project writes no
+// options.
 // When a generated screen contract file exists, a `+page.svelte` with no
 // screen mark, or with a mark naming no entry in the contract, is refused:
 // without the mark and the entry the contract can name no template, and the
@@ -157,6 +160,32 @@ function closingBraceOf(text, open) {
  * @returns {string | null} the template name, or null when the screen has none.
  */
 function templateOf(text, screen) {
+  return contractFieldOf(text, screen, "template");
+}
+
+/**
+ * The shell a screen names in the contract text, or null. A screen opts
+ * into a generated shell with `shell: "<Name>"`; `shell: null` and an entry
+ * with no shell line both name no shell. The entry bounds match the ones
+ * `templateOf` reads, so the shell of the screen after a bare entry is
+ * never read for the bare screen.
+ * @param {string} text the contract text.
+ * @param {string} screen the screen id.
+ * @returns {string | null} the shell name, or null when the screen has none.
+ */
+function shellOf(text, screen) {
+  return contractFieldOf(text, screen, "shell");
+}
+
+/**
+ * The quoted value of one field inside a screen's contract entry, or null
+ * when the entry or the field is absent.
+ * @param {string} text the contract text.
+ * @param {string} screen the screen id.
+ * @param {string} field the entry field name.
+ * @returns {string | null} the field value, or null.
+ */
+function contractFieldOf(text, screen, field) {
   const key = new RegExp(`"${escapeRegExp(screen)}"\\s*:\\s*\\{`).exec(text);
   if (key === null) {
     return null;
@@ -166,7 +195,7 @@ function templateOf(text, screen) {
   if (close === -1) {
     return null;
   }
-  const match = /\btemplate\s*:\s*"([^"]+)"/.exec(text.slice(open + 1, close));
+  const match = new RegExp(`\\b${field}\\s*:\\s*"([^"]+)"`).exec(text.slice(open + 1, close));
   return match === null ? null : match[1];
 }
 
@@ -479,7 +508,7 @@ const routeTemplate = {
     type: "problem",
     docs: {
       description:
-        "Require a route whose screen names a page template to render that template. The template comes from the generated screen contract. When a contract file exists, require the route's litespec screen mark and a contract entry for its screen.",
+        "Require a route whose screen names a page template or a generated shell to render that component. The template and shell names come from the generated screen contract. When a contract file exists, require the route's litespec screen mark and a contract entry for its screen.",
     },
     messages: {
       missingTemplate:
@@ -536,14 +565,19 @@ const routeTemplate = {
           return;
         }
         const template = templateOf(text, screen);
-        if (template === null || rendered.has(template)) {
+        const shell = shellOf(text, screen);
+        if (
+          (template === null && shell === null) ||
+          (template !== null && rendered.has(template)) ||
+          (shell !== null && rendered.has(shell))
+        ) {
           return;
         }
         context.report({
           node,
           loc: { line: 1, column: 0 },
           messageId: "missingTemplate",
-          data: { route: routeLabel, screen, template },
+          data: { route: routeLabel, screen, template: template ?? shell },
         });
       },
     };

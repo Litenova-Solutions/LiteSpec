@@ -337,6 +337,8 @@ try {
       useCase: "describeExpenseRefusal",
       handledCodes: ["expense.not-found", "expense.archived"],
       usesSharedPresenter: true,
+      marks: [],
+      facet: null,
     },
   ]);
   check("prefetch catches", v2.prefetchCatches, [

@@ -40,6 +40,16 @@ describe("thin-route-script", () => {
           filename: "src/routes/+layout.svelte",
           languageOptions: svelte,
         },
+        {
+          code: `<script>import { createForm } from "@tanstack/svelte-form";\nconst form = createForm(() => ({}));</script><p>Form</p>`,
+          filename: "src/lib/screens/expense-list/form.svelte",
+          languageOptions: svelte,
+        },
+        {
+          code: `${mark}<script>import { createSubmitExpenseForm } from "#lib/screens/submit-expense/forms.generated.svelte.ts";\nconst form = createSubmitExpenseForm(queryClient);</script><FormPage />`,
+          filename: "src/routes/expenses/+page.svelte",
+          languageOptions: svelte,
+        },
       ],
       invalid: [
         {
@@ -59,6 +69,12 @@ describe("thin-route-script", () => {
           filename: "src/routes/expenses/+page.svelte",
           languageOptions: svelte,
           errors: [{ messageId: "thickRouteScript", data: { name: "rowHref" } }],
+        },
+        {
+          code: `${mark}<script>import { createForm } from "@tanstack/svelte-form";\nconst form = createForm(() => ({}));</script><FormPage />`,
+          filename: "src/routes/expenses/+page.svelte",
+          languageOptions: svelte,
+          errors: [{ messageId: "thickRouteScript", data: { name: "createForm" } }],
         },
       ],
     });

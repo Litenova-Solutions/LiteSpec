@@ -84,6 +84,7 @@ internal static class ClosedTestFolderChecks
                 .Select(record => Naming.Pascal(NameOf(record)))
                 .Where(name => name.Length > 0)
                 .ToList();
+            PortStubFolders = ConfiguredPortStubFolders(model, Modules);
         }
 
         /// <summary>Gets the consumer configuration that holds the consumer root and the test roots.</summary>
@@ -109,6 +110,9 @@ internal static class ClosedTestFolderChecks
 
         /// <summary>Gets the PascalCase folder name of each declared flow.</summary>
         internal List<string> FlowFolders { get; }
+
+        /// <summary>Gets the absolute folders the external-systems sync targets name in their portStubPath option, with each declared module spelled in.</summary>
+        internal HashSet<string> PortStubFolders { get; }
 
         /// <summary>The declared trigger and process folders by module, container and folder name: each reaction takes its On fact folder, each job and process its own folder.</summary>
         /// <param name="model">The loaded project model that holds every record.</param>
@@ -157,6 +161,7 @@ internal static class ClosedTestFolderChecks
         {
             CheckProjectRootFiles(context, project);
             CheckAdapterAndSeamFiles(context, project);
+            CheckPortStubFiles(context, project);
         }
 
         switch (classified.Kind)
@@ -398,6 +403,111 @@ internal static class ClosedTestFolderChecks
         }
 
         return false;
+    }
+
+    /// <summary>The absolute folders the external-systems sync targets name in their portStubPath option, with the module placeholders spelled with each declared module.</summary>
+    /// <param name="model">The loaded project model that holds the sync targets and declared modules.</param>
+    /// <param name="modules">The declared module names.</param>
+    /// <returns>The configured port stub folders, each trimmed of a trailing separator.</returns>
+    internal static HashSet<string> ConfiguredPortStubFolders(ProjectModel model, IReadOnlyList<string> modules)
+    {
+        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var target in model.Config.Sync.Where(candidate => candidate.Kind == "external-systems" && !string.IsNullOrWhiteSpace(candidate.PortStubPath)))
+        {
+            IReadOnlyList<string> names = modules.Count > 0 ? modules : [""];
+
+            foreach (var module in names)
+            {
+                var resolved = target.PortStubPath!
+                    .Replace("{Module}", Naming.Pascal(module), StringComparison.Ordinal)
+                    .Replace("{module}", module, StringComparison.Ordinal);
+
+                if (resolved.Contains('{') || resolved.Contains('}'))
+                {
+                    continue;
+                }
+
+                var folder = Path.GetFullPath(Path.Combine(model.Config.Root, resolved.Replace('/', Path.DirectorySeparatorChar)));
+                folders.Add(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            }
+        }
+
+        return folders;
+    }
+
+    /// <summary>Reports every generated port stub file in one test project outside a port stub folder: the folder a sync target names in portStubPath, a Support Ports folder, the test kit Ports folder, or a Generated folder.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    /// <param name="project">The absolute test project folder.</param>
+    private static void CheckPortStubFiles(Context context, string project)
+    {
+        foreach (var file in CsFilesUnder(project))
+        {
+            if (!IsPortStubFile(Path.GetFileName(file)) || IsPortStubHome(context, project, file))
+            {
+                continue;
+            }
+
+            Drift(context, file, $"File '{Relative(context, file)}' is a generated port stub; port stubs sit in the folder the 'portStubPath' sync option names, in 'Support/Ports/' or in the test kit 'Ports/' folder.");
+        }
+    }
+
+    /// <summary>Whether a file name is a generated port stub: a PortStub.generated.cs file or a FaultInjecting Stub.generated.cs file.</summary>
+    /// <param name="name">The file name as written on disk.</param>
+    /// <returns>True for a generated port stub file; otherwise false.</returns>
+    private static bool IsPortStubFile(string name) =>
+        name.EndsWith("PortStub.generated.cs", StringComparison.OrdinalIgnoreCase)
+        || (name.StartsWith("FaultInjecting", StringComparison.OrdinalIgnoreCase)
+            && name.EndsWith("Stub.generated.cs", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Whether a file sits in a port stub folder: a configured portStubPath folder or inside one, a Support Ports folder at any depth, the Ports folder at a test kit root, or a Generated folder.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    /// <param name="project">The absolute test project folder the file sits under.</param>
+    /// <param name="file">The absolute stub file.</param>
+    /// <returns>True when the folder holding the file is a port stub home; otherwise false.</returns>
+    private static bool IsPortStubHome(Context context, string project, string file)
+    {
+        var folder = Path.GetDirectoryName(file) ?? project;
+
+        if (IsInsidePortStubFolders(context, folder))
+        {
+            return true;
+        }
+
+        var folders = Path.GetRelativePath(project, folder).Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+        if (folders.Length > 0 && SameName(folders[0], "Ports"))
+        {
+            return true;
+        }
+
+        if (folders.Length > 0 && SameName(folders[^1], "Generated"))
+        {
+            return true;
+        }
+
+        for (var at = 0; at + 1 < folders.Length; at++)
+        {
+            if (SameName(folders[at], "Support") && SameName(folders[at + 1], "Ports"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether a folder is a configured port stub folder or sits inside one.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    /// <param name="folder">The absolute folder to judge.</param>
+    /// <returns>True when the folder is a configured port stub folder or inside one; otherwise false.</returns>
+    private static bool IsInsidePortStubFolders(Context context, string folder)
+    {
+        var full = Path.GetFullPath(folder);
+
+        return context.PortStubFolders.Any(stub =>
+            string.Equals(full, stub, StringComparison.OrdinalIgnoreCase)
+            || full.StartsWith(stub + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Every C# file under one folder in path order, without build output and tool folders, or the files read before the folder could not be read further.</summary>
@@ -1252,8 +1362,29 @@ internal static class ClosedTestFolderChecks
     /// <param name="context">The declared records and findings of the run.</param>
     /// <param name="path">The absolute path the finding names.</param>
     /// <param name="message">The finding message.</param>
-    private static void Drift(Context context, string path, string message) =>
+    private static void Drift(Context context, string path, string message)
+    {
+        if (IsPortStubFolderPath(context, path))
+        {
+            return;
+        }
+
         context.Findings.Add(new Finding("code-placement-drift", message, path, 1, null));
+    }
+
+    /// <summary>Whether a path is a configured port stub folder, sits inside one, or holds one under it, so the closed sets admit the folder the portStubPath option names.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    /// <param name="path">The absolute path the finding names.</param>
+    /// <returns>True when the path is part of a configured port stub folder path; otherwise false.</returns>
+    private static bool IsPortStubFolderPath(Context context, string path)
+    {
+        var full = Path.GetFullPath(path);
+
+        return context.PortStubFolders.Any(stub =>
+            string.Equals(full, stub, StringComparison.OrdinalIgnoreCase)
+            || full.StartsWith(stub + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || stub.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>The child folders of one folder in ordinal order, or an empty list when the folder cannot be read.</summary>
     /// <param name="folder">The absolute folder to read.</param>

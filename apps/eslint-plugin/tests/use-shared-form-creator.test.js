@@ -134,4 +134,62 @@ describe("use-shared-form-creator", () => {
       ],
     });
   });
+
+  it("binds a generated schema in a runes module, or calls the generated form factory", () => {
+    const typescript = { parser: tseslint.parser };
+    ruleTester.run("use-shared-form-creator", useSharedFormCreator, {
+      valid: [
+        {
+          code: `import { createForm } from "@tanstack/svelte-form";\nimport { zSubmitExpenseBody } from "@claimwick/api/zod";\nexport const form = createForm({ schema: zSubmitExpenseBody });`,
+          filename: "src/lib/screens/submit-expense/form.svelte.ts",
+          languageOptions: typescript,
+        },
+        {
+          code: `import { createForm } from "@tanstack/svelte-form";\nimport { zSubmitExpenseBody } from "@claimwick/api/zod";\nconst schema = zSubmitExpenseBody.extend({ note: zSubmitExpenseBody.shape.note.min(1) });\nexport const form = createForm({ schema });`,
+          filename: "src/lib/modules/spending/submit-expense/form.svelte.ts",
+          languageOptions: typescript,
+        },
+        {
+          code: `import { createSubmitExpenseForm } from "./forms.generated.svelte.ts";\nexport const form = createSubmitExpenseForm(queryClient);`,
+          filename: "src/lib/screens/submit-expense/form.svelte.ts",
+          languageOptions: typescript,
+        },
+        {
+          code: `import { createForm } from "@tanstack/svelte-form";\nexport const form = createForm({});`,
+          filename: "src/lib/components/form.svelte.ts",
+          languageOptions: typescript,
+        },
+        {
+          code: `import { createForm } from "@tanstack/svelte-form";\nexport const form = createForm({});`,
+          filename: "src/lib/screens/submit-expense/forms.generated.svelte.ts",
+          languageOptions: typescript,
+        },
+        {
+          code: `<script lang="ts">import { createSubmitExpenseForm } from "./forms.generated.svelte.ts";\nconst form = createSubmitExpenseForm(queryClient);</script><form method="post"><input name="note" /></form>`,
+          filename: "src/lib/screens/submit-expense/view.svelte",
+          languageOptions: svelte,
+        },
+      ],
+      invalid: [
+        {
+          code: `import { createForm } from "@tanstack/svelte-form";\nexport const form = createForm({});`,
+          filename: "src/lib/screens/submit-expense/form.svelte.ts",
+          languageOptions: typescript,
+          errors: [{ messageId: "missingFormSchema" }],
+        },
+        {
+          code: `import { z } from "zod";\nimport { createForm } from "@tanstack/svelte-form";\nconst localSchema = z.object({ note: z.string() });\nexport const form = createForm({ schema: localSchema });`,
+          filename: "src/lib/modules/spending/submit-expense/form.svelte.ts",
+          languageOptions: typescript,
+          errors: [{ messageId: "missingFormSchema" }],
+        },
+        {
+          code: `import { createForm } from "@tanstack/svelte-form";\nexport const form = createForm();`,
+          filename: "src/routes/expenses/new/form.svelte.ts",
+          languageOptions: typescript,
+          errors: [{ messageId: "missingFormSchema" }],
+        },
+      ],
+    });
+  });
 });

@@ -53,7 +53,7 @@ Each module project centers on its entry type, a public class that implements `I
 
 Namespaces track folders from the product name down, with each project name as its own root namespace. Aggregate folders use the plural, so `Domain/Expenses` holds the `Expense` type and `Application/Expenses/SubmitExpense` holds its command, handler, and result without shadowing the type. The record tree maps to the code tree by dropping typed container folders and turning names into PascalCase, while module-level reads drop the aggregate segment in each layer.
 
-Layer folders show the role of each file: `Domain` for aggregates, `Application` for use cases, `ReadModels/` for read models, `Ports` for driven ports, `Infrastructure` for adapters and store code, `WebApi` for endpoints, and `Mcp` for tool adapters beside `WebApi`. Domain reads the rulebook model lookups directly instead of copying rule rows into per-aggregate copies. Reactions sit in `Application/Reactions/On{Fact}/` with one `<Action>On{Fact}EventHandler.cs` per handler, jobs sit in `Application/Jobs/{Job}/`, and process orchestrators sit in `Application/Processes/{Process}/` as `<Process>ProcessOrchestrator.cs` with `<Process>ProcessState.cs`. Read models sit in the top-level `ReadModels/` folder, one plural folder per model with its document, optional key, `Projections/`, and optional reader.
+Layer folders show the role of each file: `Domain` for aggregates, `Application` for use cases, `ReadModels/` for read models, `Ports` for driven ports, `Infrastructure` for adapters and store code, `WebApi` for endpoints, and `Mcp` for tool adapters beside `WebApi`. Domain reads the rulebook model lookups directly instead of copying rule rows into per-aggregate copies. Reactions sit in `Application/Reactions/On{Fact}/` with one `<Action>On{Fact}EventHandler.cs` per handler, jobs sit in `Application/Jobs/{Job}/`, and process orchestrators sit in `Application/Processes/{Process}/` as `<Process>ProcessOrchestrator.cs` with `<Process>ProcessState.cs`. Notifications sit in `Application/Notifications/{Notification}/` with their generated payload, deduplication key and dispatcher files. Read models sit in the top-level `ReadModels/` folder, one plural folder per model with its document, optional key, `Projections/`, and optional reader.
 
 Every type under `Domain/<Plural>/` starts with the aggregate root name, every service in `Domain/Services/` ends in `DomainService`, and every exception in `Domain/<Plural>/Exceptions/` ends in `DomainException`. Module-level use cases sit under `Module/` at the same depth as aggregate use cases in each serving layer, and each use-case root holds only its actor files with message parts in `Inputs/` or `Requests/` and result parts in `Outputs/` or `Responses/`. Each port interface is named `I<Port>`, and module-level startup validators sit in `Application/Startup/`.
 
@@ -121,7 +121,7 @@ Reactions sit in `Application/Reactions/On{Fact}/` with `<Action>On{Fact}EventHa
 | Module `Domain/{Aggregates}/Exceptions/` | one `DomainException` subclass per refusal rule; every file ends in `DomainException.cs` and starts with `{Root}`; files, plus one level of PascalCase concept subfolders |
 | Module `Domain/{Aggregates}/UseCases/` | one folder per use case declared under that aggregate, in the exact PascalCase name of the use case; no files |
 | Module `Domain/{Aggregates}/UseCases/{UseCase}/` | the partial file `{Root}.{UseCase}.cs` and the input records only that use case reads; files only |
-| Module `Application/` | `UseCases/`, `Reactions/`, `Jobs/`, `Processes/`, `Settings/`, `Startup/`, each omitted when empty; no other files or folders |
+| Module `Application/` | `UseCases/`, `Reactions/`, `Jobs/`, `Processes/`, `Notifications/`, `Settings/`, `Startup/`, each omitted when empty; no other files or folders |
 | Module `Application/UseCases/` | one folder per use case declared under an aggregate the module owns, in `{OwnAggregates}/{UseCase}/`, and one folder per module-level use case, in `Module/{UseCase}/`; no files and no depth-1 verbs beside aggregate folders |
 | Module `Application/UseCases/{OwnAggregates}/{UseCase}/` and each `Module/{UseCase}/` | the use-case root holds only `*Handler.cs`, `*Validator.cs`, and optional `*Mappings.cs` and `*Parser.cs`; the message and its parts live in `Inputs/`, the result and its parts in `Outputs/`, and pipeline definitions in an optional `Definitions/` subfolder; no other files or folders |
 | Module `Application/Reactions/` | one `On{Fact}/` folder per fact the module answers; no files |
@@ -130,6 +130,8 @@ Reactions sit in `Application/Reactions/On{Fact}/` with `<Action>On{Fact}EventHa
 | Module `Application/Jobs/{Job}/` | `{Job}Job.cs`, `{Job}Schedule.cs`, and the optional `{Job}Selection.cs`; no other files or folders |
 | Module `Application/Processes/` | one `{Process}/` folder per process record the module drives; no files |
 | Module `Application/Processes/{Process}/` | the `<Process>ProcessOrchestrator.cs` driving the process steps with `<Process>ProcessState.cs`, with one file per step handler where the orchestrator splits them; every file ends in `ProcessOrchestrator.cs` or `ProcessState.cs`; files only |
+| Module `Application/Notifications/` | one `{Notification}/` folder per notification the module sends, and the generated `NotificationRegistry.generated.cs`; no other files |
+| Module `Application/Notifications/{Notification}/` | `{Notification}Notification.generated.cs`, `{Notification}NotificationDeduplicationKey.generated.cs`, and `{Notification}NotificationDispatcher.generated.cs`, beside their hand-written partial companions `{Notification}Notification.cs`, `{Notification}NotificationDeduplicationKey.cs`, and `{Notification}NotificationDispatcher.cs`; files only |
 | Module `Application/Settings/` | the module options class; no other files |
 | Module `Application/Startup/` | module startup validators that read domain rules and module options; files only, with no use-case behavior |
 | Module `Ports/` | one folder per driven port of the module; no files |
@@ -159,7 +161,7 @@ Reactions sit in `Application/Reactions/On{Fact}/` with `<Action>On{Fact}EventHa
 | Module `Contracts/{Aggregates}/{UseCase}/Inputs/` and each public module-level query `Inputs/` | the public message input sub-types of that use case, one top-level type per file in a namespace ending in `Inputs`; no other files or folders |
 | Module `Contracts/{Aggregates}/{UseCase}/Outputs/` and each public module-level query `Outputs/` | the public message and result sub-types of that use case, one top-level type per file in a namespace ending in `Outputs`; no other files or folders |
 | Platform `Mcp/` | the shared MCP plumbing; files only |
-| Each use case folder holding its message, result, handler, validator, parser, mapping, and definitions, and each folder under `Reactions/`, `Jobs/`, `Processes/`, `Settings/`, and `Startup/` | Files only, except `Inputs/`, `Outputs/`, `Requests/`, `Responses/`, and `Definitions/` subfolders where the rows above allow them, each created only when it holds a part |
+| Each use case folder holding its message, result, handler, validator, parser, mapping, and definitions, and each folder under `Reactions/`, `Jobs/`, `Processes/`, `Notifications/`, `Settings/`, and `Startup/` | Files only, except `Inputs/`, `Outputs/`, `Requests/`, `Responses/`, and `Definitions/` subfolders where the rows above allow them, each created only when it holds a part |
 
 ```text
 {Product}.Kernel/
@@ -178,6 +180,7 @@ Modules/{Product}.Spending/
     UseCases/Expenses/SubmitExpense/  handler and validator at the root, with Inputs/, Outputs/, and Definitions/
     Reactions/OnExpenseSubmitted/     SendApproverRemindersOnExpenseSubmittedEventHandler.cs
     Jobs/EraseExpiredPersonalData/    EraseExpiredPersonalDataJob.cs with its schedule and selection
+    Notifications/ExpenseSubmitted/  the generated notification, deduplication key, and dispatcher files, with NotificationRegistry.generated.cs beside them
     Startup/             validators that read domain rules and module options
     UseCases/Module/ReadExpenseDirectory/  a module-level query under Module/ at uniform depth
   ReadModels/
@@ -599,6 +602,7 @@ The handler in the tree above has namespace `Claimwick.Spending.Application.UseC
 | `Domain/{Aggregates}/` | the aggregate with its state, entity, value, event, exception, and use-case groupings, with rulebook model lookups read directly | the module declares an aggregate |
 | `Application/UseCases/{Aggregates}/{UseCase}/` | the message, handler, validator, optional parser, mapping, one definition class per concern, and the result, with message and result parts in `Inputs/` and `Outputs/` and pipeline definitions in `Definitions/` | the aggregate declares a use case the module owns |
 | `Application/Processes/{Process}/` | the process orchestrator driving the steps of the process record, sending only the participant's public commands the steps name | the module drives the process record |
+| `Application/Notifications/{Notification}/` | the generated notification payload, deduplication key, and dispatcher, beside their hand-written partial companions | the module sends the notification |
 | `ReadModels/{Plural}/` | the read-model document, the optional composite key, the optional reader interface, and one pure projection per source event | the module declares the read model |
 | `Application/Settings/` | the module options class | the module binds a setting |
 | `Application/Startup/` | validators that read Domain policies and module options | the module validates policy or option combinations at startup |

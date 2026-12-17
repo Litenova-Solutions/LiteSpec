@@ -5,7 +5,10 @@
 // permission, the template draws for a reader the screen never meant to
 // admit, or misses one required capability behind a generic flag. A screen
 // with no permissions, or with no contract entry, has nothing to gate and
-// stands.
+// stands. A screen slice may instead import its `{screen}Permissions`
+// tuple from the generated queries file in its own folder and pass that
+// tuple to the gate; the tuple counts only when it matches the contract
+// permissions exactly, and a missing or drifted tuple gates nothing.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -149,6 +152,78 @@ function permissionsOf(entry) {
     return [];
   }
   return [...match[1].matchAll(/["']([^"']+)["']/g)].map((hit) => hit[1]);
+}
+
+/** The text of each generated slice file, keyed by path and modification time. */
+const sliceCache = new Map();
+
+/**
+ * Whether an imported name names a generated permissions tuple, such as
+ * `expenseListPermissions`.
+ * @param {string} name the imported binding name.
+ * @returns {boolean} true for a `{screen}Permissions` name.
+ */
+function isPermissionsTupleName(name) {
+  return name.length > "Permissions".length && name.endsWith("Permissions");
+}
+
+/**
+ * Whether a generated tuple matches the contract permissions exactly, in
+ * the same order.
+ * @param {string[]} tuple the permissions the generated slice file names.
+ * @param {string[]} permissions the permissions the contract entry names.
+ * @returns {boolean} true when both lists are the same.
+ */
+function samePermissions(tuple, permissions) {
+  return tuple.length === permissions.length && tuple.every((value, index) => value === permissions[index]);
+}
+
+/**
+ * The literal permission tuple the generated queries file beside the
+ * linted file exports under one name, or null when the import does not
+ * resolve to a `queries.generated.ts` file under `src/lib/screens/` or
+ * the file names no such export. The text is read again only when the
+ * file changed.
+ * @param {string} fileName the normalized name of the linted file.
+ * @param {string} source the import specifier.
+ * @param {string} exportedName the imported binding name.
+ * @returns {string[] | null} the tuple values, or null.
+ */
+function generatedPermissionsOf(fileName, source, exportedName) {
+  if (!source.startsWith("./") && !source.startsWith("../")) {
+    return null;
+  }
+  const resolved = path.resolve(path.dirname(path.resolve(fileName)), source);
+  const candidates = resolved.endsWith(".ts") ? [resolved] : [resolved, `${resolved}.ts`];
+  for (const candidate of candidates) {
+    if (path.basename(candidate) !== "queries.generated.ts") {
+      continue;
+    }
+    const normalized = candidate.replace(/\\/g, "/");
+    if (!normalized.includes("/src/lib/screens/")) {
+      continue;
+    }
+    const stat = statOrNull(candidate);
+    if (stat === null) {
+      continue;
+    }
+    const cached = sliceCache.get(candidate);
+    let text;
+    if (cached !== undefined && cached.mtimeMs === stat.mtimeMs) {
+      text = cached.text;
+    } else {
+      text = fs.readFileSync(candidate, "utf8");
+      sliceCache.set(candidate, { mtimeMs: stat.mtimeMs, text });
+    }
+    const match = new RegExp(
+      `export\\s+const\\s+${escapeRegExp(exportedName)}\\s*=\\s*\\[([^\\]]*)\\]`,
+    ).exec(text);
+    if (match === null) {
+      return null;
+    }
+    return [...match[1].matchAll(/["']([^"']+)["']/g)].map((hit) => hit[1]);
+  }
+  return null;
 }
 
 /**
@@ -528,7 +603,7 @@ const routePermissionGate = {
     type: "problem",
     docs: {
       description:
-        "Require a route or screen component whose screen contract names permissions to explicitly check every declared permission. A screen with no permissions or no contract entry stands.",
+        "Require a route or screen component whose screen contract names permissions to explicitly check every declared permission. A generated {screen}Permissions tuple imported from the screen slice queries file counts only when it matches the declared permissions exactly. A screen with no permissions or no contract entry stands.",
     },
     messages: {
       missingPermissionGate:
@@ -555,8 +630,37 @@ const routePermissionGate = {
     const switchCases = [];
     /** @type {object[]} */
     const forOfLoops = [];
+    /** @type {{ source: string, imported: string, local: string }[]} */
+    const imports = [];
 
     return {
+      /**
+       * @param {object} node the import declaration node.
+       */
+      ImportDeclaration(node) {
+        if (node.importKind === "type") {
+          return;
+        }
+        const source = node.source?.value;
+        if (typeof source !== "string") {
+          return;
+        }
+        for (const specifier of node.specifiers ?? []) {
+          if (specifier.type !== "ImportSpecifier" || specifier.importKind === "type") {
+            continue;
+          }
+          const imported =
+            specifier.imported?.type === "Identifier"
+              ? specifier.imported.name
+              : specifier.imported?.type === "Literal" && typeof specifier.imported.value === "string"
+                ? specifier.imported.value
+                : null;
+          const local = specifier.local?.name;
+          if (typeof imported === "string" && typeof local === "string") {
+            imports.push({ source, imported, local });
+          }
+        }
+      },
       VariableDeclarator(node) {
         if (!isInsideLiteSpecMark(node)) {
           declarators.push(node);
@@ -612,6 +716,42 @@ const routePermissionGate = {
         }
 
         const bindings = buildStringBindings(declarators);
+        for (const candidate of imports) {
+          if (!isPermissionsTupleName(candidate.imported)) {
+            continue;
+          }
+          const tuple = generatedPermissionsOf(fileName, candidate.source, candidate.imported);
+          if (tuple === null || !samePermissions(tuple, permissions)) {
+            continue;
+          }
+          bindings.set(candidate.local, new Set(tuple));
+        }
+        let changed = true;
+        while (changed) {
+          changed = false;
+          for (const declarator of declarators) {
+            if (declarator.id?.type !== "Identifier" || !declarator.init) {
+              continue;
+            }
+            const next = new Set();
+            collectStrings(declarator.init, bindings, next);
+            if (next.size === 0) {
+              continue;
+            }
+            const existing = bindings.get(declarator.id.name);
+            if (!existing) {
+              bindings.set(declarator.id.name, next);
+              changed = true;
+            } else {
+              for (const value of next) {
+                if (!existing.has(value)) {
+                  existing.add(value);
+                  changed = true;
+                }
+              }
+            }
+          }
+        }
         /** @type {Map<string, { param: string | null, body: object }>} */
         const localFunctions = new Map();
         for (const fn of functionDecls) {

@@ -12,7 +12,14 @@ import { fileNameOf } from "./markup.js";
  * Call names that start data work a screen slice owns.
  * @type {ReadonlySet<string>}
  */
-const DATA_CALLS = new Set(["createQuery", "createMutation", "useQuery", "useMutation", "useQueryClient"]);
+const DATA_CALLS = new Set([
+  "createQuery",
+  "createMutation",
+  "createForm",
+  "useQuery",
+  "useMutation",
+  "useQueryClient",
+]);
 
 /**
  * Whether the file is a route page component.

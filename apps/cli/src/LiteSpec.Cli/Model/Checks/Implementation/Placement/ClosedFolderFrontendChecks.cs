@@ -224,7 +224,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every file under one frontend screen folder outside its commands, queries, view and cell shape and every subfolder under it, which holds files only: a dev-only gallery screen instead presents its components as plain Svelte files.</summary>
+    /// <summary>Reports every file under one frontend screen folder outside its hand-written commands, queries, view and cell files and its generated slice files, and every subfolder under it, which holds files only: a dev-only gallery screen instead presents its components as plain Svelte files.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="screen">The absolute screen folder under screens.</param>
     /// <param name="devGalleryScreens">The folder names that back a dev-only gallery route.</param>
@@ -236,7 +236,7 @@ internal static partial class ClosedFolderChecks
 
         foreach (var child in ChildFolders(screen))
         {
-            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in screen '{name}', which holds only 'commands.ts', 'queries.ts', 'view.ts', 'state.svelte.ts', 'prefetch.ts' and '<part>-cell.svelte'.", child, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in screen '{name}', which holds only 'commands.ts', 'queries.ts', 'view.ts', 'state.svelte.ts', 'prefetch.ts', '<part>-cell.svelte', 'queries.generated.ts', 'commands.generated.ts', 'prefetch.generated.ts' and 'forms.generated.svelte.ts'.", child, 1, null));
         }
 
         foreach (var file in ChildFiles(screen))
@@ -276,6 +276,10 @@ internal static partial class ClosedFolderChecks
                 || string.Equals(fileName, "view.ts", StringComparison.Ordinal)
                 || string.Equals(fileName, "state.svelte.ts", StringComparison.Ordinal)
                 || string.Equals(fileName, "prefetch.ts", StringComparison.Ordinal)
+                || string.Equals(fileName, "queries.generated.ts", StringComparison.Ordinal)
+                || string.Equals(fileName, "commands.generated.ts", StringComparison.Ordinal)
+                || string.Equals(fileName, "prefetch.generated.ts", StringComparison.Ordinal)
+                || string.Equals(fileName, "forms.generated.svelte.ts", StringComparison.Ordinal)
                 || fileName.EndsWith("-cell.svelte", StringComparison.Ordinal)
                 || (isDevGallery && fileName.EndsWith(".svelte", StringComparison.Ordinal))
                 || fileName.EndsWith(".test.ts", StringComparison.Ordinal))
@@ -283,7 +287,7 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in screen '{name}', which holds only 'commands.ts', 'commands.svelte.ts', 'queries.ts', 'queries.svelte.ts', 'view.ts', 'state.svelte.ts', 'prefetch.ts' and '<part>-cell.svelte'.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in screen '{name}', which holds only 'commands.ts', 'commands.svelte.ts', 'queries.ts', 'queries.svelte.ts', 'view.ts', 'state.svelte.ts', 'prefetch.ts', '<part>-cell.svelte', 'queries.generated.ts', 'commands.generated.ts', 'prefetch.generated.ts' and 'forms.generated.svelte.ts'.", file, 1, null));
         }
     }
 
