@@ -62,3 +62,29 @@ frontends:
   #   casing: sentence-case
   #   acronyms: [PDF, API]
 selectedExtensions: []
+sync:
+- kind: command-handlers
+  stack: dotnet
+  path: apps/api/src/Modules/__PROJECT__.{Module}
+  namespace: __PROJECT__.{Module}
+- kind: query-handlers
+  stack: dotnet
+  path: apps/api/src/Modules/__PROJECT__.{Module}
+  namespace: __PROJECT__.{Module}
+- kind: external-systems
+  stack: dotnet
+  path: apps/api/src/Modules/__PROJECT__.{Module}
+  namespace: __PROJECT__.{Module}
+- kind: notifications
+  stack: dotnet
+  path: apps/api/src/Modules/__PROJECT__.{Module}
+  namespace: __PROJECT__.{Module}
+- kind: screen-data-slices
+  stack: svelte
+  path: apps/web/src/lib/screens/{screen}
+- kind: screen-forms
+  stack: svelte
+  path: apps/web/src/lib/screens/{screen}
+- kind: screen-shells
+  stack: svelte
+  path: apps/web/src/lib/components/blocks

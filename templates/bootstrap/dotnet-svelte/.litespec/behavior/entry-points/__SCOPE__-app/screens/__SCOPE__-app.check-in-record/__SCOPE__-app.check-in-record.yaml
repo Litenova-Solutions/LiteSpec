@@ -25,3 +25,4 @@ states:
   shows: The record says the check-in is unavailable and offers to try again.
 - name: forbidden
   shows: The record says the visitor must sign in to read the check-in and links to the sign-in.
+shell: custom

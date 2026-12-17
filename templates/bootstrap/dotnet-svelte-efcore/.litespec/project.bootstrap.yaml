@@ -171,3 +171,28 @@ sync:
 - kind: browser-scenario-harness
   stack: svelte
   path: apps/web/tests/generated
+- kind: command-handlers
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: query-handlers
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: external-systems
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: notifications
+  stack: dotnet
+  path: apps/api/src/Modules/__NAMESPACE__.{Module}
+  namespace: __NAMESPACE__.{Module}
+- kind: screen-data-slices
+  stack: svelte
+  path: apps/web/src/lib/screens/{screen}
+- kind: screen-forms
+  stack: svelte
+  path: apps/web/src/lib/screens/{screen}
+- kind: screen-shells
+  stack: svelte
+  path: apps/web/src/lib/components/blocks

@@ -45,7 +45,7 @@ export const screens = {
     route: "/check-ins",
     archetype: "list",
     template: "ListPage",
-    shell: null,
+    shell: "ListScreenShell",
     transport: "api-client",
     offlineCapable: false,
     searchParameters: [] as const,

@@ -141,7 +141,7 @@ static class NotificationsRenderer
         lines.Add($"namespace {@namespace};");
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines(spec.Summary.Length > 0 ? spec.Summary : spec.RecordId, ""));
-        lines.Add(SyncNaming.ImplementsLine(spec.RecordId));
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
         lines.Add($"internal sealed partial record {typeName}(");
 
         var parameters = spec.Parameters
@@ -223,7 +223,7 @@ static class NotificationsRenderer
         lines.Add($"namespace {@namespace};");
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines($"The deduplication key builder of {typeName}.", ""));
-        lines.Add(SyncNaming.ImplementsLine(spec.RecordId));
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
         lines.Add($"internal static partial class {typeName}DeduplicationKey");
         lines.Add("{");
 
@@ -382,7 +382,7 @@ static class NotificationsRenderer
         lines.Add($"namespace {@namespace};");
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines($"The dispatcher of {typeName}.", ""));
-        lines.Add(SyncNaming.ImplementsLine(spec.RecordId));
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
         lines.Add($"internal sealed partial class {typeName}Dispatcher");
         lines.Add("{");
         lines.Add($"    private readonly {messengerInterface} _messenger;");

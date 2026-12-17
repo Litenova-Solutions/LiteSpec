@@ -19,6 +19,8 @@ A SvelteKit route keeps navigation stable with a browser query client that holds
 
 `onNavigate` wraps the swap in `document.startViewTransition` where the platform provides it. The wrapper stands down under reduced motion, on same-path changes, while a dialog is open, and while a transition is already running, so the move switches without animation there. Awaiting every query in the route `load` is not the recommended default: on slow networks the old page freezes behind the wait, and an inline retry card becomes a full-page error.
 
+When `screen-data-slices` is active, generated `+page.ts` loaders validate UUID route parameters (`error(404)`), parse declared `searchParameters` with defaults, forward the frontend `audience` credentials, and call `queryClient.prefetchQuery(...).catch(() => undefined)` so failed reads stay on the page error surface. Screens with `slices: custom`, `transport: server-session`, `offlineCapable: true`, or a `static` frontend emit no generated `+page.ts` loader.
+
 ## Standards
 
 ### Declare Titles and Indexing Policy on Every Route

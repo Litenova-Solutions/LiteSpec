@@ -22,7 +22,9 @@ using __NAMESPACE__.Health;
 using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Inputs;
 using __NAMESPACE__.Health.Domain.HealthChecks;
 using __NAMESPACE__.Health.Domain.HealthChecks.Events;
+using __NAMESPACE__.Health.Infrastructure.CheckInMailer;
 using __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
+using __NAMESPACE__.Health.Ports.CheckInMailer;
 
 namespace __NAMESPACE__.Health.Infrastructure.Messaging;
 
@@ -349,6 +351,7 @@ public static partial class HealthOutboxWiring
     public static IServiceCollection AddHealthGeneratedServices(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<ICheckInMailer, CheckInMailerAdapter>();
         services.AddScoped<IHealthCheckRepository, EfCoreHealthCheckRepository>();
         foreach (var entry in OutboxHarvestEntries)
         {

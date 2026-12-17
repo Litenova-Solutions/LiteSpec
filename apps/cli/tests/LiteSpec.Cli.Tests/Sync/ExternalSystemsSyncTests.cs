@@ -71,7 +71,7 @@ public sealed class ExternalSystemsSyncTests
         Assert.Contains("#nullable enable", text);
         Assert.Contains("namespace Library.Lending.Ports.TextGateway;", text);
         Assert.Contains("/// <implements>external-system/text-gateway</implements>", text);
-        Assert.Contains("public partial interface ITextGateway", text);
+        Assert.Contains("internal partial interface ITextGateway", text);
         Assert.Contains("/// <implements>external-system/text-gateway#charge</implements>", text);
         Assert.Contains("/// <implements>external-system/text-gateway#ping</implements>", text);
         Assert.Contains("Task<TextGatewayChargeResponse> ChargeAsync(TextGatewayChargeRequest request, CancellationToken cancellationToken = default);", text);
@@ -92,7 +92,7 @@ public sealed class ExternalSystemsSyncTests
             [Field("amount", "decimal"), Field("siteId", "Guid"), Field("note", "string?")],
             "Library.Lending.Ports.TextGateway.Models");
 
-        Assert.Contains("public sealed partial record TextGatewayChargeRequest(", text);
+        Assert.Contains("internal sealed partial record TextGatewayChargeRequest(", text);
         Assert.Contains("decimal Amount,", text);
         Assert.Contains("Guid SiteId,", text);
         Assert.Contains("string? Note);", text);
@@ -107,7 +107,7 @@ public sealed class ExternalSystemsSyncTests
     {
         var text = ExternalSystemsRenderer.RenderAdapterOptionsDotnet(TextGateway(), "Library.Lending.Infrastructure.TextGateway");
 
-        Assert.Contains("public sealed partial class TextGatewayAdapterOptions", text);
+        Assert.Contains("internal sealed partial class TextGatewayAdapterOptions", text);
         Assert.Contains("public const string SectionName = \"TextGateway\";", text);
         Assert.Contains("public required string BaseAddress { get; init; }", text);
         Assert.Contains("public TimeSpan Timeout { get; init; } = TimeSpan.FromTicks(300000000);", text);
@@ -120,7 +120,7 @@ public sealed class ExternalSystemsSyncTests
     {
         var text = ExternalSystemsRenderer.RenderAdapterExceptionDotnet(TextGateway(), "Library.Lending.Infrastructure.TextGateway");
 
-        Assert.Contains("public sealed partial class TextGatewayAdapterException(string message, string operation, Exception? innerException = null) : Exception(message, innerException)", text);
+        Assert.Contains("internal sealed partial class TextGatewayAdapterException(string message, string operation, Exception? innerException = null) : Exception(message, innerException)", text);
         Assert.Contains("public string Operation { get; init; } = operation;", text);
         Assert.Contains("public int? StatusCode { get; init; }", text);
         Assert.Contains("public bool OutcomeUnknown { get; init; }", text);
@@ -134,7 +134,7 @@ public sealed class ExternalSystemsSyncTests
     {
         var text = ExternalSystemsRenderer.RenderHttpClientRegistrationDotnet(TextGateway(), "Library.Lending.Infrastructure.TextGateway");
 
-        Assert.Contains("public static partial class TextGatewayHttpClientRegistration", text);
+        Assert.Contains("internal static partial class TextGatewayHttpClientRegistration", text);
         Assert.Contains("public static IServiceCollection AddTextGatewayHttpClient(this IServiceCollection services, IConfiguration configuration)", text);
         Assert.Contains("configuration.GetSection(TextGatewayAdapterOptions.SectionName).Bind(options);", text);
         Assert.Contains("services.AddHttpClient(\"TextGateway\"", text);
@@ -142,7 +142,7 @@ public sealed class ExternalSystemsSyncTests
         Assert.Contains("httpClient.Timeout = TimeSpan.FromTicks(300000000);", text);
         Assert.Contains(".ConfigurePrimaryHttpMessageHandler(() =>", text);
         Assert.Contains("ConfigurePrimaryHandler(handler);", text);
-        Assert.Contains("private static partial void ConfigurePrimaryHandler(HttpClientHandler handler);", text);
+        Assert.Contains("static partial void ConfigurePrimaryHandler(HttpClientHandler handler);", text);
         Assert.Contains("client.AddStandardResilienceHandler();", text);
         Assert.Contains("using Microsoft.Extensions.Http.Resilience;", text);
     }
@@ -155,7 +155,7 @@ public sealed class ExternalSystemsSyncTests
         var text = ExternalSystemsRenderer.RenderHttpClientRegistrationDotnet(TextGateway(resilience: "none"), "Library.Lending.Infrastructure.TextGateway");
 
         Assert.Contains("AddTextGatewayHttpClient", text);
-        Assert.Contains("private static partial void ConfigurePrimaryHandler(HttpClientHandler handler);", text);
+        Assert.Contains("static partial void ConfigurePrimaryHandler(HttpClientHandler handler);", text);
         Assert.DoesNotContain("AddStandardResilienceHandler", text);
         Assert.DoesNotContain("Microsoft.Extensions.Http.Resilience", text);
     }
@@ -173,7 +173,7 @@ public sealed class ExternalSystemsSyncTests
         Assert.Contains("using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);", text);
         Assert.Contains("timeout.CancelAfter(TimeSpan.FromTicks(300000000));", text);
         Assert.Contains("BuildChargeRequest(request, ref message);", text);
-        Assert.Contains("private partial void BuildChargeRequest(TextGatewayChargeRequest request, ref HttpRequestMessage? message);", text);
+        Assert.Contains("partial void BuildChargeRequest(TextGatewayChargeRequest request, ref HttpRequestMessage? message);", text);
         Assert.Contains("Content = JsonContent.Create(new TextGatewayChargeWireRequest(request.Amount, request.DeduplicationKey), WebJsonOptions),", text);
         Assert.Contains("var wireResponse = await response.Content.ReadFromJsonAsync<TextGatewayChargeWireResponse>(WebJsonOptions, timeout.Token).ConfigureAwait(false);", text);
         Assert.Contains(": new TextGatewayChargeResponse(wireResponse.ReceiptId);", text);
@@ -244,7 +244,7 @@ public sealed class ExternalSystemsSyncTests
             "TextGateway");
         var text = ExternalSystemsRenderer.RenderPortStubDotnet(system, "Library.Lending.Stubs.TextGateway");
 
-        Assert.Contains("public sealed partial class TextGatewayPortStub : ITextGateway", text);
+        Assert.Contains("internal sealed partial class TextGatewayPortStub : ITextGateway", text);
         Assert.Contains("using Library.Lending.Ports.TextGateway;", text);
         Assert.Contains("using Library.Lending.Ports.TextGateway.Models;", text);
         Assert.Contains("public List<TextGatewayChargeRequest> ChargeRequests { get; } = [];", text);
@@ -422,7 +422,7 @@ public sealed class ExternalSystemsSyncTests
         Assert.Empty(withErrors);
         var stub = Assert.Single(withStub, file => Path.GetFileName(file.AbsolutePath) == "TextGatewayPortStub.generated.cs");
         Assert.Contains(Path.Combine("Stubs", "Lending"), stub.AbsolutePath);
-        Assert.Contains("public sealed partial class TextGatewayPortStub : ITextGateway", stub.Content);
+        Assert.Contains("internal sealed partial class TextGatewayPortStub : ITextGateway", stub.Content);
         Assert.False(HasFile(withoutStub, "TextGatewayPortStub.generated.cs"), "no stub file without a stub path");
     }
 

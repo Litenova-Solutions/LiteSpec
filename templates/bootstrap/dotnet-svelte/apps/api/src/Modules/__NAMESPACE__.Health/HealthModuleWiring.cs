@@ -18,7 +18,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using __NAMESPACE__.Health.Domain.HealthChecks;
+using __NAMESPACE__.Health.Infrastructure.CheckInMailer;
 using __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
+using __NAMESPACE__.Health.Ports.CheckInMailer;
 
 namespace __NAMESPACE__.Health;
 
@@ -337,6 +339,7 @@ public static class HealthModuleWiring
     public static IServiceCollection AddHealthGeneratedServices(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<ICheckInMailer, CheckInMailerAdapter>();
         services.AddScoped<IHealthCheckRepository, MartenHealthCheckRepository>();
         foreach (var entry in OutboxHarvestEntries)
         {

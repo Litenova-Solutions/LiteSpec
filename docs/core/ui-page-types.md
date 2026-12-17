@@ -66,7 +66,7 @@ Claimwick reviews the computed period figures and locks the period from that sin
 
 ### Screen Contracts
 
-`litespec sync` can emit typed screen-contract data and contract glue, including `screen-contracts.generated.ts`. A screen contract carries `id`, `route`, `archetype`, `template`, typed route-parameter href builders for `route` and `leadsTo`, offered use-case identifiers, permissions attached to the screen, and the `states` the screen declares, in record order, from the nine display state tokens of the [UI Information Architecture page](ui-ia.md).
+`litespec sync` can emit typed screen-contract data and contract glue, including `screen-contracts.generated.ts`. A screen contract carries `id`, `route`, `archetype`, `template`, `shell` (`"ListScreenShell" | "DetailScreenShell" | "FormScreenShell" | "SettingsScreenShell" | null`), `transport` (`"api-client" | "server-session"`), `offlineCapable`, `searchParameters`, typed route-parameter href builders for `route` and `leadsTo`, offered use-case identifiers, permissions attached to the screen, and the `states` the screen declares, in record order, from the nine display state tokens of the [UI Information Architecture page](ui-ia.md).
 
 A list screen also carries `columns`, one per field of its list query, with the table column kind its record type gives: `money`, `quantity`, `date`, `date-time`, `status`, `id` or `text`. Its `list` holds the `filters` (each caller choice input with its choices), the row `identity` (the id field the rows list as unique), `rowOpens` (the detail screen whose route takes that identity, or null) and the query's `defaultLimit`. The `defaultLimit` is the query's page size, or `null` when the query is not paged (paging mode `none`), so the list shows every row it returns.
 
@@ -116,7 +116,15 @@ The record does not yet state the facts below. The contract covers each one with
 - A report's export is a command only when the record says so. A read-only query that writes a file is not an export, so `exports` is empty for it.
 - A workbench that offers no read of one record carries no `workbench` block, so its decisions are not in the contract.
 
-The contract names the page template and holds no markup. It emits no generated page components, layout maps, styles, or widths; frontend routes are written from the named template and the record's behavior.
+The contract names the page template and carries no layout maps, styles, or widths; frontend routes are written from the named template (or an opt-in CRUD shell when `shell: generated` is declared) and the record's behavior.
+
+### Screen Sync Controls and Escape Hatches
+
+A screen record can configure six optional fields for frontend code generation: `slices` (`generated` or `custom`), `forms` (`generated` or `custom`), `shell` (`generated` or `custom`, defaulting to `custom`), `transport` (`api-client` or `server-session`, defaulting to `api-client`), `offlineCapable` (`boolean`, defaulting to `false`), and `searchParameters` (`name`, `type: string | integer | boolean | choice`, `choices`, and `default`).
+
+Setting `slices: custom` opts a screen out of generated data slices (`queries.generated.ts`, `commands.generated.ts`, `prefetch.generated.ts`, and `+page.ts`), and setting `forms: custom` opts it out of generated form controllers (`forms.generated.svelte.ts`). Setting `transport: server-session` (for BFF cookie-session routes) or `offlineCapable: true` (for hand-owned offline queues and IndexedDB loaders) skips generated command mutations, prefetches, route loaders, and form controllers while keeping typed route parameter helpers and screen permission tuples.
+
+Setting `shell: generated` opts a page-placed CRUD screen (`list`, `detail`, `form`, or `settings`) with complete template facts into a slot-composed archetype shell (`ListScreenShell`, `DetailScreenShell`, `FormScreenShell`, or `SettingsScreenShell`). Non-CRUD screens (`workbench`, `report`, `wizard`, `home`, `outcome`, `auth`, `landing`, `custom`), multi-line editors, calendars, storefronts, offline scanners, and auth or onboarding flows stay `shell: custom`, and `litespec sync` records an error rather than falling back silently when `shell: generated` is placed on an ineligible screen.
 
 ## Standards
 

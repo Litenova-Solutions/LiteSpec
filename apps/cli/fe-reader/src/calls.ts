@@ -914,11 +914,11 @@ function handledCodesOf(node: ts.SwitchStatement): string[] | null {
     if (text !== null) cases.push(text);
   }
   if (cases.length === 0) return null;
-  const codes = cases.filter(value => REFUSAL_CODE_PATTERN.test(value));
-  if (codes.length > 0) return [...new Set(codes)];
   const names = scrutineeNames(node.expression).map(name => name.toLowerCase());
   const mentionsRefusal = names.some(name => name.includes("refusal") || name === "code" || name.includes("errorcode"));
-  return mentionsRefusal ? [...new Set(cases)] : null;
+  if (mentionsRefusal) return [...new Set(cases)];
+  const codes = cases.filter(value => REFUSAL_CODE_PATTERN.test(value));
+  return codes.length > 0 ? [...new Set(codes)] : null;
 }
 
 function usesRefusalPresenterOf(units: SourceUnit[]): boolean {

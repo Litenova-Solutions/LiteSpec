@@ -931,6 +931,34 @@ try {
     marks: ["use-case/library.borrow-copy#mutation"],
     facet: null,
   }]);
+
+  const mixedCodesFile = joinPath(refusalApp, "src/lib/screens/mixed-panel/commands.generated.ts");
+  mkdirSync(parentDir(mixedCodesFile), { recursive: true });
+  writeFileSync(mixedCodesFile, source([
+    "export const litespec = { implements: [\"use-case/library.borrow-copy#mutation\"] } as const;",
+    "",
+    "export function refusalCopyForBorrowCopy(code: string): string {",
+    "  switch (code) {",
+    "    case \"authorization.forbidden\":",
+    "      return \"Forbidden.\";",
+    "    case \"not-found\":",
+    "      return \"Not found.\";",
+    "    case \"unauthenticated\":",
+    "      return \"Sign in.\";",
+    "    default:",
+    "      return \"Unknown.\";",
+    "  }",
+    "}",
+  ]), "utf8");
+  check("refusal switch on code keeps both dotted and generic refusal codes", readRefusalSwitches([joinPath(refusalApp, "src/lib/screens/mixed-panel")], refusalContext), [{
+    file: "src/lib/screens/mixed-panel/commands.generated.ts",
+    line: 4,
+    useCase: "use-case/library.borrow-copy",
+    handledCodes: ["authorization.forbidden", "not-found", "unauthenticated"],
+    usesSharedPresenter: false,
+    marks: ["use-case/library.borrow-copy#mutation"],
+    facet: "mutation",
+  }]);
 } finally {
   rmSync(tmpRoot, { recursive: true, force: true });
 }

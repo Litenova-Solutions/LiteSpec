@@ -47,6 +47,10 @@ outputs:
   type: text
 writes:
 - aggregate/health.health-check
+effects:
+- sends: notification/health.check-in-recorded-mail
+  timing: after-commit
+  compensation: The deduplication key stops a second send of the same notice, and a notice the mailer never accepted is sent when the check-in is recorded again.
 idempotency:
   mode: key
   key: "{checkInId}"

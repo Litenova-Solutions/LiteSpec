@@ -296,6 +296,13 @@ public sealed class InitBootstrapTests
                 ("reaction-dispatch", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
                 ("telemetry-wiring", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
                 ("browser-scenario-harness", "svelte", "apps/web/tests/generated", null),
+                ("command-handlers", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("query-handlers", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("external-systems", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("notifications", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("screen-data-slices", "svelte", "apps/web/src/lib/screens/{screen}", null),
+                ("screen-forms", "svelte", "apps/web/src/lib/screens/{screen}", null),
+                ("screen-shells", "svelte", "apps/web/src/lib/components/blocks", null),
             ],
             sync.Select(target => (target.Kind, target.Stack, target.Path, target.Namespace)).ToArray());
     }

@@ -52,8 +52,15 @@ The command reads the built project model and writes one file set per `sync` tar
 - `telemetry-wiring` writes `{Module}TelemetryWiring.generated.cs` per module, stamping `litespec.use_case`, `litespec.rules`, and `litespec.refusal` attributes onto mediation pipeline spans and counters.
 - `scenario-tests` writes `{Module}ScenarioTests.generated.cs` partial xUnit test classes from `scenario.probe`, typed `examples` theory rows, and `competesWith` concurrency race declarations running both commands against a cloned store and asserting one winner, the exact concurrency refusal, and final state.
 - `browser-scenario-harness` writes, for `svelte`, `scenarios.gen.ts` in the target folder: a typed operation table from `x-litespec-refusals` and records, a traffic recorder checking `x-litespec-use-case` response headers, and per-scenario Playwright fixtures locating `data-litespec-screen`, `data-litespec-action`, and `data-litespec-field`.
+- `command-handlers` writes partial `ICommandHandler<TCommand, TResult>` files at `Application/UseCases/{Aggregates|Module}/{Stem}/{Message}Handler.generated.cs`, honoring `clockAbstraction` (`time-provider`, `execution-context`, or `handled-clock`), conditional persistence on `bool` aggregate acts, `partial void` sync hooks, and companion-detected async hooks.
+- `query-handlers` writes partial `IQueryHandler<TQuery, TResult>` files for `ReadById` and `ListPaged` shapes using `pagingStyle` (`offset` or `opaque-cursor`), `hybrid-sqlite` SQL-vs-payload splitting, Marten `DocumentSql.StateIs*` filters, and `ApplyCustomFilter` or `ApplyPostLoadFilter` hooks.
+- `external-systems` writes `Ports/{Pascal}/I{Pascal}.generated.cs`, port models, `Infrastructure/{Pascal}/` adapter, options, exception, and `Add{Pascal}HttpClient` registration from typed `send` operations and `httpClient`, plus `{Pascal}PortStub.generated.cs` when `portStubPath` is set.
+- `notifications` writes `{Pascal}Notification.generated.cs`, `{Pascal}NotificationDeduplicationKey.generated.cs`, and `{Pascal}NotificationDispatcher.generated.cs` under `Application/Notifications/{NotificationPascal}/`, plus `NotificationRegistry.generated.cs`, using `typedParameters` and `messengerInterface`.
+- `screen-data-slices` writes per included screen under `{screen}` (default `src/lib/screens/{screen}/`): `queries.generated.ts` (`{camel}QueryOptions`, `{screenBase}Permissions`, and hook re-exports), `commands.generated.ts` (`implements: "use-case/<id>#mutation"`, `{camel}MutationOptions`, invalidations, `refusalCodeOf*`, and exhaustive `refusalCopyFor*`), `prefetch.generated.ts`, and `+page.ts` loaders validating UUID params, parsing `searchParameters`, and respecting `audience` (`session`, `capability-token`, `device-key`, `static`). Screens with `slices: custom` are skipped, and `transport: server-session` or `offlineCapable: true` screens keep only route parameter helpers and `{screenBase}Permissions`.
+- `screen-forms` writes `forms.generated.svelte.ts` runes controllers under `{screen}` for `form`, `wizard`, and `settings` screens when `@tanstack/svelte-form` is declared: binds `createForm` to HeyAPI's Zod schema (`zodExportPattern`, default `z{Pascal}Body`) and `extendSchema`, wires `{camel}MutationOptions(queryClient)`, parses RFC 7807 field errors (`fieldErrorsFromProblem`, `applyFieldProblems`), tracks `refusalCode` and `$derived` `refusalCopy`, and exposes `submit()`, `reset()`, and `leadsToHref()`. Opts out on `forms: custom`, `slices: custom` (when `forms` is unset), `transport: server-session`, `offlineCapable: true`, or non-form archetypes such as `workbench`.
+- `screen-shells` writes opt-in slot-composed Svelte 5 shells (`ListScreenShell.generated.svelte`, `DetailScreenShell.generated.svelte`, `FormScreenShell.generated.svelte`, `SettingsScreenShell.generated.svelte`) once per frontend inside `src/`, emitting only archetypes where a page-placed screen declares `shell: generated` with required template facts. Non-CRUD screens (`workbench`, `report`, `wizard`, `home`, `outcome`, `auth`, `landing`, `custom`) stay `shell: custom` and record a sync error if they declare `shell: generated`.
 
-The `sync` targets share one list shape where each entry names `kind`, `stack`, `path`, and (for `dotnet`) `namespace`, plus optional target options (`placement`, `visibility`, `allowNewInContracts`, `accessPoliciesNamespace`, `dbContext`, `persistenceDialect`, `schemaPerModule`, `martenTenancy`, `indexStrategy`, `endpointStyle`, `sessionBinder`, `recordStyle`, `exceptionConstructor`, `moneyWireAmount`, `assertionScope`):
+The `sync` targets share one list shape where each entry names `kind`, `stack`, `path`, and (for `dotnet`) `namespace`, plus optional target options (`placement`, `visibility`, `allowNewInContracts`, `accessPoliciesNamespace`, `dbContext`, `persistenceDialect`, `schemaPerModule`, `martenTenancy`, `indexStrategy`, `endpointStyle`, `sessionBinder`, `recordStyle`, `exceptionConstructor`, `moneyWireAmount`, `assertionScope`, `clockAbstraction`, `pagingStyle`, `portStubPath`, `messengerInterface`, and `zodExportPattern`):
 
 | Target | Stack | Generated files | Hand-written override | Required configuration |
 |:---|:---|:---|:---|:---|
@@ -83,6 +90,13 @@ The `sync` targets share one list shape where each entry names `kind`, `stack`, 
 | `telemetry-wiring` | `dotnet` | `{Module}TelemetryWiring.generated.cs` in the target folder | None; `litespec sync` rewrites the file on every run | `path`, `namespace` |
 | `scenario-tests` | `dotnet` | `{Module}ScenarioTests.generated.cs` in the target folder | None; companion partial class supplies store execution | `path`, `namespace` |
 | `browser-scenario-harness` | `svelte` | `scenarios.gen.ts` in the target folder | None; `litespec sync` rewrites the file on every run | `path` only; omit `namespace` |
+| `command-handlers` | `dotnet` | `Application/UseCases/{Aggregates\|Module}/{Stem}/{Message}Handler.generated.cs` | Non-partial `{Message}Handler.cs`, `HandleAsync`, or hand `ICommandHandler` suppresses the file | `path`, `namespace`; optional `clockAbstraction` |
+| `query-handlers` | `dotnet` | `Application/UseCases/{Aggregates\|Module}/{Stem}/{Message}Handler.generated.cs` | Hand-written handler or `IQueryHandler` suppresses the file | `path`, `namespace`; optional `pagingStyle`, `clockAbstraction`, `persistenceDialect` |
+| `external-systems` | `dotnet` | `Ports/{Pascal}/*`, `Infrastructure/{Pascal}/*`, optional `{Pascal}PortStub.generated.cs` | Hand `I{Pascal}.cs` suppresses the system; partial adapter methods suppress generated methods | `path`, `namespace`; optional `portStubPath` |
+| `notifications` | `dotnet` | `Application/Notifications/{NotificationPascal}/*`, `NotificationRegistry.generated.cs` | Non-partial `{Pascal}Notification.cs` suppresses the notification; partial methods suppress `Of` or `SendAsync` | `path`, `namespace`; optional `messengerInterface`, `portStubPath` |
+| `screen-data-slices` | `svelte` | `{screen}/queries.generated.ts`, `commands.generated.ts`, `prefetch.generated.ts`, route `+page.ts` | `slices: custom` skips generation; `transport: server-session` or `offlineCapable: true` omits mutations, prefetch, and `+page.ts` | `path` with `{screen}`, `svelte-use-case-hooks`, frontend `client` |
+| `screen-forms` | `svelte` | `{screen}/forms.generated.svelte.ts` for `form`, `wizard`, and `settings` screens | `forms: custom`, `slices: custom`, `transport: server-session`, or `offlineCapable: true` skips generation | `path` with `{screen}`, `@tanstack/svelte-form`, optional `zodExportPattern` |
+| `screen-shells` | `svelte` | `{target}/{List\|Detail\|Form\|Settings}ScreenShell.generated.svelte` | Default `shell: custom` skips shell emission per screen; only `shell: generated` CRUD pages emit shells | `path` inside frontend `src/` |
 
 Files sync writes carry the `#facet` marks their record determines: pipeline definitions carry `#authorization`, `#audit`, `#tenancy`, `#idempotency`, and `#hold`; validators and message types carry `#validation`, `#inputs`, and `#outputs`; transport models carry `#request`, `#route`, `#query-string`, and `#response`; state and selection types carry `#state`, `#schedule`, and `#selection`; event translators carry `#translation`. Idempotency definitions use LiteBus `8.2.0` with `ReplayResult = true` and `ReleaseClaimWhen`. Command use cases may declare `runsAs: system`, `access.recentSignInWindow`, and `access.condition`, which sync reads from the record. Roslyn preserves hand-written concerns in partial files, and orphan `*.generated.cs` files are removed on the next run.
 
@@ -92,7 +106,7 @@ When `paths.apiClient` is configured in `.litespec/project.yaml`, `litespec sync
 - `permissions.ts` holds every declared permission id as a const object with its `PermissionId` type.
 - `capabilities.ts` maps each screen route to the permissions the use cases the screen offers need, typed against `PermissionId`.
 
-For each Svelte frontend, `screen-contracts.generated.ts` writes one typed contract object per screen binding its `id`, `route`, `archetype`, and `template`, with typed route-parameter href builders parsing both `[param]` and `{param}` segments for `route` and `leadsTo`, `RowFor<C>` column typing (`number` and configurable `Money`), per-offered-use-case operation IDs, refusal unions, and query keys, the permissions those use cases need, and the display states the screen declares.
+For each Svelte frontend, `screen-contracts.generated.ts` writes one typed contract object per screen binding its `id`, `route`, `archetype`, `template`, `shell` (`"ListScreenShell" | "DetailScreenShell" | "FormScreenShell" | "SettingsScreenShell" | null`), `transport`, `offlineCapable`, and `searchParameters`, with typed route-parameter href builders parsing both `[param]` and `{param}` segments for `route` and `leadsTo`, `RowFor<C>` column typing (`number` and configurable `Money`), per-offered-use-case operation IDs, refusal unions, and query keys, the permissions those use cases need, and the display states the screen declares.
 
 The `template` line holds the component name of the default page template of the screen's archetype. The command reads the mapping from the UI Registry in the release's `registry/registry.json`, where each page template item names its archetype in `defaultTemplateFor` (`ListPage` for `list`, `PageFrame` for `custom`). A screen that declares no archetype gets `PageFrame`. The command stops with an error when no item serves the archetype, and `--check` reports a contract whose `template` names another component than the registry does.
 
@@ -114,7 +128,9 @@ A C# target with no module holding its kind writes no files, and a TypeScript ta
 
 Every file opens with a header line saying `litespec sync` wrote it from the records and naming the command to rerun, followed by `// <auto-generated/>`. The header carries no tool version. On its first run in a consumer, the command deletes the matching old `<Module><Kind>.generated.cs` file it replaces.
 
-For a .NET stack the `path` may hold `{module}` for the record module name or `{Module}` for the same name in PascalCase, and each module writes its file into its own resolved folder. Without a placeholder each module writes into `<path>/<Module>/`. The `namespace` names the C# namespace with the same placeholders. For `kind: cast`, `path` and `namespace` name the target folder and namespace directly without module placeholders. A `svelte` stack target writes `cast.ts` when `kind` is `cast`, `use-case-hooks.generated.ts` when `kind` is `svelte-use-case-hooks`, and `scenarios.gen.ts` when `kind` is `browser-scenario-harness`, and writes nothing for other kinds because frontend clients own those TypeScript tables.
+For a .NET stack the `path` may hold `{module}` for the record module name or `{Module}` for the same name in PascalCase, and each module writes its file into its own resolved folder. Without a placeholder each module writes into `<path>/<Module>/`. The `namespace` names the C# namespace with the same placeholders. For `kind: cast`, `path` and `namespace` name the target folder and namespace directly without module placeholders.
+
+A `svelte` stack target writes `cast.ts` when `kind` is `cast`, `use-case-hooks.generated.ts` when `kind` is `svelte-use-case-hooks`, `scenarios.gen.ts` when `kind` is `browser-scenario-harness`, per-screen files under `{screen}` for `screen-data-slices` and `screen-forms`, and `*ScreenShell.generated.svelte` inside `src/` for `screen-shells`. Orphaned `*.generated.ts` and `*.generated.svelte.ts` files under `src/lib/screens/` and orphaned `*ScreenShell.generated.svelte` files under declared `screen-shells` folders are deleted on the next sync run.
 
 With `--check` the command writes nothing, lists each file it would write, rewrite, or delete, and exits 1 when any would change.
 
@@ -257,6 +273,22 @@ sync:
     stack: dotnet
     path: apps/api/src/Modules/{module}
     namespace: Claimwick.{Module}
+```
+
+Declare the Svelte screen data slice, form controller, and opt-in CRUD shell targets for the Claimwick web frontend. `screen-data-slices` and `screen-forms` require the `{screen}` placeholder, and `screen-shells` resolves inside the frontend's `src/` tree:
+
+```yaml
+sync:
+  - kind: screen-data-slices
+    stack: svelte
+    path: apps/web/src/lib/screens/{screen}
+  - kind: screen-forms
+    stack: svelte
+    path: apps/web/src/lib/screens/{screen}
+    zodExportPattern: z{Pascal}Body
+  - kind: screen-shells
+    stack: svelte
+    path: apps/web/src/lib/components/shells
 ```
 
 ## Underneath

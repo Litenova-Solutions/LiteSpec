@@ -48,7 +48,9 @@ A route entry exports the same typed constant from the `<script module>` of its 
 
 ### How Modules Separate API Slices from Components
 
-A module folder holds verb-named use-case API slices beside UI component and panel folders under `src/lib/modules/{module}/{aggregate}/`. Each use-case slice holds `command.ts` for a command or `query.ts` for a query with `types.ts` and `litespec.ts` (or omits dummy `command.ts` and `query.ts` files when routes import `@*/api` composition hooks directly). Screen slices live under `src/lib/screens/{screen}/` as unprefixed `commands.ts`, `queries.ts`, `view.ts`, `state.svelte.ts`, `prefetch.ts`, and `{part}-cell.svelte`, with no legacy `{aggregate}/*-screen/` folders and no screen prefix on slice names. Hand-written slice parts may carry `FrontendPart` facet marks (`use-case/<id>#query | #mutation | #form | #refusal-handler` or `screen/<id>#route | #cell | #permission-gate | #prefetch`), and `litespec_screen_gaps` reports missing calls, permission gates, refusal cases, invalidations, or uncaught prefetches by file and line.
+A module folder holds verb-named use-case API slices beside UI component and panel folders under `src/lib/modules/{module}/{aggregate}/`. Each use-case slice holds `command.ts` for a command or `query.ts` for a query with `types.ts` and `litespec.ts` (or omits dummy `command.ts` and `query.ts` files when routes import `@*/api` composition hooks directly).
+
+Screen slices live under `src/lib/screens/{screen}/` as unprefixed `commands.ts`, `queries.ts`, `view.ts`, `state.svelte.ts`, `prefetch.ts`, and `{part}-cell.svelte`, alongside sync-owned `queries.generated.ts`, `commands.generated.ts`, `prefetch.generated.ts`, and `forms.generated.svelte.ts` when `screen-data-slices` and `screen-forms` targets are active. Hand-written slice parts may carry `FrontendPart` facet marks (`use-case/<id>#query | #mutation | #form | #refusal-handler` or `screen/<id>#route | #cell | #permission-gate | #prefetch`), and `litespec sync` deletes orphaned `*.generated.ts` and `*.generated.svelte.ts` files under `src/lib/screens/`.
 
 ### How Routes Stay Thin
 
@@ -58,7 +60,9 @@ Custom drawings live in the component that needs them and hold no form, field, b
 
 ### Facet-Stripping, Route Marks, and Lint
 
-A route mark carries only the screen facet it proves; facet-stripping removes any facet beyond the screen from a route mark. A `+layout.svelte` file is scoped in `screen-offers-drift` to the screen it serves, so a layout offers no commands of its own. One-hop tracing follows `lib/screens/<screen>/queries*.ts` to the screen's query without crossing further modules. `@litespec/eslint-plugin` enforces `route-permission-gate` across every declared `screen.permissions` entry, `exhaustive-refusal-handling` without a bare `default:` branch bypass, `use-shared-form-creator` against `@*/api/zod` schemas and out-of-form mutations, glob and app-relative `allowFiles`, and `createRecommendedConfig` / `recommendedWith` helpers.
+A route mark carries only the screen facet it proves; facet-stripping removes any facet beyond the screen from a route mark. A `+layout.svelte` file is scoped in `screen-offers-drift` to the screen it serves, so a layout offers no commands of its own. One-hop tracing follows `lib/screens/<screen>/queries*.ts` to the screen's query without crossing further modules.
+
+`@litespec/eslint-plugin` enforces `thin-route-script` (forbidding data calls, `$state`, function declarations, and `createForm` in `+page.svelte` instance scripts), `route-template` (accepting either the contract `template` or non-null `shell`), `route-permission-gate` (resolving `{screenBase}Permissions` from `./queries.generated.ts` across `screen.permissions`), `exhaustive-refusal-handling` without a bare `default:` branch bypass, `use-shared-form-creator` (accepting `./forms.generated.svelte.ts` and checking schema binding on hand `createForm` calls), glob and app-relative `allowFiles`, and `createRecommendedConfig` / `recommendedWith` helpers.
 
 ## Standards
 
@@ -253,7 +257,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Applies to:** artifact: any
 
-**Statement:** A use-case slice under `modules/{module}/{aggregate}/{use-case}/` MUST hold `command.ts` or `query.ts` with `types.ts` and `litespec.ts`, while a screen slice under `src/lib/screens/{screen}/` holds unprefixed `commands.ts`, `queries.ts`, `view.ts`, `state.svelte.ts`, `prefetch.ts`, and `{part}-cell.svelte`, with no legacy `action.ts`, `queries.ts`, singular `*-command.ts` or `*-query.ts`, screen-prefixed slice file names, or `{aggregate}/*-screen/` folders.
+**Statement:** A use-case slice under `modules/{module}/{aggregate}/{use-case}/` MUST hold `command.ts` or `query.ts` with `types.ts` and `litespec.ts`, while a screen slice under `src/lib/screens/{screen}/` holds unprefixed `commands.ts`, `queries.ts`, `view.ts`, `state.svelte.ts`, `prefetch.ts`, `{part}-cell.svelte`, and generated `queries.generated.ts`, `commands.generated.ts`, `prefetch.generated.ts`, and `forms.generated.svelte.ts` files, with no legacy `action.ts`, `queries.ts`, singular `*-command.ts` or `*-query.ts`, screen-prefixed slice file names, or `{aggregate}/*-screen/` folders.
 
 **Rationale:** Two spellings for one role force every reader and every check to handle both, so the retired spelling spreads by copy. One fixed name per role lets the check decide placement from the path alone, and the plural command and query slices read as the collections they hold. Screens gather their slices in one folder under `src/lib/screens/{screen}/` so a reader finds every call a screen makes without opening aggregate internals, and the folder name states the screen, so the files inside need no prefix.
 
@@ -307,7 +311,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Example:** The Claimwick expense list page keeps its query readback concise, with row mapping in `toListExpensesRows`, a pure function that the spending entry point exports.
 
-**Checked by:** `pnpm eslint` reports `@litespec/thin-route-script` for a data call, a `$state` declaration, or a function declaration in a `+page.svelte` instance script.
+**Checked by:** `pnpm eslint` reports `@litespec/thin-route-script` for a data call, `createForm` call, `$state` declaration, or function declaration in a `+page.svelte` instance script.
 
 ### Refuse Generic Utility Folder Names
 

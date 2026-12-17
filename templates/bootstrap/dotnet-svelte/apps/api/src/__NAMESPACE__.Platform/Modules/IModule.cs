@@ -3,6 +3,7 @@ using LiteBus.Extensions.AspNetCore;
 using LiteBus.Messaging.Abstractions;
 using LiteBus.Outbox.Abstractions;
 using Marten;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace __NAMESPACE__.Platform.Modules;
@@ -19,7 +20,8 @@ public interface IModule
 
     /// <summary>Registers the module services beyond the handlers and endpoints the platform scans.</summary>
     /// <param name="services">The service collection.</param>
-    void AddServices(IServiceCollection services);
+    /// <param name="configuration">The host configuration.</param>
+    void AddServices(IServiceCollection services, IConfiguration configuration);
 
     /// <summary>Registers the module documents and indexes on the shared store.</summary>
     /// <param name="options">The store options.</param>

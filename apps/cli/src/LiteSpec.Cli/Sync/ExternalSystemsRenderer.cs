@@ -130,7 +130,7 @@ static class ExternalSystemsRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines(system.Summary.Length > 0 ? system.Summary : system.RecordId, ""));
         lines.Add(SyncNaming.ImplementsLine(system.RecordId));
-        lines.Add($"public partial interface I{pascal}");
+        lines.Add($"internal partial interface I{pascal}");
         lines.Add("{");
         var emitted = 0;
 
@@ -204,14 +204,14 @@ static class ExternalSystemsRenderer
 
         if (fields.Count == 0)
         {
-            lines.Add($"public sealed partial record {typeName};");
+            lines.Add($"internal sealed partial record {typeName};");
         }
         else
         {
             var taken = new HashSet<string>(StringComparer.Ordinal);
             var hasNested = fields.Any(field => field.NestedFields is not null);
 
-            lines.Add($"public sealed partial record {typeName}(");
+            lines.Add($"internal sealed partial record {typeName}(");
 
             for (var index = 0; index < fields.Count; index++)
             {
@@ -259,8 +259,8 @@ static class ExternalSystemsRenderer
             "",
         };
         lines.AddRange(SyncNaming.XmlDocLines($"Configuration of the {system.Kebab} adapter.", ""));
-        lines.Add(SyncNaming.ImplementsLine(system.RecordId));
-        lines.Add($"public sealed partial class {pascal}AdapterOptions");
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add($"internal sealed partial class {pascal}AdapterOptions");
         lines.Add("{");
         lines.Add($"    /// <summary>The configuration section binding the {SyncNaming.EscapeXml(system.Kebab)} adapter options.</summary>");
         lines.Add($"    public const string SectionName = \"{SyncNaming.EscapeLiteral(system.SectionName)}\";");
@@ -305,8 +305,8 @@ static class ExternalSystemsRenderer
             "",
         };
         lines.AddRange(SyncNaming.XmlDocLines($"A failed call to the {system.Kebab} external system whose outcome the caller must judge.", ""));
-        lines.Add(SyncNaming.ImplementsLine(system.RecordId));
-        lines.Add($"public sealed partial class {pascal}AdapterException(string message, string operation, Exception? innerException = null) : Exception(message, innerException)");
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add($"internal sealed partial class {pascal}AdapterException(string message, string operation, Exception? innerException = null) : Exception(message, innerException)");
         lines.Add("{");
         lines.Add($"    /// <summary>The operation of the {SyncNaming.EscapeXml(system.Kebab)} external system the failed call ran.</summary>");
         lines.Add("    public string Operation { get; init; } = operation;");
@@ -370,8 +370,8 @@ static class ExternalSystemsRenderer
         lines.Add($"namespace {@namespace};");
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines($"Registers the named HttpClient of the {system.Kebab} external system.", ""));
-        lines.Add(SyncNaming.ImplementsLine(system.RecordId));
-        lines.Add($"public static partial class {pascal}HttpClientRegistration");
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add($"internal static partial class {pascal}HttpClientRegistration");
         lines.Add("{");
         lines.Add($"    /// <summary>Registers the {SyncNaming.EscapeXml(system.Kebab)} HttpClient, binding its options from the {SyncNaming.EscapeXml(system.SectionName)} configuration section.</summary>");
         lines.Add("    /// <param name=\"services\">The service collection to register the HttpClient with.</param>");
@@ -385,7 +385,10 @@ static class ExternalSystemsRenderer
         lines.Add($"        configuration.GetSection({pascal}AdapterOptions.SectionName).Bind(options);");
         lines.Add($"        var client = services.AddHttpClient(\"{SyncNaming.EscapeLiteral(system.ClientName)}\", httpClient =>");
         lines.Add("        {");
-        lines.Add("            httpClient.BaseAddress = new Uri(options.BaseAddress);");
+        lines.Add("            if (!string.IsNullOrWhiteSpace(options.BaseAddress))");
+        lines.Add("            {");
+        lines.Add("                httpClient.BaseAddress = new Uri(options.BaseAddress);");
+        lines.Add("            }");
 
         if (TimeoutTicksOf(system) > 0)
         {
@@ -412,7 +415,7 @@ static class ExternalSystemsRenderer
         lines.Add("");
         lines.Add($"    /// <summary>Configures the primary handler of the {SyncNaming.EscapeXml(system.Kebab)} HttpClient before the resilience handler wraps it.</summary>");
         lines.Add("    /// <param name=\"handler\">The primary handler to configure.</param>");
-        lines.Add("    private static partial void ConfigurePrimaryHandler(HttpClientHandler handler);");
+        lines.Add("    static partial void ConfigurePrimaryHandler(HttpClientHandler handler);");
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
@@ -492,7 +495,7 @@ static class ExternalSystemsRenderer
             lines.Add($"    /// <summary>Builds the request message of the {SyncNaming.EscapeXml(Naming.Kebab(operation.Name))} operation, replacing the default wire message when a part provides one.</summary>");
             lines.Add($"    /// <param name=\"request\">The typed request of the operation.</param>");
             lines.Add($"    /// <param name=\"message\">The request message to build, or null for the default wire message.</param>");
-            lines.Add($"    private partial void Build{operation.Pascal}Request({pascal}{operation.Pascal}Request request, ref HttpRequestMessage? message);");
+            lines.Add($"    partial void Build{operation.Pascal}Request({pascal}{operation.Pascal}Request request, ref HttpRequestMessage? message);");
         }
 
         lines.Add("}");
@@ -542,7 +545,7 @@ static class ExternalSystemsRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines($"A fault-injecting test double of the {system.Kebab} port.", ""));
         lines.Add(SyncNaming.ImplementsLine(system.RecordId));
-        lines.Add($"public sealed partial class {pascal}PortStub : I{pascal}");
+        lines.Add($"internal sealed partial class {pascal}PortStub : I{pascal}");
         lines.Add("{");
         var emitted = 0;
 

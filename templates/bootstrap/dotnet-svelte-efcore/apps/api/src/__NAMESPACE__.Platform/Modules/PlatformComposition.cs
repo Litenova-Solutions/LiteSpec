@@ -73,6 +73,7 @@ public static class PlatformComposition
         }
 
         services.AddSingleton(TimeProvider.System);
+        services.AddScoped<IMessenger, RecordingMessenger>();
         services.AddHttpContextAccessor();
         services.AddOpenApi(options =>
         {
@@ -104,7 +105,7 @@ public static class PlatformComposition
         var services = platform.Services;
         foreach (var module in modules)
         {
-            module.AddServices(services);
+            module.AddServices(services, platform.Configuration);
         }
 
         AddEfCore(services, platform);

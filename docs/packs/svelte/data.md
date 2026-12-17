@@ -59,7 +59,21 @@ A 401 answer means the session has ended. The page returns the person to sign in
 
 ### How Contracts Stay Generated
 
-The product API package exports generated Zod schemas, TanStack Query options and keys, and the HeyAPI composition hooks in `src/litespec/use-case-hooks.generated.ts` alongside shared `refusals.ts` and `permissions.ts`, while each frontend frame keeps its entry-point-scoped `capabilities.ts`, `navigation.generated.ts`, and `screen-contracts.generated.ts` (parsing both `[param]` and `{param}` route segments, typing `RowFor<C>` by column kind, and carrying `permissions` on navigation entries). Routes and modules read types, schemas, keys, composition hooks, and screen contracts from those artifacts, so a renamed use case, permission, route parameter, or language key fails `svelte-check` at compile time.
+The product API package exports generated Zod schemas, TanStack Query options and keys, and the HeyAPI composition hooks in `src/litespec/use-case-hooks.generated.ts` alongside shared `refusals.ts` and `permissions.ts`, while each frontend frame keeps its entry-point-scoped `capabilities.ts`, `navigation.generated.ts`, and `screen-contracts.generated.ts` (parsing both `[param]` and `{param}` route segments, typing `RowFor<C>` by column kind, carrying `permissions` on navigation entries, and recording `shell`, `transport`, `offlineCapable`, and `searchParameters` on each screen contract). Routes and modules read types, schemas, keys, composition hooks, and screen contracts from those artifacts, so a renamed use case, permission, route parameter, or language key fails `svelte-check` at compile time.
+
+### How Screen Data Slices Wire Queries, Commands, and Loaders
+
+When `screen-data-slices` is configured, `litespec sync` writes per-screen slice files under `src/lib/screens/{screen}/` (or the configured `{screen}` target path) and the route loader `+page.ts`. `queries.generated.ts` exports `{camel}QueryOptions(params, auth?)`, `{Pascal}Params`, `{screenBase}Permissions` (`as const`), and re-exports `{camel}Contract`, `{camel}Keys`, and `{Pascal}RefusalCode`. `commands.generated.ts` carries `implements: "use-case/<id>#mutation"` marks, exports `{camel}MutationOptions(queryClient)` spreading `{camel}Mutation()` and invalidating affected queries via `{queryCamel}Keys.all`, plus `refusalCodeOf{Pascal}(error)` and an exhaustive `refusalCopyFor{Pascal}(code)` switch.
+
+`prefetch.generated.ts` exports `prefetch{Screen}(queryClient, params, auth?)`, catching errors per query so failed prefetches stay on the page error surface. When a screen has a route, at least one offered query, `transport` not equal to `server-session`, and `offlineCapable` not `true`, sync generates `+page.ts` to validate UUID route parameters (`error(404)`), parse declared `searchParameters` (`string`, `integer`, `boolean`, and `choice` with `choices` and `default`) from `url.searchParams`, and call `queryClient.prefetchQuery(...).catch(() => undefined)`.
+
+The generated slice and loader follow the frontend `audience` profile: `session` forwards `{ fetch }`, `capability-token` sends `{ secret: capabilityToken }` as a bearer header, `device-key` sends `{ secret: deviceKey }` in `X-Device-Key` inside a `browser` guard, and `static` omits query builders and `+page.ts` (reporting a sync error if a static-frontend screen offers an HTTP query). Screens that set `slices: custom` opt out of slice generation, while `transport: server-session` (for BFF cookie-session screens) and `offlineCapable: true` (for hand-owned offline queues) emit only typed route parameter helpers and `{screenBase}Permissions` in `queries.generated.ts`.
+
+### How Headless Form Controllers Bind Schemas and Refusals
+
+When `screen-forms` is configured and `@tanstack/svelte-form` is in `package.json`, `litespec sync` writes `forms.generated.svelte.ts` under `src/lib/screens/{screen}/` for `form`, `wizard`, and `settings` screens. Each exported `create{Pascal}Form(queryClient, options?)` runes controller binds `@tanstack/svelte-form`'s `createForm` to HeyAPI's Zod body schema (`zodExportPattern`, defaulting to `z{Pascal}Body`) with an optional `extendSchema` hook, `validateOnChange`, `initial` values, and `fromRoute` seeding from `options.pathParams` or `page.params`.
+
+Each controller wires `createMutation(() => {camel}MutationOptions(queryClient))`, tracks `$state` `refusalCode`, `problem`, and `fieldErrors`, derives `refusalCopy` through `refusalCopyFor{Pascal}`, extracts RFC 7807 field errors (`fieldErrorsFromProblem`), calls `options.applyFieldProblems(form, error)`, and exposes `isSubmitting`, `isDirty`, `submit()`, `reset()`, and `leadsToHref()` (for `form` and `wizard` screens, returning `undefined` until required target parameters exist, and omitted on `settings` screens). Screens setting `forms: custom` (or `slices: custom` when `forms` is unset), `transport: server-session`, or `offlineCapable: true`, as well as non-form archetypes such as `workbench`, `list`, `detail`, and `report`, omit `forms.generated.svelte.ts`.
 
 ### How State Stays per Request
 
@@ -258,6 +272,38 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 **Example:** The Claimwick expense list load calls `queryClient.query({ queryKey: options.queryKey, queryFn: options.queryFn }).catch(noop)` and returns `{}`, so a failed list read draws the list's error state with its retry command.
 
 **Checked by:** `litespec model check` reports `prefetch-uncaught` (level S) for a frontend `+page.ts` prefetch call that omits rejection handling.
+
+### Keep Generated Screen Data Slices Authoritative
+
+**ID:** `litespec/packs/svelte/data#keep-generated-screen-data-slices-authoritative`
+
+**Strength:** required
+
+**Applies to:** artifact: route
+
+**Statement:** A screen served by a `screen-data-slices` target without `slices: custom`, `transport: server-session`, or `offlineCapable: true` MUST read its queries, mutations, invalidations, prefetches, and `searchParameters` route loading from its generated `queries.generated.ts`, `commands.generated.ts`, `prefetch.generated.ts`, and `+page.ts` files instead of hand-written copies.
+
+**Rationale:** Hand-written query option wrappers, manual invalidation lists, and duplicated search-parameter parsers drift from use-case inputs, refusal codes, and OpenAPI types whenever the backend contract changes. Generated slices keep query keys, mutation invalidations, exhaustive refusal switches, audience headers, and `searchParameters` defaults synchronized with the records, while `slices: custom`, `transport: server-session`, and `offlineCapable: true` preserve explicit opt-outs for BFF and offline screens.
+
+**Example:** Claimwick's expense list route reads `listExpensesQueryOptions` and `expenseListPermissions` from `src/lib/screens/expense-list/queries.generated.ts` and receives parsed `searchParameters` from its generated `+page.ts` loader, while an offline check-in screen sets `offlineCapable: true` to keep its IndexedDB queue hand-owned.
+
+**Checked by:** `litespec model check` reports `sync-drift` (level S) when generated screen slice or loader files are missing or edited away from `litespec sync` output, and `pnpm eslint` reports `@litespec/route-permission-gate` when a route does not pass `{screenBase}Permissions` from `queries.generated.ts` to its permission gate.
+
+### Bind Form Controllers to Generated Schemas and Field Problems
+
+**ID:** `litespec/packs/svelte/data#bind-form-controllers-to-generated-schemas-and-field-problems`
+
+**Strength:** required
+
+**Applies to:** artifact: form
+
+**Statement:** A `form`, `wizard`, or `settings` screen served by a `screen-forms` target without `forms: custom`, `slices: custom`, `transport: server-session`, or `offlineCapable: true` MUST drive submission through `forms.generated.svelte.ts` bound to HeyAPI's Zod body schema and RFC 7807 field problem mapping, extending client rules only through `extendSchema` and `applyFieldProblems`.
+
+**Rationale:** Hand-written form states reimplement Zod parsing, route parameter seeding, mutation error mapping, and `leadsTo` href building differently on every screen. Generated runes controllers share one `@tanstack/svelte-form` and `z{Pascal}Body` pipeline, map server RFC 7807 field errors onto fields via `applyFieldProblems`, and keep `leadsToHref()` synchronized with target route parameters.
+
+**Example:** Claimwick's new-expense form calls `createSubmitExpenseForm(queryClient, { extendSchema, applyFieldProblems })` from `src/lib/screens/expense-new/forms.generated.svelte.ts` to add client description trimming on top of `zSubmitExpenseBody` and navigate with `leadsToHref()` after submission.
+
+**Checked by:** `pnpm eslint` reports `@litespec/use-shared-form-creator` for unvalidated `createForm` calls outside `./forms.generated.svelte.ts`, and `litespec model check` reports `sync-drift` (level S) when `forms.generated.svelte.ts` diverges from `litespec sync` output.
 
 ## Conventions
 

@@ -168,13 +168,14 @@ static class DispatchReader
         kind.EndsWith("Publisher", StringComparison.Ordinal)
         || kind.Contains("Outbox", StringComparison.Ordinal);
 
-    /// <summary>Whether a receiver kind sends notifications: a messenger, notifier or sender.</summary>
+    /// <summary>Whether a receiver kind sends notifications: a messenger, notifier, sender, or notification dispatcher.</summary>
     /// <param name="kind">The receiver kind.</param>
     /// <returns>True when a receiver kind sends notifications.</returns>
     public static bool SendsThrough(string kind) =>
         kind.Contains("Messenger", StringComparison.Ordinal)
         || kind.EndsWith("Notifier", StringComparison.Ordinal)
-        || kind.EndsWith("Sender", StringComparison.Ordinal);
+        || kind.EndsWith("Sender", StringComparison.Ordinal)
+        || kind.EndsWith("NotificationDispatcher", StringComparison.Ordinal);
 
     /// <summary>Whether a held receiver kind can carry a dispatch the checks read.</summary>
     /// <param name="type">The held receiver type.</param>

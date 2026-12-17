@@ -160,9 +160,14 @@ internal static partial class ClosedFolderChecks
         {
             if (IsDirectChild(adapter, type.File))
             {
+                var fileName = Path.GetFileName(type.File);
                 if (IsAdapterType(type, adapterName)
-                    || Path.GetFileName(type.File).EndsWith("Options.cs", StringComparison.Ordinal)
-                    || Path.GetFileName(type.File).EndsWith("AdapterException.cs", StringComparison.Ordinal)
+                    || fileName.EndsWith("Options.cs", StringComparison.Ordinal)
+                    || fileName.EndsWith("Options.generated.cs", StringComparison.Ordinal)
+                    || fileName.EndsWith("AdapterException.cs", StringComparison.Ordinal)
+                    || fileName.EndsWith("AdapterException.generated.cs", StringComparison.Ordinal)
+                    || fileName.EndsWith("HttpClientRegistration.cs", StringComparison.Ordinal)
+                    || fileName.EndsWith("HttpClientRegistration.generated.cs", StringComparison.Ordinal)
                     || named.Contains(type.Name))
                 {
                     continue;

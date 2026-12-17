@@ -86,6 +86,7 @@ public static class PlatformComposition
         var dataSource = NpgsqlDataSource.Create(pooled.ConnectionString);
         services.AddSingleton(dataSource);
         services.AddSingleton(TimeProvider.System);
+        services.AddScoped<IMessenger, RecordingMessenger>();
         services.AddHttpContextAccessor();
         services.AddOpenApi(options =>
         {
@@ -117,7 +118,7 @@ public static class PlatformComposition
         var services = platform.Services;
         foreach (var module in modules)
         {
-            module.AddServices(services);
+            module.AddServices(services, platform.Configuration);
         }
 
         AddMarten(services, platform, modules, MappedElsewhereOf(modules));

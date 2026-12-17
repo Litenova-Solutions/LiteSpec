@@ -13686,6 +13686,24 @@
       "example": "The Claimwick client generator adds \u0060@tanstack/svelte-query\u0060, giving each generated read a query key. The expense list load and the expense page read share that key."
     },
     {
+      "id": "litespec/packs/svelte/data#bind-form-controllers-to-generated-schemas-and-field-problems",
+      "heading": "Bind Form Controllers to Generated Schemas and Field Problems",
+      "page": "docs/packs/svelte/data.md",
+      "anchor": "bind-form-controllers-to-generated-schemas-and-field-problems",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060pnpm eslint\u0060 reports \u0060@litespec/use-shared-form-creator\u0060 for unvalidated \u0060createForm\u0060 calls outside \u0060./forms.generated.svelte.ts\u0060, and \u0060litespec model check\u0060 reports \u0060sync-drift\u0060 (level S) when \u0060forms.generated.svelte.ts\u0060 diverges from \u0060litespec sync\u0060 output.",
+      "stack": "svelte",
+      "concern": "frontend-data",
+      "artifact": "form",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A \u0060form\u0060, \u0060wizard\u0060, or \u0060settings\u0060 screen served by a \u0060screen-forms\u0060 target without \u0060forms: custom\u0060, \u0060slices: custom\u0060, \u0060transport: server-session\u0060, or \u0060offlineCapable: true\u0060 MUST drive submission through \u0060forms.generated.svelte.ts\u0060 bound to HeyAPI\u0027s Zod body schema and RFC 7807 field problem mapping, extending client rules only through \u0060extendSchema\u0060 and \u0060applyFieldProblems\u0060.",
+      "rationale": "Hand-written form states reimplement Zod parsing, route parameter seeding, mutation error mapping, and \u0060leadsTo\u0060 href building differently on every screen. Generated runes controllers share one \u0060@tanstack/svelte-form\u0060 and \u0060z{Pascal}Body\u0060 pipeline, map server RFC 7807 field errors onto fields via \u0060applyFieldProblems\u0060, and keep \u0060leadsToHref()\u0060 synchronized with target route parameters.",
+      "example": "Claimwick\u0027s new-expense form calls \u0060createSubmitExpenseForm(queryClient, { extendSchema, applyFieldProblems })\u0060 from \u0060src/lib/screens/expense-new/forms.generated.svelte.ts\u0060 to add client description trimming on top of \u0060zSubmitExpenseBody\u0060 and navigate with \u0060leadsToHref()\u0060 after submission."
+    },
+    {
       "id": "litespec/packs/svelte/data#build-a-web-form-on-the-shared-form-entry-point",
       "heading": "Build a Web Form on the Shared Form Entry Point",
       "page": "docs/packs/svelte/data.md",
@@ -13774,6 +13792,24 @@
       "statement": "A frontend MUST hold every locale dictionary in \u0060src/lib/app/i18n/\u0060 as one flat file per locale (\u0060src/lib/app/i18n/\u003Clocale\u003E.ts\u0060) beside \u0060reader-words.svelte.ts\u0060, with no other dictionary home; a locale may split into \u0060src/lib/app/i18n/\u003Clocale\u003E/\u003Carea\u003E.ts\u0060 files only when that locale exceeds 200 keys.",
       "rationale": "Scattered dictionaries force each author to guess which home holds a sentence, and each extra home holds another copy of the same fill and fallback rules. One flat file per locale gives each sentence one home, keeps every file short enough to review, and lets the key check compare the same file across locales. The split stays available for a locale past 200 keys, where one file stops staying reviewable.",
       "example": "The Claimwick web frontend holds \u0060src/lib/app/i18n/en.ts\u0060 and \u0060src/lib/app/i18n/nl.ts\u0060 beside \u0060reader-words.svelte.ts\u0060, and the expense form reads its required-field sentence from the reader\u0027s locale file."
+    },
+    {
+      "id": "litespec/packs/svelte/data#keep-generated-screen-data-slices-authoritative",
+      "heading": "Keep Generated Screen Data Slices Authoritative",
+      "page": "docs/packs/svelte/data.md",
+      "anchor": "keep-generated-screen-data-slices-authoritative",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060sync-drift\u0060 (level S) when generated screen slice or loader files are missing or edited away from \u0060litespec sync\u0060 output, and \u0060pnpm eslint\u0060 reports \u0060@litespec/route-permission-gate\u0060 when a route does not pass \u0060{screenBase}Permissions\u0060 from \u0060queries.generated.ts\u0060 to its permission gate.",
+      "stack": "svelte",
+      "concern": "frontend-data",
+      "artifact": "route",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A screen served by a \u0060screen-data-slices\u0060 target without \u0060slices: custom\u0060, \u0060transport: server-session\u0060, or \u0060offlineCapable: true\u0060 MUST read its queries, mutations, invalidations, prefetches, and \u0060searchParameters\u0060 route loading from its generated \u0060queries.generated.ts\u0060, \u0060commands.generated.ts\u0060, \u0060prefetch.generated.ts\u0060, and \u0060\u002Bpage.ts\u0060 files instead of hand-written copies.",
+      "rationale": "Hand-written query option wrappers, manual invalidation lists, and duplicated search-parameter parsers drift from use-case inputs, refusal codes, and OpenAPI types whenever the backend contract changes. Generated slices keep query keys, mutation invalidations, exhaustive refusal switches, audience headers, and \u0060searchParameters\u0060 defaults synchronized with the records, while \u0060slices: custom\u0060, \u0060transport: server-session\u0060, and \u0060offlineCapable: true\u0060 preserve explicit opt-outs for BFF and offline screens.",
+      "example": "Claimwick\u0027s expense list route reads \u0060listExpensesQueryOptions\u0060 and \u0060expenseListPermissions\u0060 from \u0060src/lib/screens/expense-list/queries.generated.ts\u0060 and receives parsed \u0060searchParameters\u0060 from its generated \u0060\u002Bpage.ts\u0060 loader, while an offline check-in screen sets \u0060offlineCapable: true\u0060 to keep its IndexedDB queue hand-owned."
     },
     {
       "id": "litespec/packs/svelte/data#keep-request-state-in-svelte-context",
@@ -14437,7 +14473,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A use-case slice under \u0060modules/{module}/{aggregate}/{use-case}/\u0060 MUST hold \u0060command.ts\u0060 or \u0060query.ts\u0060 with \u0060types.ts\u0060 and \u0060litespec.ts\u0060, while a screen slice under \u0060src/lib/screens/{screen}/\u0060 holds unprefixed \u0060commands.ts\u0060, \u0060queries.ts\u0060, \u0060view.ts\u0060, \u0060state.svelte.ts\u0060, \u0060prefetch.ts\u0060, and \u0060{part}-cell.svelte\u0060, with no legacy \u0060action.ts\u0060, \u0060queries.ts\u0060, singular \u0060*-command.ts\u0060 or \u0060*-query.ts\u0060, screen-prefixed slice file names, or \u0060{aggregate}/*-screen/\u0060 folders.",
+      "statement": "A use-case slice under \u0060modules/{module}/{aggregate}/{use-case}/\u0060 MUST hold \u0060command.ts\u0060 or \u0060query.ts\u0060 with \u0060types.ts\u0060 and \u0060litespec.ts\u0060, while a screen slice under \u0060src/lib/screens/{screen}/\u0060 holds unprefixed \u0060commands.ts\u0060, \u0060queries.ts\u0060, \u0060view.ts\u0060, \u0060state.svelte.ts\u0060, \u0060prefetch.ts\u0060, \u0060{part}-cell.svelte\u0060, and generated \u0060queries.generated.ts\u0060, \u0060commands.generated.ts\u0060, \u0060prefetch.generated.ts\u0060, and \u0060forms.generated.svelte.ts\u0060 files, with no legacy \u0060action.ts\u0060, \u0060queries.ts\u0060, singular \u0060*-command.ts\u0060 or \u0060*-query.ts\u0060, screen-prefixed slice file names, or \u0060{aggregate}/*-screen/\u0060 folders.",
       "rationale": "Two spellings for one role force every reader and every check to handle both, so the retired spelling spreads by copy. One fixed name per role lets the check decide placement from the path alone, and the plural command and query slices read as the collections they hold. Screens gather their slices in one folder under \u0060src/lib/screens/{screen}/\u0060 so a reader finds every call a screen makes without opening aggregate internals, and the folder name states the screen, so the files inside need no prefix.",
       "example": "The Claimwick \u0060spending/expenses/submit-expense/\u0060 slice holds \u0060command.ts\u0060, \u0060types.ts\u0060, and \u0060litespec.ts\u0060, and the \u0060src/lib/screens/expense-list/\u0060 slice holds \u0060commands.ts\u0060, \u0060queries.ts\u0060, \u0060view.ts\u0060, and \u0060row-cell.svelte\u0060, with no \u0060*-screen/\u0060 folder under \u0060spending/expenses/\u0060 and no \u0060expense-list-\u0060 prefix on its files."
     },
@@ -14448,7 +14484,7 @@
       "anchor": "keep-routes-thin",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060pnpm eslint\u0060 reports \u0060@litespec/thin-route-script\u0060 for a data call, a \u0060$state\u0060 declaration, or a function declaration in a \u0060\u002Bpage.svelte\u0060 instance script.",
+      "evidence": "\u0060pnpm eslint\u0060 reports \u0060@litespec/thin-route-script\u0060 for a data call, \u0060createForm\u0060 call, \u0060$state\u0060 declaration, or function declaration in a \u0060\u002Bpage.svelte\u0060 instance script.",
       "stack": "svelte",
       "concern": "frontend-ui",
       "artifact": "route",
@@ -15250,6 +15286,24 @@
       "statement": "A UI Registry item MUST NOT offer an option that chooses its anatomy, width, column count, or layout.",
       "rationale": "An item option that picks a layout lets each route draw a different page from the same data. An option that carries data or a state, such as a status, a count, or the loading state, is allowed, because the route supplies the content and the item draws it.",
       "example": "PageFrame has no width option, so the Claimwick expense list cannot narrow its own frame, while its \u0060state\u0060 option carries the loading, empty, and error states."
+    },
+    {
+      "id": "litespec/packs/svelte/ui-package#keep-non-crud-and-bespoke-screens-on-custom-composition",
+      "heading": "Keep Non-CRUD and Bespoke Screens on Custom Composition",
+      "page": "docs/packs/svelte/ui-package.md",
+      "anchor": "keep-non-crud-and-bespoke-screens-on-custom-composition",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060sync-drift\u0060 (level S) when \u0060shell: generated\u0060 is declared on a non-CRUD archetype, non-\u0060page\u0060 placement, or a screen missing required template facts, and \u0060pnpm eslint\u0060 reports \u0060@litespec/route-template\u0060 when a route omits the component matching its contract \u0060template\u0060 or non-null \u0060shell\u0060.",
+      "stack": "svelte",
+      "concern": "frontend-ui",
+      "artifact": "route, record:screen",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A screen MUST stay on \u0060shell: custom\u0060 when its archetype is outside \u0060list\u0060, \u0060detail\u0060, \u0060form\u0060, and \u0060settings\u0060, when its placement is not \u0060page\u0060, or when it implements a workbench, multi-line editor, report, wizard, calendar, storefront, offline scanner, or auth and onboarding flow, restricting \u0060shell: generated\u0060 to standard page-placed CRUD screens with complete template facts.",
+      "rationale": "Generating generic shells for bespoke workflows forces multi-line editors, reconciliation matchers, wizards, calendars, and offline scanners into rigid CRUD chrome. Keeping \u0060shell: custom\u0060 as the default and limiting \u0060shell: generated\u0060 to \u0060list\u0060, \u0060detail\u0060, \u0060form\u0060, and \u0060settings\u0060 pages with verified template facts gives CRUD screens slot-composed Svelte 5 consistency without flattening domain-rich screens.",
+      "example": "Claimwick\u0027s expense list sets \u0060shell: generated\u0060 to compose \u0060ListScreenShell.generated.svelte\u0060 with custom \u0060cells\u0060 and \u0060rowActions\u0060 snippets, while its flagged-expense review workbench, mileage wizard, and spending report keep \u0060shell: custom\u0060."
     },
     {
       "id": "litespec/packs/svelte/ui-package#keep-one-stable-shell-frame-width",

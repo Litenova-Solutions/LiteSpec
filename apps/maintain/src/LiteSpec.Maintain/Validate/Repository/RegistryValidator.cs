@@ -1071,7 +1071,8 @@ internal sealed class RegistryValidator
         foreach (var file in Walk(directory, _ => true))
         {
             var relative = PathText.Relative(Context.Root, file);
-            if (!starterCopies.ContainsKey(relative))
+            if (!starterCopies.ContainsKey(relative)
+                && !relative.EndsWith(".generated.svelte", StringComparison.Ordinal))
             {
                 add(relative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"starter UI Registry item copy has no UI Registry item in `{RegistryRelative}`; remove it or register its item");
             }

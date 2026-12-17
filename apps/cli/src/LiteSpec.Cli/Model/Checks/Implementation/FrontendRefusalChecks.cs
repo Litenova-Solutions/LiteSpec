@@ -122,7 +122,15 @@ internal static class FrontendRefusalChecks
 
             if (model.DerivedRefusals.TryGetValue(useCase.Id, out var derived))
             {
-                codes.UnionWith(derived);
+                foreach (var code in derived)
+                {
+                    codes.Add(code switch
+                    {
+                        "forbidden" => model.Config.ForbiddenCode,
+                        "invalid-input" => model.Config.InvalidInputCode,
+                        _ => code,
+                    });
+                }
             }
 
             declared[useCase.Id] = codes;

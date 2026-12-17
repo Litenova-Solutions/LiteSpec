@@ -24,6 +24,7 @@
     "@internationalized/date": "3.x",
     "@lucide/svelte": "1.x",
     "@tanstack/svelte-query": "6.x",
+    "@tanstack/svelte-form": "1.x",
     "bits-ui": "2.x",
     "clsx": "2.x",
     "layerchart": "^2.16.0",

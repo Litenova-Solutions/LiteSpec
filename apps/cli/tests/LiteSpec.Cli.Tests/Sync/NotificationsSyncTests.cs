@@ -48,7 +48,7 @@ public sealed class NotificationsSyncTests
             "Library.Lending.Application.Notifications.LoanDueReminder");
 
         Assert.Contains("namespace Library.Lending.Application.Notifications.LoanDueReminder;", text);
-        Assert.Contains("/// <implements>notification/lending.loan-due-reminder</implements>", text);
+        Assert.Contains("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>", text);
         Assert.Contains(
             "internal sealed partial record LoanDueReminderNotification(\n"
             + "    LoanId LoanId,\n"

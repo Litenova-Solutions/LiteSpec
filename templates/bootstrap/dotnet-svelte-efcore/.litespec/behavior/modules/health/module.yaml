@@ -6,5 +6,6 @@ dependsOn: []
 covers:
 - Health records check-ins with an optional note through the web list.
 - Health reads one check-in and lists recorded check-ins newest first.
+- Health mails the visitor that a check-in was recorded through the check-in mailer.
 excludes:
-- Health sends no reminder and keeps no second aggregate; the sample ends at record and read.
+- Health keeps no second aggregate; the starter ends at record, read and mail.

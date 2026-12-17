@@ -202,6 +202,19 @@ Determinate progress renders through the stock `Progress` primitive with a clamp
 
 A route composes the shared frame with the named UI Registry items in hand-written markup bound to its generated screen contract, so the record stays the source of truth and the route stays plain code. Each state of the screen draws through the frame with one heading, and empty states never duplicate header actions. The Claimwick expense list renders `ListPage`, which composes PageFrame with DataTable and TableToolbar, and the route reads its contract for its route, offers, and permissions, so a renamed use case fails the build at the route.
 
+### How Opt-In CRUD Screen Shells Compose Floorplans
+
+When `screen-shells` is configured, `litespec sync` writes slot-composed Svelte 5 archetype shells (`ListScreenShell.generated.svelte`, `DetailScreenShell.generated.svelte`, `FormScreenShell.generated.svelte`, and `SettingsScreenShell.generated.svelte`) once per frontend inside `src/`. A shell file is emitted only when at least one page-placed screen of that frontend opts in with `shell: generated`; unused shells are omitted, and existing bespoke screens keep `shell: custom` by default.
+
+Each shell wraps its floorplan (`ListPage`, `DetailPage`, `FormPage`, or `SettingsPage`), inherits the display states and `?litespec-state=` sweep hooks, gates rendering through `screen.canRender`, renders inline `Alert` problem feedback with `onRetry`, and opens shared `{#snippet}` slots (`notice`, `headerActions`, `tabs`, `dialogs`) beside archetype-specific props and snippets:
+
+- `ListScreenShell`: `rows`, `total`, `rowKey`, `rowHref`, `columns`, `paging`, `sorting`, `appliedFilters`, `onFilter`, `facets`, `searchValue`, `onSearch`, `onClearFilters`, `exportable`, `compact`, `highlight`, plus snippets `cells`, `rowActions`, `bulkBar`, `summary`, `toolbarExtra`, `empty`, and `detailDrawer`.
+- `DetailScreenShell`: `record`, `titleFact`, `statusFact`, `refusal`, `narrowView`, `detailHref`, plus snippets `status`, `summary`, `facts`, `main`, `aside`, `activity`, and `master`.
+- `FormScreenShell`: `controller` (binding a `forms.generated.svelte.ts` controller), `values`, `errors`, `refusal`, `options`, `uploads`, `cancelTo`, `onCancel`, `onSubmit`, `width`, plus snippets `fields`, `beforeFields`, `afterFields`, `review`, `problem`, and `actions`.
+- `SettingsScreenShell`: `sections`, `controllers`, `values`, `errors`, `refusals`, `layout` (`"rail" | "directory"`), `onSave`, `onChange`, `onDiscard`, plus snippets `sectionBody`, `sectionActions`, and `directoryGroups`.
+
+Bespoke and non-CRUD screens (`workbench`, `report`, `wizard`, `home`, `outcome`, `auth`, `landing`, `custom`), multi-line editors, calendars, storefronts, offline scanners, and auth or onboarding flows stay `shell: custom` so generated shells never flatten domain interactions into generic layouts. Setting `shell: generated` on a non-CRUD archetype, non-`page` placement (`modal`, `sheet`, `tab`, or `wizard-step`), or a screen missing required list, detail, form, or settings template facts records a sync error without silent fallback.
+
 ### Which Lint Rules Guard the Boundary
 
 The plugin lives at `apps/eslint-plugin/`, versioned with the manifest release, and exports a `recommended` flat config for Svelte frontends. A consumer enables the set with one spread and carries no hand-written page rules of its own.
@@ -1155,6 +1168,22 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 **Example:** In Claimwick, 02:30 in Europe/Amsterdam on 2026-03-29 is skipped, so the field leaves the bound value as it was and says to choose another time; 02:30 on 2026-10-25 happens twice, so the field offers the first and the second time with their offsets and binds only the one the person picks.
 
 **Reviewed for:** Does a date-time field use `DateTimeInput`, so the skipped and repeated wall times of the product's zones are handled? Type the two times above and check that the first is refused and the second asks which one.
+
+### Keep Non-CRUD and Bespoke Screens on Custom Composition
+
+**ID:** `litespec/packs/svelte/ui-package#keep-non-crud-and-bespoke-screens-on-custom-composition`
+
+**Strength:** required
+
+**Applies to:** artifact: route, record:screen
+
+**Statement:** A screen MUST stay on `shell: custom` when its archetype is outside `list`, `detail`, `form`, and `settings`, when its placement is not `page`, or when it implements a workbench, multi-line editor, report, wizard, calendar, storefront, offline scanner, or auth and onboarding flow, restricting `shell: generated` to standard page-placed CRUD screens with complete template facts.
+
+**Rationale:** Generating generic shells for bespoke workflows forces multi-line editors, reconciliation matchers, wizards, calendars, and offline scanners into rigid CRUD chrome. Keeping `shell: custom` as the default and limiting `shell: generated` to `list`, `detail`, `form`, and `settings` pages with verified template facts gives CRUD screens slot-composed Svelte 5 consistency without flattening domain-rich screens.
+
+**Example:** Claimwick's expense list sets `shell: generated` to compose `ListScreenShell.generated.svelte` with custom `cells` and `rowActions` snippets, while its flagged-expense review workbench, mileage wizard, and spending report keep `shell: custom`.
+
+**Checked by:** `litespec model check` reports `sync-drift` (level S) when `shell: generated` is declared on a non-CRUD archetype, non-`page` placement, or a screen missing required template facts, and `pnpm eslint` reports `@litespec/route-template` when a route omits the component matching its contract `template` or non-null `shell`.
 
 ## Conventions
 

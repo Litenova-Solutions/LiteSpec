@@ -15,6 +15,11 @@ frequency: <once|per-attempt>
 deduplicationKey: <dedup template, such as reminder-{expenseId}>
 parameters:
   - <parameter name>
+typedParameters:
+  - name: <parameter name, matching parameters one to one in order>
+    type: <text|id|integer|decimal|money|boolean|date|date-time|duration|choice|list|object|file>
+    required: true
+    classification: internal
 locale: <the languages the template ships, such as English only>
 suppressedWhen: <when no message goes out, or remove this line>
 claims:

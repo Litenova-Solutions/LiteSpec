@@ -6,6 +6,7 @@ terms:
 summary: <what a person does on this screen, or remove this line>
 route: <route address, such as /expenses>
 archetype: list
+shell: <generated|custom, or remove this line>
 job: <the job the person does here, in one to three sentences>
 offers:
   - use-case/<module>.<name, or remove this line>
