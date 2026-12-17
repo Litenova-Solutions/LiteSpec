@@ -1,0 +1,1130 @@
+using System.Text;
+using System.Text.Json;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Scaffold;
+using LiteSpec.Cli.Scaffold.Screens;
+using LiteSpec.Model;
+
+namespace LiteSpec.Cli.Sync;
+
+/// <summary>
+///     Renders headless Svelte 5 runes form controllers (<c>forms.generated.svelte.ts</c>)
+///     for eligible <c>form</c>, <c>wizard</c>, and <c>settings</c> screens under
+///     <c>src/lib/screens/{screen}/</c>. Each controller binds <c>@tanstack/svelte-form</c>
+///     to the HeyAPI Zod body schema (configurable via <c>zodExportPattern</c>), wires
+///     <c>createMutation</c> from <c>./commands.generated.ts</c>, maps RFC 7807 field
+///     problems, exposes reactive refusal state and <c>leadsToHref()</c>, and carries
+///     <c>use-case/&lt;id&gt;#form</c> marks for <c>fe-reader</c> attribution.
+/// </summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+static class ScreenFormsRenderer
+{
+    /// <summary>Default HeyAPI Zod export pattern for operation request bodies.</summary>
+    private const string DefaultZodExportPattern = "z{Pascal}Body";
+
+    /// <summary>One resolved command controller descriptor emitted into <c>forms.generated.svelte.ts</c>.</summary>
+    /// <param name="CommandId">The use-case record identifier.</param>
+    /// <param name="Camel">The unique camelCase base name for the command.</param>
+    /// <param name="Pascal">The unique PascalCase base name for the command.</param>
+    /// <param name="ZodBodyName">The resolved HeyAPI Zod body schema export identifier.</param>
+    /// <param name="Fields">The command's form fields in record order.</param>
+    private sealed record FormCommandSpec(
+        string CommandId,
+        string Camel,
+        string Pascal,
+        string ZodBodyName,
+        IReadOnlyList<ScreenContractsRenderer.ScreenFormField> Fields);
+
+    /// <summary>One resolved <c>leadsTo</c> route target for <c>leadsToHref()</c>.</summary>
+    /// <param name="Id">The target screen record identifier.</param>
+    /// <param name="Route">The target screen route template.</param>
+    /// <param name="Tokens">Parsed route parameter tokens in order of appearance.</param>
+    /// <param name="RequiredParams">Distinct required route parameter names in order of appearance.</param>
+    private sealed record ResolvedLeadsToTarget(
+        string Id,
+        string Route,
+        IReadOnlyList<ScreenContractsRenderer.RouteParameterToken> Tokens,
+        IReadOnlyList<string> RequiredParams);
+
+    /// <summary>
+    ///     Collects <c>forms.generated.svelte.ts</c> files for every eligible screen served by a
+    ///     matching Svelte frontend, validating that the frontend declares
+    ///     <c>@tanstack/svelte-form</c> in its <c>package.json</c> before emitting files.
+    /// </summary>
+    /// <param name="model">The built project model holding screens, frontends, and OpenAPI metadata.</param>
+    /// <param name="target">The validated <c>screen-forms</c> sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list that receives missing-dependency errors.</param>
+    public static void Collect(
+        ProjectModel model,
+        SyncTarget target,
+        List<SyncPlan.SyncedFile> files,
+        List<string> errors)
+    {
+        var frontends = MatchingFrontends(model, target);
+        var globalNames = GlobalNamesOf(model);
+
+        foreach (var frontend in frontends)
+        {
+            var contracts = SyncPlan.ScreenContracts(model, frontend, []);
+            var eligible = new List<(ScreenContractsRenderer.ScreenContract Contract, IReadOnlyList<ScreenContractsRenderer.ScreenCommand> Commands)>();
+
+            foreach (var contract in contracts)
+            {
+                if (!IsEligible(model, contract, out var commands))
+                {
+                    continue;
+                }
+
+                eligible.Add((contract, commands));
+            }
+
+            if (eligible.Count == 0)
+            {
+                continue;
+            }
+
+            if (!HasTanStackSvelteForm(frontend.Path, out var packageJsonPath))
+            {
+                var relManifest = Path.GetRelativePath(model.Config.Root, packageJsonPath).Replace('\\', '/');
+                errors.Add(
+                    $"Frontend '{frontend.Name}' requires '@tanstack/svelte-form' in '{relManifest}' for sync target 'screen-forms'.");
+                continue;
+            }
+
+            foreach (var (contract, commands) in eligible)
+            {
+                var folder = ScreenScaffoldRender.FolderOf(contract.Id);
+                var sliceFolder = ResolveScreenFolder(model.Config.Root, target.Path, folder);
+                var zodModule = ResolveZodImportPath(model, frontend, sliceFolder);
+                var content = RenderTypeScript(contract, commands, zodModule, target.ZodExportPattern, globalNames);
+
+                files.Add(new SyncPlan.SyncedFile(
+                    Path.Combine(sliceFolder, "forms.generated.svelte.ts"),
+                    content));
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Renders the <c>forms.generated.svelte.ts</c> Svelte 5 runes controller module for one
+    ///     screen contract and its eligible command list.
+    /// </summary>
+    /// <param name="contract">The screen contract.</param>
+    /// <param name="commands">The ordered commands to emit form factories for.</param>
+    /// <param name="zodModule">The TypeScript import specifier for the generated HeyAPI Zod module.</param>
+    /// <param name="zodExportPattern">Optional HeyAPI Zod body export pattern (defaults to <c>z{Pascal}Body</c>).</param>
+    /// <param name="globalNames">Optional global HTTP use-case export base names keyed by use-case identifier.</param>
+    /// <returns>The rendered TypeScript runes module with LF line endings.</returns>
+    public static string RenderTypeScript(
+        ScreenContractsRenderer.ScreenContract contract,
+        IReadOnlyList<ScreenContractsRenderer.ScreenCommand> commands,
+        string zodModule,
+        string? zodExportPattern = null,
+        IReadOnlyDictionary<string, (string Camel, string Pascal)>? globalNames = null)
+    {
+        var specs = BuildCommandSpecs(contract, commands, zodExportPattern, globalNames);
+        var isSettings = string.Equals(contract.Archetype, "settings", StringComparison.Ordinal);
+        var leadsToTargets = isSettings ? [] : ResolveLeadsToTargets(contract.LeadsTo);
+        var hasRouteBoundFields = specs.Any(spec => spec.Fields.Any(field => !string.IsNullOrWhiteSpace(field.FromRoute)));
+        var hasLeadsToParams = leadsToTargets.Any(target => target.Tokens.Count > 0);
+        var needsPageImport = hasRouteBoundFields || hasLeadsToParams;
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// Auto-generated by litespec sync. Do not edit.",
+            "",
+        };
+
+        if (needsPageImport)
+        {
+            lines.Add("import { page } from \"$app/state\";");
+        }
+
+        lines.Add("import { createForm } from \"@tanstack/svelte-form\";");
+        lines.Add("import { createMutation, type QueryClient } from \"@tanstack/svelte-query\";");
+
+        var zodImports = specs
+            .Select(spec => spec.ZodBodyName)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToList();
+        lines.Add("import {");
+        foreach (var zodImport in zodImports)
+        {
+            lines.Add($"  {zodImport},");
+        }
+
+        lines.Add($"}} from \"{SyncNaming.EscapeLiteral(zodModule)}\";");
+
+        lines.Add("import {");
+        foreach (var spec in specs)
+        {
+            lines.Add($"  {spec.Camel}MutationOptions,");
+            lines.Add($"  refusalCodeOf{spec.Pascal},");
+            lines.Add($"  refusalCopyFor{spec.Pascal},");
+        }
+
+        lines.Add("} from \"./commands.generated.ts\";");
+        lines.Add("");
+
+        AddImplementsMark(lines, specs);
+        lines.Add("");
+        lines.AddRange(FieldProblemHelpers.Split('\n'));
+
+        if (!isSettings)
+        {
+            lines.Add("");
+            AddLeadsToResolver(lines, leadsToTargets);
+        }
+
+        foreach (var spec in specs)
+        {
+            lines.Add("");
+            AddFormFactory(lines, spec, isSettings, hasLeadsToParams);
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Finds the Svelte frontends served by <paramref name="target" /> based on path containment.</summary>
+    /// <param name="model">The built project model holding configured frontends.</param>
+    /// <param name="target">The <c>screen-forms</c> sync target.</param>
+    /// <returns>The matching Svelte frontends in declaration order.</returns>
+    private static List<FrontendConfig> MatchingFrontends(ProjectModel model, SyncTarget target)
+    {
+        var svelteFrontends = model.Config.Frontends
+            .Where(frontend => frontend.Platform == "svelte")
+            .ToList();
+
+        if (svelteFrontends.Count == 0)
+        {
+            return svelteFrontends;
+        }
+
+        var idx = target.Path.IndexOf("{screen}", StringComparison.Ordinal);
+        var prefixRel = idx >= 0 ? target.Path[..idx].TrimEnd('/', '\\') : target.Path;
+        var prefixAbs = Path.GetFullPath(Path.Combine(
+            model.Config.Root,
+            prefixRel.Replace('/', Path.DirectorySeparatorChar)));
+
+        var matched = svelteFrontends
+            .Where(frontend => IsUnderDirectory(prefixAbs, Path.GetFullPath(frontend.Path)))
+            .ToList();
+
+        return matched.Count > 0 ? matched : svelteFrontends;
+    }
+
+    /// <summary>Determines whether <paramref name="candidate" /> lies at or beneath <paramref name="directory" />.</summary>
+    /// <param name="candidate">The normalized absolute candidate path.</param>
+    /// <param name="directory">The normalized absolute root directory.</param>
+    /// <returns>True when <paramref name="candidate" /> is equal to or inside <paramref name="directory" />.</returns>
+    private static bool IsUnderDirectory(string candidate, string directory)
+    {
+        var trimmedDir = directory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var trimmedCandidate = candidate.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return string.Equals(trimmedCandidate, trimmedDir, StringComparison.OrdinalIgnoreCase)
+            || trimmedCandidate.StartsWith(trimmedDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Checks whether a screen is eligible for <c>forms.generated.svelte.ts</c> generation and extracts its command list.</summary>
+    /// <param name="model">The built project model holding screen records.</param>
+    /// <param name="contract">The screen contract under evaluation.</param>
+    /// <param name="commands">The ordered commands to emit factories for when eligible.</param>
+    /// <returns>True when the screen should emit <c>forms.generated.svelte.ts</c>; otherwise false.</returns>
+    private static bool IsEligible(
+        ProjectModel model,
+        ScreenContractsRenderer.ScreenContract contract,
+        out IReadOnlyList<ScreenContractsRenderer.ScreenCommand> commands)
+    {
+        commands = [];
+
+        if (contract.OfflineCapable)
+        {
+            return false;
+        }
+
+        if (string.Equals(ScreenContractsRenderer.TransportOf(contract.Transport), "server-session", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (contract.Archetype is not ("form" or "wizard" or "settings"))
+        {
+            return false;
+        }
+
+        if (model.ById.TryGetValue(contract.Id, out var screenRecord))
+        {
+            var slicesMode = screenRecord.Field("slices");
+            var formsMode = screenRecord.Field("forms") ?? slicesMode;
+
+            if (string.Equals(formsMode, "custom", StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        commands = contract.Archetype switch
+        {
+            "form" => contract.Forms is { Count: > 0 } formList
+                ? formList
+                : contract.Form is not null
+                    ? [contract.Form]
+                    : [],
+            "wizard" => contract.Form is not null
+                ? [contract.Form]
+                : contract.Forms is { Count: > 0 } wizardForms
+                    ? [wizardForms[0]]
+                    : [],
+            "settings" => contract.Settings?.Sections ?? [],
+            _ => [],
+        };
+
+        return commands.Count > 0;
+    }
+
+    /// <summary>Checks whether the serving frontend's <c>package.json</c> declares <c>@tanstack/svelte-form</c>.</summary>
+    /// <param name="frontendPath">The absolute frontend directory path.</param>
+    /// <param name="packageJsonPath">The resolved <c>package.json</c> path for error reporting.</param>
+    /// <returns>True when <c>@tanstack/svelte-form</c> is declared in any dependency block; otherwise false.</returns>
+    private static bool HasTanStackSvelteForm(string frontendPath, out string packageJsonPath)
+    {
+        packageJsonPath = Path.Combine(frontendPath, "package.json");
+
+        if (!File.Exists(packageJsonPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(packageJsonPath));
+            var root = document.RootElement;
+
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            foreach (var section in new[] { "dependencies", "devDependencies", "peerDependencies", "optionalDependencies" })
+            {
+                if (root.TryGetProperty(section, out var deps)
+                    && deps.ValueKind == JsonValueKind.Object
+                    && deps.TryGetProperty("@tanstack/svelte-form", out _))
+                {
+                    return true;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return false;
+        }
+
+        return false;
+    }
+
+    /// <summary>Resolves the absolute screen slice directory by replacing <c>{screen}</c> in <paramref name="targetPath" />.</summary>
+    /// <param name="root">The consumer root path.</param>
+    /// <param name="targetPath">The target path pattern containing <c>{screen}</c>.</param>
+    /// <param name="screenFolder">The kebab-case screen slice folder name.</param>
+    /// <returns>The normalized absolute directory path.</returns>
+    private static string ResolveScreenFolder(string root, string targetPath, string screenFolder) =>
+        Path.GetFullPath(Path.Combine(
+            root,
+            targetPath.Replace("{screen}", screenFolder, StringComparison.Ordinal).Replace('/', Path.DirectorySeparatorChar)));
+
+    /// <summary>
+    ///     Resolves the TypeScript import specifier for the frontend's generated HeyAPI Zod module
+    ///     (<c>@scope/api/zod</c> when exported by the API package, <c>#lib/.../zod.gen.ts</c> when
+    ///     inside <c>src/lib</c>, or a relative path to <c>zod.gen.ts</c>).
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="frontend">The serving frontend configuration.</param>
+    /// <param name="sliceFolder">The absolute screen slice folder where <c>forms.generated.svelte.ts</c> is written.</param>
+    /// <returns>The TypeScript module specifier for Zod schema imports.</returns>
+    private static string ResolveZodImportPath(ProjectModel model, FrontendConfig frontend, string sliceFolder)
+    {
+        var generatedDir = frontend.Client is { } client
+            ? client.Generated
+            : Path.Combine(model.Config.ApiClientSrc, "generated");
+
+        if (TryResolveZodPackageExport(model, frontend, generatedDir, out var packageExport))
+        {
+            return packageExport;
+        }
+
+        var zodFile = Path.GetFullPath(Path.Combine(generatedDir, "zod.gen.ts"));
+        var frontendLib = Path.GetFullPath(Path.Combine(frontend.Path, "src", "lib"));
+
+        if (IsUnderDirectory(zodFile, frontendLib))
+        {
+            var libRel = Path.GetRelativePath(frontendLib, zodFile).Replace('\\', '/');
+            return $"#lib/{libRel}";
+        }
+
+        var relative = Path.GetRelativePath(sliceFolder, zodFile).Replace('\\', '/');
+        return relative.StartsWith('.') ? relative : "./" + relative;
+    }
+
+    /// <summary>Attempts to resolve a <c>@scope/pkg/zod</c> package export from the API client's <c>package.json</c>.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="frontend">The serving frontend configuration.</param>
+    /// <param name="generatedDir">The generated client folder.</param>
+    /// <param name="packageSpecifier">The resolved <c>&lt;pkg&gt;/zod</c> specifier when exported.</param>
+    /// <returns>True when the API package explicitly exports <c>./zod</c>; otherwise false.</returns>
+    private static bool TryResolveZodPackageExport(
+        ProjectModel model,
+        FrontendConfig frontend,
+        string generatedDir,
+        out string packageSpecifier)
+    {
+        packageSpecifier = "";
+        var candidates = new List<string>();
+
+        if (model.Config.DeclaredApiClientRoot is { Length: > 0 } apiRoot)
+        {
+            candidates.Add(Path.Combine(apiRoot, "package.json"));
+        }
+
+        var current = Path.GetFullPath(generatedDir);
+        var rootFull = Path.GetFullPath(model.Config.Root);
+        var frontendFull = Path.GetFullPath(frontend.Path);
+
+        for (var depth = 0; depth < 4 && IsUnderDirectory(current, rootFull); depth++)
+        {
+            if (!string.Equals(current, frontendFull, StringComparison.OrdinalIgnoreCase))
+            {
+                candidates.Add(Path.Combine(current, "package.json"));
+            }
+
+            var parent = Path.GetDirectoryName(current);
+
+            if (parent is null || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+            {
+                break;
+            }
+
+            current = parent;
+        }
+
+        foreach (var manifestPath in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!File.Exists(manifestPath))
+            {
+                continue;
+            }
+
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+                var root = doc.RootElement;
+
+                if (root.ValueKind != JsonValueKind.Object
+                    || !root.TryGetProperty("name", out var nameProp)
+                    || nameProp.ValueKind != JsonValueKind.String
+                    || nameProp.GetString() is not { Length: > 0 } packageName)
+                {
+                    continue;
+                }
+
+                if (root.TryGetProperty("exports", out var exportsProp)
+                    && exportsProp.ValueKind == JsonValueKind.Object
+                    && (exportsProp.TryGetProperty("./zod", out _) || exportsProp.TryGetProperty("./*", out _)))
+                {
+                    packageSpecifier = $"{packageName}/zod";
+                    return true;
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+            {
+                continue;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Computes the global camelCase and PascalCase export names across all HTTP-reachable
+    ///     use cases (preferring screen-offered ones when any screen offers one), ordered by module
+    ///     then use-case identifier, matching <see cref="SvelteHooksRenderer" /> and
+    ///     <see cref="ScreenDataSlicesRenderer" /> so <c>forms.generated.svelte.ts</c> binds to
+    ///     exact <c>./commands.generated.ts</c> exports even on cross-module stem collisions.
+    /// </summary>
+    /// <param name="model">The built project model holding use-case and screen records.</param>
+    /// <returns>The camelCase and PascalCase export bases keyed by use-case identifier.</returns>
+    private static Dictionary<string, (string Camel, string Pascal)> GlobalNamesOf(ProjectModel model)
+    {
+        var httpUseCases = model.Records
+            .Where(record => record.Type == RecordTypes.UseCase && !record.Derived)
+            .Where(record => record.Field(RecordFields.Kind) is "query" or "command")
+            .Where(record => IsHttpReachable(model, record))
+            .OrderBy(record => ModuleOf(record), StringComparer.Ordinal)
+            .ThenBy(record => record.Id, StringComparer.Ordinal)
+            .ToList();
+        var offered = new HashSet<string>(
+            model.Records
+                .Where(record => record.Type == RecordTypes.Screen && !record.Derived)
+                .SelectMany(record => record.Ids(RecordFields.Offers)),
+            StringComparer.Ordinal);
+        var selected = httpUseCases.Where(record => offered.Contains(record.Id)).ToList();
+        var covered = selected.Count > 0 ? selected : httpUseCases;
+        var names = new Dictionary<string, (string Camel, string Pascal)>(StringComparer.Ordinal);
+        var takenCamel = new HashSet<string>(StringComparer.Ordinal);
+        var takenPascal = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var record in covered)
+        {
+            var stem = StemOf(record.Id);
+            names[record.Id] = (
+                SyncNaming.UniqueName(CamelName(stem), takenCamel),
+                SyncNaming.UniqueName(SyncNaming.SanitizeConstName(stem), takenPascal));
+        }
+
+        return names;
+    }
+
+    /// <summary>Resolves the module segment of a use-case record for deterministic global name ordering.</summary>
+    /// <param name="record">The use-case record.</param>
+    /// <returns>The module name, or empty when undeclared.</returns>
+    private static string ModuleOf(Record record)
+    {
+        if (!string.IsNullOrEmpty(record.Module))
+        {
+            return record.Module;
+        }
+
+        return Identifiers.TrySplit(record.Id, out _, out var home, out _) && home is { Length: > 0 }
+            ? home
+            : "";
+    }
+
+    /// <summary>Extracts the kebab-case stem of a record identifier.</summary>
+    /// <param name="id">The record identifier.</param>
+    /// <returns>The stem after its slash and module dot.</returns>
+    private static string StemOf(string id)
+    {
+        var name = Identifiers.TrySplit(id, out _, out _, out var tail) && tail.Length > 0 ? tail : id;
+        var dot = name.LastIndexOf('.');
+        return dot >= 0 ? name[(dot + 1)..] : name;
+    }
+
+    /// <summary>Whether the use case is reachable over HTTP: it declares an http block or a web entry point reaches it via <c>via</c>.</summary>
+    /// <param name="model">The built project model holding entry-point records.</param>
+    /// <param name="record">The use-case record.</param>
+    /// <returns>True when HTTP-reachable.</returns>
+    private static bool IsHttpReachable(ProjectModel model, Record record)
+    {
+        if (record.Raw.ValueKind == JsonValueKind.Object
+            && record.Raw.TryGetProperty(RecordFields.Http, out var http)
+            && http.ValueKind == JsonValueKind.Object)
+        {
+            return true;
+        }
+
+        foreach (var target in record.Ids(RecordFields.Via))
+        {
+            if (model.ById.TryGetValue(target, out var point)
+                && point.Type == RecordTypes.EntryPoint
+                && ScaffoldNaming.WebKinds.Contains(point.Field(RecordFields.Kind) ?? ""))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Builds unique naming and Zod export descriptors for each command on the screen.</summary>
+    /// <param name="contract">The screen contract carrying operation metadata.</param>
+    /// <param name="commands">The ordered commands.</param>
+    /// <param name="zodExportPattern">The optional Zod export pattern.</param>
+    /// <param name="globalNames">Optional global HTTP use-case export base names keyed by use-case identifier.</param>
+    /// <returns>The resolved command descriptors in screen order.</returns>
+    private static List<FormCommandSpec> BuildCommandSpecs(
+        ScreenContractsRenderer.ScreenContract contract,
+        IReadOnlyList<ScreenContractsRenderer.ScreenCommand> commands,
+        string? zodExportPattern,
+        IReadOnlyDictionary<string, (string Camel, string Pascal)>? globalNames)
+    {
+        var pattern = string.IsNullOrWhiteSpace(zodExportPattern) ? DefaultZodExportPattern : zodExportPattern;
+        var takenCamel = new HashSet<string>(StringComparer.Ordinal);
+        var takenPascal = new HashSet<string>(StringComparer.Ordinal);
+
+        if (globalNames is not null)
+        {
+            foreach (var entry in globalNames.Values)
+            {
+                takenCamel.Add(entry.Camel);
+                takenPascal.Add(entry.Pascal);
+            }
+        }
+
+        var specs = new List<FormCommandSpec>(commands.Count);
+
+        foreach (var command in commands)
+        {
+            var rawName = StemOf(command.Command);
+            string camel;
+            string pascal;
+
+            if (globalNames is not null && globalNames.TryGetValue(command.Command, out var known))
+            {
+                camel = known.Camel;
+                pascal = known.Pascal;
+            }
+            else
+            {
+                pascal = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(rawName), takenPascal);
+                camel = SyncNaming.UniqueName(CamelName(rawName), takenCamel);
+            }
+
+            var operationId = contract.Operations?
+                .FirstOrDefault(op => string.Equals(op.UseCaseId, command.Command, StringComparison.Ordinal))
+                ?.OperationId;
+            var opBase = string.IsNullOrWhiteSpace(operationId) ? SyncNaming.SanitizeConstName(rawName) : operationId;
+            var pascalOp = SyncNaming.SanitizeConstName(opBase);
+            var zodBodyName = pattern
+                .Replace("{PascalOperationId}", pascalOp, StringComparison.Ordinal)
+                .Replace("{Pascal}", pascalOp, StringComparison.Ordinal)
+                .Replace("{OperationId}", opBase, StringComparison.Ordinal);
+
+            specs.Add(new FormCommandSpec(command.Command, camel, pascal, zodBodyName, command.Fields));
+        }
+
+        return specs;
+    }
+
+    /// <summary>Parses <c>leadsTo</c> screen targets that carry a non-empty route template.</summary>
+    /// <param name="leadsTo">The screen's <c>leadsTo</c> targets.</param>
+    /// <returns>The parsed targets in target order.</returns>
+    private static List<ResolvedLeadsToTarget> ResolveLeadsToTargets(
+        IReadOnlyList<ScreenContractsRenderer.LeadsToTarget> leadsTo)
+    {
+        var resolved = new List<ResolvedLeadsToTarget>();
+
+        foreach (var target in leadsTo.OrderBy(entry => entry.Id, StringComparer.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(target.Route))
+            {
+                continue;
+            }
+
+            var tokens = ScreenContractsRenderer.ParseRouteParameterTokens(target.Route);
+            var required = new List<string>();
+
+            foreach (var token in tokens)
+            {
+                if (!token.Optional && !required.Contains(token.Name, StringComparer.Ordinal))
+                {
+                    required.Add(token.Name);
+                }
+            }
+
+            resolved.Add(new ResolvedLeadsToTarget(target.Id, target.Route, tokens, required));
+        }
+
+        return resolved;
+    }
+
+    /// <summary>Adds the exported <c>litespec</c> facet mark linking the module to each command's <c>#form</c> facet.</summary>
+    /// <param name="lines">The TypeScript file lines so far.</param>
+    /// <param name="specs">The command descriptors.</param>
+    private static void AddImplementsMark(List<string> lines, IReadOnlyList<FormCommandSpec> specs)
+    {
+        if (specs.Count == 1)
+        {
+            lines.Add($"export const litespec = {{ implements: \"{SyncNaming.EscapeLiteral(specs[0].CommandId)}#form\" }} as const;");
+            return;
+        }
+
+        lines.Add("export const litespec = {");
+        lines.Add("  implements: [");
+
+        foreach (var spec in specs)
+        {
+            lines.Add($"    \"{SyncNaming.EscapeLiteral(spec.CommandId)}#form\",");
+        }
+
+        lines.Add("  ],");
+        lines.Add("} as const;");
+    }
+
+    /// <summary>Adds the <c>resolveLeadsToHref</c> helper for <c>form</c> and <c>wizard</c> controllers.</summary>
+    /// <param name="lines">The TypeScript file lines so far.</param>
+    /// <param name="targets">The resolved <c>leadsTo</c> route targets.</param>
+    private static void AddLeadsToResolver(List<string> lines, IReadOnlyList<ResolvedLeadsToTarget> targets)
+    {
+        if (targets.Count == 0)
+        {
+            lines.Add("function resolveLeadsToHref(");
+            lines.Add("  _sources: readonly Record<string, unknown>[],");
+            lines.Add("): string | undefined {");
+            lines.Add("  return undefined;");
+            lines.Add("}");
+            return;
+        }
+
+        var ordered = targets
+            .OrderByDescending(target => target.RequiredParams.Count > 0 ? 1 : 0)
+            .ThenBy(target => target.Id, StringComparer.Ordinal)
+            .ToList();
+
+        lines.Add("function readRouteParamValue(");
+        lines.Add("  sources: readonly Record<string, unknown>[],");
+        lines.Add("  name: string,");
+        lines.Add("): string | number | undefined {");
+        lines.Add("  for (const source of sources) {");
+        lines.Add("    const value = source[name];");
+        lines.Add("    if (typeof value === \"string\" && value.length > 0) {");
+        lines.Add("      return value;");
+        lines.Add("    }");
+        lines.Add("    if (typeof value === \"number\" && Number.isFinite(value)) {");
+        lines.Add("      return value;");
+        lines.Add("    }");
+        lines.Add("  }");
+        lines.Add("  return undefined;");
+        lines.Add("}");
+        lines.Add("");
+        lines.Add("function resolveLeadsToHref(");
+        lines.Add("  sources: readonly Record<string, unknown>[],");
+        lines.Add("): string | undefined {");
+
+        foreach (var target in ordered)
+        {
+            if (target.Tokens.Count == 0)
+            {
+                lines.Add($"  return \"{SyncNaming.EscapeLiteral(target.Route)}\";");
+                continue;
+            }
+
+            lines.Add("  {");
+            var seenVars = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var token in target.Tokens)
+            {
+                var tsVar = "param_" + SanitizeTsParam(token.Name);
+
+                if (seenVars.Add(tsVar))
+                {
+                    lines.Add($"    const {tsVar} = readRouteParamValue(sources, \"{SyncNaming.EscapeLiteral(token.Name)}\");");
+                }
+            }
+
+            if (target.RequiredParams.Count > 0)
+            {
+                var condition = string.Join(
+                    " && ",
+                    target.RequiredParams.Select(param => $"param_{SanitizeTsParam(param)} !== undefined"));
+                lines.Add($"    if ({condition}) {{");
+                lines.Add($"      return `{BuildLeadsToTemplate(target)}`;");
+                lines.Add("    }");
+            }
+            else
+            {
+                lines.Add($"    return `{BuildLeadsToTemplate(target)}`;");
+            }
+
+            lines.Add("  }");
+        }
+
+        lines.Add("  return undefined;");
+        lines.Add("}");
+    }
+
+    /// <summary>Builds a TypeScript template literal body interpolating a <c>leadsTo</c> route's parameter tokens.</summary>
+    /// <param name="target">The resolved <c>leadsTo</c> route target.</param>
+    /// <returns>The template literal body.</returns>
+    private static string BuildLeadsToTemplate(ResolvedLeadsToTarget target)
+    {
+        var route = target.Route;
+        var built = new StringBuilder();
+        var cursor = 0;
+
+        foreach (var token in target.Tokens)
+        {
+            var tsVar = "param_" + SanitizeTsParam(token.Name);
+            var optionalSegment = token.Optional
+                && token.Start > cursor
+                && route[token.Start - 1] == '/'
+                && (token.Start + token.Length == route.Length || route[token.Start + token.Length] == '/');
+
+            if (optionalSegment)
+            {
+                var fallback = cursor == 0 && token.Start == 1 && token.Start + token.Length == route.Length
+                    ? "/"
+                    : "";
+                built.Append(EscapeTemplate(route[cursor..(token.Start - 1)]));
+                built.Append("${");
+                built.Append(tsVar);
+                built.Append(" !== undefined ? `/${encodeURIComponent(String(");
+                built.Append(tsVar);
+                built.Append("))}` : \"");
+                built.Append(fallback);
+                built.Append("\"}");
+            }
+            else if (token.Optional)
+            {
+                built.Append(EscapeTemplate(route[cursor..token.Start]));
+                built.Append("${");
+                built.Append(tsVar);
+                built.Append(" !== undefined ? encodeURIComponent(String(");
+                built.Append(tsVar);
+                built.Append(")) : \"\"}");
+            }
+            else
+            {
+                built.Append(EscapeTemplate(route[cursor..token.Start]));
+                built.Append("${encodeURIComponent(String(");
+                built.Append(tsVar);
+                built.Append("))}");
+            }
+
+            cursor = token.Start + token.Length;
+        }
+
+        built.Append(EscapeTemplate(route[cursor..]));
+        return built.ToString();
+    }
+
+    /// <summary>Adds the exported types, options interface, and <c>create{Pascal}Form</c> factory for one command.</summary>
+    /// <param name="lines">The TypeScript file lines so far.</param>
+    /// <param name="spec">The command descriptor.</param>
+    /// <param name="isSettings">True when the screen is a <c>settings</c> screen (omits <c>leadsToHref</c>).</param>
+    /// <param name="hasParameterizedLeadsTo">True when a non-settings screen has parameterized <c>leadsTo</c> targets.</param>
+    private static void AddFormFactory(
+        List<string> lines,
+        FormCommandSpec spec,
+        bool isSettings,
+        bool hasParameterizedLeadsTo)
+    {
+        var routeFields = spec.Fields
+            .Where(field => !string.IsNullOrWhiteSpace(field.FromRoute))
+            .ToList();
+
+        lines.Add($"export type {spec.Pascal}FormValues = ReturnType<typeof {spec.ZodBodyName}[\"parse\"]>;");
+        lines.Add($"export type {spec.Pascal}RefusalCode = Parameters<typeof refusalCopyFor{spec.Pascal}>[0];");
+        lines.Add("");
+        lines.Add($"export interface Create{spec.Pascal}FormOptions {{");
+        lines.Add($"  initial?: Partial<{spec.Pascal}FormValues>;");
+        lines.Add("  pathParams?: Partial<Record<string, string | number>>;");
+        lines.Add($"  extendSchema?: (base: typeof {spec.ZodBodyName}) => {{ readonly \"~standard\"?: unknown; parse: (input: unknown) => unknown }};");
+        lines.Add("  validateOnChange?: boolean;");
+        lines.Add("  applyFieldProblems?: (form: unknown, error: unknown) => void;");
+        lines.Add("  onSuccess?: (result: unknown) => void | Promise<void>;");
+        lines.Add($"  onRefusal?: (code: {spec.Pascal}RefusalCode, error: unknown) => void | Promise<void>;");
+        lines.Add("}");
+        lines.Add("");
+        lines.Add($"export function create{spec.Pascal}Form(");
+        lines.Add("  queryClient: QueryClient,");
+        lines.Add($"  options?: Create{spec.Pascal}FormOptions,");
+        lines.Add(") {");
+        lines.Add("  const schema = (");
+        lines.Add($"    options?.extendSchema ? options.extendSchema({spec.ZodBodyName}) : {spec.ZodBodyName}");
+        lines.Add($"  ) as typeof {spec.ZodBodyName};");
+        lines.Add("");
+        lines.Add($"  let refusalCode = $state<{spec.Pascal}RefusalCode | null>(null);");
+        lines.Add("  let problem = $state<unknown>(null);");
+        lines.Add("  let fieldErrors = $state<Record<string, string>>({});");
+        if (!isSettings)
+        {
+            lines.Add("  let lastResult = $state<unknown>(null);");
+        }
+
+        lines.Add("  const refusalCopy = $derived(");
+        lines.Add($"    refusalCode !== null ? refusalCopyFor{spec.Pascal}(refusalCode) : null,");
+        lines.Add("  );");
+        lines.Add("");
+        lines.Add($"  const mutation = createMutation(() => {spec.Camel}MutationOptions(queryClient));");
+        lines.Add("");
+        lines.Add("  const routeSeed: Record<string, unknown> = {};");
+        lines.Add("  const resolvedPath: Record<string, string | number> = {};");
+        lines.Add("  if (options?.pathParams) {");
+        lines.Add("    for (const [key, value] of Object.entries(options.pathParams)) {");
+        lines.Add("      if (value !== undefined) {");
+        lines.Add("        resolvedPath[key] = value;");
+        lines.Add("      }");
+        lines.Add("    }");
+        lines.Add("  }");
+
+        foreach (var field in routeFields)
+        {
+            var fromRoute = field.FromRoute!;
+            var escapedField = SyncNaming.EscapeLiteral(field.Name);
+            var escapedRoute = SyncNaming.EscapeLiteral(fromRoute);
+            var varName = "route_" + SanitizeTsParam(field.Name);
+            lines.Add($"  const {varName} = options?.pathParams?.[\"{escapedRoute}\"] ?? page.params[\"{escapedRoute}\"];");
+            lines.Add($"  if ({varName} !== undefined) {{");
+            lines.Add($"    routeSeed[\"{escapedField}\"] = {varName};");
+            lines.Add($"    resolvedPath[\"{escapedRoute}\"] ??= {varName};");
+            lines.Add("  }");
+        }
+
+        lines.Add("");
+        lines.Add("  const defaultValues = {");
+        lines.Add("    ...(options?.initial ?? {}),");
+        lines.Add("    ...routeSeed,");
+        lines.Add($"  }} as {spec.Pascal}FormValues;");
+        lines.Add("");
+        lines.Add("  const form = createForm(() => ({");
+        lines.Add("    defaultValues,");
+        lines.Add("    validators: {");
+        lines.Add("      onSubmit: schema,");
+        lines.Add("      ...(options?.validateOnChange ? { onChange: schema } : {}),");
+        lines.Add("    },");
+        lines.Add("    onSubmit: async ({ value }) => {");
+        lines.Add("      refusalCode = null;");
+        lines.Add("      problem = null;");
+        lines.Add("      fieldErrors = {};");
+        lines.Add("      try {");
+        lines.Add("        const parsed = schema.parse(value);");
+        lines.Add("        const hasPath = Object.keys(resolvedPath).length > 0;");
+        lines.Add("        const variables = hasPath ? { body: parsed, path: resolvedPath } : { body: parsed };");
+        lines.Add("        const result = await mutation.mutateAsync(");
+        lines.Add("          variables as Parameters<typeof mutation.mutateAsync>[0],");
+        lines.Add("        );");
+        if (!isSettings)
+        {
+            lines.Add("        lastResult = result;");
+        }
+
+        lines.Add("        await options?.onSuccess?.(result);");
+        lines.Add("      } catch (error) {");
+        lines.Add("        problem = error;");
+        lines.Add($"        const code = (refusalCodeOf{spec.Pascal}(error) ?? null) as {spec.Pascal}RefusalCode | null;");
+        lines.Add("        refusalCode = code;");
+        lines.Add("        fieldErrors = applyDefaultFieldProblems(");
+        lines.Add("          form as unknown as Parameters<typeof applyDefaultFieldProblems>[0],");
+        lines.Add("          error,");
+        lines.Add("        );");
+        lines.Add("        options?.applyFieldProblems?.(form, error);");
+        lines.Add("        if (code !== null) {");
+        lines.Add("          await options?.onRefusal?.(code, error);");
+        lines.Add("        }");
+        lines.Add("      }");
+        lines.Add("    },");
+        lines.Add("  }));");
+        lines.Add("");
+        lines.Add($"  async function submit(eventOrValues?: Event | Partial<{spec.Pascal}FormValues>): Promise<void> {{");
+        lines.Add("    if (eventOrValues && typeof eventOrValues === \"object\" && \"preventDefault\" in eventOrValues && typeof eventOrValues.preventDefault === \"function\") {");
+        lines.Add("      eventOrValues.preventDefault();");
+        lines.Add("    } else if (eventOrValues && typeof eventOrValues === \"object\") {");
+        lines.Add("      const setField = (form as unknown as { setFieldValue?: (name: string, value: unknown) => void }).setFieldValue;");
+        lines.Add("      if (typeof setField === \"function\") {");
+        lines.Add("        for (const [fieldName, fieldValue] of Object.entries(eventOrValues)) {");
+        lines.Add("          if (fieldValue !== undefined) {");
+        lines.Add("            setField(fieldName, fieldValue);");
+        lines.Add("          }");
+        lines.Add("        }");
+        lines.Add("      }");
+        lines.Add("    }");
+        lines.Add("    await form.handleSubmit();");
+        lines.Add("  }");
+        lines.Add("");
+        lines.Add("  function reset(): void {");
+        lines.Add("    form.reset();");
+        lines.Add("    refusalCode = null;");
+        lines.Add("    problem = null;");
+        lines.Add("    fieldErrors = {};");
+
+        if (!isSettings)
+        {
+            lines.Add("    lastResult = null;");
+        }
+
+        lines.Add("  }");
+
+        if (!isSettings)
+        {
+            lines.Add("");
+            lines.Add("  function leadsToHref(extraParams?: Record<string, unknown>): string | undefined {");
+            lines.Add("    const sources: Record<string, unknown>[] = [];");
+            lines.Add("    if (extraParams) {");
+            lines.Add("      sources.push(extraParams);");
+            lines.Add("    }");
+            lines.Add("    if (lastResult !== null && typeof lastResult === \"object\") {");
+            lines.Add("      sources.push(lastResult as Record<string, unknown>);");
+            lines.Add("    }");
+            lines.Add("    if (form.state.values !== null && typeof form.state.values === \"object\") {");
+            lines.Add("      sources.push(form.state.values as Record<string, unknown>);");
+            lines.Add("    }");
+            lines.Add("    sources.push(resolvedPath);");
+
+            if (hasParameterizedLeadsTo)
+            {
+                lines.Add("    sources.push(page.params as Record<string, unknown>);");
+            }
+
+            lines.Add("    return resolveLeadsToHref(sources);");
+            lines.Add("  }");
+        }
+
+        lines.Add("");
+        lines.Add("  return {");
+        lines.Add("    form,");
+        lines.Add("    mutation,");
+        lines.Add("    get refusalCode() {");
+        lines.Add("      return refusalCode;");
+        lines.Add("    },");
+        lines.Add("    get refusalCopy() {");
+        lines.Add("      return refusalCopy;");
+        lines.Add("    },");
+        lines.Add("    get problem() {");
+        lines.Add("      return problem;");
+        lines.Add("    },");
+        lines.Add("    get fieldErrors() {");
+        lines.Add("      return fieldErrors;");
+        lines.Add("    },");
+        lines.Add("    get errors() {");
+        lines.Add("      return fieldErrors;");
+        lines.Add("    },");
+        lines.Add("    get isSubmitting() {");
+        lines.Add("      return form.state.isSubmitting || mutation.isPending;");
+        lines.Add("    },");
+        lines.Add("    get isDirty() {");
+        lines.Add("      return form.state.isDirty;");
+        lines.Add("    },");
+        lines.Add("    submit,");
+        lines.Add("    reset,");
+
+        if (!isSettings)
+        {
+            lines.Add("    leadsToHref,");
+        }
+
+        lines.Add("  };");
+        lines.Add("}");
+    }
+
+    /// <summary>The shared RFC 7807 field-problem extraction and TanStack Form metadata binding helpers.</summary>
+    private const string FieldProblemHelpers = """
+        export function fieldErrorsFromProblem(problem: unknown): Record<string, string> {
+          if (problem === null || typeof problem !== "object") {
+            return {};
+          }
+          const record = problem as Record<string, unknown>;
+          const result: Record<string, string> = {};
+          const errors = record.errors;
+          if (Array.isArray(errors)) {
+            for (const entry of errors) {
+              if (entry === null || typeof entry !== "object") {
+                continue;
+              }
+              const item = entry as Record<string, unknown>;
+              const rawField = typeof item.field === "string"
+                ? item.field
+                : typeof item.name === "string"
+                  ? item.name
+                  : typeof item.pointer === "string"
+                    ? item.pointer.replace(/^#?\//, "").replace(/\//g, ".")
+                    : "";
+              const message = typeof item.detail === "string"
+                ? item.detail
+                : typeof item.message === "string"
+                  ? item.message
+                  : typeof item.reason === "string"
+                    ? item.reason
+                    : "";
+              if (rawField.length > 0 && message.length > 0 && !(rawField in result)) {
+                result[rawField] = message;
+              }
+            }
+          } else if (errors !== null && typeof errors === "object") {
+            for (const [key, value] of Object.entries(errors as Record<string, unknown>)) {
+              if (typeof value === "string" && value.length > 0) {
+                result[key] = value;
+              } else if (Array.isArray(value)) {
+                const first = value.find((entry): entry is string => typeof entry === "string" && entry.length > 0);
+                if (first !== undefined) {
+                  result[key] = first;
+                }
+              }
+            }
+          }
+          if (typeof record.field === "string" && record.field.length > 0 && !(record.field in result)) {
+            const text = typeof record.detail === "string"
+              ? record.detail
+              : typeof record.title === "string"
+                ? record.title
+                : "";
+            if (text.length > 0) {
+              result[record.field] = text;
+            }
+          }
+          return result;
+        }
+
+        function applyDefaultFieldProblems(
+          form: { setFieldMeta?: (name: string, updater: (prev: Record<string, unknown>) => Record<string, unknown>) => void },
+          problem: unknown,
+        ): Record<string, string> {
+          const mapped = fieldErrorsFromProblem(problem);
+          if (typeof form.setFieldMeta === "function") {
+            for (const [fieldName, message] of Object.entries(mapped)) {
+              form.setFieldMeta(fieldName, (prev) => ({
+                ...prev,
+                errorMap: {
+                  ...((prev.errorMap as Record<string, unknown> | undefined) ?? {}),
+                  onSubmit: message,
+                },
+              }));
+            }
+          }
+          return mapped;
+        }
+        """;
+
+    /// <summary>The camelCase export base of one use-case name, such as submitExpense for submit-expense.</summary>
+    /// <param name="name">The use-case name in kebab-case.</param>
+    /// <returns>The camelCase base name.</returns>
+    private static string CamelName(string name)
+    {
+        var pascal = SyncNaming.SanitizeConstName(name);
+
+        return pascal.Length > 0 && pascal[0] != '_'
+            ? char.ToLowerInvariant(pascal[0]) + pascal[1..]
+            : pascal;
+    }
+
+    /// <summary>Sanitizes a route parameter name into a safe TypeScript identifier fragment.</summary>
+    /// <param name="parameter">The raw route parameter name.</param>
+    /// <returns>A valid identifier fragment.</returns>
+    private static string SanitizeTsParam(string parameter)
+    {
+        var built = new StringBuilder(parameter.Length);
+
+        foreach (var ch in parameter)
+        {
+            built.Append(char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_');
+        }
+
+        return built.Length == 0 ? "param" : built.ToString();
+    }
+
+    /// <summary>Escapes fixed route text for a TypeScript template literal.</summary>
+    /// <param name="text">The fixed route text.</param>
+    /// <returns>The escaped template literal fragment.</returns>
+    private static string EscapeTemplate(string text) =>
+        text.Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("`", "\\`", StringComparison.Ordinal)
+            .Replace("${", "\\${", StringComparison.Ordinal);
+}
+
+#pragma warning disable SA1402
+/// <summary>Collects generated headless screen form controllers when linked.</summary>
+static partial class SyncPlan
+{
+    /// <summary>Collects generated headless screen form controllers when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectScreenForms(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors) =>
+        ScreenFormsRenderer.Collect(model, target, files, errors);
+}
+#pragma warning restore SA1402

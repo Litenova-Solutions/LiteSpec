@@ -19,41 +19,44 @@ static class FormRoute
 
         var parts = new RouteParts();
         parts.TemplateTypes.Add("FormPageLabels");
-        parts.HelperTypes.AddRange(["FormValues", "TemplateState"]);
 
-        var bound = TemplateRoute.AddRouteBoundValues(parts, [form]);
-        parts.Body.Add($"// Sends the submitted values to {form.Command}.");
-        parts.Body.Add("function submit(submitted: FormValues): void {");
-
-        if (bound)
-        {
-            parts.Body.Add($"  const payload: FormValues = {{ ...submitted, ...fromRoute[{TemplateRoute.Str(form.Command)}] }};");
-        }
-
-        parts.Body.Add(bound ? "  // The route calls the command here with the payload." : "  // The route calls the command here with the submitted values.");
-        parts.Body.Add("}");
-        parts.Body.Add("");
-        parts.Body.Add("// Set to submitting, refused or error while the command runs.");
-        parts.Body.Add("let pageState = $state<TemplateState>(\"ready\");");
+        TemplateRoute.AddScreenState(parts, context);
         TemplateRoute.AddLeaveGuard(parts);
         parts.Body.Add("");
         parts.Body.Add("const labels: FormPageLabels = {");
-        parts.Body.Add($"  title: {TemplateRoute.Str(context.Screen.Title)},");
-        parts.Body.Add("  fields: {");
-        parts.Body.AddRange(TemplateRoute.FieldEntries(form.Fields).Select(entry => "    " + entry));
-        parts.Body.Add("  },");
-        parts.Body.Add($"  submit: {TemplateRoute.Str(TemplateRoute.TitleOf(context, form.Command))},");
-        parts.Body.Add("  submitting: \"Submitting\",");
-        TemplateRoute.AddLeaveLabels(parts);
-        parts.Body.Add("  states: {");
-        parts.Body.AddRange(TemplateRoute.StateEntries(context.Contract.States).Select(entry => "    " + entry));
-        parts.Body.Add("  },");
+        AddLabelEntries(parts.Body, context, form);
         parts.Body.Add("};");
 
-        parts.Attributes.Add("state={pageState}");
-        parts.Attributes.Add("onSubmit={submit}");
+        parts.Attributes.Add("state={screenState.pageState}");
+        parts.Attributes.Add("onSubmit={screenState.submit}");
         TemplateRoute.AddCommands(parts, context, [form.Command]);
 
         return TemplateRoute.Compose(context, parts);
+    }
+
+    /// <summary>Appends the object-body entries of <c>FormPageLabels</c> for the form screen.</summary>
+    /// <param name="lines">The target line buffer.</param>
+    /// <param name="context">The route inputs.</param>
+    /// <param name="form">The submitted command contract.</param>
+    internal static void AddLabelEntries(
+        List<string> lines,
+        RouteContext context,
+        ScreenContractsRenderer.ScreenCommand form)
+    {
+        lines.Add($"  title: {TemplateRoute.Str(context.Screen.Title)},");
+        lines.Add("  fields: {");
+        lines.AddRange(TemplateRoute.FieldEntries(form.Fields).Select(entry => "    " + entry));
+        lines.Add("  },");
+        lines.Add($"  submit: {TemplateRoute.Str(TemplateRoute.TitleOf(context, form.Command))},");
+        lines.Add("  submitting: \"Submitting\",");
+        lines.Add("  leave: {");
+        lines.Add("    title: \"Leave without saving?\",");
+        lines.Add("    description: \"Your changes will be lost.\",");
+        lines.Add("    stay: \"Stay\",");
+        lines.Add("    leave: \"Leave\",");
+        lines.Add("  },");
+        lines.Add("  states: {");
+        lines.AddRange(TemplateRoute.StateEntries(context.Contract.States).Select(entry => "    " + entry));
+        lines.Add("  },");
     }
 }

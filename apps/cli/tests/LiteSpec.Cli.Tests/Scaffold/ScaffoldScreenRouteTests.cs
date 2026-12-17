@@ -58,15 +58,15 @@ public sealed class ScaffoldScreenRouteTests
         using var temp = PrepareLibrary();
 
         Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.loan-extend", "--root", temp.Path).Status);
-        var bound = File.ReadAllText(RoutePath(temp.Path, "loans/[loanId]/extend"));
-        Assert.Contains("import { page } from \"$app/state\";", bound, StringComparison.Ordinal);
-        Assert.Contains("  \"use-case/lending.extend-loan\": { loanId: page.params.loanId },", bound, StringComparison.Ordinal);
-        Assert.Contains("const payload: FormValues = { ...submitted, ...fromRoute[\"use-case/lending.extend-loan\"] };", bound, StringComparison.Ordinal);
+        var boundState = File.ReadAllText(Path.Combine(temp.Path, "apps", "catalog", "src", "lib", "screens", "loan-extend", "state.svelte.ts"));
+        Assert.Contains("import { page } from \"$app/state\";", boundState, StringComparison.Ordinal);
+        Assert.Contains("\"use-case/lending.extend-loan\": { loanId: page.params.loanId },", boundState, StringComparison.Ordinal);
+        Assert.Contains("const payload: FormValues = { ...submitted, ...fromRoute[\"use-case/lending.extend-loan\"] };", boundState, StringComparison.Ordinal);
 
         Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.register-copy", "--root", temp.Path).Status);
-        var unbound = File.ReadAllText(RoutePath(temp.Path, "register-copy"));
-        Assert.DoesNotContain("$app/state", unbound, StringComparison.Ordinal);
-        Assert.DoesNotContain("fromRoute", unbound, StringComparison.Ordinal);
+        var unboundState = File.ReadAllText(Path.Combine(temp.Path, "apps", "catalog", "src", "lib", "screens", "register-copy", "state.svelte.ts"));
+        Assert.DoesNotContain("$app/state", unboundState, StringComparison.Ordinal);
+        Assert.DoesNotContain("fromRoute", unboundState, StringComparison.Ordinal);
     }
 
     /// <summary>A screen whose entry point declares no money and moment formats is refused, since its page template formats its tables with them.</summary>

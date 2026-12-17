@@ -20,18 +20,10 @@ static class AuthRoute
 
         var parts = new RouteParts { TakesContract = false };
         parts.TemplateTypes.AddRange(["AuthPageLabels", "AuthField"]);
-        parts.HelperTypes.AddRange(["FormValues", "TemplateState"]);
 
+        TemplateRoute.AddScreenState(parts, context);
         parts.Body.Add("// Fill with the fields the command takes.");
         parts.Body.Add("const fields: AuthField[] = [];");
-        parts.Body.Add("");
-        parts.Body.Add($"// Sends the submitted values to {command}.");
-        parts.Body.Add("function submit(submitted: FormValues): void {");
-        parts.Body.Add("  // The route calls the command here with the submitted values.");
-        parts.Body.Add("}");
-        parts.Body.Add("");
-        parts.Body.Add("// Set to submitting or refused while the command runs.");
-        parts.Body.Add("let pageState = $state<TemplateState>(\"ready\");");
         parts.Body.Add("");
         parts.Body.Add("const labels: AuthPageLabels = {");
         parts.Body.Add($"  title: {TemplateRoute.Str(context.Screen.Title)},");
@@ -45,9 +37,9 @@ static class AuthRoute
         parts.Body.Add("};");
 
         parts.Attributes.Add("{fields}");
-        parts.Attributes.Add("state={pageState}");
+        parts.Attributes.Add("state={screenState.pageState}");
         parts.Attributes.Add("command=\"" + command + "\"");
-        parts.Attributes.Add("onSubmit={submit}");
+        parts.Attributes.Add("onSubmit={screenState.submit}");
 
         return TemplateRoute.Compose(context, parts);
     }

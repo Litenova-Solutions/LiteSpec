@@ -58,7 +58,7 @@ function isGeneratedFormsSource(source) {
  * @returns {boolean} true for a generated form factory name.
  */
 function isGeneratedFormFactoryName(name) {
-  return /^create[A-Za-z]*Form$/.test(name);
+  return /^create[A-Za-z0-9]*Form$/.test(name);
 }
 
 /**

@@ -100,30 +100,59 @@ static class ScreenScaffoldPlan
             try
             {
                 var hooksModule = HooksModuleOf(model, frontend);
-                var context = new RouteContext(model, record, contract, template.Component, hooksModule);
+                var usesDataSlices = HasFrontendSliceTarget(model, frontend, "screen-data-slices")
+                    && !string.Equals(record.Field("slices"), "custom", StringComparison.Ordinal);
+                var usesGeneratedForms = HasFrontendSliceTarget(model, frontend, "screen-forms")
+                    && !string.Equals(record.Field("forms") ?? record.Field("slices"), "custom", StringComparison.Ordinal)
+                    && !string.Equals(contract.Transport, "server-session", StringComparison.Ordinal)
+                    && !contract.OfflineCapable
+                    && contract.Archetype is "form" or "wizard" or "settings"
+                    && (contract.Form is not null || contract.Settings is { Sections.Count: > 0 });
+                var shellComponent = ScreenContractsRenderer.ShellComponentOf(contract.Archetype, record.Field("shell"));
+                var shellsImportBase = ShellsImportBaseOf(model, frontend);
+                var context = new RouteContext(
+                    model,
+                    record,
+                    contract,
+                    template.Component,
+                    hooksModule,
+                    usesDataSlices,
+                    usesGeneratedForms,
+                    shellComponent,
+                    shellsImportBase);
                 var folder = ScreenScaffoldRender.FolderOf(id);
                 var sliceDir = $"src/lib/screens/{folder}";
                 files.Add(new ScaffoldPlan.ScaffoldFile(
                     ConsumerRelative(model.Config.Root, frontend.Path, RouteFile(route, "+page.svelte")),
                     ScreenScaffoldRender.Render(context)));
-                files.Add(new ScaffoldPlan.ScaffoldFile(
-                    ConsumerRelative(model.Config.Root, frontend.Path, RouteFile(route, "+page.ts")),
-                    ScreenScaffoldRender.RenderPageLoad(context)));
-                files.Add(new ScaffoldPlan.ScaffoldFile(
-                    ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/commands.ts"),
-                    ScreenScaffoldRender.RenderCommands(context)));
-                files.Add(new ScaffoldPlan.ScaffoldFile(
-                    ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/queries.ts"),
-                    ScreenScaffoldRender.RenderQueries(context)));
+
+                if (!usesDataSlices)
+                {
+                    files.Add(new ScaffoldPlan.ScaffoldFile(
+                        ConsumerRelative(model.Config.Root, frontend.Path, RouteFile(route, "+page.ts")),
+                        ScreenScaffoldRender.RenderPageLoad(context)));
+                    files.Add(new ScaffoldPlan.ScaffoldFile(
+                        ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/commands.ts"),
+                        ScreenScaffoldRender.RenderCommands(context)));
+                    files.Add(new ScaffoldPlan.ScaffoldFile(
+                        ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/queries.ts"),
+                        ScreenScaffoldRender.RenderQueries(context)));
+                }
+
                 files.Add(new ScaffoldPlan.ScaffoldFile(
                     ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/view.ts"),
                     ScreenScaffoldRender.RenderView(context)));
                 files.Add(new ScaffoldPlan.ScaffoldFile(
                     ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/state.svelte.ts"),
                     ScreenScaffoldRender.RenderState(context)));
-                files.Add(new ScaffoldPlan.ScaffoldFile(
-                    ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/prefetch.ts"),
-                    ScreenScaffoldRender.RenderPrefetch(context)));
+
+                if (!usesDataSlices)
+                {
+                    files.Add(new ScaffoldPlan.ScaffoldFile(
+                        ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/prefetch.ts"),
+                        ScreenScaffoldRender.RenderPrefetch(context)));
+                }
+
                 files.Add(new ScaffoldPlan.ScaffoldFile(
                     ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/view.test.ts"),
                     ScreenScaffoldRender.RenderViewTest(context)));
@@ -209,6 +238,91 @@ static class ScreenScaffoldPlan
         }
 
         return $"#lib/{relative}/use-case-hooks.generated.ts";
+    }
+
+    /// <summary>Whether a <c>{screen}</c>-parameterized sync target of the given kind serves the frontend.</summary>
+    /// <param name="model">The built project model holding sync targets.</param>
+    /// <param name="frontend">The Svelte frontend under inspection.</param>
+    /// <param name="kind">The sync target kind, such as <c>screen-data-slices</c> or <c>screen-forms</c>.</param>
+    /// <returns>True when a matching Svelte target resolves inside the frontend root.</returns>
+    private static bool HasFrontendSliceTarget(ProjectModel model, FrontendConfig frontend, string kind)
+    {
+        var frontendRoot = Path.GetFullPath(frontend.Path);
+
+        foreach (var target in model.Config.Sync)
+        {
+            if (!string.Equals(target.Kind, kind, StringComparison.Ordinal)
+                || !string.Equals(target.Stack, "svelte", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var placeholderIndex = target.Path.IndexOf("{screen}", StringComparison.Ordinal);
+
+            if (placeholderIndex < 0)
+            {
+                continue;
+            }
+
+            var prefix = target.Path[..placeholderIndex].TrimEnd('/', '\\');
+
+            if (prefix.Length == 0)
+            {
+                return true;
+            }
+
+            var resolved = Path.GetFullPath(Path.Combine(model.Config.Root, prefix.Replace('/', Path.DirectorySeparatorChar)));
+
+            if (string.Equals(resolved, frontendRoot, StringComparison.OrdinalIgnoreCase)
+                || resolved.StartsWith(frontendRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The <c>#lib/</c> import base folder for generated screen shell components on one frontend.</summary>
+    /// <param name="model">The built project model holding the sync targets.</param>
+    /// <param name="frontend">The frontend whose shell components the route imports.</param>
+    /// <returns>The <c>#lib/</c> base specifier without trailing slash.</returns>
+    private static string ShellsImportBaseOf(ProjectModel model, FrontendConfig frontend)
+    {
+        var frontendRoot = Path.GetFullPath(frontend.Path);
+
+        foreach (var target in model.Config.Sync)
+        {
+            if (!string.Equals(target.Kind, "screen-shells", StringComparison.Ordinal)
+                || !string.Equals(target.Stack, "svelte", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var folder = Path.GetFullPath(Path.Combine(model.Config.Root, target.Path.Replace('/', Path.DirectorySeparatorChar)));
+
+            if (!string.Equals(folder, frontendRoot, StringComparison.OrdinalIgnoreCase)
+                && !folder.StartsWith(frontendRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var relative = Path.GetRelativePath(frontendRoot, folder).Replace(Path.DirectorySeparatorChar, '/').TrimEnd('/');
+
+            if (string.Equals(relative, "src/lib", StringComparison.Ordinal))
+            {
+                return "#lib";
+            }
+
+            if (relative.StartsWith("src/lib/", StringComparison.Ordinal))
+            {
+                relative = relative["src/lib/".Length..];
+            }
+
+            return $"#lib/{relative}";
+        }
+
+        return "#lib/components/blocks";
     }
 
     /// <summary>The consumer-relative path of a frontend-relative route file.</summary>

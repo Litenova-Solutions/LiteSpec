@@ -18,25 +18,9 @@ static class WorkbenchRoute
         }
 
         var parts = new RouteParts();
-        parts.TemplateTypes.AddRange(["WorkbenchPageLabels", "WorkbenchRecord"]);
-        parts.HelperTypes.AddRange(["FormValues", "TemplateState"]);
+        parts.TemplateTypes.Add("WorkbenchPageLabels");
 
-        parts.Body.Add($"// Fill from the read query for {detail.Read}.");
-        parts.Body.Add("const record: WorkbenchRecord | null = null;");
-        parts.Body.Add("const pageState: TemplateState = record === null ? \"loading\" : \"ready\";");
-        parts.Body.Add("");
-        var bound = TemplateRoute.AddRouteBoundValues(parts, workbench.Decisions);
-        parts.Body.Add("// Sends the values of a decision to its command.");
-        parts.Body.Add("function decide(command: string, submitted: FormValues): void {");
-
-        if (bound)
-        {
-            parts.Body.Add("  const payload: FormValues = { ...submitted, ...fromRoute[command] };");
-        }
-
-        parts.Body.Add(bound ? "  // The route calls command here with the payload." : "  // The route calls command here with the submitted values.");
-        parts.Body.Add("}");
-        parts.Body.Add("");
+        TemplateRoute.AddScreenState(parts, context);
         TemplateRoute.AddLeaveGuard(parts);
         parts.Body.Add("");
         parts.Body.Add("const labels: WorkbenchPageLabels = {");
@@ -69,9 +53,9 @@ static class WorkbenchRoute
         parts.Body.Add("  },");
         parts.Body.Add("};");
 
-        parts.Attributes.Add("record={record}");
-        parts.Attributes.Add("state={pageState}");
-        parts.Attributes.Add("onDecide={decide}");
+        parts.Attributes.Add("record={screenState.record}");
+        parts.Attributes.Add("state={screenState.pageState}");
+        parts.Attributes.Add("onDecide={screenState.decide}");
 
         return TemplateRoute.Compose(context, parts);
     }

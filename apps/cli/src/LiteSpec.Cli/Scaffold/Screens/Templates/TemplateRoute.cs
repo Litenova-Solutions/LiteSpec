@@ -323,11 +323,23 @@ static class TemplateRoute
         return preferred.Where(declared.Contains).FirstOrDefault() ?? "ready";
     }
 
-    /// <summary>Adds the commands the page offers outside its template's own forms, with the first one primary.</summary>
-    /// <param name="parts">The route parts receiving the commands.</param>
+    /// <summary>Imports the screen slice state class and constructs <c>screenState</c> in the route script.</summary>
+    /// <param name="parts">The route parts receiving the import and state binding.</param>
+    /// <param name="context">The route inputs.</param>
+    internal static void AddScreenState(RouteParts parts, RouteContext context)
+    {
+        var folder = ScreenScaffoldRender.FolderOf(context.Screen.Id);
+        var pascal = Naming.Pascal(folder);
+        parts.ExtraImports.Add($"import {{ {pascal}ScreenState }} from \"#lib/screens/{folder}/state.svelte.ts\";");
+        parts.Body.Add($"const screenState = new {pascal}ScreenState();");
+        parts.Body.Add("");
+    }
+
+    /// <summary>The extra commands a page offers outside its embedded form or decision commands, with id and title.</summary>
     /// <param name="context">The route inputs holding the offers.</param>
-    /// <param name="embedded">The use case ids the template draws inside its own form or decisions.</param>
-    internal static void AddCommands(RouteParts parts, RouteContext context, IEnumerable<string> embedded)
+    /// <param name="embedded">The use case ids drawn inside the page's own form or decisions.</param>
+    /// <returns>The offered command ids and titles in contract order.</returns>
+    internal static List<(string Id, string Title)> ExtraCommandsOf(RouteContext context, IEnumerable<string> embedded)
     {
         var excluded = embedded.ToHashSet(StringComparer.Ordinal);
         var commands = new List<(string Id, string Title)>();
@@ -341,6 +353,17 @@ static class TemplateRoute
 
             commands.Add((offered, TitleOf(context, offered)));
         }
+
+        return commands;
+    }
+
+    /// <summary>Adds the commands the page offers outside its template's own forms, with the first one primary.</summary>
+    /// <param name="parts">The route parts receiving the commands.</param>
+    /// <param name="context">The route inputs holding the offers.</param>
+    /// <param name="embedded">The use case ids the template draws inside its own form or decisions.</param>
+    internal static void AddCommands(RouteParts parts, RouteContext context, IEnumerable<string> embedded)
+    {
+        var commands = ExtraCommandsOf(context, embedded);
 
         if (commands.Count == 0)
         {
@@ -419,61 +442,25 @@ static class TemplateRoute
         }
     }
 
-    /// <summary>
-    ///     Adds the route-bound values of the commands a route submits: a table of the route parameter each
-    ///     route-bound field takes, by command. A route-bound field is never drawn, so the route fills it from the
-    ///     address in the submitted values. Adds nothing when no command has a route-bound field.
-    /// </summary>
-    /// <param name="parts">The route parts receiving the table.</param>
+    /// <summary>The route-bound field mappings for commands that bind one or more inputs from route parameters.</summary>
     /// <param name="commands">The commands the route submits, each with its fields.</param>
-    /// <returns>True when the table was added.</returns>
-    internal static bool AddRouteBoundValues(RouteParts parts, IEnumerable<ScreenContractsRenderer.ScreenCommand> commands)
-    {
-        var bound = commands
+    /// <returns>The command id and its route-bound fields.</returns>
+    internal static List<(string Command, List<ScreenContractsRenderer.ScreenFormField> Fields)> RouteBoundCommands(
+        IEnumerable<ScreenContractsRenderer.ScreenCommand> commands) =>
+        commands
             .Select(command => (command.Command, Fields: command.Fields.Where(field => field.FromRoute is not null).ToList()))
             .Where(entry => entry.Fields.Count > 0)
             .ToList();
 
-        if (bound.Count == 0)
-        {
-            return false;
-        }
-
-        parts.ExtraImports.Add("import { page } from \"$app/state\";");
-        parts.Body.Add("// The route fills each route-bound field of a command from the address.");
-        parts.Body.Add("const fromRoute: Record<string, FormValues> = {");
-
-        foreach (var (command, fields) in bound)
-        {
-            var values = fields.Select(field => $"{Key(field.Name)}: page.params.{field.FromRoute}");
-            parts.Body.Add($"  {Str(command)}: {{ {string.Join(", ", values)} }},");
-        }
-
-        parts.Body.Add("};");
-        parts.Body.Add("");
-        return true;
-    }
-
-    /// <summary>Adds the unsaved-changes wiring of a form-like route: the page is asked before SvelteKit leaves it.</summary>
+    /// <summary>Adds the unsaved-changes wiring of a form-like route, delegating the guard state to the slice state controller.</summary>
     /// <param name="parts">The route parts receiving the wiring.</param>
     internal static void AddLeaveGuard(RouteParts parts)
     {
         parts.ExtraImports.Add("import { beforeNavigate, goto } from \"$app/navigation\";");
-        parts.Body.Add("let leaving = false;");
-        parts.Body.Add($"let {DraftRef}: {{ guard: (proceed: () => void) => void }} | undefined = $state();");
-        parts.Body.Add("");
         parts.Body.Add("beforeNavigate((navigation) => {");
-        parts.Body.Add($"  if (leaving || navigation.willUnload || navigation.to === null || !{DraftRef}) return;");
-        parts.Body.Add("  const target = navigation.to.url;");
-        parts.Body.Add("  navigation.cancel();");
-        parts.Body.Add($"  {DraftRef}.guard(() => {{");
-        parts.Body.Add("    leaving = true;");
-        parts.Body.Add("    void goto(target).finally(() => {");
-        parts.Body.Add("      leaving = false;");
-        parts.Body.Add("    });");
-        parts.Body.Add("  });");
+        parts.Body.Add("  screenState.guardLeave(navigation, goto);");
         parts.Body.Add("});");
-        parts.Attributes.Add($"bind:this={{{DraftRef}}}");
+        parts.Attributes.Add("bind:this={screenState.draftPage}");
     }
 
     /// <summary>A TypeScript property key: the bare name when it is an identifier, else a quoted string.</summary>

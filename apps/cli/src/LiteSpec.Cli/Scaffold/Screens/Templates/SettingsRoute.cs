@@ -15,59 +15,57 @@ static class SettingsRoute
 
         var parts = new RouteParts();
         parts.TemplateTypes.Add("SettingsPageLabels");
-        parts.HelperTypes.AddRange(["FormValue", "FormValues", "TemplateState"]);
 
-        var bound = TemplateRoute.AddRouteBoundValues(parts, sections);
-        parts.Body.Add("// Saves the draft of one section to its command. A refusal goes to the page through refusals.");
-        parts.Body.Add("function save(sectionId: string, submitted: FormValues): void {");
-
-        if (bound)
-        {
-            parts.Body.Add("  const payload: FormValues = { ...submitted, ...fromRoute[sectionId] };");
-        }
-
-        parts.Body.Add(bound ? "  // The route calls the command of sectionId here with the payload." : "  // The route calls the command of sectionId here with the submitted values.");
-        parts.Body.Add("}");
-        parts.Body.Add("");
-        parts.Body.Add("// Applies one switch of a section at once. A rejected change reverts the switch.");
-        parts.Body.Add("function change(sectionId: string, name: string, value: FormValue): void {");
-        parts.Body.Add("  // The route applies value to the field name of sectionId here.");
-        parts.Body.Add("}");
-        parts.Body.Add("");
-        parts.Body.Add("// Set to saving or refused while a section's command runs.");
-        parts.Body.Add("let pageState = $state<TemplateState>(\"ready\");");
+        TemplateRoute.AddScreenState(parts, context);
         TemplateRoute.AddLeaveGuard(parts);
         parts.Body.Add("");
         parts.Body.Add("const labels: SettingsPageLabels = {");
-        parts.Body.Add($"  title: {TemplateRoute.Str(context.Screen.Title)},");
-        parts.Body.Add("  railLabel: \"Sections\",");
-        parts.Body.Add("  sections: {");
+        AddLabelEntries(parts.Body, context, sections);
+        parts.Body.Add("};");
+
+        parts.Attributes.Add("state={screenState.pageState}");
+        parts.Attributes.Add("onSave={screenState.save}");
+        parts.Attributes.Add("onChange={screenState.change}");
+
+        return TemplateRoute.Compose(context, parts);
+    }
+
+    /// <summary>Appends the object-body entries of <c>SettingsPageLabels</c> for the settings screen.</summary>
+    /// <param name="lines">The target line buffer.</param>
+    /// <param name="context">The route inputs.</param>
+    /// <param name="sections">The settings sections.</param>
+    internal static void AddLabelEntries(
+        List<string> lines,
+        RouteContext context,
+        IReadOnlyList<ScreenContractsRenderer.ScreenCommand> sections)
+    {
+        lines.Add($"  title: {TemplateRoute.Str(context.Screen.Title)},");
+        lines.Add("  railLabel: \"Sections\",");
+        lines.Add("  sections: {");
 
         foreach (var section in sections)
         {
-            parts.Body.Add($"    {TemplateRoute.Key(section.Command)}: {{");
-            parts.Body.Add($"      title: {TemplateRoute.Str(TemplateRoute.TitleOf(context, section.Command))},");
-            parts.Body.Add("      save: \"Save\",");
-            parts.Body.Add("      saving: \"Saving\",");
-            parts.Body.Add("      saved: \"Saved\",");
-            parts.Body.Add("      applying: \"Applying\",");
-            parts.Body.Add("    },");
+            lines.Add($"    {TemplateRoute.Key(section.Command)}: {{");
+            lines.Add($"      title: {TemplateRoute.Str(TemplateRoute.TitleOf(context, section.Command))},");
+            lines.Add("      save: \"Save\",");
+            lines.Add("      saving: \"Saving\",");
+            lines.Add("      saved: \"Saved\",");
+            lines.Add("      applying: \"Applying\",");
+            lines.Add("    },");
         }
 
-        parts.Body.Add("  },");
-        parts.Body.Add("  fields: {");
-        parts.Body.AddRange(TemplateRoute.FieldEntries(sections.SelectMany(section => section.Fields).DistinctBy(field => field.Name)).Select(entry => "    " + entry));
-        parts.Body.Add("  },");
-        TemplateRoute.AddLeaveLabels(parts);
-        parts.Body.Add("  states: {");
-        parts.Body.AddRange(TemplateRoute.StateEntries(context.Contract.States).Select(entry => "    " + entry));
-        parts.Body.Add("  },");
-        parts.Body.Add("};");
-
-        parts.Attributes.Add("state={pageState}");
-        parts.Attributes.Add("onSave={save}");
-        parts.Attributes.Add("onChange={change}");
-
-        return TemplateRoute.Compose(context, parts);
+        lines.Add("  },");
+        lines.Add("  fields: {");
+        lines.AddRange(TemplateRoute.FieldEntries(sections.SelectMany(section => section.Fields).DistinctBy(field => field.Name)).Select(entry => "    " + entry));
+        lines.Add("  },");
+        lines.Add("  leave: {");
+        lines.Add("    title: \"Leave without saving?\",");
+        lines.Add("    description: \"Your changes will be lost.\",");
+        lines.Add("    stay: \"Stay\",");
+        lines.Add("    leave: \"Leave\",");
+        lines.Add("  },");
+        lines.Add("  states: {");
+        lines.AddRange(TemplateRoute.StateEntries(context.Contract.States).Select(entry => "    " + entry));
+        lines.Add("  },");
     }
 }

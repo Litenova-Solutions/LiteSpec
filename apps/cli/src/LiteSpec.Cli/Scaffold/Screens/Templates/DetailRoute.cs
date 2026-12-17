@@ -21,36 +21,12 @@ static class DetailRoute
         parts.TemplateTypes.AddRange(["DetailPageLabels", "DetailRecord"]);
         parts.HelperTypes.Add("TemplateState");
 
-        var titleFact = detail.Facts.Where(fact => fact.Kind == "text").Select(fact => fact.Name).FirstOrDefault()
-            ?? detail.Facts.Select(fact => fact.Name).FirstOrDefault()
-            ?? detail.Identity;
-        var statusFact = detail.Facts.Where(fact => fact.Name is "state" or "status").Select(fact => fact.Name).FirstOrDefault()
-            ?? detail.Facts.Where(fact => fact.Kind == "status").Select(fact => fact.Name).FirstOrDefault()
-            ?? "";
-
         parts.Body.Add($"// Fill from the read query for {detail.Read}.");
         parts.Body.Add("const record: DetailRecord | null = null;");
         parts.Body.Add($"const pageState: TemplateState = record === null ? \"loading\" : \"ready\";");
         parts.Body.Add("");
         parts.Body.Add("const labels: DetailPageLabels = {");
-        parts.Body.Add($"  title: {TemplateRoute.Str(context.Screen.Title)},");
-        parts.Body.Add("  back: \"Back\",");
-        parts.Body.Add("  retry: \"Try again\",");
-        parts.Body.Add("  factsLabel: \"Facts\",");
-        parts.Body.Add("  activityLabel: \"Activity\",");
-        parts.Body.Add("  listLabel: \"Records\",");
-        parts.Body.Add("  openFullPage: \"Open full page\",");
-        parts.Body.Add("  backToList: \"Back to list\",");
-        parts.Body.Add("  emptyDetail: \"Select a record to see its details.\",");
-        parts.Body.Add($"  titleFact: {TemplateRoute.Str(titleFact)},");
-        parts.Body.Add($"  statusFact: {TemplateRoute.Str(statusFact)},");
-        parts.Body.Add("  facts: {");
-        parts.Body.AddRange(detail.Facts.Select(fact => $"    {TemplateRoute.Key(fact.Name)}: {TemplateRoute.Str(TemplateRoute.Words(fact.Name))},"));
-        parts.Body.Add("  },");
-        parts.Body.Add("  choices: {},");
-        parts.Body.Add("  states: {");
-        parts.Body.AddRange(TemplateRoute.StateEntries(context.Contract.States.Append("loading")).Select(entry => "    " + entry));
-        parts.Body.Add("  },");
+        AddLabelEntries(parts.Body, context, detail);
         parts.Body.Add("};");
 
         parts.Attributes.Add("record={record}");
@@ -58,5 +34,41 @@ static class DetailRoute
         TemplateRoute.AddCommands(parts, context, []);
 
         return TemplateRoute.Compose(context, parts);
+    }
+
+    /// <summary>Appends the object-body entries of <c>DetailPageLabels</c> for the detail screen.</summary>
+    /// <param name="lines">The target line buffer.</param>
+    /// <param name="context">The route inputs.</param>
+    /// <param name="detail">The detail contract facts.</param>
+    internal static void AddLabelEntries(
+        List<string> lines,
+        RouteContext context,
+        ScreenContractsRenderer.ScreenDetail detail)
+    {
+        var titleFact = detail.Facts.Where(fact => fact.Kind == "text").Select(fact => fact.Name).FirstOrDefault()
+            ?? detail.Facts.Select(fact => fact.Name).FirstOrDefault()
+            ?? detail.Identity;
+        var statusFact = detail.Facts.Where(fact => fact.Name is "state" or "status").Select(fact => fact.Name).FirstOrDefault()
+            ?? detail.Facts.Where(fact => fact.Kind == "status").Select(fact => fact.Name).FirstOrDefault()
+            ?? "";
+
+        lines.Add($"  title: {TemplateRoute.Str(context.Screen.Title)},");
+        lines.Add("  back: \"Back\",");
+        lines.Add("  retry: \"Try again\",");
+        lines.Add("  factsLabel: \"Facts\",");
+        lines.Add("  activityLabel: \"Activity\",");
+        lines.Add("  listLabel: \"Records\",");
+        lines.Add("  openFullPage: \"Open full page\",");
+        lines.Add("  backToList: \"Back to list\",");
+        lines.Add("  emptyDetail: \"Select a record to see its details.\",");
+        lines.Add($"  titleFact: {TemplateRoute.Str(titleFact)},");
+        lines.Add($"  statusFact: {TemplateRoute.Str(statusFact)},");
+        lines.Add("  facts: {");
+        lines.AddRange(detail.Facts.Select(fact => $"    {TemplateRoute.Key(fact.Name)}: {TemplateRoute.Str(TemplateRoute.Words(fact.Name))},"));
+        lines.Add("  },");
+        lines.Add("  choices: {},");
+        lines.Add("  states: {");
+        lines.AddRange(TemplateRoute.StateEntries(context.Contract.States.Append("loading")).Select(entry => "    " + entry));
+        lines.Add("  },");
     }
 }

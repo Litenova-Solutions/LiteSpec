@@ -398,7 +398,10 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in ChildFiles(notifications))
         {
-            if (!string.Equals(Path.GetFileName(file), "NotificationRegistry.generated.cs", StringComparison.OrdinalIgnoreCase))
+            var fileName = Path.GetFileName(file);
+
+            if (!string.Equals(fileName, "NotificationRegistry.generated.cs", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(fileName, "NotificationJournalAssertions.generated.cs", StringComparison.OrdinalIgnoreCase))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Notifications/, which holds only one '{{Notification}}/' folder per notification and 'NotificationRegistry.generated.cs'.", file, 1, null));
             }

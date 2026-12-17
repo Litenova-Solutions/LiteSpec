@@ -19,16 +19,11 @@ static class ReportRoute
 
         var parts = new RouteParts();
         parts.TemplateTypes.AddRange(["ReportPageLabels", "ReportRow"]);
-        parts.HelperTypes.AddRange(["FormValues", "TemplateState"]);
+        parts.HelperTypes.Add("TemplateState");
 
+        TemplateRoute.AddScreenState(parts, context);
         parts.Body.Add($"// Fill from the report query for {report.Query}, one row for each row it returns.");
         parts.Body.Add("const rows: ReportRow[] = [];");
-        parts.Body.Add("let values = $state<FormValues>({});");
-        parts.Body.Add("");
-        parts.Body.Add("// Applies the parameters the person set, then the query runs with them.");
-        parts.Body.Add("function apply(submitted: FormValues): void {");
-        parts.Body.Add("  values = submitted;");
-        parts.Body.Add("}");
         parts.Body.Add("");
         parts.Body.Add($"const pageState: TemplateState = rows.length === 0 ? \"{TemplateRoute.EmptyStateOf(context.Contract.States, "empty")}\" : \"ready\";");
         parts.Body.Add("");
@@ -54,9 +49,9 @@ static class ReportRoute
         parts.Body.Add("};");
 
         parts.Attributes.Add("rows={rows}");
-        parts.Attributes.Add("bind:values");
+        parts.Attributes.Add("bind:values={screenState.values}");
         parts.Attributes.Add("state={pageState}");
-        parts.Attributes.Add("onApply={apply}");
+        parts.Attributes.Add("onApply={screenState.apply}");
         TemplateRoute.AddCommands(parts, context, report.Exports);
 
         return TemplateRoute.Compose(context, parts);

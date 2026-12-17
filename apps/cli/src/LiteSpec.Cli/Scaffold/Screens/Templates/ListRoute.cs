@@ -32,29 +32,7 @@ static class ListRoute
         parts.Body.Add($"const pageState: TemplateState = rows.length === 0 ? \"{TemplateRoute.EmptyStateOf(contract.States, "first-use", "no-results")}\" : \"ready\";");
         parts.Body.Add("");
         parts.Body.Add("const labels: ListPageLabels = {");
-        parts.Body.Add($"  title: {TemplateRoute.Str(context.Screen.Title)},");
-        parts.Body.Add("  columns: {");
-        parts.Body.AddRange(columns.Select(column => $"    {TemplateRoute.Key(column.Name)}: {TemplateRoute.Str(TemplateRoute.Words(column.Name))},"));
-        parts.Body.Add("  },");
-        parts.Body.Add("  filters: {");
-        parts.Body.AddRange(list.Filters.Select(filter => $"    {TemplateRoute.Key(filter.Name)}: {TemplateRoute.Str(TemplateRoute.Words(filter.Name))},"));
-        parts.Body.Add("  },");
-        parts.Body.Add("  choices: {");
-
-        foreach (var filter in list.Filters)
-        {
-            parts.Body.Add($"    {TemplateRoute.Key(filter.Name)}: {{");
-            parts.Body.AddRange(filter.Choices.Select(choice => $"      {TemplateRoute.Key(choice)}: {TemplateRoute.Str(choice)},"));
-            parts.Body.Add("    },");
-        }
-
-        parts.Body.Add("  },");
-        parts.Body.Add("  all: \"All\",");
-        parts.Body.Add("  count: (count: number): string => `${count} results`,");
-        parts.Body.Add("  zone: (zone: string): string => `Times in ${zone}`,");
-        parts.Body.Add("  states: {");
-        parts.Body.AddRange(TemplateRoute.StateEntries(contract.States).Select(entry => "    " + entry));
-        parts.Body.Add("  },");
+        AddLabelEntries(parts.Body, context, columns, list);
         parts.Body.Add("};");
 
         parts.Attributes.Add("rows={rows}");
@@ -63,5 +41,41 @@ static class ListRoute
         TemplateRoute.AddCommands(parts, context, []);
 
         return TemplateRoute.Compose(context, parts);
+    }
+
+    /// <summary>Appends the object-body entries of <c>ListPageLabels</c> for the list screen.</summary>
+    /// <param name="lines">The target line buffer.</param>
+    /// <param name="context">The route inputs.</param>
+    /// <param name="columns">The list columns.</param>
+    /// <param name="list">The list contract facts.</param>
+    internal static void AddLabelEntries(
+        List<string> lines,
+        RouteContext context,
+        IReadOnlyList<ScreenContractsRenderer.ScreenColumn> columns,
+        ScreenContractsRenderer.ScreenList list)
+    {
+        lines.Add($"  title: {TemplateRoute.Str(context.Screen.Title)},");
+        lines.Add("  columns: {");
+        lines.AddRange(columns.Select(column => $"    {TemplateRoute.Key(column.Name)}: {TemplateRoute.Str(TemplateRoute.Words(column.Name))},"));
+        lines.Add("  },");
+        lines.Add("  filters: {");
+        lines.AddRange(list.Filters.Select(filter => $"    {TemplateRoute.Key(filter.Name)}: {TemplateRoute.Str(TemplateRoute.Words(filter.Name))},"));
+        lines.Add("  },");
+        lines.Add("  choices: {");
+
+        foreach (var filter in list.Filters)
+        {
+            lines.Add($"    {TemplateRoute.Key(filter.Name)}: {{");
+            lines.AddRange(filter.Choices.Select(choice => $"      {TemplateRoute.Key(choice)}: {TemplateRoute.Str(choice)},"));
+            lines.Add("    },");
+        }
+
+        lines.Add("  },");
+        lines.Add("  all: \"All\",");
+        lines.Add("  count: (count: number): string => `${count} results`,");
+        lines.Add("  zone: (zone: string): string => `Times in ${zone}`,");
+        lines.Add("  states: {");
+        lines.AddRange(TemplateRoute.StateEntries(context.Contract.States).Select(entry => "    " + entry));
+        lines.Add("  },");
     }
 }

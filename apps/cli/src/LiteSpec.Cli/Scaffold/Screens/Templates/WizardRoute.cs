@@ -19,25 +19,11 @@ static class WizardRoute
 
         var parts = new RouteParts();
         parts.TemplateTypes.AddRange(["WizardPageLabels", "WizardPageStep"]);
-        parts.HelperTypes.AddRange(["FormValues", "TemplateState"]);
 
         parts.Body.Add("// Fill with the steps in order, each with the names of the fields it asks.");
         parts.Body.Add("const steps: WizardPageStep[] = [];");
         parts.Body.Add("");
-        var bound = TemplateRoute.AddRouteBoundValues(parts, [form]);
-        parts.Body.Add($"// Sends the submitted values to {form.Command}.");
-        parts.Body.Add("function submit(submitted: FormValues): void {");
-
-        if (bound)
-        {
-            parts.Body.Add($"  const payload: FormValues = {{ ...submitted, ...fromRoute[{TemplateRoute.Str(form.Command)}] }};");
-        }
-
-        parts.Body.Add(bound ? "  // The route calls the command here with the payload." : "  // The route calls the command here with the submitted values.");
-        parts.Body.Add("}");
-        parts.Body.Add("");
-        parts.Body.Add("// Set to submitting, refused or error while the command runs.");
-        parts.Body.Add("let pageState = $state<TemplateState>(\"ready\");");
+        TemplateRoute.AddScreenState(parts, context);
         TemplateRoute.AddLeaveGuard(parts);
         parts.Body.Add("");
         parts.Body.Add("const labels: WizardPageLabels = {");
@@ -63,8 +49,8 @@ static class WizardRoute
         parts.Body.Add("};");
 
         parts.Attributes.Add("{steps}");
-        parts.Attributes.Add("state={pageState}");
-        parts.Attributes.Add("onSubmit={submit}");
+        parts.Attributes.Add("state={screenState.pageState}");
+        parts.Attributes.Add("onSubmit={screenState.submit}");
         TemplateRoute.AddCommands(parts, context, [form.Command]);
 
         return TemplateRoute.Compose(context, parts);

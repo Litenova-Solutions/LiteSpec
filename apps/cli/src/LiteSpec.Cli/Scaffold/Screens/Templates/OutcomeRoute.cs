@@ -11,14 +11,12 @@ static class OutcomeRoute
     {
         var parts = new RouteParts { TakesContract = false, TakesEntryFormats = false };
         parts.TemplateTypes.AddRange(["OutcomePageLabels", "OutcomeFact", "OutcomeTone"]);
-        parts.HelperTypes.Add("TemplateState");
 
+        TemplateRoute.AddScreenState(parts, context);
         parts.Body.Add("// Set to success, info, warning or danger to match what the result says.");
         parts.Body.Add("const tone: OutcomeTone = \"info\";");
         parts.Body.Add("// Fill with the facts of the result.");
         parts.Body.Add("const facts: OutcomeFact[] = [];");
-        parts.Body.Add("// Set to loading or error while the result is read.");
-        parts.Body.Add("let pageState = $state<TemplateState>(\"ready\");");
         parts.Body.Add("");
         parts.Body.Add("const labels: OutcomePageLabels = {");
         parts.Body.Add($"  title: {TemplateRoute.Str(context.Screen.Title)},");
@@ -36,7 +34,7 @@ static class OutcomeRoute
 
         parts.Attributes.Add("tone={tone}");
         parts.Attributes.Add("{facts}");
-        parts.Attributes.Add("state={pageState}");
+        parts.Attributes.Add("state={screenState.pageState}");
         TemplateRoute.AddCommands(parts, context, []);
 
         return TemplateRoute.Compose(context, parts);

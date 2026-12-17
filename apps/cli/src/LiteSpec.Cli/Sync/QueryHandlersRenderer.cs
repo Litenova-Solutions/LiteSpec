@@ -1,0 +1,1912 @@
+using System.Text.Json;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.CompletionStages;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Refusals;
+using LiteSpec.Cli.Scaffold;
+using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using SyntaxKind = Microsoft.CodeAnalysis.CSharp.SyntaxKind;
+
+namespace LiteSpec.Cli.Sync;
+
+/// <summary>
+///     Renders the query handlers the records determine: one deterministic
+///     <c>internal sealed partial class {Message}Handler</c> implementing
+///     <c>IQueryHandler&lt;{Message}, {Result}&gt;</c> per supported query use case under
+///     <c>Application/UseCases/{Aggregates|Module}/{Stem}/</c>. Two shapes render: ReadById
+///     (<c>paging.mode == "none"</c>, one identifying input, scalar output fields mapped to the
+///     single aggregate or read-model source) and ListPaged (<c>paging.mode == "pages"</c>, one
+///     row-list output field, limits validated, order member resolved from the paging order text
+///     with the source identity as tie-breaker). All four persistence dialects render: relational
+///     and hybrid-sqlite through <c>IReadDbContext</c>, marten-standard through
+///     <c>IQuerySession</c>, and marten-module-store through <c>I{Module}QuerySession</c>. Marten
+///     closed-set state filters emit <c>MatchesSql(DocumentSql.StateIs*)</c> and short-circuit
+///     empty <c>in</c>-lists; hybrid-sqlite splits indexed SQL predicates from post-load payload
+///     predicates. Optional async hooks are detected by Roslyn companion inspection so no
+///     declaration-only <c>partial Task</c> method is ever emitted. A hand-written handler in the
+///     use-case subtree suppresses generation silently; unsupported shapes refuse with a sync
+///     error and write no file for that query.
+/// </summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+static class QueryHandlersRenderer
+{
+    /// <summary>Supported persistence dialects for query-handler targets.</summary>
+    private static readonly HashSet<string> SupportedDialects = new(StringComparer.Ordinal)
+    {
+        "relational",
+        "hybrid-sqlite",
+        "marten-standard",
+        "marten-module-store",
+    };
+
+    /// <summary>One member of the aggregate or read-model source a query maps its fields and filters to.</summary>
+    /// <param name="Name">The member name as the source record writes it, in kebab-case.</param>
+    /// <param name="Property">The PascalCase C# property name of the member.</param>
+    /// <param name="CSharpType">The C# type of the member.</param>
+    /// <param name="Identifies">The record the member identifies, or null when it identifies nothing.</param>
+    /// <param name="Classification">The classification the source record states for the member, or null when it states none.</param>
+    /// <param name="IsIdentity">Whether the member is the identity of the source.</param>
+    /// <param name="IsState">Whether the member is the closed-set state hierarchy of an aggregate.</param>
+    public sealed record SourceMember(
+        string Name,
+        string Property,
+        string CSharpType,
+        string? Identifies = null,
+        string? Classification = null,
+        bool IsIdentity = false,
+        bool IsState = false);
+
+    /// <summary>One output field mapped to a source member: the access appends <paramref name="Suffix" /> to the member on the loaded row.</summary>
+    /// <param name="FieldName">The output field name as the query record writes it.</param>
+    /// <param name="MemberProperty">The PascalCase source member the field reads.</param>
+    /// <param name="Suffix">The member access suffix, such as <c>.Code</c> for a choice field reading a state hierarchy, or empty for a direct read.</param>
+    public sealed record OutputFieldMap(
+        string FieldName,
+        string MemberProperty,
+        string Suffix);
+
+    /// <summary>One query input mapped to a source member as an equality or <c>in</c>-list filter.</summary>
+    /// <param name="InputProperty">The PascalCase C# property name of the input on the query message.</param>
+    /// <param name="MemberProperty">The PascalCase source member the filter compares against.</param>
+    /// <param name="InputScalarType">The C# scalar type of the input, or of its items for a list input.</param>
+    /// <param name="IsList">Whether the input is a list, so the filter reads as an <c>in</c>-list comparison.</param>
+    /// <param name="Required">Whether the record marks the input required, so the filter applies unconditionally.</param>
+    /// <param name="IsState">Whether the member is the closed-set state hierarchy of the source.</param>
+    /// <param name="IsTenant">Whether the input is the matched tenant filter input.</param>
+    public sealed record FilterMap(
+        string InputProperty,
+        string MemberProperty,
+        string InputScalarType,
+        bool IsList,
+        bool Required,
+        bool IsState,
+        bool IsTenant);
+
+    /// <summary>The resolved query handler specification for one query use case.</summary>
+    /// <param name="RecordId">The use-case identifier the handler implements.</param>
+    /// <param name="Summary">The handler summary text: the record summary, or its title when it states none.</param>
+    /// <param name="Module">The owning module name in kebab-case.</param>
+    /// <param name="MessageName">The query message type name, such as ListLoansQuery.</param>
+    /// <param name="ResultName">The query result type name, such as ListLoansQueryResult.</param>
+    /// <param name="HandlerName">The handler class name, the message name with the Handler suffix.</param>
+    /// <param name="AppNamespace">The Application use-case namespace of the handler.</param>
+    /// <param name="InputsNamespace">The namespace holding the query message type.</param>
+    /// <param name="OutputsNamespace">The namespace holding the query result type.</param>
+    /// <param name="Shape">The supported shape: <c>read-by-id</c> or <c>list-paged</c>.</param>
+    /// <param name="Dialect">The persistence dialect: relational, hybrid-sqlite, marten-standard, or marten-module-store.</param>
+    /// <param name="SourceType">The aggregate or read-model document type the handler reads.</param>
+    /// <param name="SourceNamespace">The namespace holding the source type.</param>
+    /// <param name="NotFoundException">The not-found domain exception of the source aggregate or its keyed-by aggregate, for ReadById.</param>
+    /// <param name="NotFoundNamespace">The namespace holding the not-found exception, or null when the shape names none.</param>
+    /// <param name="IdentityMember">The identity member of the source.</param>
+    /// <param name="IdentifyingInputProperty">The PascalCase input property carrying the identity for ReadById, or null for ListPaged.</param>
+    /// <param name="Outputs">The mapped output fields, in record order; the row fields for ListPaged.</param>
+    /// <param name="RowTypeName">The row record type name for ListPaged, or null for ReadById.</param>
+    /// <param name="Filters">The mapped equality and in-list filters, in input declaration order.</param>
+    /// <param name="IndexedProperties">The PascalCase source members an efcore-configurations index covers, for hybrid-sqlite.</param>
+    /// <param name="OrderMember">The order member resolved from the paging order text, for ListPaged.</param>
+    /// <param name="OrderDescending">Whether the paging order reads latest first.</param>
+    /// <param name="DefaultLimit">The paging default limit, for ListPaged.</param>
+    /// <param name="MaxLimit">The paging maximum limit, for ListPaged.</param>
+    /// <param name="LimitInputProperty">The PascalCase limit input property, or null when the query declares none.</param>
+    /// <param name="LimitInputRequired">Whether the record marks the limit input required.</param>
+    /// <param name="CursorInputProperty">The PascalCase cursor input property, or null when the query declares none.</param>
+    /// <param name="OffsetInputProperty">The PascalCase offset input property, or null when the query declares none.</param>
+    /// <param name="OffsetInputRequired">Whether the record marks the offset input required.</param>
+    /// <param name="PagingStyle">The paging style: offset or opaque-cursor.</param>
+    /// <param name="HasBeforeQueryHook">Whether a hand-written partial companion defines BeforeQueryAsync.</param>
+    /// <param name="ModulePascal">The PascalCase module name, naming the module query session for marten-module-store.</param>
+    /// <param name="ExtraUsings">Additional namespaces the mapped member types need.</param>
+    public sealed record QueryHandlerSpec(
+        string RecordId,
+        string Summary,
+        string Module,
+        string MessageName,
+        string ResultName,
+        string HandlerName,
+        string AppNamespace,
+        string InputsNamespace,
+        string OutputsNamespace,
+        string Shape,
+        string Dialect,
+        string SourceType,
+        string SourceNamespace,
+        string? NotFoundException,
+        string? NotFoundNamespace,
+        SourceMember IdentityMember,
+        string? IdentifyingInputProperty,
+        IReadOnlyList<OutputFieldMap> Outputs,
+        string? RowTypeName,
+        IReadOnlyList<FilterMap> Filters,
+        IReadOnlySet<string> IndexedProperties,
+        SourceMember? OrderMember,
+        bool OrderDescending,
+        int DefaultLimit,
+        int MaxLimit,
+        string? LimitInputProperty,
+        bool LimitInputRequired,
+        string? CursorInputProperty,
+        string? OffsetInputProperty,
+        bool OffsetInputRequired,
+        string PagingStyle,
+        bool HasBeforeQueryHook,
+        string ModulePascal,
+        IReadOnlyList<string> ExtraUsings);
+
+    /// <summary>
+    ///     Collects one generated handler file per supported query use case under
+    ///     <c>Application/UseCases/{Aggregates|Module}/{Stem}/{Message}Handler.generated.cs</c>.
+    ///     A hand-written handler in the use-case subtree suppresses generation silently. An
+    ///     unsupported shape, dialect, source or mapping refuses with a sync error and writes no
+    ///     file for that query; sibling queries still render.
+    /// </summary>
+    /// <param name="model">The built project model holding the use-case records.</param>
+    /// <param name="target">The validated <c>query-handlers</c> sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The error list to append sync-time contract errors to.</param>
+    internal static void Collect(
+        ProjectModel model,
+        SyncTarget target,
+        List<SyncPlan.SyncedFile> files,
+        List<string> errors)
+    {
+        var dialect = DialectOf(model, target);
+
+        if (dialect is null)
+        {
+            errors.Add($"Sync target 'query-handlers' does not support persistenceDialect '{target.PersistenceDialect}'; use relational, hybrid-sqlite, marten-standard, or marten-module-store.");
+            return;
+        }
+
+        foreach (var record in model.Records
+            .Where(candidate => candidate.Type == RecordTypes.UseCase && !candidate.Derived)
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+        {
+            if (record.Field(RecordFields.Kind) != "query")
+            {
+                continue;
+            }
+
+            if (!Identifiers.TrySplit(record.Id, out _, out var module, out var useCaseName)
+                || module is null
+                || useCaseName.Length == 0)
+            {
+                continue;
+            }
+
+            var stem = Naming.Pascal(useCaseName);
+            var messageName = UseCaseMessagesRenderer.MessageNameOf(stem, "query");
+            var resultName = UseCaseMessagesRenderer.ResultNameOf(stem, "query");
+            var handlerName = messageName + "Handler";
+            var segment = AggregateSegmentOf(model, record);
+            var layerSegment = segment ?? "Module";
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            var appNamespace = $"{moduleNamespace}.Application.UseCases.{layerSegment}.{stem}";
+            var (inputsNamespace, outputsNamespace) = ResolveMessageNamespaces(model, target, record, module, layerSegment, stem);
+            var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+            var useCaseFolder = Path.Combine(moduleFolder, "Application", "UseCases", layerSegment, stem);
+            var inspection = InspectUseCaseFolder(useCaseFolder, handlerName, messageName);
+
+            if (inspection.Suppressed)
+            {
+                continue;
+            }
+
+            if (inspection.HasParser)
+            {
+                errors.Add($"Query '{record.Id}' is parser-backed: a hand-written IParsedMessage parser stands in its use-case folder, so no query handler is generated.");
+                continue;
+            }
+
+            if (!TryBuildSpec(
+                    model,
+                    target,
+                    record,
+                    module,
+                    moduleNamespace,
+                    messageName,
+                    resultName,
+                    handlerName,
+                    appNamespace,
+                    inputsNamespace,
+                    outputsNamespace,
+                    dialect,
+                    inspection.HasBeforeQueryHook,
+                    out var spec,
+                    out var error))
+            {
+                errors.Add(error!);
+                continue;
+            }
+
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(useCaseFolder, handlerName + ".generated.cs"),
+                RenderDotnet(spec!)));
+        }
+    }
+
+    /// <summary>The persistence dialect of a query-handlers target: the declared dialect, or the one the configured ORM implies when none is stated.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <returns>The dialect name, or null when the declared dialect is unsupported.</returns>
+    private static string? DialectOf(ProjectModel model, SyncTarget target)
+    {
+        if (target.PersistenceDialect is { Length: > 0 } declared)
+        {
+            return SupportedDialects.Contains(declared) ? declared : null;
+        }
+
+        return string.Equals(model.Config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase)
+            ? "relational"
+            : "marten-standard";
+    }
+
+    /// <summary>Whether the dialect reads through EF Core: relational or hybrid-sqlite.</summary>
+    /// <param name="dialect">The resolved persistence dialect.</param>
+    /// <returns>True for an EF Core dialect; otherwise false.</returns>
+    private static bool IsEfCore(string dialect) => dialect is "relational" or "hybrid-sqlite";
+
+    /// <summary>Whether the dialect reads through Marten: marten-standard or marten-module-store.</summary>
+    /// <param name="dialect">The resolved persistence dialect.</param>
+    /// <returns>True for a Marten dialect; otherwise false.</returns>
+    private static bool IsMarten(string dialect) => dialect is "marten-standard" or "marten-module-store";
+
+    /// <summary>
+    ///     Resolves the handler specification of one query record: its shape from the paging
+    ///     mode, its single aggregate or read-model source, the member table of that source,
+    ///     the identifying input for ReadById, the mapped output fields, the mapped filters
+    ///     with the matched tenant input, and the paging limits, order member and style for
+    ///     ListPaged. Every unsupported fact refuses with one error naming the query.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="record">The query use-case record.</param>
+    /// <param name="module">The kebab-case module of the query.</param>
+    /// <param name="moduleNamespace">The resolved module namespace of the query.</param>
+    /// <param name="messageName">The query message type name.</param>
+    /// <param name="resultName">The query result type name.</param>
+    /// <param name="handlerName">The handler class name.</param>
+    /// <param name="appNamespace">The Application use-case namespace of the handler.</param>
+    /// <param name="inputsNamespace">The namespace holding the query message type.</param>
+    /// <param name="outputsNamespace">The namespace holding the query result type.</param>
+    /// <param name="dialect">The resolved persistence dialect.</param>
+    /// <param name="hasBeforeQueryHook">Whether a partial companion defines BeforeQueryAsync.</param>
+    /// <param name="spec">The resolved specification when resolution succeeds.</param>
+    /// <param name="error">The refusal message when resolution fails.</param>
+    /// <returns>True when the query has a supported shape; otherwise false.</returns>
+    private static bool TryBuildSpec(
+        ProjectModel model,
+        SyncTarget target,
+        Record record,
+        string module,
+        string moduleNamespace,
+        string messageName,
+        string resultName,
+        string handlerName,
+        string appNamespace,
+        string inputsNamespace,
+        string outputsNamespace,
+        string dialect,
+        bool hasBeforeQueryHook,
+        out QueryHandlerSpec? spec,
+        out string? error)
+    {
+        spec = null;
+        error = null;
+        var paging = ObjectOf(record.Raw, RecordFields.Paging);
+        var mode = paging is { } declaredPaging ? SyncPlan.EntryText(declaredPaging, RecordFields.Mode) : "";
+        string shape;
+
+        if (mode == "none")
+        {
+            shape = "read-by-id";
+        }
+        else if (mode == "pages")
+        {
+            shape = "list-paged";
+        }
+        else
+        {
+            error = $"Query '{record.Id}' declares paging mode '{(mode.Length > 0 ? mode : "none declared")}'; query-handlers supports paging mode 'none' (ReadById) or 'pages' (ListPaged).";
+            return false;
+        }
+
+        var groups = IncludeGroupsOf(record);
+
+        if (groups.Count != 1)
+        {
+            error = $"Query '{record.Id}' declares {groups.Count} include groups; query-handlers supports exactly one include group.";
+            return false;
+        }
+
+        var group = groups[0];
+
+        if (SyncPlan.EntryText(group, RecordFields.VisibleWhen).Length > 0)
+        {
+            error = $"Query '{record.Id}' states visibleWhen on its output group; query-handlers does not support visibleWhen groups.";
+            return false;
+        }
+
+        var reads = SyncPlan.EntryStrings(group, RecordFields.Reads);
+
+        foreach (var read in reads)
+        {
+            var slash = read.IndexOf('/', StringComparison.Ordinal);
+            var readType = slash >= 0 ? read[..slash] : read;
+
+            if (readType is RecordTypes.Setting or RecordTypes.RuleTable)
+            {
+                error = $"Query '{record.Id}' reads '{read}', a {readType} source; query-handlers supports one aggregate or read-model source.";
+                return false;
+            }
+        }
+
+        if (reads.Count != 1)
+        {
+            error = $"Query '{record.Id}' reads {reads.Count} sources; query-handlers supports exactly one aggregate or read-model source.";
+            return false;
+        }
+
+        if (!model.ById.TryGetValue(reads[0], out var source))
+        {
+            error = $"Query '{record.Id}' reads '{reads[0]}', which the model does not hold.";
+            return false;
+        }
+
+        if (!Identifiers.TrySplit(source.Id, out _, out var sourceHome, out var sourceName) || sourceName.Length == 0)
+        {
+            error = $"Query '{record.Id}' source '{source.Id}' has no readable name.";
+            return false;
+        }
+
+        var sourceModule = source.Module ?? (sourceHome is { Length: > 0 } ? sourceHome : module);
+        var sourceModuleNamespace = SyncNaming.ResolveModule(target.Namespace, sourceModule);
+        var sourcePascal = SyncNaming.ModulePascal(sourceName);
+        List<SourceMember> members;
+        string sourceType;
+        string sourceNamespace;
+        string expectedIdentityId;
+        Record keyedAggregate;
+        var isReadModel = source.Type == RecordTypes.ReadModel;
+
+        if (source.Type == RecordTypes.Aggregate)
+        {
+            members = MembersOfAggregate(source, sourcePascal);
+            sourceType = sourcePascal;
+            sourceNamespace = sourceModuleNamespace + ".Domain." + Naming.PluralPascal(sourceName);
+            expectedIdentityId = source.Id;
+            keyedAggregate = source;
+        }
+        else if (isReadModel)
+        {
+            var (readModelMembers, keyedById, tupleKeyed) = MembersOfReadModel(source);
+
+            if (tupleKeyed || keyedById is null)
+            {
+                error = $"Query '{record.Id}' reads read model '{source.Id}', which is not keyed by one aggregate identity.";
+                return false;
+            }
+
+            if (!model.ById.TryGetValue(keyedById, out var keyed))
+            {
+                error = $"Query '{record.Id}' read model '{source.Id}' is keyed by '{keyedById}', which the model does not hold.";
+                return false;
+            }
+
+            members = readModelMembers;
+            sourceType = sourcePascal;
+            sourceNamespace = sourceModuleNamespace + ".ReadModels." + Naming.PluralPascal(sourceName);
+            expectedIdentityId = keyedById;
+            keyedAggregate = keyed;
+        }
+        else
+        {
+            error = $"Query '{record.Id}' reads '{source.Id}', a {source.Type} source; query-handlers supports one aggregate or read-model source.";
+            return false;
+        }
+
+        var identityMember = members.First(member => member.IsIdentity);
+        var groupClassification = SyncPlan.EntryText(group, RecordFields.Classification);
+        var access = ObjectOf(record.Raw, RecordFields.Access);
+        var accessTenant = access is { } accessNode ? SyncPlan.EntryText(accessNode, RecordFields.Tenant) : "";
+        var inputs = InputInfosOf(record);
+        var tenantInput = inputs.FirstOrDefault(input =>
+            input.Property.Contains("Tenant", StringComparison.Ordinal)
+            && input.Type is not ("list" or "object" or "file"));
+        var limitInput = shape == "list-paged"
+            ? inputs.FirstOrDefault(input => input.Property is "Limit" or "PageSize" && input.Type == "integer")
+            : null;
+        var cursorInput = shape == "list-paged"
+            ? inputs.FirstOrDefault(input => input.Property is "Cursor" or "After" && input.Type == "text")
+            : null;
+        var offsetInput = shape == "list-paged"
+            ? inputs.FirstOrDefault(input => input.Property is "Offset" or "Skip" or "Page" && input.Type == "integer")
+            : null;
+        var pagingInputs = new HashSet<InputInfo>(
+            new[] { limitInput, cursorInput, offsetInput }.Where(input => input is not null).Select(input => input!));
+
+        if (IsEfCore(dialect) && accessTenant is "own" or "cross" && tenantInput is null)
+        {
+            error = $"Query '{record.Id}' declares access tenant '{accessTenant}' on an EF Core dialect but names no tenant filter input; query-handlers refuses to guess a tenant column.";
+            return false;
+        }
+
+        InputInfo? identifyingInput = null;
+
+        if (shape == "read-by-id")
+        {
+            var identifying = inputs
+                .Where(input => input.Type == "id"
+                    && !ReferenceEquals(input, tenantInput)
+                    && !pagingInputs.Contains(input)
+                    && string.Equals(input.Identifies, expectedIdentityId, StringComparison.Ordinal))
+                .ToList();
+
+            if (identifying.Count != 1)
+            {
+                error = $"Query '{record.Id}' declares {identifying.Count} identifying inputs for '{expectedIdentityId}'; ReadById requires exactly one.";
+                return false;
+            }
+
+            identifyingInput = identifying[0];
+        }
+
+        var filters = new List<FilterMap>();
+
+        foreach (var input in inputs)
+        {
+            var isTenant = ReferenceEquals(input, tenantInput);
+
+            if (ReferenceEquals(input, identifyingInput) || (!isTenant && pagingInputs.Contains(input)))
+            {
+                continue;
+            }
+
+            if (!TryMapFilter(record, input, members, isTenant, out var filter, out var filterError))
+            {
+                error = filterError;
+                return false;
+            }
+
+            filters.Add(filter);
+        }
+
+        var groupFields = FieldNodesOf(group);
+        List<OutputFieldMap> outputs;
+        string? rowTypeName = null;
+
+        if (shape == "read-by-id")
+        {
+            if (!TryMapOutputs(record, groupFields, members, isReadModel, groupClassification, out outputs, out error))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            if (groupFields.Count != 1 || SyncPlan.EntryText(groupFields[0], RecordFields.Type) != "list")
+            {
+                error = $"Query '{record.Id}' ListPaged output group must hold exactly one row-list field.";
+                return false;
+            }
+
+            var listField = groupFields[0];
+            var rowFields = RowFieldNodesOf(listField);
+
+            if (rowFields is null || rowFields.Count == 0)
+            {
+                error = $"Query '{record.Id}' row-list field '{SyncPlan.EntryText(listField, RecordFields.Name)}' carries no multi-field rows; query-handlers supports row lists only.";
+                return false;
+            }
+
+            rowTypeName = resultName
+                + ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(SyncPlan.EntryText(listField, RecordFields.Name)))
+                + "Row";
+
+            if (!TryMapOutputs(record, rowFields, members, isReadModel, groupClassification, out outputs, out error))
+            {
+                return false;
+            }
+        }
+
+        var defaultLimit = 0;
+        var maxLimit = 0;
+        SourceMember? orderMember = null;
+        var orderDescending = false;
+        var pagingStyle = "offset";
+
+        if (shape == "list-paged")
+        {
+            var pagingNode = paging!.Value;
+
+            if (!TryIntOf(pagingNode, RecordFields.DefaultLimit, out defaultLimit)
+                || !TryIntOf(pagingNode, RecordFields.MaxLimit, out maxLimit))
+            {
+                error = $"Query '{record.Id}' paging states no integer defaultLimit and maxLimit.";
+                return false;
+            }
+
+            if (defaultLimit < 1 || defaultLimit > maxLimit)
+            {
+                error = $"Query '{record.Id}' paging limits defaultLimit {defaultLimit} and maxLimit {maxLimit} break 1 <= defaultLimit <= maxLimit.";
+                return false;
+            }
+
+            var orderText = SyncPlan.EntryText(pagingNode, RecordFields.Order);
+            orderMember = OrderMemberOf(members, orderText, out orderDescending);
+
+            if (orderMember is null)
+            {
+                error = $"Query '{record.Id}' paging order '{orderText}' names no member of source '{source.Id}'.";
+                return false;
+            }
+
+            if (!IsOrderableType(orderMember.CSharpType))
+            {
+                error = $"Query '{record.Id}' paging order member '{orderMember.Property}' of type '{orderMember.CSharpType}' cannot order rows.";
+                return false;
+            }
+
+            pagingStyle = ResolvePagingStyle(target, pagingNode);
+
+            if (pagingStyle is not ("offset" or "opaque-cursor"))
+            {
+                error = $"Query '{record.Id}' query-handlers target states pagingStyle '{target.PagingStyle}'; use offset or opaque-cursor.";
+                return false;
+            }
+        }
+
+        string? notFoundException = null;
+        string? notFoundNamespace = null;
+
+        if (shape == "read-by-id")
+        {
+            Identifiers.TrySplit(keyedAggregate.Id, out _, out _, out var aggregateName);
+            notFoundException = NotFoundExceptionOf(model, keyedAggregate, aggregateName);
+            var aggregateModule = keyedAggregate.Module ?? module;
+            notFoundNamespace = SyncNaming.ResolveModule(target.Namespace, aggregateModule)
+                + ".Domain." + Naming.PluralPascal(aggregateName) + ".Exceptions";
+        }
+
+        var indexedProperties = new HashSet<string>(
+            SyncPlan.IndexesOf(source).SelectMany(index => index.Fields).Select(field => SyncNaming.SanitizeConstName(field)),
+            StringComparer.Ordinal);
+        indexedProperties.Add(identityMember.Property);
+        var usedProperties = new HashSet<string>(
+            outputs.Select(output => output.MemberProperty)
+                .Concat(filters.Select(filter => filter.MemberProperty))
+                .Concat([identityMember.Property]),
+            StringComparer.Ordinal);
+        var usedFields = members
+            .Where(member => usedProperties.Contains(member.Property))
+            .Select(member => new DomainEventsRenderer.DomainEventField(member.Name, member.CSharpType, member.Identifies))
+            .ToList();
+        var extraUsings = SyncPlan.FieldUsingsOf(usedFields, moduleNamespace, model, target);
+
+        spec = new QueryHandlerSpec(
+            record.Id,
+            record.Field(RecordFields.Summary) ?? record.Title,
+            module,
+            messageName,
+            resultName,
+            handlerName,
+            appNamespace,
+            inputsNamespace,
+            outputsNamespace,
+            shape,
+            dialect,
+            sourceType,
+            sourceNamespace,
+            notFoundException,
+            notFoundNamespace,
+            identityMember,
+            identifyingInput?.Property,
+            outputs,
+            rowTypeName,
+            filters,
+            indexedProperties,
+            orderMember,
+            orderDescending,
+            defaultLimit,
+            maxLimit,
+            limitInput?.Property,
+            limitInput?.Required ?? false,
+            cursorInput?.Property,
+            offsetInput?.Property,
+            offsetInput?.Required ?? false,
+            pagingStyle,
+            hasBeforeQueryHook,
+            SyncNaming.ModulePascal(module),
+            extraUsings);
+        return true;
+    }
+
+    /// <summary>One declared query input with its resolved message property name.</summary>
+    /// <param name="Node">The input entry object as written.</param>
+    /// <param name="Name">The input name as written.</param>
+    /// <param name="Property">The PascalCase message property name of the input.</param>
+    /// <param name="Type">The declared input type.</param>
+    /// <param name="Identifies">The record the input identifies, or null.</param>
+    /// <param name="Required">Whether the record marks the input required.</param>
+    private sealed record InputInfo(
+        JsonElement Node,
+        string Name,
+        string Property,
+        string Type,
+        string? Identifies,
+        bool Required);
+
+    /// <summary>The folder inspection outcome: generation suppressed, a BeforeQueryAsync companion present, or a parser present.</summary>
+    /// <param name="Suppressed">Whether a hand-written handler already stands in the use-case subtree.</param>
+    /// <param name="HasBeforeQueryHook">Whether a partial companion defines BeforeQueryAsync.</param>
+    /// <param name="HasParser">Whether any hand-written type implements IParsedMessage.</param>
+    private sealed record Inspection(bool Suppressed, bool HasBeforeQueryHook, bool HasParser);
+
+    /// <summary>The caller inputs of one query record, in record order: derived inputs left out, as the message renderer leaves them out.</summary>
+    /// <param name="record">The query use-case record.</param>
+    /// <returns>The input facts with resolved property names.</returns>
+    private static List<InputInfo> InputInfosOf(Record record) =>
+        record.Objects(RecordFields.Inputs)
+            .Where(node => SyncPlan.EntryText(node, RecordFields.Origin) != "derived")
+            .Select(node => new InputInfo(
+                node,
+                SyncPlan.EntryText(node, RecordFields.Name),
+                ScaffoldNaming.PropertyName(SyncPlan.EntryText(node, RecordFields.Name)),
+                SyncPlan.EntryText(node, RecordFields.Type),
+                SyncPlan.EntryText(node, RecordFields.Identifies) is { Length: > 0 } identifies ? identifies : null,
+                SyncPlan.EntryFlag(node, RecordFields.Required)))
+            .Where(input => input.Name.Length > 0)
+            .ToList();
+
+    /// <summary>The object value of one field of a record, or null when the field is absent or holds no object.</summary>
+    /// <param name="raw">The record raw fields.</param>
+    /// <param name="name">The field name to read.</param>
+    /// <returns>The object value, or null.</returns>
+    private static JsonElement? ObjectOf(JsonElement raw, string name) =>
+        raw.ValueKind == JsonValueKind.Object
+        && raw.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.Object
+            ? value
+            : null;
+
+    /// <summary>Reads one integer member of a paging object.</summary>
+    /// <param name="node">The paging object.</param>
+    /// <param name="name">The member name.</param>
+    /// <param name="value">The integer value when the member holds one.</param>
+    /// <returns>True when the member holds an integer; otherwise false.</returns>
+    private static bool TryIntOf(JsonElement node, string name, out int value)
+    {
+        value = 0;
+        return node.ValueKind == JsonValueKind.Object
+            && node.TryGetProperty(name, out var member)
+            && member.TryGetInt32(out value);
+    }
+
+    /// <summary>The include group objects of one query record, in declaration order.</summary>
+    /// <param name="record">The query use-case record.</param>
+    /// <returns>The group objects, or none when the record declares no include groups.</returns>
+    private static List<JsonElement> IncludeGroupsOf(Record record)
+    {
+        var groups = new List<JsonElement>();
+        var outputs = ObjectOf(record.Raw, RecordFields.Outputs);
+
+        if (outputs is { } outputsNode
+            && outputsNode.TryGetProperty(RecordFields.Include, out var include)
+            && include.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var group in include.EnumerateObject())
+            {
+                if (group.Value.ValueKind == JsonValueKind.Object)
+                {
+                    groups.Add(group.Value);
+                }
+            }
+        }
+
+        return groups;
+    }
+
+    /// <summary>The field entry objects of one output group, in declaration order.</summary>
+    /// <param name="group">The output group object.</param>
+    /// <returns>The field entry objects, or none when the group declares no fields array.</returns>
+    private static List<JsonElement> FieldNodesOf(JsonElement group) =>
+        group.TryGetProperty(RecordFields.Fields, out var fields) && fields.ValueKind == JsonValueKind.Array
+            ? fields.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object).ToList()
+            : [];
+
+    /// <summary>The row field entry objects of one row-list output field, or null when the field carries no row fields.</summary>
+    /// <param name="listField">The list output field object.</param>
+    /// <returns>The row field entry objects, or null for a scalar list.</returns>
+    private static List<JsonElement>? RowFieldNodesOf(JsonElement listField)
+    {
+        if (!listField.TryGetProperty(RecordFields.Items, out var items)
+            || items.ValueKind != JsonValueKind.Object
+            || !items.TryGetProperty(RecordFields.Fields, out var fields)
+            || fields.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        return fields.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object).ToList();
+    }
+
+    /// <summary>The source member a written field name maps to: by exact kebab name, else by the singular of either side.</summary>
+    /// <param name="members">The source members.</param>
+    /// <param name="fieldName">The field or input name as written.</param>
+    /// <returns>The mapped member, or null when no member answers the name.</returns>
+    private static SourceMember? MemberNamed(IReadOnlyList<SourceMember> members, string fieldName)
+    {
+        var kebab = Naming.Kebab(fieldName);
+        var singular = SyncNaming.Singular(kebab);
+
+        return members.FirstOrDefault(member => string.Equals(member.Name, kebab, StringComparison.Ordinal))
+            ?? members.FirstOrDefault(member =>
+                string.Equals(member.Name, singular, StringComparison.Ordinal)
+                || string.Equals(SyncNaming.Singular(member.Name), kebab, StringComparison.Ordinal));
+    }
+
+    /// <summary>The scalar C# type of one list input item, or null when the list carries multi-field rows.</summary>
+    /// <param name="node">The list input entry object.</param>
+    /// <returns>The item scalar type text, or null.</returns>
+    private static string? ItemScalarTypeOf(JsonElement node)
+    {
+        if (!node.TryGetProperty(RecordFields.Items, out var items) || items.ValueKind != JsonValueKind.Object)
+        {
+            return "string";
+        }
+
+        if (items.TryGetProperty(RecordFields.Fields, out var fields) && fields.ValueKind == JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        return DomainEventsRenderer.FieldTypeOf(items);
+    }
+
+    /// <summary>The members of one aggregate source: its identity first, then its data and part fields in record order with unique property names, then its state hierarchy when it declares states.</summary>
+    /// <param name="record">The aggregate record.</param>
+    /// <param name="pascal">The PascalCase aggregate type name.</param>
+    /// <returns>The source members in mapping order.</returns>
+    private static List<SourceMember> MembersOfAggregate(Record record, string pascal)
+    {
+        var members = new List<SourceMember>
+        {
+            new("id", "Id", pascal + "Id", record.Id, null, IsIdentity: true),
+        };
+        var taken = new HashSet<string>(StringComparer.Ordinal) { "Id" };
+
+        foreach (var node in record.Objects(RecordFields.Data))
+        {
+            var name = SyncPlan.EntryText(node, RecordFields.Name);
+
+            if (name.Length == 0)
+            {
+                continue;
+            }
+
+            var property = SyncNaming.SanitizeConstName(name);
+
+            if (!taken.Add(property))
+            {
+                continue;
+            }
+
+            var type = SyncPlan.EntryText(node, RecordFields.Type);
+            members.Add(new SourceMember(
+                Naming.Kebab(name),
+                property,
+                type.Length > 0 ? DomainEventsRenderer.FieldTypeOf(node) : SyncNaming.SanitizeConstName(name),
+                SyncPlan.EntryText(node, RecordFields.Identifies) is { Length: > 0 } identifies ? identifies : null,
+                SyncPlan.EntryText(node, RecordFields.Classification) is { Length: > 0 } classification ? classification : null));
+        }
+
+        foreach (var node in record.Objects(RecordFields.Parts))
+        {
+            var name = SyncPlan.EntryText(node, RecordFields.Name);
+
+            if (name.Length == 0)
+            {
+                continue;
+            }
+
+            var property = SyncNaming.SanitizeConstName(name);
+
+            if (!taken.Add(property))
+            {
+                continue;
+            }
+
+            var type = SyncPlan.EntryText(node, RecordFields.Type);
+            members.Add(new SourceMember(
+                Naming.Kebab(name),
+                property,
+                type.Length > 0 ? DomainEventsRenderer.FieldTypeOf(node) : SyncNaming.SanitizeConstName(name),
+                SyncPlan.EntryText(node, RecordFields.Identifies) is { Length: > 0 } partIdentifies ? partIdentifies : null));
+        }
+
+        if (record.Objects(RecordFields.States).Any(entry => SyncPlan.EntryText(entry, RecordFields.Name).Length > 0)
+            && taken.Add("State"))
+        {
+            members.Add(new SourceMember("state", "State", pascal + "State", null, null, IsState: true));
+        }
+
+        return members;
+    }
+
+    /// <summary>The members of one read-model source: its declared fields in record order, with the keyed aggregate identity marked or synthesized as <c>Id</c> first.</summary>
+    /// <param name="record">The read-model record.</param>
+    /// <returns>The source members, the keyed-by aggregate identifier, and whether the model is tuple-keyed.</returns>
+    private static (List<SourceMember> Members, string? KeyedById, bool TupleKeyed) MembersOfReadModel(Record record)
+    {
+        var members = new List<SourceMember>();
+
+        foreach (var node in record.Objects(RecordFields.Fields))
+        {
+            var name = SyncPlan.EntryText(node, RecordFields.Name);
+
+            if (name.Length == 0)
+            {
+                continue;
+            }
+
+            members.Add(new SourceMember(
+                Naming.Kebab(name),
+                SyncNaming.SanitizeConstName(name),
+                DomainEventsRenderer.FieldTypeOf(node),
+                SyncPlan.EntryText(node, RecordFields.Identifies) is { Length: > 0 } identifies ? identifies : null,
+                SyncPlan.EntryText(node, RecordFields.Classification) is { Length: > 0 } classification ? classification : null));
+        }
+
+        var keyedBy = record.Field(RecordFields.KeyedBy)?.Trim() ?? "";
+
+        if (keyedBy.Length > 2 && keyedBy.StartsWith('(') && keyedBy.EndsWith(')'))
+        {
+            return (members, null, true);
+        }
+
+        if (keyedBy.StartsWith("aggregate/", StringComparison.Ordinal)
+            && Identifiers.TrySplit(keyedBy, out _, out _, out var aggregateName)
+            && aggregateName.Length > 0)
+        {
+            var identityType = SyncNaming.ModulePascal(aggregateName) + "Id";
+            var carriedAt = members.FindIndex(member =>
+                string.Equals(member.CSharpType, identityType, StringComparison.Ordinal)
+                || string.Equals(member.Property, "Id", StringComparison.Ordinal));
+
+            if (carriedAt >= 0)
+            {
+                members[carriedAt] = members[carriedAt] with { IsIdentity = true };
+            }
+            else
+            {
+                members.Insert(0, new SourceMember("id", "Id", identityType, keyedBy, null, IsIdentity: true));
+            }
+
+            return (members, keyedBy, false);
+        }
+
+        return (members, null, false);
+    }
+
+    /// <summary>Maps one filter input to its source member, refusing unmapped, object, file or row-list inputs and type or identity drift.</summary>
+    /// <param name="record">The query use-case record.</param>
+    /// <param name="input">The input fact to map.</param>
+    /// <param name="members">The source members.</param>
+    /// <param name="isTenant">Whether the input is the matched tenant filter input.</param>
+    /// <param name="filter">The mapped filter when mapping succeeds.</param>
+    /// <param name="error">The refusal message when mapping fails.</param>
+    /// <returns>True when the input maps to a source member; otherwise false.</returns>
+    private static bool TryMapFilter(
+        Record record,
+        InputInfo input,
+        IReadOnlyList<SourceMember> members,
+        bool isTenant,
+        out FilterMap filter,
+        out string? error)
+    {
+        filter = null!;
+        error = null;
+
+        if (input.Type is "object" or "file")
+        {
+            error = $"Query '{record.Id}' input '{input.Name}' is a {input.Type} input; query-handlers supports scalar and scalar-list filters only.";
+            return false;
+        }
+
+        var member = MemberNamed(members, input.Name);
+
+        if (member is null)
+        {
+            error = $"Query '{record.Id}' input '{input.Name}' maps to no member of its source.";
+            return false;
+        }
+
+        var isList = input.Type == "list";
+        var scalarType = isList ? ItemScalarTypeOf(input.Node) : DomainEventsRenderer.FieldTypeOf(input.Node);
+
+        if (scalarType is null)
+        {
+            error = $"Query '{record.Id}' input '{input.Name}' is a row-list input; query-handlers supports scalar-list filters only.";
+            return false;
+        }
+
+        if (!string.Equals(scalarType, member.CSharpType, StringComparison.Ordinal)
+            && !(member.IsState && scalarType == "string"))
+        {
+            error = $"Query '{record.Id}' input '{input.Name}' of type '{scalarType}' does not match source member '{member.Property}' of type '{member.CSharpType}'.";
+            return false;
+        }
+
+        if (input.Identifies is not null
+            && member.Identifies is not null
+            && !string.Equals(input.Identifies, member.Identifies, StringComparison.Ordinal))
+        {
+            error = $"Query '{record.Id}' input '{input.Name}' identifies '{input.Identifies}' but source member '{member.Property}' identifies '{member.Identifies}'.";
+            return false;
+        }
+
+        filter = new FilterMap(
+            input.Property,
+            member.Property,
+            scalarType,
+            isList,
+            input.Required,
+            member.IsState,
+            isTenant);
+        return true;
+    }
+
+    /// <summary>Maps output field entries to source members, refusing list, object and file fields, unmapped fields, type and identity drift, and read-model classification drift.</summary>
+    /// <param name="record">The query use-case record.</param>
+    /// <param name="fields">The output field entry objects, or the row field entries for ListPaged.</param>
+    /// <param name="members">The source members.</param>
+    /// <param name="isReadModel">Whether the source is a read model, so classification parity applies.</param>
+    /// <param name="groupClassification">The classification the output group states.</param>
+    /// <param name="outputs">The mapped output fields when mapping succeeds.</param>
+    /// <param name="error">The refusal message when mapping fails.</param>
+    /// <returns>True when every field maps; otherwise false.</returns>
+    private static bool TryMapOutputs(
+        Record record,
+        IReadOnlyList<JsonElement> fields,
+        IReadOnlyList<SourceMember> members,
+        bool isReadModel,
+        string groupClassification,
+        out List<OutputFieldMap> outputs,
+        out string? error)
+    {
+        outputs = [];
+        error = null;
+
+        foreach (var node in fields)
+        {
+            var name = SyncPlan.EntryText(node, RecordFields.Name);
+
+            if (name.Length == 0)
+            {
+                continue;
+            }
+
+            var type = SyncPlan.EntryText(node, RecordFields.Type);
+
+            if (type is "list" or "object" or "file")
+            {
+                error = $"Query '{record.Id}' field '{name}' is a {type} field; only scalar fields map to a source member here.";
+                return false;
+            }
+
+            var member = MemberNamed(members, name)
+                ?? (string.Equals(Naming.Kebab(name), "id", StringComparison.Ordinal)
+                    ? members.FirstOrDefault(candidate => candidate.IsIdentity)
+                    : null);
+
+            if (member is null)
+            {
+                error = $"Query '{record.Id}' field '{name}' maps to no member of its source.";
+                return false;
+            }
+
+            var computed = DomainEventsRenderer.FieldTypeOf(node);
+            var suffix = "";
+
+            if (member.IsState && computed == "string")
+            {
+                suffix = ".Code";
+            }
+            else if (!string.Equals(computed, member.CSharpType, StringComparison.Ordinal))
+            {
+                error = $"Query '{record.Id}' field '{name}' of type '{computed}' does not match source member '{member.Property}' of type '{member.CSharpType}'.";
+                return false;
+            }
+
+            var fieldIdentifies = SyncPlan.EntryText(node, RecordFields.Identifies);
+
+            if (fieldIdentifies.Length > 0
+                && member.Identifies is not null
+                && !string.Equals(fieldIdentifies, member.Identifies, StringComparison.Ordinal))
+            {
+                error = $"Query '{record.Id}' field '{name}' identifies '{fieldIdentifies}' but source member '{member.Property}' identifies '{member.Identifies}'.";
+                return false;
+            }
+
+            if (isReadModel
+                && member.Classification is not null
+                && groupClassification.Length > 0
+                && !string.Equals(member.Classification, groupClassification, StringComparison.Ordinal))
+            {
+                error = $"Query '{record.Id}' field '{name}' reads classification '{member.Classification}' from its read model but the output group states '{groupClassification}'.";
+                return false;
+            }
+
+            outputs.Add(new OutputFieldMap(name, member.Property, suffix));
+        }
+
+        if (outputs.Count == 0)
+        {
+            error = $"Query '{record.Id}' declares no mappable output fields.";
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>The order member a paging order text names: the first non-identity member whose kebab words or property name the text states, else the identity member; direction reads descending only when the text says latest first or descending.</summary>
+    /// <param name="members">The source members.</param>
+    /// <param name="orderText">The paging order text as written.</param>
+    /// <param name="descending">Whether the text reads latest first or descending.</param>
+    /// <returns>The named order member, or null when the text names none.</returns>
+    private static SourceMember? OrderMemberOf(IReadOnlyList<SourceMember> members, string orderText, out bool descending)
+    {
+        var lowered = orderText.ToLowerInvariant();
+        descending = lowered.Contains("descending", StringComparison.Ordinal)
+            || lowered.Contains("latest first", StringComparison.Ordinal)
+            || lowered.Contains("newest first", StringComparison.Ordinal)
+            || lowered.Contains("last first", StringComparison.Ordinal);
+        var wordsOnly = new string(lowered.Select(character => char.IsLetterOrDigit(character) ? character : ' ').ToArray());
+        var padded = " " + string.Join(" ", wordsOnly.Split(' ', StringSplitOptions.RemoveEmptyEntries)) + " ";
+
+        foreach (var member in members.Where(candidate => !candidate.IsIdentity).Concat(members.Where(candidate => candidate.IsIdentity)))
+        {
+            var words = Naming.Kebab(member.Name).Replace('-', ' ');
+
+            if (padded.Contains(" " + words + " ", StringComparison.Ordinal)
+                || padded.Contains(" " + member.Property.ToLowerInvariant() + " ", StringComparison.Ordinal))
+            {
+                return member;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether a C# type can order rows by comparison.</summary>
+    /// <param name="csharpType">The C# type text of the order member.</param>
+    /// <returns>True for a comparable scalar type; otherwise false.</returns>
+    private static bool IsOrderableType(string csharpType) =>
+        csharpType.TrimEnd('?') is "string" or "int" or "decimal" or "bool" or "DateOnly" or "DateTimeOffset" or "Guid";
+
+    /// <summary>The paging style of one query: the target style when stated, else opaque-cursor when the paging object states a cursor, else offset.</summary>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="pagingNode">The paging object of the query.</param>
+    /// <returns>The paging style name as configured or inferred.</returns>
+    private static string ResolvePagingStyle(SyncTarget target, JsonElement pagingNode) =>
+        target.PagingStyle is { Length: > 0 } stated
+            ? stated
+            : pagingNode.TryGetProperty(RecordFields.Cursor, out _) ? "opaque-cursor" : "offset";
+
+    /// <summary>
+    ///     The exception class name of the aggregate's declared not-found refusal: the refusal
+    ///     the aggregate's refusal set declares for an unknown identity. An aggregate-specific
+    ///     name wins over the generic <c>not-found</c> name; when the aggregate declares
+    ///     neither, the name derives from the generic not-found refusal.
+    /// </summary>
+    /// <param name="model">The built project model holding the refusal sets.</param>
+    /// <param name="aggregate">The aggregate record.</param>
+    /// <param name="name">The aggregate name in kebab-case.</param>
+    /// <returns>The not-found refusal exception class name.</returns>
+    private static string NotFoundExceptionOf(ProjectModel model, Record aggregate, string name)
+    {
+        var kebab = Naming.Kebab(name);
+        string? generic = null;
+
+        foreach (RefusalEntry entry in model.RefusalSets)
+        {
+            if (entry.Aggregate is not { Length: > 0 } folder
+                || !string.Equals(entry.Module, aggregate.Module, StringComparison.Ordinal)
+                || !(string.Equals(folder, name, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(folder, Naming.PluralKebab(name), StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            var refusalName = entry.Code.Contains('.', StringComparison.Ordinal)
+                ? entry.Code[(entry.Code.IndexOf('.', StringComparison.Ordinal) + 1)..]
+                : entry.Code;
+
+            if (refusalName == kebab + "-not-found" || refusalName == kebab + "-unknown")
+            {
+                return DomainExceptionsRenderer.NameOf(name, refusalName);
+            }
+
+            if (refusalName is "not-found" or "unknown")
+            {
+                generic ??= refusalName;
+            }
+        }
+
+        return DomainExceptionsRenderer.NameOf(name, generic ?? "not-found");
+    }
+
+    /// <summary>The folder segment holding the use case: its aggregate plural, or null for a module-level use case.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="record">The use case record.</param>
+    /// <returns>The aggregate plural segment, or null when no aggregate holds the use case.</returns>
+    private static string? AggregateSegmentOf(ProjectModel model, Record record)
+    {
+        var aggregate = UseCaseQueries.AggregateOf(model, record);
+
+        return aggregate is not null
+            && Identifiers.TrySplit(aggregate.Id, out _, out _, out var holder)
+            && holder.Length > 0
+                ? Naming.PluralPascal(holder)
+                : null;
+    }
+
+    /// <summary>The Inputs and Outputs namespaces holding the message and result types of one use case, resolved as the use-case-messages target resolves them, with the query-handlers target as fallback.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="fallbackTarget">The query-handlers target, used when no use-case-messages target is declared.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="module">The kebab-case module of the use case.</param>
+    /// <param name="layerSegment">The aggregate plural segment, or Module.</param>
+    /// <param name="stem">The PascalCase use-case stem.</param>
+    /// <returns>The inputs namespace and the outputs namespace.</returns>
+    private static (string InputsNamespace, string OutputsNamespace) ResolveMessageNamespaces(
+        ProjectModel model,
+        SyncTarget fallbackTarget,
+        Record useCase,
+        string module,
+        string layerSegment,
+        string stem)
+    {
+        var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
+        var effective = messagesTarget ?? fallbackTarget;
+        var messageModuleNamespace = SyncNaming.ResolveModule(effective.Namespace, module);
+        var isCrossModule = useCase.Ids(RecordFields.Via).Any(id =>
+            Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module);
+        var isPublicMessage = effective.Visibility == "public"
+            || (effective.Visibility != "internal" && (effective.Placement == "contracts" || isCrossModule));
+        var home = isPublicMessage
+            ? $"{messageModuleNamespace}.Contracts.{layerSegment}.{stem}"
+            : $"{messageModuleNamespace}.Application.UseCases.{layerSegment}.{stem}";
+
+        return (home + ".Inputs", home + ".Outputs");
+    }
+
+    /// <summary>
+    ///     Inspects the non-generated C# files of the use-case subtree with Roslyn: a non-partial
+    ///     handler type, a partial handler defining <c>HandleAsync</c>, or any type implementing
+    ///     <c>IQueryHandler</c> for this message suppresses generation; a partial companion
+    ///     defining <c>BeforeQueryAsync</c> marks the optional hook present; any type
+    ///     implementing <c>IParsedMessage</c> marks the query parser-backed.
+    /// </summary>
+    /// <param name="useCaseFolder">The Application use-case folder of the query.</param>
+    /// <param name="handlerName">The handler class name.</param>
+    /// <param name="messageName">The query message type name.</param>
+    /// <returns>The inspection outcome.</returns>
+    private static Inspection InspectUseCaseFolder(string useCaseFolder, string handlerName, string messageName)
+    {
+        var suppressed = false;
+        var hasBeforeQuery = false;
+        var hasParser = false;
+
+        if (!Directory.Exists(useCaseFolder))
+        {
+            return new Inspection(false, false, false);
+        }
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(useCaseFolder, "*.cs", SearchOption.AllDirectories))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+                {
+                    if (declaration.Parent is TypeDeclarationSyntax)
+                    {
+                        continue;
+                    }
+
+                    var isPartial = declaration is TypeDeclarationSyntax typeDeclaration
+                        && typeDeclaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
+                    var typeName = declaration.Identifier.ValueText;
+
+                    if (!isPartial && typeName == handlerName)
+                    {
+                        suppressed = true;
+                    }
+
+                    if (isPartial && typeName == handlerName && declaration is TypeDeclarationSyntax handlerType)
+                    {
+                        if (HasMethod(handlerType, "HandleAsync"))
+                        {
+                            suppressed = true;
+                        }
+
+                        if (HasMethod(handlerType, "BeforeQueryAsync"))
+                        {
+                            hasBeforeQuery = true;
+                        }
+                    }
+
+                    if (declaration.BaseList is null)
+                    {
+                        continue;
+                    }
+
+                    foreach (var baseType in declaration.BaseList.Types)
+                    {
+                        var simpleName = SimpleNameOf(baseType.Type);
+
+                        if (simpleName == "IParsedMessage")
+                        {
+                            hasParser = true;
+                        }
+
+                        if (simpleName == "IQueryHandler"
+                            && FirstArgumentOf(baseType.Type) is { } argument
+                            && (argument == messageName || argument.EndsWith("." + messageName, StringComparison.Ordinal)))
+                        {
+                            suppressed = true;
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // An unreadable subtree keeps the facts found so far; the handler still renders.
+        }
+
+        return new Inspection(suppressed, hasBeforeQuery, hasParser);
+    }
+
+    /// <summary>Whether a type declaration names a method.</summary>
+    /// <param name="declaration">The type declaration to search.</param>
+    /// <param name="methodName">The method name to find.</param>
+    /// <returns>True when a method with that name is declared; otherwise false.</returns>
+    private static bool HasMethod(TypeDeclarationSyntax declaration, string methodName) =>
+        declaration.Members.OfType<MethodDeclarationSyntax>().Any(method => method.Identifier.ValueText == methodName);
+
+    /// <summary>The simple name of one base type syntax, through qualification.</summary>
+    /// <param name="type">The base type syntax.</param>
+    /// <returns>The simple type name.</returns>
+    private static string SimpleNameOf(TypeSyntax type) => type switch
+    {
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        QualifiedNameSyntax qualified => SimpleNameOf(qualified.Right),
+        _ => "",
+    };
+
+    /// <summary>The first generic argument text of one base type syntax, or null when it carries none.</summary>
+    /// <param name="type">The base type syntax.</param>
+    /// <returns>The first argument text, or null.</returns>
+    private static string? FirstArgumentOf(TypeSyntax type) =>
+        type is GenericNameSyntax generic && generic.TypeArgumentList.Arguments.Count > 0
+            ? generic.TypeArgumentList.Arguments[0].ToString()
+            : null;
+
+    /// <summary>
+    ///     Renders one query handler as C#: the header, the dialect usings, and one
+    ///     <c>internal sealed partial class</c> implementing <c>IQueryHandler</c> over an
+    ///     explicit constructor-injected read context or query session. The body applies the
+    ///     identity predicate or the mapped filters, invokes the dialect hook, slices the page
+    ///     for ListPaged, and projects each row to the result. Sync hooks declare as
+    ///     <c>partial void</c>; the optional <c>BeforeQueryAsync</c> call emits only when a
+    ///     companion defines it, so the file compiles with or without a companion.
+    /// </summary>
+    /// <param name="spec">The resolved handler specification.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderDotnet(QueryHandlerSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        var efCore = IsEfCore(spec.Dialect);
+        var cursorHelpers = spec.PagingStyle == "opaque-cursor" && spec.CursorInputProperty is not null;
+        var root = spec.AppNamespace.Split('.')[0];
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "LiteBus.Queries.Abstractions",
+            "System",
+            "System.Collections.Generic",
+            "System.Linq",
+            "System.Threading",
+            "System.Threading.Tasks",
+            spec.InputsNamespace,
+            spec.OutputsNamespace,
+            spec.SourceNamespace,
+        };
+
+        foreach (var extraUsing in spec.ExtraUsings)
+        {
+            usings.Add(extraUsing);
+        }
+
+        if (spec.NotFoundNamespace is { Length: > 0 })
+        {
+            usings.Add(spec.NotFoundNamespace);
+        }
+
+        if (efCore)
+        {
+            usings.Add("Microsoft.EntityFrameworkCore");
+            usings.Add(root + ".Platform.Persistence");
+        }
+        else
+        {
+            usings.Add("Marten");
+        }
+
+        if (cursorHelpers)
+        {
+            usings.Add("System.Globalization");
+            usings.Add("System.Text");
+        }
+
+        usings.Remove(spec.AppNamespace);
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {spec.AppNamespace};");
+        lines.Add("");
+        lines.AddRange(SyncNaming.XmlDocLines(spec.Summary.Length > 0 ? spec.Summary : spec.RecordId, ""));
+        lines.Add(SyncNaming.ImplementsLine(spec.RecordId));
+        lines.Add($"internal sealed partial class {spec.HandlerName} : IQueryHandler<{spec.MessageName}, {spec.ResultName}>");
+        lines.Add("{");
+        AddConstructor(lines, spec, efCore);
+        lines.Add("");
+        lines.Add("    /// <inheritdoc />");
+        lines.Add($"    public async Task<{spec.ResultName}> HandleAsync({spec.MessageName} query, CancellationToken cancellationToken = default)");
+        lines.Add("    {");
+        AddHandleBody(lines, spec);
+        lines.Add("    }");
+        lines.Add("");
+        AddHookDeclaration(lines, spec);
+
+        if (cursorHelpers)
+        {
+            lines.Add("");
+            AddCursorHelpers(lines, spec);
+        }
+
+        lines.Add("}");
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Adds the read-context or query-session field and the explicit constructor of the handler.</summary>
+    /// <param name="lines">The output lines to append the members to.</param>
+    /// <param name="spec">The resolved handler specification.</param>
+    /// <param name="efCore">Whether the dialect reads through EF Core.</param>
+    private static void AddConstructor(List<string> lines, QueryHandlerSpec spec, bool efCore)
+    {
+        string contextType;
+        string fieldName;
+        string parameterName;
+        string role;
+
+        if (efCore)
+        {
+            contextType = "IReadDbContext";
+            fieldName = "_readContext";
+            parameterName = "readContext";
+            role = "read database context";
+        }
+        else if (spec.Dialect == "marten-module-store")
+        {
+            contextType = "I" + spec.ModulePascal + "QuerySession";
+            fieldName = "_queries";
+            parameterName = "queries";
+            role = "module query session";
+        }
+        else
+        {
+            contextType = "IQuerySession";
+            fieldName = "_queries";
+            parameterName = "queries";
+            role = "Marten query session";
+        }
+
+        lines.Add($"    /// <summary>The {role} the handler projects through.</summary>");
+        lines.Add($"    private readonly {contextType} {fieldName};");
+        lines.Add("");
+        lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{spec.HandlerName}\"/> class.</summary>");
+        lines.Add($"    /// <param name=\"{parameterName}\">The {role}.</param>");
+        lines.Add($"    public {spec.HandlerName}({contextType} {parameterName})");
+        lines.Add("    {");
+        lines.Add($"        {fieldName} = {parameterName} ?? throw new ArgumentNullException(nameof({parameterName}));");
+        lines.Add("    }");
+    }
+
+    /// <summary>Adds the dialect sync hook declaration: <c>ApplyCustomFilter</c> over the EF Core or Marten queryable, or <c>ApplyPostLoadFilter</c> over loaded rows for hybrid-sqlite.</summary>
+    /// <param name="lines">The output lines to append the declaration to.</param>
+    /// <param name="spec">The resolved handler specification.</param>
+    private static void AddHookDeclaration(List<string> lines, QueryHandlerSpec spec)
+    {
+        if (spec.Dialect == "hybrid-sqlite")
+        {
+            lines.Add($"    /// <summary>Applies caller-defined filters to the loaded {spec.SourceType} rows before ordering and slicing.</summary>");
+            lines.Add($"    partial void ApplyPostLoadFilter({spec.MessageName} query, ref IEnumerable<{spec.SourceType}> rows);");
+        }
+        else if (IsMarten(spec.Dialect))
+        {
+            lines.Add($"    /// <summary>Applies caller-defined filters to the {spec.SourceType} query before it runs.</summary>");
+            lines.Add($"    partial void ApplyCustomFilter({spec.MessageName} query, ref IMartenQueryable<{spec.SourceType}> source);");
+        }
+        else
+        {
+            lines.Add($"    /// <summary>Applies caller-defined filters to the {spec.SourceType} query before it runs.</summary>");
+            lines.Add($"    partial void ApplyCustomFilter({spec.MessageName} query, ref IQueryable<{spec.SourceType}> source);");
+        }
+    }
+
+    /// <summary>Adds the <c>HandleAsync</c> body for every dialect and shape: the null guard and companion hook, the identity predicate or mapped filters, the dialect hook, hybrid-sqlite payload filtering in memory, ordering with the identity tie-breaker, offset or opaque-cursor slicing, and the result projection.</summary>
+    /// <param name="lines">The output lines to append the body to.</param>
+    /// <param name="spec">The resolved handler specification.</param>
+    private static void AddHandleBody(List<string> lines, QueryHandlerSpec spec)
+    {
+        var rowVariable = SyncNaming.Camel(spec.SourceType);
+        var hybrid = spec.Dialect == "hybrid-sqlite";
+
+        lines.Add("        ArgumentNullException.ThrowIfNull(query);");
+
+        if (spec.HasBeforeQueryHook)
+        {
+            lines.Add("        await BeforeQueryAsync(query, cancellationToken).ConfigureAwait(false);");
+        }
+
+        if (spec.Shape == "list-paged")
+        {
+            AddLimitLines(lines, spec);
+        }
+
+        if (IsMarten(spec.Dialect))
+        {
+            AddMartenShortCircuits(lines, spec);
+        }
+
+        if (IsEfCore(spec.Dialect))
+        {
+            lines.Add($"        var source = _readContext.Set<{spec.SourceType}>().AsNoTracking();");
+        }
+        else
+        {
+            lines.Add($"        IMartenQueryable<{spec.SourceType}> source = _queries.Query<{spec.SourceType}>();");
+        }
+
+        if (spec.Shape == "read-by-id")
+        {
+            lines.Add($"        source = source.Where(candidate => candidate.{spec.IdentityMember.Property} == query.{spec.IdentifyingInputProperty});");
+        }
+
+        var payloadFilters = hybrid
+            ? spec.Filters.Where(filter => !spec.IndexedProperties.Contains(filter.MemberProperty)).ToList()
+            : new List<FilterMap>();
+        var sqlFilters = hybrid
+            ? spec.Filters.Where(filter => spec.IndexedProperties.Contains(filter.MemberProperty)).ToList()
+            : spec.Filters;
+        AddQueryableFilters(lines, spec, sqlFilters);
+
+        if (spec.Dialect is "relational" or "marten-standard" or "marten-module-store")
+        {
+            lines.Add("        ApplyCustomFilter(query, ref source);");
+        }
+
+        if (spec.Shape == "read-by-id")
+        {
+            lines.Add($"        var {rowVariable} = await source.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);");
+
+            if (hybrid)
+            {
+                AddPayloadChecks(lines, spec, payloadFilters, rowVariable);
+                lines.Add($"        if ({rowVariable} is not null)");
+                lines.Add("        {");
+                lines.Add($"            IEnumerable<{spec.SourceType}> loaded = [{rowVariable}];");
+                lines.Add("            ApplyPostLoadFilter(query, ref loaded);");
+                lines.Add($"            {rowVariable} = loaded.FirstOrDefault();");
+                lines.Add("        }");
+            }
+
+            lines.Add($"        if ({rowVariable} is null)");
+            lines.Add("        {");
+            lines.Add($"            throw new {spec.NotFoundException}();");
+            lines.Add("        }");
+            lines.Add("");
+            AddReturnLines(lines, spec, rowVariable, isRow: false);
+            return;
+        }
+
+        if (hybrid)
+        {
+            lines.Add("        var rows = await source.ToListAsync(cancellationToken).ConfigureAwait(false);");
+            AddPayloadFilters(lines, spec, payloadFilters);
+            lines.Add($"        IEnumerable<{spec.SourceType}> loaded = rows;");
+            lines.Add("        ApplyPostLoadFilter(query, ref loaded);");
+
+            if (spec.PagingStyle == "opaque-cursor" && spec.CursorInputProperty is not null)
+            {
+                AddCursorLines(lines, spec, "loaded");
+            }
+
+            var orderCall = spec.OrderDescending ? "OrderByDescending" : "OrderBy";
+            lines.Add($"        var ordered = loaded.{orderCall}(candidate => candidate.{spec.OrderMember!.Property}).ThenBy(candidate => candidate.{spec.IdentityMember.Property});");
+
+            if (spec.PagingStyle == "opaque-cursor")
+            {
+                lines.Add("        var page = ordered.Take(limit + 1).ToList();");
+                lines.Add("        if (page.Count > limit)");
+                lines.Add("        {");
+                lines.Add("            page.RemoveAt(page.Count - 1);");
+                lines.Add("        }");
+            }
+            else
+            {
+                lines.Add($"        var page = ordered{SkipTakeOf(spec)}.ToList();");
+            }
+
+            lines.Add("");
+            AddReturnLines(lines, spec, "page", isRow: true);
+            return;
+        }
+
+        var method = spec.OrderDescending ? "OrderByDescending" : "OrderBy";
+        lines.Add($"        source = source.{method}(candidate => candidate.{spec.OrderMember!.Property}).ThenBy(candidate => candidate.{spec.IdentityMember.Property});");
+
+        if (spec.PagingStyle == "opaque-cursor" && spec.CursorInputProperty is not null)
+        {
+            AddCursorLines(lines, spec, "source");
+        }
+
+        if (spec.PagingStyle == "opaque-cursor")
+        {
+            lines.Add("        var rows = await source.Take(limit + 1).ToListAsync(cancellationToken).ConfigureAwait(false);");
+            lines.Add("        if (rows.Count > limit)");
+            lines.Add("        {");
+            lines.Add("            rows.RemoveAt(rows.Count - 1);");
+            lines.Add("        }");
+        }
+        else
+        {
+            lines.Add($"        var rows = await source{SkipTakeOf(spec)}.ToListAsync(cancellationToken).ConfigureAwait(false);");
+        }
+
+        lines.Add("");
+        AddReturnLines(lines, spec, "rows", isRow: true);
+    }
+
+    /// <summary>The offset slicing chain of one ListPaged handler: <c>.Skip(offset).Take(limit)</c> with a declared offset input, else <c>.Take(limit)</c>.</summary>
+    /// <param name="spec">The resolved handler specification.</param>
+    /// <returns>The slicing chain text.</returns>
+    private static string SkipTakeOf(QueryHandlerSpec spec) =>
+        spec.OffsetInputProperty is not null ? ".Skip(offset).Take(limit)" : ".Take(limit)";
+
+    /// <summary>Adds the limit and offset locals of one ListPaged handler: the declared limit input clamped to the maximum, else the default limit constant.</summary>
+    /// <param name="lines">The output lines to append the locals to.</param>
+    /// <param name="spec">The resolved handler specification.</param>
+    private static void AddLimitLines(List<string> lines, QueryHandlerSpec spec)
+    {
+        if (spec.LimitInputProperty is { } limitProperty)
+        {
+            lines.Add(spec.LimitInputRequired
+                ? $"        var limit = Math.Min(query.{limitProperty}, {spec.MaxLimit});"
+                : $"        var limit = Math.Min(query.{limitProperty} ?? {spec.DefaultLimit}, {spec.MaxLimit});");
+        }
+        else
+        {
+            lines.Add($"        const int limit = {spec.DefaultLimit};");
+        }
+
+        if (spec.PagingStyle == "offset" && spec.OffsetInputProperty is { } offsetProperty)
+        {
+            lines.Add(spec.OffsetInputRequired
+                ? $"        var offset = query.{offsetProperty};"
+                : $"        var offset = query.{offsetProperty} ?? 0;");
+        }
+    }
+
+    /// <summary>Adds the Marten empty <c>in</c>-list short-circuits before any PostgreSQL query: an empty list result for ListPaged, the not-found exception for ReadById.</summary>
+    /// <param name="lines">The output lines to append the guards to.</param>
+    /// <param name="spec">The resolved handler specification.</param>
+    private static void AddMartenShortCircuits(List<string> lines, QueryHandlerSpec spec)
+    {
+        foreach (var filter in spec.Filters.Where(candidate => candidate.IsList))
+        {
+            lines.Add($"        if (query.{filter.InputProperty} is {{ Count: 0 }})");
+            lines.Add("        {");
+
+            if (spec.Shape == "list-paged")
+            {
+                lines.Add($"            return new {spec.ResultName}([]);");
+            }
+            else
+            {
+                lines.Add($"            throw new {spec.NotFoundException}();");
+            }
+
+            lines.Add("        }");
+            lines.Add("");
+        }
+    }
+
+    /// <summary>Adds the queryable filter assignments of one handler body: unconditional for a required input, guarded on presence for an optional input.</summary>
+    /// <param name="lines">The output lines to append the assignments to.</param>
+    /// <param name="spec">The resolved handler specification.</param>
+    /// <param name="filters">The filters to apply before materialization.</param>
+    private static void AddQueryableFilters(List<string> lines, QueryHandlerSpec spec, IReadOnlyList<FilterMap> filters)
+    {
+        foreach (var filter in filters)
+        {
+            var expr = PredicateExpr(spec, filter);
+
+            if (filter.Required)
+            {
+                lines.Add($"        source = source.Where(candidate => {expr});");
+                continue;
+            }
+
+            var guard = filter.IsList
+                ? $"query.{filter.InputProperty} is {{ Count: > 0 }}"
+                : $"query.{filter.InputProperty} is not null";
+            lines.Add($"        if ({guard})");
+            lines.Add("        {");
+            lines.Add($"            source = source.Where(candidate => {expr});");
+            lines.Add("        }");
+        }
+    }
+
+    /// <summary>The boolean predicate of one filter over a <c>candidate</c> row: a Marten closed-set state reads through <c>MatchesSql(DocumentSql.StateIs*)</c>, an EF Core state reads through its <c>Code</c> when the input is text, and every other filter is an equality or an <c>in</c>-list containment.</summary>
+    /// <param name="spec">The resolved handler specification.</param>
+    /// <param name="filter">The filter to state.</param>
+    /// <returns>The predicate expression text.</returns>
+    private static string PredicateExpr(QueryHandlerSpec spec, FilterMap filter)
+    {
+        if (IsMarten(spec.Dialect) && filter.IsState)
+        {
+            var value = filter.InputScalarType == "string"
+                ? $"query.{filter.InputProperty}"
+                : filter.IsList
+                    ? $"query.{filter.InputProperty}.Select(state => state.Code)"
+                    : $"query.{filter.InputProperty}.Code";
+            return filter.IsList
+                ? $"candidate.MatchesSql(DocumentSql.StateIsAnyOf({value}))"
+                : $"candidate.MatchesSql(DocumentSql.StateIs({value}))";
+        }
+
+        if (filter.IsState)
+        {
+            var member = filter.InputScalarType == "string" ? "candidate.State.Code" : "candidate.State";
+            return filter.IsList
+                ? $"query.{filter.InputProperty}.Contains({member})"
+                : $"{member} == query.{filter.InputProperty}";
+        }
+
+        return filter.IsList
+            ? $"query.{filter.InputProperty}.Contains(candidate.{filter.MemberProperty})"
+            : $"candidate.{filter.MemberProperty} == query.{filter.InputProperty}";
+    }
+
+    /// <summary>Adds the in-memory payload filter assignments of a hybrid-sqlite ListPaged handler over the loaded rows.</summary>
+    /// <param name="lines">The output lines to append the assignments to.</param>
+    /// <param name="spec">The resolved handler specification.</param>
+    /// <param name="filters">The payload filters to apply after materialization.</param>
+    private static void AddPayloadFilters(List<string> lines, QueryHandlerSpec spec, IReadOnlyList<FilterMap> filters)
+    {
+        foreach (var filter in filters)
+        {
+            var expr = PredicateExpr(spec, filter);
+
+            if (filter.Required)
+            {
+                lines.Add($"        rows = rows.Where(candidate => {expr}).ToList();");
+                continue;
+            }
+
+            var guard = filter.IsList
+                ? $"query.{filter.InputProperty} is {{ Count: > 0 }}"
+                : $"query.{filter.InputProperty} is not null";
+            lines.Add($"        if ({guard})");
+            lines.Add("        {");
+            lines.Add($"            rows = rows.Where(candidate => {expr}).ToList();");
+            lines.Add("        }");
+        }
+    }
+
+    /// <summary>Adds the payload mismatch checks of a hybrid-sqlite ReadById handler: a loaded row failing a payload filter reads as absent.</summary>
+    /// <param name="lines">The output lines to append the checks to.</param>
+    /// <param name="spec">The resolved handler specification.</param>
+    /// <param name="filters">The payload filters to test the loaded row against.</param>
+    /// <param name="rowVariable">The loaded row variable name.</param>
+    private static void AddPayloadChecks(
+        List<string> lines,
+        QueryHandlerSpec spec,
+        IReadOnlyList<FilterMap> filters,
+        string rowVariable)
+    {
+        foreach (var filter in filters)
+        {
+            var expr = PredicateExpr(spec, filter).Replace("candidate", rowVariable, StringComparison.Ordinal);
+            var guardParts = new List<string> { $"{rowVariable} is not null" };
+
+            if (!filter.Required)
+            {
+                guardParts.Add(filter.IsList
+                    ? $"query.{filter.InputProperty} is {{ Count: > 0 }}"
+                    : $"query.{filter.InputProperty} is not null");
+            }
+
+            guardParts.Add($"!({expr})");
+            lines.Add($"        if ({string.Join(" && ", guardParts)})");
+            lines.Add("        {");
+            lines.Add($"            {rowVariable} = null;");
+            lines.Add("        }");
+        }
+    }
+
+    /// <summary>Adds the opaque-cursor keyset predicate over one ordered query or loaded row sequence: rows strictly past the decoded cursor order value in paging direction, or tied with an ascending identity.</summary>
+    /// <param name="lines">The output lines to append the predicate to.</param>
+    /// <param name="spec">The resolved handler specification.</param>
+    /// <param name="targetVariable">The query or row sequence variable the predicate filters.</param>
+    private static void AddCursorLines(List<string> lines, QueryHandlerSpec spec, string targetVariable)
+    {
+        var order = spec.OrderMember!;
+        var comparison = spec.OrderDescending ? "<" : ">";
+        var identityAccess = spec.IdentityMember.Property
+            + (spec.IdentityMember.CSharpType.TrimEnd('?') == "Guid" ? "" : ".Value");
+        lines.Add($"        if (!string.IsNullOrEmpty(query.{spec.CursorInputProperty}))");
+        lines.Add("        {");
+        lines.Add($"            var (cursorOrder, cursorId) = DecodeCursor(query.{spec.CursorInputProperty});");
+        lines.Add($"            {targetVariable} = {targetVariable}.Where(candidate => candidate.{order.Property}.CompareTo(cursorOrder) {comparison} 0 || (candidate.{order.Property}.CompareTo(cursorOrder) == 0 && candidate.{identityAccess}.CompareTo(cursorId) > 0));");
+        lines.Add("        }");
+    }
+
+    /// <summary>Adds the cursor helpers of one opaque-cursor handler: the Base64 decode of the order value and identity, and the typed parse of the order value.</summary>
+    /// <param name="lines">The output lines to append the helpers to.</param>
+    /// <param name="spec">The resolved handler specification.</param>
+    private static void AddCursorHelpers(List<string> lines, QueryHandlerSpec spec)
+    {
+        var orderType = spec.OrderMember!.CSharpType.TrimEnd('?');
+        lines.Add("    /// <summary>Decodes an opaque cursor into its order value and row identity.</summary>");
+        lines.Add($"    private static ({orderType} Order, Guid Id) DecodeCursor(string cursor)");
+        lines.Add("    {");
+        lines.Add("        var parts = Encoding.UTF8.GetString(Convert.FromBase64String(cursor)).Split('|', 2);");
+        lines.Add("        return (ParseCursorOrder(parts[0]), Guid.Parse(parts[1]));");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <summary>Parses the order value of an opaque cursor.</summary>");
+        lines.Add($"    private static {orderType} ParseCursorOrder(string text) => {ParseCursorOrderExpr(orderType)};");
+    }
+
+    /// <summary>The parse expression of one order value type in an opaque cursor.</summary>
+    /// <param name="orderType">The C# type text of the order member.</param>
+    /// <returns>The parse expression text.</returns>
+    private static string ParseCursorOrderExpr(string orderType) => orderType switch
+    {
+        "int" => "int.Parse(text, CultureInfo.InvariantCulture)",
+        "decimal" => "decimal.Parse(text, CultureInfo.InvariantCulture)",
+        "bool" => "bool.Parse(text)",
+        "DateOnly" => "DateOnly.Parse(text, CultureInfo.InvariantCulture)",
+        "DateTimeOffset" => "DateTimeOffset.Parse(text, CultureInfo.InvariantCulture)",
+        "Guid" => "Guid.Parse(text)",
+        _ => "text",
+    };
+
+    /// <summary>Adds the return lines projecting the loaded row or page into the result: positional up to six fields, init properties past the threshold, as the message renderer styles its results.</summary>
+    /// <param name="lines">The output lines to append the return to.</param>
+    /// <param name="spec">The resolved handler specification.</param>
+    /// <param name="rowVariable">The loaded row variable, or the page variable for ListPaged.</param>
+    /// <param name="isRow">Whether the projection builds one row record per page entry.</param>
+    private static void AddReturnLines(List<string> lines, QueryHandlerSpec spec, string rowVariable, bool isRow)
+    {
+        var candidate = isRow ? "candidate" : rowVariable;
+
+        if (!isRow && spec.Outputs.Count <= 6)
+        {
+            var args = string.Join(", ", spec.Outputs.Select(output => $"{candidate}.{output.MemberProperty}{output.Suffix}"));
+            lines.Add($"        return new {spec.ResultName}({args});");
+            return;
+        }
+
+        if (!isRow)
+        {
+            lines.Add($"        return new {spec.ResultName}");
+            lines.Add("        {");
+
+            foreach (var output in spec.Outputs)
+            {
+                lines.Add($"            {ScaffoldNaming.PropertyName(output.FieldName)} = {candidate}.{output.MemberProperty}{output.Suffix},");
+            }
+
+            lines.Add("        };");
+            return;
+        }
+
+        if (spec.Outputs.Count <= 6)
+        {
+            var args = string.Join(", ", spec.Outputs.Select(output => $"{candidate}.{output.MemberProperty}{output.Suffix}"));
+            lines.Add($"        return new {spec.ResultName}({rowVariable}.Select(candidate => new {spec.RowTypeName}({args})).ToList());");
+            return;
+        }
+
+        lines.Add($"        return new {spec.ResultName}(");
+        lines.Add($"            {rowVariable}.Select(candidate => new {spec.RowTypeName}");
+        lines.Add("            {");
+
+        foreach (var output in spec.Outputs)
+        {
+            lines.Add($"                {ScaffoldNaming.PropertyName(output.FieldName)} = {candidate}.{output.MemberProperty}{output.Suffix},");
+        }
+
+        lines.Add("            }).ToList());");
+    }
+}
+
+/// <summary>The query-handler part of the sync plan: collects generated handler partials when linked.</summary>
+#pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
+static partial class SyncPlan
+{
+    /// <summary>Collects generated query handler partials when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectQueryHandlers(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors) =>
+        QueryHandlersRenderer.Collect(model, target, files, errors);
+}
+#pragma warning restore SA1402

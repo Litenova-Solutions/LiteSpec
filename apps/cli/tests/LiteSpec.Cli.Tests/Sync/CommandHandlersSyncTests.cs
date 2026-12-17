@@ -1,0 +1,1206 @@
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Sync;
+using LiteSpec.Cli.Tests.Model;
+using LiteSpec.Cli.Tests.Support;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace LiteSpec.Cli.Tests.Sync;
+
+/// <summary>Tests for the generated partial command handlers: derivation, clock injection, composite keys, conditional acts, hooks, suppression, refusals, and Roslyn compilation.</summary>
+public sealed class CommandHandlersSyncTests
+{
+    /// <summary>Prepares the small fixture with every lending command writing its aggregate, mapped extend-loan outputs, and one command-handlers target.</summary>
+    /// <param name="clockAbstraction">The configured clock abstraction, or null for the default.</param>
+    /// <param name="extendOutputs">Whether extend-loan carries the loanId and days outputs.</param>
+    /// <returns>The prepared fixture folder; the caller deletes it.</returns>
+    private static TempFolder Prepare(string? clockAbstraction = null, bool extendOutputs = true)
+    {
+        var temp = ModelFixture.Prepare("small");
+        PatchWrites(temp.Path);
+
+        var useCasesRoot = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases");
+
+        if (Directory.Exists(useCasesRoot))
+        {
+            foreach (var handHandler in Directory.EnumerateFiles(useCasesRoot, "*CommandHandler.cs", SearchOption.AllDirectories))
+            {
+                File.Delete(handHandler);
+            }
+        }
+
+        if (extendOutputs)
+        {
+            PatchExtendOutputs(temp.Path);
+        }
+
+        var yaml = "sync:\n- kind: command-handlers\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{Module}\n  namespace: Library.{Module}\n";
+
+        if (clockAbstraction is not null)
+        {
+            yaml += $"  clockAbstraction: {clockAbstraction}\n";
+        }
+
+        SyncCommandTests.AppendGenerate(temp.Path, yaml);
+
+        return temp;
+    }
+
+    /// <summary>Builds the sync plan of one prepared fixture folder.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <returns>The rendered sync plan.</returns>
+    private static SyncPlan.Plan BuildPlan(string root) =>
+        SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(root)));
+
+    /// <summary>The content of the single generated file with one file name.</summary>
+    /// <param name="plan">The rendered sync plan.</param>
+    /// <param name="fileName">The exact generated file name.</param>
+    /// <returns>The generated file text.</returns>
+    private static string GeneratedText(SyncPlan.Plan plan, string fileName)
+    {
+        var file = Assert.Single(plan.Files, candidate => string.Equals(Path.GetFileName(candidate.AbsolutePath), fileName, StringComparison.Ordinal));
+
+        return file.Content;
+    }
+
+    /// <summary>Whether the plan generated no file with one file name.</summary>
+    /// <param name="plan">The rendered sync plan.</param>
+    /// <param name="fileName">The exact generated file name.</param>
+    /// <returns>True when no generated file carries the name.</returns>
+    private static bool NoFile(SyncPlan.Plan plan, string fileName) =>
+        plan.Files.All(candidate => !string.Equals(Path.GetFileName(candidate.AbsolutePath), fileName, StringComparison.Ordinal));
+
+    /// <summary>Gives every lending command of the fixture the writes entry its aggregate folder states.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    private static void PatchWrites(string root)
+    {
+        PatchWrites(root, "copies", "register-copy", "aggregate/lending.copy");
+        PatchWrites(root, "copies", "retire-copy", "aggregate/lending.copy");
+        PatchWrites(root, "loans", "borrow-copy", "aggregate/lending.loan");
+        PatchWrites(root, "loans", "return-copy", "aggregate/lending.loan");
+        PatchWrites(root, "loans", "extend-loan", "aggregate/lending.loan");
+        PatchWrites(root, "holds", "place-hold", "aggregate/lending.hold");
+        PatchWrites(root, "holds", "cancel-hold", "aggregate/lending.hold");
+    }
+
+    /// <summary>Gives one lending command its writes entry right after its kind line.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="aggregateFolder">The aggregate folder holding the command.</param>
+    /// <param name="useCase">The command folder and file stem.</param>
+    /// <param name="aggregateId">The aggregate the command writes.</param>
+    private static void PatchWrites(string root, string aggregateFolder, string useCase, string aggregateId) =>
+        PatchFile(
+            UseCasePath(root, aggregateFolder, useCase),
+            "kind: command\n",
+            $"kind: command\nwrites:\n- {aggregateId}\n");
+
+    /// <summary>Gives extend-loan the loanId and days outputs the handler mapping tests read.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    private static void PatchExtendOutputs(string root) =>
+        PatchFile(
+            UseCasePath(root, "loans", "extend-loan"),
+            "inputs:\n",
+            """
+            outputs:
+            - name: loanId
+              meaning: The extended loan.
+              type: id
+              identifies: aggregate/lending.loan
+              required: true
+            - name: days
+              meaning: The extended days.
+              type: integer
+              required: true
+            inputs:
+            """ + "\n");
+
+    /// <summary>The path of one lending use case record in a prepared fixture.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="aggregateFolder">The aggregate folder holding the use case.</param>
+    /// <param name="useCase">The use case folder and file stem.</param>
+    /// <returns>The record file path.</returns>
+    private static string UseCasePath(string root, string aggregateFolder, string useCase) =>
+        Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", aggregateFolder, "use-cases", useCase, $"{useCase}.yaml");
+
+    /// <summary>The path of one lending aggregate record in a prepared fixture.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="aggregateFolder">The aggregate folder.</param>
+    /// <returns>The aggregate record file path.</returns>
+    private static string AggregatePath(string root, string aggregateFolder) =>
+        Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", aggregateFolder, "aggregate.yaml");
+
+    /// <summary>The module-side folder of one lending use case handler in a prepared fixture.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="segment">The plural aggregate segment.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <returns>The use-case Application folder path.</returns>
+    private static string HandlerFolder(string root, string segment, string stem) =>
+        Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", segment, stem);
+
+    /// <summary>The Domain folder of one lending aggregate in a prepared fixture.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="segment">The plural aggregate segment.</param>
+    /// <returns>The Domain folder path.</returns>
+    private static string DomainFolder(string root, string segment) =>
+        Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "Domain", segment);
+
+    /// <summary>Replaces the first occurrence of one text in one fixture file, requiring the text to be present.</summary>
+    /// <param name="path">The fixture file to patch.</param>
+    /// <param name="oldText">The text to replace, first occurrence only.</param>
+    /// <param name="newText">The replacement text.</param>
+    private static void PatchFile(string path, string oldText, string newText)
+    {
+        var text = File.ReadAllText(path);
+        var index = text.IndexOf(oldText, StringComparison.Ordinal);
+        Assert.True(index >= 0, $"patch anchor missing in {path}: {oldText}");
+
+        File.WriteAllText(path, text[..index] + newText + text[(index + oldText.Length)..]);
+    }
+
+    /// <summary>Writes one hand-written C# file for a scenario, creating its folder.</summary>
+    /// <param name="folder">The folder holding the file.</param>
+    /// <param name="fileName">The file name.</param>
+    /// <param name="text">The file text.</param>
+    private static void WriteCode(string folder, string fileName, string text)
+    {
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, fileName), text);
+    }
+
+    /// <summary>An instance command loads its aggregate, calls the act with the non-loader inputs, stages the store, and maps loanId and days.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Instance command generates a load act store handler with mapped result")]
+    public void InstanceCommandGeneratesLoadActStoreHandler()
+    {
+        using var temp = Prepare();
+        var plan = BuildPlan(temp.Path);
+        var text = GeneratedText(plan, "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains("internal sealed partial class ExtendLoanCommandHandler : ICommandHandler<ExtendLoanCommand, ExtendLoanCommandResult>", text);
+        Assert.Contains("private readonly ILoanRepository _loanRepository;", text);
+        Assert.Contains("public ExtendLoanCommandHandler(ILoanRepository loanRepository)", text);
+        Assert.Contains("var loan = await _loanRepository.GetByIdAsync(command.LoanId, cancellationToken).ConfigureAwait(false);", text);
+        Assert.Contains("loan.ExtendLoan(command.Days);", text);
+        Assert.Contains("_loanRepository.Store(loan);", text);
+        Assert.Contains("return new ExtendLoanCommandResult(loan.Id, command.Days);", text);
+        Assert.Contains("partial void OnAfterAct(ExtendLoanCommand command, Loan loan);", text);
+        Assert.Contains("partial void ConfigureAudit(ExtendLoanCommand command, Loan loan, IAuditScope auditScope);", text);
+        Assert.DoesNotContain("partial Task", text);
+        Assert.DoesNotContain("BeforeActAsync", text);
+        Assert.DoesNotContain("AfterActAsync", text);
+        Assert.DoesNotContain("private readonly IAuditScope", text);
+        Assert.DoesNotContain("if (loan.ExtendLoan", text);
+    }
+
+    /// <summary>A creation command creates through the static factory instead of loading, then stages the store.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Creation command generates a factory handler without a load")]
+    public void CreationCommandGeneratesFactoryHandler()
+    {
+        using var temp = Prepare();
+        var plan = BuildPlan(temp.Path);
+        var text = GeneratedText(plan, "RegisterCopyCommandHandler.generated.cs");
+
+        Assert.Contains("var copy = Copy.RegisterCopy(command.CopyId, command.Shelf);", text);
+        Assert.DoesNotContain("GetByIdAsync", text);
+        Assert.Contains("_copyRepository.Store(copy);", text);
+        Assert.Contains("return new RegisterCopyCommandResult(copy.Id);", text);
+    }
+
+    /// <summary>An output naming a typed aggregate data field maps from the loaded aggregate.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Output matching typed aggregate data maps from the aggregate")]
+    public void OutputMatchingAggregateDataMapsFromAggregate()
+    {
+        using var temp = Prepare();
+        var aggregatePath = AggregatePath(temp.Path, "loans");
+        File.AppendAllText(aggregatePath, "data:\n- name: daysRemaining\n  meaning: The days left on the loan.\n  type: integer\n  required: true\n");
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "- name: days\n  meaning: The extended days.\n  type: integer\n  required: true\ninputs:",
+            "- name: days\n  meaning: The extended days.\n  type: integer\n  required: true\n- name: daysRemaining\n  meaning: The days left after the extension.\n  type: integer\n  required: true\ninputs:");
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("return new ExtendLoanCommandResult(loan.Id, command.Days, loan.DaysRemaining);", text);
+    }
+
+    /// <summary>More than six result fields take the init-properties construction, mirroring the messages renderer.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "More than six result fields take the init-properties construction")]
+    public void ManyResultFieldsTakeInitProperties()
+    {
+        using var temp = Prepare();
+        var notes = "";
+        var noteOutputs = "";
+
+        for (var index = 1; index <= 6; index++)
+        {
+            notes += $"- name: note{index}\n  meaning: Note {index}.\n  type: text\n  required: true\n  origin: caller\n  classification: internal\n";
+            noteOutputs += $"- name: note{index}\n  meaning: Note {index}.\n  type: text\n  required: true\n";
+        }
+
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "inputs:\n", noteOutputs + "inputs:\n");
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "idempotency:", notes + "idempotency:");
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("new ExtendLoanCommandResult { LoanId = loan.Id, Days = command.Days, Note1 = command.Note1", text);
+        Assert.Contains("Note6 = command.Note6 }", text);
+    }
+
+    /// <summary>An explicit init-properties messages target styles the handler result the same way.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Init-properties record style styles the handler result")]
+    public void InitPropertiesRecordStyleStylesResult()
+    {
+        using var temp = Prepare();
+        SyncCommandTests.AppendGenerate(temp.Path, """
+            - kind: use-case-messages
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              recordStyle: init-properties
+            """);
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("return new ExtendLoanCommandResult { LoanId = loan.Id, Days = command.Days };", text);
+    }
+
+    /// <summary>Each clockAbstraction injects its clock and passes its timestamp expression to a handledAt act argument.</summary>
+    /// <param name="mode">The configured clockAbstraction value.</param>
+    /// <param name="clockType">The injected clock type the mode declares.</param>
+    /// <param name="clockField">The injected clock field the mode declares.</param>
+    /// <param name="expression">The timestamp expression the mode declares.</param>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Theory]
+    [InlineData("time-provider", "TimeProvider", "_timeProvider", "_timeProvider.GetUtcNow()")]
+    [InlineData("execution-context", "IExecutionContext", "_executionContext", "_executionContext.HandledAt")]
+    [InlineData("handled-clock", "IHandledClock", "_handledClock", "_handledClock.Now")]
+    [Trait("Category", "Sync")]
+    public void ClockAbstractionInjectsMatchingClock(string mode, string clockType, string clockField, string expression)
+    {
+        using var temp = Prepare(mode);
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: handledAt\n  meaning: The instant the extension is handled.\n  type: date-time\n  required: true\n  origin: caller\n  classification: internal\nidempotency:");
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains($"private readonly {clockType} {clockField};", text);
+        Assert.Contains($"loan.ExtendLoan(command.Days, {expression});", text);
+        Assert.DoesNotContain("command.HandledAt", text);
+    }
+
+    /// <summary>An act returning bool stages the aggregate only inside the act result branch.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Bool act stages the aggregate only when the act reports a change")]
+    public void BoolActStagesConditionally()
+    {
+        using var temp = Prepare();
+        WriteCode(DomainFolder(temp.Path, "Loans"), "Loan.cs", """
+            namespace Library.Lending.Domain.Loans;
+
+            internal sealed class Loan
+            {
+                public LoanId Id { get; } = default;
+
+                public bool ExtendLoan(int days) => days > 0;
+            }
+            """);
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("if (loan.ExtendLoan(command.Days))", text);
+        Assert.Contains("_loanRepository.Store(loan);", text);
+    }
+
+    /// <summary>A composite repository loader binds its leading tenant parameter ahead of the aggregate identity.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Composite tenant key binds ahead of the aggregate identity")]
+    public void CompositeTenantKeyBindsAheadOfIdentity()
+    {
+        using var temp = Prepare();
+        WriteCode(DomainFolder(temp.Path, "Loans"), "ILoanRepository.cs", """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Domain.Loans;
+
+            internal interface ILoanRepository
+            {
+                Task<Loan> GetByIdAsync(Guid tenantId, LoanId id, CancellationToken cancellationToken);
+
+                void Store(Loan loan);
+            }
+            """);
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: tenantId\n  meaning: The tenant owning the loan.\n  type: id\n  required: true\n  origin: caller\n  classification: internal\nidempotency:");
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("var loan = await _loanRepository.GetByIdAsync(command.TenantId, command.LoanId, cancellationToken).ConfigureAwait(false);", text);
+        Assert.Contains("loan.ExtendLoan(command.Days, command.TenantId);", text);
+    }
+
+    /// <summary>A composite loader parameter with no matching command input refuses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Unbound composite loader parameter refuses generation")]
+    public void UnboundCompositeParameterRefuses()
+    {
+        using var temp = Prepare();
+        WriteCode(DomainFolder(temp.Path, "Loans"), "ILoanRepository.cs", """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Domain.Loans;
+
+            internal interface ILoanRepository
+            {
+                Task<Loan> GetByIdAsync(Guid workspaceId, LoanId id, CancellationToken cancellationToken);
+
+                void Store(Loan loan);
+            }
+            """);
+
+        var plan = BuildPlan(temp.Path);
+
+        Assert.Contains(plan.Errors, error => error.Contains("extend-loan", StringComparison.Ordinal) && error.Contains("composite", StringComparison.Ordinal));
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+    }
+
+    /// <summary>A removal verb command stages a removal instead of a store.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Removal command stages a removal instead of a store")]
+    public void RemovalCommandStagesRemoval()
+    {
+        using var temp = Prepare();
+        var folder = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "copies", "use-cases", "remove-copy");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "remove-copy.yaml"), """
+            type: use-case
+            id: use-case/lending.remove-copy
+            title: Remove copy
+            kind: command
+            writes:
+            - aggregate/lending.copy
+            access:
+              grant: permission/manage-copies
+              tenant: own
+            via:
+            - entry-point/library-app
+            http:
+              method: DELETE
+              route: /api/lending/copies/{copyId}
+            inputs:
+            - name: copyId
+              meaning: The copy to remove.
+              type: id
+              identifies: aggregate/lending.copy
+              required: true
+              origin: caller
+              classification: internal
+            idempotency:
+              mode: none
+              reason: Removing an unknown copy is refused.
+            audit:
+              exemptBecause: Removal is covered by its aggregate lifecycle.
+            steps:
+            - statement: The librarian removes the copy.
+            results:
+            - id: result/remove-copy.removed
+              title: Removed
+              outcome: success
+              meaning: The copy is removed.
+            """);
+
+        var text = GeneratedText(BuildPlan(temp.Path), "RemoveCopyCommandHandler.generated.cs");
+
+        Assert.Contains("var copy = await _copyRepository.GetByIdAsync(command.CopyId, cancellationToken).ConfigureAwait(false);", text);
+        Assert.Contains("_copyRepository.Remove(copy);", text);
+        Assert.DoesNotContain("_copyRepository.Store(copy);", text);
+    }
+
+    /// <summary>A stateless aggregate with no transitions creates through the factory when the command loads nothing.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Stateless aggregate falls back to factory creation")]
+    public void StatelessAggregateFallsBackToCreation()
+    {
+        using var temp = Prepare();
+        File.WriteAllText(AggregatePath(temp.Path, "copies"), "type: aggregate\nid: aggregate/lending.copy\ntitle: Copy\n");
+        var folder = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "copies", "use-cases", "catalog-copy");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "catalog-copy.yaml"), """
+            type: use-case
+            id: use-case/lending.catalog-copy
+            title: Catalog copy
+            kind: command
+            writes:
+            - aggregate/lending.copy
+            access:
+              grant: permission/manage-copies
+              tenant: own
+            via:
+            - entry-point/library-app
+            inputs:
+            - name: shelf
+              meaning: The home shelf where the copy belongs.
+              type: text
+              required: true
+              origin: caller
+              classification: internal
+            outputs:
+            - name: copyId
+              meaning: The catalogued copy.
+              type: id
+              identifies: aggregate/lending.copy
+              required: true
+            idempotency:
+              mode: none
+              reason: Each call catalogues its own copy.
+            audit:
+              exemptBecause: Cataloguing is covered by its aggregate lifecycle.
+            steps:
+            - statement: The librarian catalogues the copy.
+            results:
+            - id: result/catalog-copy.catalogued
+              title: Catalogued
+              outcome: success
+              meaning: The copy is catalogued.
+            """);
+
+        var text = GeneratedText(BuildPlan(temp.Path), "CatalogCopyCommandHandler.generated.cs");
+
+        Assert.Contains("var copy = Copy.CatalogCopy(command.Shelf);", text);
+        Assert.DoesNotContain("GetByIdAsync", text);
+    }
+
+    /// <summary>A hand-written non-partial handler file silently suppresses generation with no error.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Non-partial hand-written handler silently suppresses generation")]
+    public void NonPartialHandlerSuppressesGeneration()
+    {
+        using var temp = Prepare();
+        WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
+
+            internal sealed class ExtendLoanCommandHandler
+            {
+                public Task<ExtendLoanCommandResult> HandleAsync(object command, CancellationToken cancellationToken) =>
+                    throw new System.NotImplementedException();
+            }
+            """);
+
+        var plan = BuildPlan(temp.Path);
+
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+        Assert.DoesNotContain(plan.Errors, error => error.Contains("extend-loan", StringComparison.Ordinal));
+    }
+
+    /// <summary>A partial companion defining HandleAsync silently suppresses generation with no error.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Partial companion defining HandleAsync silently suppresses generation")]
+    public void PartialHandleAsyncSuppressesGeneration()
+    {
+        using var temp = Prepare();
+        WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
+
+            internal sealed partial class ExtendLoanCommandHandler
+            {
+                public Task<ExtendLoanCommandResult> HandleAsync(ExtendLoanCommand command, CancellationToken cancellationToken) =>
+                    throw new System.NotImplementedException();
+            }
+            """);
+
+        var plan = BuildPlan(temp.Path);
+
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+        Assert.DoesNotContain(plan.Errors, error => error.Contains("extend-loan", StringComparison.Ordinal));
+    }
+
+    /// <summary>Any type in the use-case subtree implementing the command handler contract silently suppresses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Subtree handler implementation silently suppresses generation")]
+    public void ImplementingTypeSuppressesGeneration()
+    {
+        using var temp = Prepare();
+        WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "CustomExtendLoanHandler.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using LiteBus.Commands.Abstractions;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
+
+            internal sealed class CustomExtendLoanHandler : ICommandHandler<ExtendLoanCommand, ExtendLoanCommandResult>
+            {
+                public Task<ExtendLoanCommandResult> HandleAsync(ExtendLoanCommand command, CancellationToken cancellationToken) =>
+                    throw new System.NotImplementedException();
+            }
+            """);
+
+        var plan = BuildPlan(temp.Path);
+
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+        Assert.DoesNotContain(plan.Errors, error => error.Contains("extend-loan", StringComparison.Ordinal));
+    }
+
+    /// <summary>A qualified ICommandHandler implementation in the use-case subtree silently suppresses generation with no error.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Qualified subtree handler implementation silently suppresses generation")]
+    public void QualifiedImplementingTypeSuppressesGeneration()
+    {
+        using var temp = Prepare();
+        WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "CustomExtendLoanHandler.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
+
+            internal sealed class CustomExtendLoanHandler : LiteBus.Commands.Abstractions.ICommandHandler<ExtendLoanCommand, ExtendLoanCommandResult>
+            {
+                public Task<ExtendLoanCommandResult> HandleAsync(ExtendLoanCommand command, CancellationToken cancellationToken) =>
+                    Task.FromResult(new ExtendLoanCommandResult(command.LoanId, command.Days));
+            }
+            """);
+
+        var plan = BuildPlan(temp.Path);
+
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+        Assert.DoesNotContain(plan.Errors, error => error.Contains("extend-loan", StringComparison.Ordinal));
+    }
+
+    /// <summary>A repository exposing only FindByIdAsync emits a null guard after loading the aggregate.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "FindByIdAsync loader emits a null guard")]
+    public void FindByIdAsyncEmitsNullGuard()
+    {
+        using var temp = Prepare();
+        WriteCode(DomainFolder(temp.Path, "Loans"), "ILoanRepository.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Domain.Loans;
+
+            internal interface ILoanRepository
+            {
+                Task<Loan?> FindByIdAsync(LoanId id, CancellationToken cancellationToken);
+
+                void Store(Loan loan);
+            }
+            """);
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("var loan = await _loanRepository.FindByIdAsync(command.LoanId, cancellationToken).ConfigureAwait(false);", text);
+        Assert.Contains("if (loan is null)", text);
+        Assert.Contains("throw new InvalidOperationException(\"The loan was not found.\");", text);
+    }
+
+    /// <summary>When both single-key and tenant-scoped GetByIdAsync overloads exist, tenantId input binds the tenant-scoped overload.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Composite overload is preferred when tenant input is present and falls back cleanly otherwise")]
+    public void CompositeOverloadPreferredWhenTenantInputPresent()
+    {
+        using var temp = Prepare();
+        WriteCode(DomainFolder(temp.Path, "Loans"), "ILoanRepository.cs", """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Domain.Loans;
+
+            internal interface ILoanRepository
+            {
+                Task<Loan> GetByIdAsync(LoanId id, CancellationToken cancellationToken);
+
+                Task<Loan> GetByIdAsync(Guid tenantId, LoanId id, CancellationToken cancellationToken);
+
+                void Store(Loan loan);
+            }
+            """);
+
+        var plainText = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+        Assert.Contains("await _loanRepository.GetByIdAsync(command.LoanId, cancellationToken).ConfigureAwait(false);", plainText);
+
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: tenantId\n  meaning: The tenant owning the loan.\n  type: id\n  required: true\n  origin: caller\n  classification: internal\nidempotency:");
+
+        var compositeText = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+        Assert.Contains("await _loanRepository.GetByIdAsync(command.TenantId, command.LoanId, cancellationToken).ConfigureAwait(false);", compositeText);
+    }
+
+    /// <summary>A Domain aggregate act declaring a timestamp parameter binds the configured clock even when the command omits that input.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Domain act clock parameter binds configured clock abstraction")]
+    public void DomainActClockParameterBindsClock()
+    {
+        using var temp = Prepare("execution-context");
+        WriteCode(DomainFolder(temp.Path, "Loans"), "Loan.cs", """
+            using System;
+
+            namespace Library.Lending.Domain.Loans;
+
+            internal sealed class Loan
+            {
+                public LoanId Id { get; } = default;
+
+                public void ExtendLoan(int days, DateTimeOffset handledAt)
+                {
+                }
+            }
+            """);
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("private readonly IExecutionContext _executionContext;", text);
+        Assert.Contains("loan.ExtendLoan(command.Days, _executionContext.HandledAt);", text);
+    }
+
+    /// <summary>An output matching an aggregate data field name with a different type refuses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Mismatched aggregate data type refuses generation")]
+    public void MismatchedAggregateDataTypeRefuses()
+    {
+        using var temp = Prepare();
+        File.AppendAllText(
+            AggregatePath(temp.Path, "loans"),
+            "data:\n- name: daysRemaining\n  meaning: Text description.\n  type: text\n  required: true\n");
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "- name: days\n  meaning: The extended days.\n  type: integer\n  required: true\ninputs:",
+            "- name: days\n  meaning: The extended days.\n  type: integer\n  required: true\n- name: daysRemaining\n  meaning: Days remaining as integer.\n  type: integer\n  required: true\ninputs:");
+
+        AssertRefused(BuildPlan(temp.Path), "outside the closed result mapping");
+    }
+
+    /// <summary>An output identifying another module's aggregate of the same short name is not mapped to the local aggregate Id.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Cross-module aggregate identity output outside closed mapping refuses")]
+    public void CrossModuleIdentifiesOutputRefuses()
+    {
+        using var temp = Prepare();
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "- name: days\n  meaning: The extended days.\n  type: integer\n  required: true\ninputs:",
+            "- name: days\n  meaning: The extended days.\n  type: integer\n  required: true\n- name: billingLoanId\n  meaning: Billing loan reference.\n  type: id\n  identifies: aggregate/billing.loan\n  required: true\ninputs:");
+
+        AssertRefused(BuildPlan(temp.Path), "outside the closed result mapping");
+    }
+
+    /// <summary>A module-level command without a parent aggregate is silently skipped without errors.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Module-level command without an aggregate parent skips silently")]
+    public void ModuleLevelCommandSkipsSilently()
+    {
+        using var temp = Prepare();
+        var folder = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "use-cases", "reconcile-lending");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "reconcile-lending.yaml"), """
+            type: use-case
+            id: use-case/lending.reconcile-lending
+            title: Reconcile lending
+            kind: command
+            access:
+              grant: permission/manage-copies
+              tenant: own
+            via:
+            - entry-point/library-app
+            idempotency:
+              mode: none
+              reason: Idempotent reconciliation run.
+            audit:
+              exemptBecause: Internal operational command.
+            steps:
+            - statement: The librarian reconciles lending state.
+            results:
+            - id: result/reconcile-lending.done
+              title: Done
+              outcome: success
+              meaning: Reconciliation finished.
+            """);
+
+        var plan = BuildPlan(temp.Path);
+
+        Assert.True(NoFile(plan, "ReconcileLendingCommandHandler.generated.cs"));
+        Assert.DoesNotContain(plan.Errors, error => error.Contains("reconcile-lending", StringComparison.Ordinal));
+    }
+
+    /// <summary>The partial companion source the hook and compile tests share.</summary>
+    private const string CompanionSource = """
+        using System.Threading;
+        using System.Threading.Tasks;
+        using LiteBus.Auditing.Abstractions;
+        using Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs;
+        using Library.Lending.Domain.Loans;
+
+        namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
+
+        internal sealed partial class ExtendLoanCommandHandler
+        {
+            private Task BeforeActAsync(ExtendLoanCommand command, CancellationToken cancellationToken) => Task.CompletedTask;
+
+            private Task AfterActAsync(ExtendLoanCommand command, Loan loan, CancellationToken cancellationToken) => Task.CompletedTask;
+
+            partial void ConfigureAudit(ExtendLoanCommand command, Loan loan, IAuditScope auditScope)
+            {
+                auditScope.WithTarget(loan.Id);
+            }
+        }
+        """;
+
+    /// <summary>A companion defining the async hooks and ConfigureAudit makes the generated file call them and inject the audit scope.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Companion hooks are called and the audit scope is injected only when implemented")]
+    public void CompanionHooksAreCalledAndAuditInjected()
+    {
+        using var temp = Prepare();
+        WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", CompanionSource);
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("await BeforeActAsync(command, cancellationToken).ConfigureAwait(false);", text);
+        Assert.Contains("await AfterActAsync(command, loan, cancellationToken).ConfigureAwait(false);", text);
+        Assert.Contains("ConfigureAudit(command, loan, _auditScope);", text);
+        Assert.Contains("private readonly IAuditScope _auditScope;", text);
+        Assert.Contains("IAuditScope auditScope", text);
+    }
+
+    /// <summary>Asserts one refusal: an actionable error for extend-loan and no generated handler file.</summary>
+    /// <param name="plan">The rendered sync plan.</param>
+    /// <param name="fragment">The distinguishing error fragment.</param>
+    private static void AssertRefused(SyncPlan.Plan plan, string fragment)
+    {
+        Assert.Contains(plan.Errors, error =>
+            error.Contains("use-case/lending.extend-loan", StringComparison.Ordinal)
+            && error.Contains(fragment, StringComparison.Ordinal));
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+    }
+
+    /// <summary>A command writing another aggregate than the one holding it refuses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Writes mismatch refuses generation")]
+    public void WritesMismatchRefuses()
+    {
+        using var temp = Prepare();
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.copy\naccess:");
+
+        AssertRefused(BuildPlan(temp.Path), "writes");
+    }
+
+    /// <summary>A command reading another aggregate refuses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Non-empty reads refuses generation")]
+    public void ReadsRefuses()
+    {
+        using var temp = Prepare();
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.loan\nreads:\n- aggregate/lending.copy\naccess:");
+
+        AssertRefused(BuildPlan(temp.Path), "reads");
+    }
+
+    /// <summary>A command declaring consistency guards refuses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Consistency guards refuse generation")]
+    public void ConsistencyGuardsRefuse()
+    {
+        using var temp = Prepare();
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.loan\nconsistency:\n  guards:\n  - aggregate/lending.copy\naccess:");
+
+        AssertRefused(BuildPlan(temp.Path), "consistency guards");
+    }
+
+    /// <summary>A command declaring an inline effect refuses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Inline effect refuses generation")]
+    public void InlineEffectRefuses()
+    {
+        using var temp = Prepare();
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.loan\neffects:\n- timing: inline\n  sends: use-case/lending.return-copy\naccess:");
+
+        AssertRefused(BuildPlan(temp.Path), "inline effect");
+    }
+
+    /// <summary>A derived input passed to the act refuses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Derived act input refuses generation")]
+    public void DerivedActInputRefuses()
+    {
+        using var temp = Prepare();
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "- name: days\n  meaning: The number of days the loan is extended.\n  type: integer\n  required: true\n  origin: caller",
+            "- name: days\n  meaning: The number of days the loan is extended.\n  type: integer\n  required: true\n  origin: derived");
+
+        AssertRefused(BuildPlan(temp.Path), "derived");
+    }
+
+    /// <summary>A row-list input passed to the act refuses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Row-list act input refuses generation")]
+    public void RowListActInputRefuses()
+    {
+        using var temp = Prepare();
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: segments\n  meaning: The extension segments.\n  type: list\n  required: true\n  origin: caller\n  items:\n    fields:\n    - name: label\n      meaning: The segment label.\n      type: text\nidempotency:");
+
+        AssertRefused(BuildPlan(temp.Path), "row list");
+    }
+
+    /// <summary>An object input passed to the act refuses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Object act input refuses generation")]
+    public void ObjectActInputRefuses()
+    {
+        using var temp = Prepare();
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: note\n  meaning: The extension note.\n  type: object\n  required: true\n  origin: caller\n  fields:\n  - name: text\n    meaning: The note text.\n    type: text\nidempotency:");
+
+        AssertRefused(BuildPlan(temp.Path), "object");
+    }
+
+    /// <summary>A file input passed to the act refuses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "File act input refuses generation")]
+    public void FileActInputRefuses()
+    {
+        using var temp = Prepare();
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: attachment\n  meaning: The extension attachment.\n  type: file\n  required: true\n  origin: caller\nidempotency:");
+
+        AssertRefused(BuildPlan(temp.Path), "file");
+    }
+
+    /// <summary>An output outside the closed mapping table refuses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Unmapped output refuses generation")]
+    public void UnmappedOutputRefuses()
+    {
+        using var temp = Prepare();
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "- name: days\n  meaning: The extended days.\n  type: integer\n  required: true\ninputs:",
+            "- name: days\n  meaning: The extended days.\n  type: integer\n  required: true\n- name: mysteryCount\n  meaning: A count nothing maps.\n  type: integer\n  required: true\ninputs:");
+
+        AssertRefused(BuildPlan(temp.Path), "outside the closed result mapping");
+    }
+
+    /// <summary>A hand-written message parser in the use-case subtree refuses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Hand-written parser refuses generation")]
+    public void ParserRefuses()
+    {
+        using var temp = Prepare();
+        var inputsFolder = Path.Combine(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "Inputs");
+        WriteCode(inputsFolder, "ExtendLoanCommandParser.cs", """
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs;
+
+            internal sealed record ExtendLoanParsed;
+
+            internal sealed class ExtendLoanCommandParser : IParsedMessage<ExtendLoanCommand, ExtendLoanParsed>
+            {
+            }
+            """);
+
+        AssertRefused(BuildPlan(temp.Path), "message parser");
+    }
+
+    /// <summary>Two inputs identifying the written aggregate refuse generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Two loader inputs refuse generation")]
+    public void TwoLoadersRefuse()
+    {
+        using var temp = Prepare();
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: otherLoanId\n  meaning: Another loan to compare.\n  type: id\n  identifies: aggregate/lending.loan\n  required: true\n  origin: caller\n  classification: internal\nidempotency:");
+
+        AssertRefused(BuildPlan(temp.Path), "exactly one loader");
+    }
+
+    /// <summary>A stateful command with no input identifying the written aggregate refuses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Missing loader input refuses generation")]
+    public void MissingLoaderRefuses()
+    {
+        using var temp = Prepare();
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "- name: loanId\n  meaning: The loan the reader extends.\n  type: id\n  identifies: aggregate/lending.loan",
+            "- name: loanId\n  meaning: The loan the reader extends.\n  type: id\n  identifies: aggregate/lending.copy");
+
+        AssertRefused(BuildPlan(temp.Path), "names no input identifying");
+    }
+
+    /// <summary>The stub contracts the generated handler compiles against.</summary>
+    private const string HandlerStubs = """
+        #pragma warning disable CS1591
+        #nullable enable
+        using System;
+        using System.Threading;
+        using System.Threading.Tasks;
+
+        namespace LiteBus.Commands.Abstractions
+        {
+            public interface ICommand<out TResult>;
+
+            public interface ICommandHandler<in TCommand, TResult>
+            {
+                Task<TResult> HandleAsync(TCommand command, CancellationToken cancellationToken = default);
+            }
+        }
+
+        namespace LiteBus.Auditing.Abstractions
+        {
+            public interface IAuditScope
+            {
+                IAuditScope WithTarget(object target);
+            }
+        }
+
+        namespace LiteBus.Messaging.Abstractions
+        {
+            public interface IExecutionContext
+            {
+                DateTimeOffset HandledAt { get; }
+            }
+        }
+
+        namespace Library.Lending.Domain.Loans
+        {
+            public readonly record struct LoanId(Guid Value);
+
+            public interface ILoanRepository
+            {
+                Task<Loan> GetByIdAsync(LoanId id, CancellationToken cancellationToken);
+
+                void Store(Loan loan);
+
+                void Remove(Loan loan);
+            }
+
+            public sealed class Loan
+            {
+                public LoanId Id { get; } = default;
+
+                public void ExtendLoan(int days)
+                {
+                }
+            }
+        }
+
+        namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs
+        {
+            using Library.Lending.Domain.Loans;
+
+            public sealed record ExtendLoanCommandResult(LoanId LoanId, int Days);
+        }
+
+        namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs
+        {
+            using Library.Lending.Domain.Loans;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+            using LiteBus.Commands.Abstractions;
+
+            public sealed record ExtendLoanCommand(LoanId LoanId, int Days) : ICommand<ExtendLoanCommandResult>;
+        }
+        """;
+
+    /// <summary>The generated handler compiles with zero diagnostics and no CS8795 error when no companion file exists.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Generated handler compiles clean without a companion")]
+    public void GeneratedHandlerCompilesWithoutCompanion()
+    {
+        using var temp = Prepare();
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        AssertCompilesClean(HandlerStubs, text);
+    }
+
+    /// <summary>The generated handler compiles with zero diagnostics and no CS8795 error when a companion implements the hooks.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Generated handler compiles clean with a companion")]
+    public void GeneratedHandlerCompilesWithCompanion()
+    {
+        using var temp = Prepare();
+        WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", CompanionSource);
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        AssertCompilesClean(HandlerStubs, text, CompanionSource);
+    }
+
+    /// <summary>A generated handler using handled-clock, conditional bool act, and FindByIdAsync compiles clean with zero CS8795 errors.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Handled-clock conditional bool FindByIdAsync handler compiles clean")]
+    public void HandledClockConditionalBoolHandlerCompilesClean()
+    {
+        using var temp = Prepare("handled-clock");
+        WriteCode(DomainFolder(temp.Path, "Loans"), "ILoanRepository.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Domain.Loans;
+
+            internal interface ILoanRepository
+            {
+                Task<Loan?> FindByIdAsync(LoanId id, CancellationToken cancellationToken);
+
+                void Store(Loan loan);
+            }
+            """);
+        WriteCode(DomainFolder(temp.Path, "Loans"), "Loan.cs", """
+            using System;
+
+            namespace Library.Lending.Domain.Loans;
+
+            internal sealed class Loan
+            {
+                public LoanId Id { get; } = default;
+
+                public bool ExtendLoan(int days, DateTimeOffset handledAt) => days > 0;
+            }
+            """);
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+        const string extraStubs = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace LiteBus.Commands.Abstractions
+            {
+                public interface ICommand<out TResult>;
+
+                public interface ICommandHandler<in TCommand, TResult>
+                {
+                    Task<TResult> HandleAsync(TCommand command, CancellationToken cancellationToken = default);
+                }
+            }
+
+            namespace LiteBus.Auditing.Abstractions
+            {
+                public interface IAuditScope
+                {
+                    IAuditScope WithTarget(object target);
+                }
+            }
+
+            namespace Library.Platform.Messaging
+            {
+                public interface IHandledClock
+                {
+                    DateTimeOffset Now { get; }
+                }
+            }
+
+            namespace Library.Lending.Domain.Loans
+            {
+                public readonly record struct LoanId(Guid Value);
+
+                public interface ILoanRepository
+                {
+                    Task<Loan?> FindByIdAsync(LoanId id, CancellationToken cancellationToken);
+
+                    void Store(Loan loan);
+                }
+
+                public sealed class Loan
+                {
+                    public LoanId Id { get; } = default;
+
+                    public bool ExtendLoan(int days, DateTimeOffset handledAt) => days > 0;
+                }
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs
+            {
+                using Library.Lending.Domain.Loans;
+
+                public sealed record ExtendLoanCommandResult(LoanId LoanId, int Days);
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs
+            {
+                using Library.Lending.Domain.Loans;
+                using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+                using LiteBus.Commands.Abstractions;
+
+                public sealed record ExtendLoanCommand(LoanId LoanId, int Days) : ICommand<ExtendLoanCommandResult>;
+            }
+            """;
+
+        AssertCompilesClean(extraStubs, text);
+    }
+
+    /// <summary>Compiles the given sources against the trusted platform assemblies and requires zero warnings or errors.</summary>
+    /// <param name="sources">The C# sources to compile together.</param>
+    private static void AssertCompilesClean(params string[] sources)
+    {
+        var parseOptions = CSharpParseOptions.Default.WithDocumentationMode(DocumentationMode.Diagnose);
+        var trees = sources
+            .Select(source => CSharpSyntaxTree.ParseText(source, parseOptions, cancellationToken: TestContext.Current.CancellationToken))
+            .ToArray();
+        var references = new List<MetadataReference>();
+        var platformAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
+
+        if (!string.IsNullOrEmpty(platformAssemblies))
+        {
+            foreach (var path in platformAssemblies.Split(Path.PathSeparator))
+            {
+                references.Add(MetadataReference.CreateFromFile(path));
+            }
+        }
+
+        var compilation = CSharpCompilation.Create(
+            "CommandHandlersProbe",
+            trees,
+            references,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                generalDiagnosticOption: ReportDiagnostic.Error,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        using var stream = new MemoryStream();
+        using var xmlStream = new MemoryStream();
+        var emit = compilation.Emit(stream, xmlDocumentationStream: xmlStream, cancellationToken: TestContext.Current.CancellationToken);
+        var diagnostics = emit.Diagnostics
+            .Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
+            .Select(diagnostic => diagnostic.ToString())
+            .ToList();
+
+        Assert.True(emit.Success && diagnostics.Count == 0, string.Join("\n", diagnostics));
+        Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.Contains("CS8795", StringComparison.Ordinal));
+    }
+}
