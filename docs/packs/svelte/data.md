@@ -39,9 +39,9 @@ zRedeliverOrderRequestModel.extend({ reason: zRedeliverOrderRequestModel.shape.r
 <ProblemAlert error={mutation.error} describe={describe} />
 ```
 
-The generator runs the hey-api plugins with the zod plugin against the published contract and adds the TanStack Query plugin for Svelte. The workspace regenerates with `pnpm api:types` and edits nothing under the generated directory. A successful command invalidates the entries it changed, and a form validates against the generated zod schema extended with app rules.
+The generator runs the hey-api plugins with the zod plugin against the published contract and adds the TanStack Query plugin for Svelte. When a frontend declares an OpenAPI client contract and `paths.apiClient`, `litespec sync` emits a HeyAPI composition module at `packages/api/src/litespec/use-case-hooks.generated.ts` (keeping the standalone descriptor file only as a day-one pre-OpenAPI fallback). That module imports generated SDK functions, `*Options`, `*Mutation`, `*QueryKey`, and Zod schemas (`z*Response`, `z*Request`) by `x-litespec-use-case`, parses at the edge with Zod, brands IDs from `x-litespec-id`, mints `crypto.randomUUID()` for keyed commands, narrows errors to `ApiProblem<UseCaseRefusalCode>`, invalidates every query in `invalidates` via HeyAPI query keys, and applies `audience` transport profiles (`session`, `capability-token`, `device-key`, `static`) with `AbortSignal.any`.
 
-A refusal renders through the shared problem alert beside the refused record or control. State ownership stays with the narrowest owner, copy resolves through the locale dictionaries, and client state stays in the frame root. Every form builds on the shared form creator, so field setup and field-level refusal display match across the product.
+A refusal renders through the shared problem alert beside the refused record or control, and `litespec model check` reports `frontend-refusal-unhandled` when a refusal switch misses a declared refusal or `frontend-hooks-disabled` when a frontend declares a client contract with `svelte-use-case-hooks` disabled. State ownership stays with the narrowest owner, copy resolves through locale dictionaries (with `refusals.ts` emitting `Record<RefusalCode, string>` meanings and per-use-case refusal dictionary skeletons), and every form builds on the shared form creator.
 
 ### How a List Pages on the Server or in the Client
 
@@ -59,7 +59,7 @@ A 401 answer means the session has ended. The page returns the person to sign in
 
 ### How Contracts Stay Generated
 
-The product API package exports generated Zod schemas and TanStack Query query options and keys beside its client, and `litespec sync` emits the typed screen contract glue including `screen-contracts.generated.ts` beside `navigation.generated.ts`. Routes and modules read types, schemas, keys, and screen contracts from those artifacts, so one contract change flows to every reader and a renamed use case, permission, route parameter, or language key fails `svelte-check` at compile time. The Claimwick expense list validates its filter form against the generated schema and reads back the generated list key.
+The product API package exports generated Zod schemas, TanStack Query options and keys, and the HeyAPI composition hooks in `src/litespec/use-case-hooks.generated.ts` alongside shared `refusals.ts` and `permissions.ts`, while each frontend frame keeps its entry-point-scoped `capabilities.ts`, `navigation.generated.ts`, and `screen-contracts.generated.ts` (parsing both `[param]` and `{param}` route segments, typing `RowFor<C>` by column kind, and carrying `permissions` on navigation entries). Routes and modules read types, schemas, keys, composition hooks, and screen contracts from those artifacts, so a renamed use case, permission, route parameter, or language key fails `svelte-check` at compile time.
 
 ### How State Stays per Request
 

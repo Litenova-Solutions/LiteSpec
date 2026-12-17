@@ -113,6 +113,26 @@ static class ScreenContractsRenderer
     /// <param name="Moment">The moment pattern name the entry point declares.</param>
     public sealed record EntryPointFormats(string Money, string Moment);
 
+    /// <summary>One use case offered by a screen, with its operation id, kind, refusal codes, and optional query key.</summary>
+    /// <param name="UseCaseId">The use-case record identifier, such as use-case/lending.list-loans.</param>
+    /// <param name="OperationId">The PascalCase OpenAPI operationId, such as ListLoans.</param>
+    /// <param name="Kind">The use-case kind: query or command, or empty when inferred without model lookup.</param>
+    /// <param name="Refusals">The declared refusal codes in identifier order.</param>
+    /// <param name="QueryKey">The query key tuple segments for a query, or null for commands or when omitted.</param>
+    public sealed record OfferedOperation(
+        string UseCaseId,
+        string OperationId,
+        string Kind,
+        IReadOnlyList<string> Refusals,
+        IReadOnlyList<string>? QueryKey = null);
+
+    /// <summary>One route parameter token parsed from a screen route template.</summary>
+    /// <param name="Start">The zero-based start index of the token in the route string.</param>
+    /// <param name="Length">The character length of the token in the route string.</param>
+    /// <param name="Name">The extracted parameter name without brackets, braces, spread, or matcher.</param>
+    /// <param name="Optional">True when the token is a SvelteKit optional <c>[[param]]</c> segment.</param>
+    internal readonly record struct RouteParameterToken(int Start, int Length, string Name, bool Optional);
+
     /// <summary>One screen the contract file covers, with everything its contract binds.</summary>
     /// <param name="Id">The screen record id.</param>
     /// <param name="Route">The screen route, with {parameter} segments.</param>
@@ -131,6 +151,7 @@ static class ScreenContractsRenderer
     /// <param name="Workbench">The read facts and decisions of a workbench screen; null when the screen is not a workbench or offers no command, read or mode.</param>
     /// <param name="Forms">Every submitted command of a form or wizard screen in record order; null when the screen is not one or offers no command. Its first entry is also the form.</param>
     /// <param name="Reports">Every qualifying report query of a report screen in record order; null when the screen is not a report or offers none. Its first entry is also the report.</param>
+    /// <param name="Operations">Per-offered-use-case operation metadata (operationId, kind, refusals, query key), or null when derived from offers alone.</param>
     public sealed record ScreenContract(
         string Id,
         string Route,
@@ -148,7 +169,8 @@ static class ScreenContractsRenderer
         ScreenReport? Report = null,
         ScreenWorkbench? Workbench = null,
         IReadOnlyList<ScreenCommand>? Forms = null,
-        IReadOnlyList<ScreenReport>? Reports = null);
+        IReadOnlyList<ScreenReport>? Reports = null,
+        IReadOnlyList<OfferedOperation>? Operations = null);
 
     /// <summary>
     ///     Maps the type of one record field to the table column kind a list shows it with. This is the only
@@ -175,13 +197,21 @@ static class ScreenContractsRenderer
     /// <summary>
     ///     Renders every screen contract as TypeScript: one contract object per screen
     ///     under its record id, with a typed href builder per route, the columns of each
-    ///     list screen, and the entry point formats of the frontend.
+    ///     list screen, per-offered-use-case operation metadata, and the entry point formats of the frontend.
     /// </summary>
     /// <param name="screens">Every screen contract in route then identifier order.</param>
     /// <param name="formats">The entry point formats of the frontend, or null when its entry point declares none.</param>
+    /// <param name="moneyWireAmount">Optional JSON wire format of money amounts: <c>string</c> (default) or <c>number</c>.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderTypeScript(IReadOnlyList<ScreenContract> screens, EntryPointFormats? formats = null)
+    public static string RenderTypeScript(
+        IReadOnlyList<ScreenContract> screens,
+        EntryPointFormats? formats = null,
+        string? moneyWireAmount = null)
     {
+        var amountType = string.Equals(moneyWireAmount, "number", StringComparison.OrdinalIgnoreCase)
+            ? "number"
+            : "string";
+        var moneyType = $"{{ amount: {amountType}; currency: string }}";
         var ordered = screens
             .OrderBy(screen => screen.Route, StringComparer.Ordinal)
             .ThenBy(screen => screen.Id, StringComparer.Ordinal)
@@ -210,6 +240,7 @@ static class ScreenContractsRenderer
             lines.Add($"    permissions: [{OffersList(screen.Permissions)}] as const,");
 
             lines.Add($"    states: [{OffersList(screen.States)}] as const,");
+            lines.AddRange(OperationsLines(OperationsOf(screen)));
 
             if (screen.Columns is not null)
             {
@@ -278,11 +309,27 @@ static class ScreenContractsRenderer
         lines.Add("} as const;");
         lines.Add("export type ScreenId = keyof typeof screens;");
         lines.Add("export type ScreenContract = (typeof screens)[ScreenId];");
-        lines.Add("export type TemplateValue = string | boolean | { amount: string; currency: string } | null;");
-        lines.Add("export type RowFor<C extends { columns: readonly { name: string }[] }> =");
-        lines.Add("  Record<C[\"columns\"][number][\"name\"], TemplateValue>;");
+        lines.Add($"export type MoneyValue = {moneyType};");
+        lines.Add("export type TemplateValue = string | number | boolean | MoneyValue | null;");
+        lines.Add("export type ColumnValue<Kind extends string, Money = MoneyValue> =");
+        lines.Add("  Kind extends \"money\" ? Money | null :");
+        lines.Add("  Kind extends \"number\" ? number | null :");
+        lines.Add("  Kind extends \"quantity\" ? string | number | null :");
+        lines.Add("  Kind extends \"status\" ? string | boolean | null :");
+        lines.Add("  Kind extends \"id\" | \"date\" | \"date-time\" | \"text\" ? string | null :");
+        lines.Add("  TemplateValue;");
+        lines.Add("export type RowFor<");
+        lines.Add("  C extends { columns: readonly { name: string; kind: string }[] },");
+        lines.Add("  Money = MoneyValue");
+        lines.Add("> = {");
+        lines.Add("  [Col in C[\"columns\"][number] as Col[\"name\"]]: ColumnValue<Col[\"kind\"], Money>;");
+        lines.Add("};");
         lines.Add("export type FilterFor<C extends { list: { filters: readonly { name: string }[] } }> =");
         lines.Add("  C[\"list\"][\"filters\"][number][\"name\"];");
+        lines.Add("export type RefusalUnionFor<");
+        lines.Add("  C extends { operations: Record<string, { refusals: readonly string[] }> },");
+        lines.Add("  U extends keyof C[\"operations\"] = keyof C[\"operations\"]");
+        lines.Add("> = C[\"operations\"][U][\"refusals\"][number];");
         lines.AddRange(TypedScreenTypeLines(ordered));
 
         return string.Join('\n', lines) + "\n";
@@ -299,9 +346,12 @@ static class ScreenContractsRenderer
     {
         var taken = new HashSet<string>(StringComparer.Ordinal)
         {
+            "MoneyValue",
             "TemplateValue",
+            "ColumnValue",
             "RowFor",
             "FilterFor",
+            "RefusalUnionFor",
             "ScreenId",
             "ScreenContract",
         };
@@ -347,6 +397,12 @@ static class ScreenContractsRenderer
                 var fieldName = SyncNaming.UniqueName(baseName + "FormField", taken);
                 lines.Add($"export type {fieldName} = {contractOf}[\"form\"][\"fields\"][number][\"name\"];");
             }
+
+            if ((screen.Operations?.Count ?? screen.Offers.Count) > 0)
+            {
+                var refusalName = SyncNaming.UniqueName(baseName + "Refusals", taken);
+                lines.Add($"export type {refusalName} = RefusalUnionFor<{contractOf}>;");
+            }
         }
 
         return lines;
@@ -364,7 +420,7 @@ static class ScreenContractsRenderer
         return baseName == "Value" ? "Screen" : baseName;
     }
 
-    /// <summary>The route parameters one route names: each {name} segment in first-use order.</summary>
+    /// <summary>The route parameters one route names: each <c>{name}</c> or SvelteKit <c>[name]</c>, <c>[[name]]</c>, <c>[name=matcher]</c>, <c>[...rest]</c> parameter in first-use order.</summary>
     /// <param name="route">The screen route, or null when the target names no route.</param>
     /// <returns>The distinct parameter names in first-use order, or empty for a fixed route.</returns>
     internal static List<string> RouteParameters(string? route)
@@ -376,20 +432,105 @@ static class ScreenContractsRenderer
             return parameters;
         }
 
-        foreach (var segment in route.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var token in ParseRouteParameterTokens(route))
         {
-            if (segment.Length > 2 && segment.StartsWith('{') && segment.EndsWith('}'))
+            if (!parameters.Contains(token.Name, StringComparer.Ordinal))
             {
-                var parameter = segment[1..^1];
-
-                if (!parameters.Contains(parameter, StringComparer.Ordinal))
-                {
-                    parameters.Add(parameter);
-                }
+                parameters.Add(token.Name);
             }
         }
 
         return parameters;
+    }
+
+    /// <summary>Parses every route parameter token (<c>{param}</c>, <c>[param]</c>, <c>[[param]]</c>, <c>[param=matcher]</c>, <c>[...rest]</c>) in left-to-right order.</summary>
+    /// <param name="route">The route template text.</param>
+    /// <returns>The parsed tokens in order of appearance.</returns>
+    internal static List<RouteParameterToken> ParseRouteParameterTokens(string route)
+    {
+        var tokens = new List<RouteParameterToken>();
+        var index = 0;
+
+        while (index < route.Length)
+        {
+            if (route[index] == '{')
+            {
+                var close = route.IndexOf('}', index + 1);
+
+                if (close > index + 1)
+                {
+                    var name = route[(index + 1)..close].Trim();
+
+                    if (name.Length > 0)
+                    {
+                        tokens.Add(new RouteParameterToken(index, close - index + 1, name, Optional: false));
+                        index = close + 1;
+                        continue;
+                    }
+                }
+            }
+            else if (route[index] == '[')
+            {
+                if (index + 1 < route.Length && route[index + 1] == '[')
+                {
+                    var closeOptional = route.IndexOf("]]", index + 2, StringComparison.Ordinal);
+
+                    if (closeOptional > index + 2)
+                    {
+                        var name = ExtractSvelteParameterName(route[(index + 2)..closeOptional]);
+
+                        if (name.Length > 0)
+                        {
+                            tokens.Add(new RouteParameterToken(index, closeOptional + 2 - index, name, Optional: true));
+                            index = closeOptional + 2;
+                            continue;
+                        }
+                    }
+                }
+                else
+                {
+                    var close = route.IndexOf(']', index + 1);
+
+                    if (close > index + 1)
+                    {
+                        var name = ExtractSvelteParameterName(route[(index + 1)..close]);
+
+                        if (name.Length > 0)
+                        {
+                            tokens.Add(new RouteParameterToken(index, close + 1 - index, name, Optional: false));
+                            index = close + 1;
+                            continue;
+                        }
+                    }
+                }
+            }
+
+            index++;
+        }
+
+        return tokens;
+    }
+
+    /// <summary>Extracts the parameter name from a SvelteKit parameter body, stripping leading <c>...</c> rest syntax and trailing <c>=matcher</c>.</summary>
+    /// <param name="raw">The raw parameter body inside <c>[...]</c> or <c>[[...]]</c>.</param>
+    /// <returns>The normalized parameter name, or empty when none survives.</returns>
+    private static string ExtractSvelteParameterName(string raw)
+    {
+        var trimmed = raw.Trim();
+
+        if (trimmed.StartsWith("...", StringComparison.Ordinal))
+        {
+            trimmed = trimmed[3..];
+        }
+
+        var equals = trimmed.IndexOf('=');
+
+        if (equals >= 0)
+        {
+            trimmed = trimmed[..equals];
+        }
+
+        return trimmed.Trim();
     }
 
     /// <summary>The href builder expression of one route: a fixed string, or a params function.</summary>
@@ -402,46 +543,255 @@ static class ScreenContractsRenderer
             return "(): string => \"\"";
         }
 
-        var parameters = RouteParameters(route)
-            .Select(ParamName)
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
+        var tokens = ParseRouteParameterTokens(route);
 
-        if (parameters.Count == 0)
+        if (tokens.Count == 0)
         {
             return $"(): string => \"{SyncNaming.EscapeLiteral(route)}\"";
         }
 
-        var signature = string.Join("; ", parameters.Select(parameter => $"{parameter}: string | number"));
-        var built = new System.Text.StringBuilder();
-        var rest = route;
+        var paramOptionality = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var paramOrder = new List<string>();
 
-        while (rest.Length > 0)
+        foreach (var token in tokens)
         {
-            var open = rest.IndexOf('{');
+            var tsName = ParamName(token.Name);
 
-            if (open < 0)
+            if (paramOptionality.TryGetValue(tsName, out var existingOptional))
             {
-                built.Append(EscapeTemplate(rest));
-                break;
+                paramOptionality[tsName] = existingOptional && token.Optional;
             }
-
-            var close = rest.IndexOf('}', open + 1);
-
-            if (close < 0)
+            else
             {
-                built.Append(EscapeTemplate(rest));
-                break;
+                paramOptionality[tsName] = token.Optional;
+                paramOrder.Add(tsName);
             }
-
-            built.Append(EscapeTemplate(rest[..open]));
-            built.Append("${params.");
-            built.Append(ParamName(rest[(open + 1)..close]));
-            built.Append('}');
-            rest = rest[(close + 1)..];
         }
 
-        return $"(params: {{ {signature} }}): string => `{built}`";
+        var allOptional = paramOrder.All(name => paramOptionality[name]);
+        var signature = string.Join(
+            "; ",
+            paramOrder.Select(name => $"{name}{(paramOptionality[name] ? "?" : "")}: string | number"));
+        var paramDecl = allOptional
+            ? $"params?: {{ {signature} }}"
+            : $"params: {{ {signature} }}";
+        var built = new System.Text.StringBuilder();
+        var cursor = 0;
+
+        foreach (var token in tokens)
+        {
+            var tsName = ParamName(token.Name);
+            var optionalSegment = token.Optional
+                && token.Start > cursor
+                && route[token.Start - 1] == '/'
+                && (token.Start + token.Length == route.Length || route[token.Start + token.Length] == '/');
+
+            if (optionalSegment)
+            {
+                var fallback = cursor == 0 && token.Start == 1 && token.Start + token.Length == route.Length
+                    ? "/"
+                    : "";
+                built.Append(EscapeTemplate(route[cursor..(token.Start - 1)]));
+                built.Append("${params?.");
+                built.Append(tsName);
+                built.Append(" !== undefined && params.");
+                built.Append(tsName);
+                built.Append(" !== \"\" ? `/${params.");
+                built.Append(tsName);
+                built.Append("}` : \"");
+                built.Append(fallback);
+                built.Append("\"}");
+            }
+            else if (token.Optional)
+            {
+                built.Append(EscapeTemplate(route[cursor..token.Start]));
+                built.Append("${params?.");
+                built.Append(tsName);
+                built.Append(" ?? \"\"}");
+            }
+            else
+            {
+                built.Append(EscapeTemplate(route[cursor..token.Start]));
+                built.Append("${params.");
+                built.Append(tsName);
+                built.Append('}');
+            }
+
+            cursor = token.Start + token.Length;
+        }
+
+        built.Append(EscapeTemplate(route[cursor..]));
+        return $"({paramDecl}): string => `{built}`";
+    }
+
+    /// <summary>Resolves the offered operations of a screen from explicit metadata or from its declared offers and blocks.</summary>
+    /// <param name="screen">The screen contract.</param>
+    /// <returns>The offered operations ordered by use-case id.</returns>
+    private static List<OfferedOperation> OperationsOf(ScreenContract screen)
+    {
+        if (screen.Operations is not null)
+        {
+            var explicitOps = new List<OfferedOperation>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var op in screen.Operations.OrderBy(entry => entry.UseCaseId, StringComparer.Ordinal))
+            {
+                if (seen.Add(op.UseCaseId))
+                {
+                    var refusals = op.Refusals
+                        .Where(code => !string.IsNullOrWhiteSpace(code))
+                        .Distinct(StringComparer.Ordinal)
+                        .OrderBy(code => code, StringComparer.Ordinal)
+                        .ToList();
+                    explicitOps.Add(op with { Refusals = refusals });
+                }
+            }
+
+            return explicitOps;
+        }
+
+        var queryIds = new HashSet<string>(StringComparer.Ordinal);
+        var commandIds = new HashSet<string>(StringComparer.Ordinal);
+
+        if (screen.Detail is not null)
+        {
+            queryIds.Add(screen.Detail.Read);
+        }
+
+        if (screen.Workbench?.Detail is not null)
+        {
+            queryIds.Add(screen.Workbench.Detail.Read);
+        }
+
+        if (screen.Report is not null)
+        {
+            queryIds.Add(screen.Report.Query);
+
+            foreach (var exportId in screen.Report.Exports)
+            {
+                commandIds.Add(exportId);
+            }
+        }
+
+        if (screen.Reports is not null)
+        {
+            foreach (var report in screen.Reports)
+            {
+                queryIds.Add(report.Query);
+
+                foreach (var exportId in report.Exports)
+                {
+                    commandIds.Add(exportId);
+                }
+            }
+        }
+
+        if (screen.Form is not null)
+        {
+            commandIds.Add(screen.Form.Command);
+        }
+
+        if (screen.Forms is not null)
+        {
+            foreach (var form in screen.Forms)
+            {
+                commandIds.Add(form.Command);
+            }
+        }
+
+        if (screen.Settings is not null)
+        {
+            foreach (var section in screen.Settings.Sections)
+            {
+                commandIds.Add(section.Command);
+            }
+        }
+
+        if (screen.Workbench is not null)
+        {
+            foreach (var decision in screen.Workbench.Decisions)
+            {
+                commandIds.Add(decision.Command);
+            }
+        }
+
+        var inferred = new List<OfferedOperation>();
+
+        foreach (var offer in screen.Offers.Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal))
+        {
+            var kind = queryIds.Contains(offer)
+                ? "query"
+                : commandIds.Contains(offer)
+                    ? "command"
+                    : screen.List is not null && screen.Offers.Count == 1
+                        ? "query"
+                        : "";
+            var (module, name) = SplitUseCaseId(offer);
+            var operationId = SyncNaming.SanitizeConstName(name);
+            IReadOnlyList<string>? queryKey = kind == "query" && module.Length > 0 && name.Length > 0
+                ? [module, name]
+                : null;
+
+            inferred.Add(new OfferedOperation(offer, operationId, kind, [], queryKey));
+        }
+
+        return inferred;
+    }
+
+    /// <summary>Splits a use-case id (<c>use-case/module.name</c>) into module and name segments.</summary>
+    /// <param name="useCaseId">The use-case identifier.</param>
+    /// <returns>The module and name segments, or empty module and raw id when not structured.</returns>
+    private static (string Module, string Name) SplitUseCaseId(string useCaseId)
+    {
+        if (LiteSpec.Model.Identifiers.TrySplit(useCaseId, out _, out var module, out var name)
+            && name.Length > 0)
+        {
+            return (module ?? "", name);
+        }
+
+        var slash = useCaseId.LastIndexOf('/');
+        var tail = slash >= 0 ? useCaseId[(slash + 1)..] : useCaseId;
+        var dot = tail.IndexOf('.');
+
+        return dot > 0
+            ? (tail[..dot], tail[(dot + 1)..])
+            : ("", tail);
+    }
+
+    /// <summary>Renders the <c>operations</c> map of one screen: per offered use case, its operationId, kind, refusals, and optional queryKey.</summary>
+    /// <param name="operations">The offered operations ordered by use-case id.</param>
+    /// <returns>The lines of the operations property.</returns>
+    private static List<string> OperationsLines(List<OfferedOperation> operations)
+    {
+        if (operations.Count == 0)
+        {
+            return ["    operations: {} as const,"];
+        }
+
+        var lines = new List<string> { "    operations: {" };
+
+        foreach (var op in operations)
+        {
+            lines.Add($"      \"{SyncNaming.EscapeLiteral(op.UseCaseId)}\": {{");
+            lines.Add($"        operationId: \"{SyncNaming.EscapeLiteral(op.OperationId)}\",");
+
+            if (op.Kind.Length > 0)
+            {
+                lines.Add($"        kind: \"{SyncNaming.EscapeLiteral(op.Kind)}\",");
+            }
+
+            lines.Add($"        refusals: [{OffersList(op.Refusals)}] as const,");
+
+            if (op.QueryKey is { Count: > 0 } queryKey)
+            {
+                lines.Add($"        queryKey: [{OffersList(queryKey)}] as const,");
+            }
+
+            lines.Add("      },");
+        }
+
+        lines.Add("    } as const,");
+        return lines;
     }
 
     /// <summary>The columns line block of one screen: one object per column in output order.</summary>

@@ -11,7 +11,7 @@ internal static partial class ReadCheckInEndpointContract
     public const string Method = "GET";
 
     /// <summary>Gets the route pattern the endpoint answers on.</summary>
-    public const string Pattern = "/api/health/check-ins/{checkInId}";
+    public const string Pattern = "/api/health/check-ins/{checkInId:guid}";
 
     /// <summary>Gets the HTTP status the endpoint returns on success.</summary>
     public const int SuccessStatus = 200;

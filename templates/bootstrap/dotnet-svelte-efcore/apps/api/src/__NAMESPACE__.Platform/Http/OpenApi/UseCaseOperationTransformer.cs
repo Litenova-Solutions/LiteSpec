@@ -1,39 +1,49 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
-using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
+using __NAMESPACE__.Platform.Http;
 
 namespace __NAMESPACE__.Platform.Http.OpenApi;
 
-/// <summary>Names each use-case operation in PascalCase and carries its use-case identifier as an extension.</summary>
+/// <summary>Publishes each use-case operation with its use-case, kind, permission, refusal and invalidation extensions from its endpoint metadata.</summary>
 /// <follows>litespec/core/backend-api#name-the-use-case-on-every-published-operation</follows>
 internal sealed class UseCaseOperationTransformer : IOpenApiOperationTransformer
 {
     /// <summary>The extension that names the use case an operation implements.</summary>
     private const string UseCaseExtensionName = "x-litespec-use-case";
 
-    /// <summary>The use-case identifier by PascalCase operation name, read once from the endpoint types of every loaded assembly.</summary>
-    private static readonly Lazy<IReadOnlyDictionary<string, string>> UseCasesByOperation = new(BuildUseCaseMap);
+    /// <summary>The extension that names the use-case kind an operation implements.</summary>
+    private const string KindExtensionName = "x-litespec-kind";
+
+    /// <summary>The extension that lists the permissions an operation requires.</summary>
+    private const string PermissionsExtensionName = "x-litespec-permissions";
+
+    /// <summary>The extension that lists the refusals an operation declares.</summary>
+    private const string RefusalsExtensionName = "x-litespec-refusals";
+
+    /// <summary>The extension that lists the query use cases a command invalidates.</summary>
+    private const string InvalidatesExtensionName = "x-litespec-invalidates";
 
     /// <summary>Creates the transformer.</summary>
     public UseCaseOperationTransformer()
     {
     }
 
-    /// <summary>Sets the PascalCase operation name and the use-case extension of one operation.</summary>
+    /// <summary>Sets the PascalCase operation name and the LiteSpec extensions of one operation from its endpoint metadata, else from the compile-time host registry.</summary>
     /// <param name="operation">The operation being published.</param>
-    /// <param name="context">The transformer context.</param>
+    /// <param name="context">The transformer context, carrying the endpoint metadata of the mapped route.</param>
     /// <param name="cancellationToken">The token to cancel the operation.</param>
     /// <returns>A completed task.</returns>
     public Task TransformAsync(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
         if (operation.OperationId is not { Length: > 0 } operationId)
         {
             return Task.CompletedTask;
@@ -41,53 +51,59 @@ internal sealed class UseCaseOperationTransformer : IOpenApiOperationTransformer
 
         var pascal = PascalCase(operationId);
         operation.OperationId = pascal;
-        if (UseCasesByOperation.Value.TryGetValue(pascal, out var useCase))
+        var metadata = MetadataOf(context) ?? HostMetadataOf(pascal);
+        if (metadata is null)
         {
-            operation.Extensions ??= new Dictionary<string, IOpenApiExtension>(StringComparer.Ordinal);
-            operation.Extensions[UseCaseExtensionName] = new JsonNodeExtension(JsonValue.Create(useCase)!);
+            return Task.CompletedTask;
+        }
+
+        operation.Extensions ??= new Dictionary<string, IOpenApiExtension>(StringComparer.Ordinal);
+        operation.Extensions[UseCaseExtensionName] = new JsonNodeExtension(JsonValue.Create(metadata.UseCaseId)!);
+        operation.Extensions[KindExtensionName] = new JsonNodeExtension(JsonValue.Create(metadata.Kind)!);
+        operation.Extensions[PermissionsExtensionName] = new JsonNodeExtension(StringArrayOf(metadata.Permissions));
+        operation.Extensions[RefusalsExtensionName] = new JsonNodeExtension(RefusalsArrayOf(metadata.Refusals));
+        if (metadata.Invalidates.Count > 0)
+        {
+            operation.Extensions[InvalidatesExtensionName] = new JsonNodeExtension(StringArrayOf(metadata.Invalidates));
         }
 
         return Task.CompletedTask;
     }
 
-    /// <summary>The use-case identifier by PascalCase operation name of every endpoint type in every loaded assembly.</summary>
-    /// <returns>The map from the PascalCase stem of each endpoint type to the use-case identifier its module and stem name.</returns>
-    private static IReadOnlyDictionary<string, string> BuildUseCaseMap()
+    /// <summary>The endpoint metadata the mapped route carries, or null when the route attaches none.</summary>
+    /// <param name="context">The transformer context of the operation being published.</param>
+    /// <returns>The attached metadata, or null.</returns>
+    private static LiteSpecEndpointMetadata? MetadataOf(OpenApiOperationTransformerContext context) =>
+        context.Description?.ActionDescriptor.EndpointMetadata?.OfType<LiteSpecEndpointMetadata>().FirstOrDefault();
+
+    /// <summary>The endpoint metadata the compile-time host registry publishes for one operation id, or null when the registry names none.</summary>
+    /// <param name="operationId">The PascalCase operation id.</param>
+    /// <returns>The registered metadata, or null.</returns>
+    private static LiteSpecEndpointMetadata? HostMetadataOf(string operationId)
     {
-        var map = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies().OrderBy(candidate => candidate.FullName, StringComparer.Ordinal))
-        {
-            Type[] types;
-            try
-            {
-                types = assembly.GetTypes();
-            }
-            catch (ReflectionTypeLoadException exception)
-            {
-                types = [.. exception.Types.Where(candidate => candidate is not null).Select(candidate => candidate!)];
-            }
-
-            foreach (var type in types.OrderBy(candidate => candidate.FullName, StringComparer.Ordinal))
-            {
-                if (!type.Name.EndsWith("Endpoint", StringComparison.Ordinal) || type.Namespace is not { } typeNamespace)
-                {
-                    continue;
-                }
-
-                var stem = type.Name[..^"Endpoint".Length];
-                var segments = typeNamespace.Split('.');
-                var webIndex = Array.IndexOf(segments, "WebApi");
-                if (stem.Length == 0 || webIndex < 1)
-                {
-                    continue;
-                }
-
-                map.TryAdd(stem, $"use-case/{KebabCase(segments[webIndex - 1])}.{KebabCase(stem)}");
-            }
-        }
-
-        return map;
+        var host = LiteSpecHostOperations.Operations.FirstOrDefault(candidate =>
+            string.Equals(candidate.OperationId, operationId, StringComparison.Ordinal));
+        return host is null
+            ? null
+            : new LiteSpecEndpointMetadata(host.UseCaseId, host.Kind, host.Permissions, host.Refusals, host.Invalidates);
     }
+
+    /// <summary>The JSON array of one list of strings.</summary>
+    /// <param name="values">The strings to publish.</param>
+    /// <returns>The array node.</returns>
+    private static JsonArray StringArrayOf(IReadOnlyList<string> values) =>
+        new(values.Select(value => (JsonNode?)JsonValue.Create(value)!).ToArray());
+
+    /// <summary>The JSON array of one list of refusals, each as its code, status and category.</summary>
+    /// <param name="refusals">The refusals to publish.</param>
+    /// <returns>The array node.</returns>
+    private static JsonArray RefusalsArrayOf(IReadOnlyList<LiteSpecRefusal> refusals) =>
+        new(refusals.Select(refusal => (JsonNode)new JsonObject
+        {
+            ["code"] = JsonValue.Create(refusal.Code),
+            ["status"] = JsonValue.Create(refusal.Status),
+            ["category"] = JsonValue.Create(refusal.Category),
+        }).ToArray());
 
     /// <summary>The PascalCase form of one operation name.</summary>
     /// <param name="value">The operation name in kebab-case, snake-case, camelCase or PascalCase.</param>
@@ -97,29 +113,9 @@ internal sealed class UseCaseOperationTransformer : IOpenApiOperationTransformer
         var parts = value.Split(['-', '_'], StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length <= 1)
         {
-            return char.ToUpperInvariant(value[0]) + value[1..];
+            return parts.Length == 0 ? value : char.ToUpperInvariant(parts[0][0]) + parts[0][1..];
         }
 
         return string.Concat(parts.Select(part => char.ToUpperInvariant(part[0]) + part[1..]));
-    }
-
-    /// <summary>The kebab-case form of one PascalCase name.</summary>
-    /// <param name="value">The PascalCase name.</param>
-    /// <returns>The kebab-case name.</returns>
-    private static string KebabCase(string value)
-    {
-        var builder = new StringBuilder();
-        for (var index = 0; index < value.Length; index++)
-        {
-            var current = value[index];
-            if (char.IsUpper(current) && index > 0 && (char.IsLower(value[index - 1]) || char.IsDigit(value[index - 1])))
-            {
-                builder.Append('-');
-            }
-
-            builder.Append(char.ToLowerInvariant(current));
-        }
-
-        return builder.ToString();
     }
 }

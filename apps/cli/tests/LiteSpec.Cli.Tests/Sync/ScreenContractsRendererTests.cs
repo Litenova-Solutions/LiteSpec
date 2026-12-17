@@ -745,10 +745,24 @@ public sealed class ScreenContractsRendererTests
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
 
-        Assert.Contains("export type TemplateValue = string | boolean | { amount: string; currency: string } | null;", text);
+        Assert.Contains("export type MoneyValue = { amount: string; currency: string };", text);
+        Assert.Contains("export type TemplateValue = string | number | boolean | MoneyValue | null;", text);
         Assert.Contains(
-            "export type RowFor<C extends { columns: readonly { name: string }[] }> =\n"
-            + "  Record<C[\"columns\"][number][\"name\"], TemplateValue>;",
+            "export type ColumnValue<Kind extends string, Money = MoneyValue> =\n"
+            + "  Kind extends \"money\" ? Money | null :\n"
+            + "  Kind extends \"number\" ? number | null :\n"
+            + "  Kind extends \"quantity\" ? string | number | null :\n"
+            + "  Kind extends \"status\" ? string | boolean | null :\n"
+            + "  Kind extends \"id\" | \"date\" | \"date-time\" | \"text\" ? string | null :\n"
+            + "  TemplateValue;",
+            text);
+        Assert.Contains(
+            "export type RowFor<\n"
+            + "  C extends { columns: readonly { name: string; kind: string }[] },\n"
+            + "  Money = MoneyValue\n"
+            + "> = {\n"
+            + "  [Col in C[\"columns\"][number] as Col[\"name\"]]: ColumnValue<Col[\"kind\"], Money>;\n"
+            + "};",
             text);
         Assert.Contains(
             "export type FilterFor<C extends { list: { filters: readonly { name: string }[] } }> =\n"
@@ -1044,6 +1058,164 @@ public sealed class ScreenContractsRendererTests
         Assert.DoesNotContain("read: \"use-case", block);
         Assert.DoesNotContain("facts:", block);
         Assert.DoesNotContain("ExpenseDecisionDetail", text);
+    }
+
+    /// <summary>RouteParameters and href builders parse SvelteKit [param], [[param]], [param=matcher], [...rest], and {param} syntax, while ignoring empty brackets.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RouteParametersAndHrefBuildersSupportSvelteKitAndBraceSyntax()
+    {
+        Assert.Equal(["loanId"], ScreenContractsRenderer.RouteParameters("/loans/[loanId]"));
+        Assert.Equal(["loanId"], ScreenContractsRenderer.RouteParameters("/loans/[loanId=uuid]"));
+        Assert.Equal(["rest"], ScreenContractsRenderer.RouteParameters("/files/[...rest]"));
+        Assert.Equal(["page"], ScreenContractsRenderer.RouteParameters("/loans/[[page]]"));
+        Assert.Equal(["rest"], ScreenContractsRenderer.RouteParameters("/docs/[[...rest=path]]"));
+        Assert.Equal(["orgId", "loanId", "tab"], ScreenContractsRenderer.RouteParameters("/orgs/{orgId}/loans/[loanId]/[[tab=alpha]]"));
+        Assert.Empty(ScreenContractsRenderer.RouteParameters("/broken/[]/[=uuid]/[...]/static"));
+
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new("screen/library-app.loan-bracket", "/loans/[loanId]", "detail", "DetailPage", [], [], [], []),
+            new("screen/library-app.loan-matcher", "/loans/[loanId=uuid]", "detail", "DetailPage", [], [], [], []),
+            new("screen/library-app.files-rest", "/files/[...path]", "custom", "PageFrame", [], [], [], []),
+            new("screen/library-app.loans-paged", "/loans/[[page]]", "list", "ListPage", [], [], [], []),
+            new("screen/library-app.root-paged", "/[[page]]", "list", "ListPage", [], [], [], []),
+            new("screen/library-app.mixed", "/orgs/{orgId}/loans/[loanId]", "detail", "DetailPage", [], [], [], []),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+
+        Assert.Contains(
+            "href: (params: { loanId: string | number }): string => `/loans/${params.loanId}`,",
+            ScreenBlockOf(text, "screen/library-app.loan-bracket"));
+        Assert.Contains(
+            "href: (params: { loanId: string | number }): string => `/loans/${params.loanId}`,",
+            ScreenBlockOf(text, "screen/library-app.loan-matcher"));
+        Assert.Contains(
+            "href: (params: { path: string | number }): string => `/files/${params.path}`,",
+            ScreenBlockOf(text, "screen/library-app.files-rest"));
+        Assert.Contains(
+            "href: (params?: { page?: string | number }): string => `/loans${params?.page !== undefined && params.page !== \"\" ? `/${params.page}` : \"\"}`,",
+            ScreenBlockOf(text, "screen/library-app.loans-paged"));
+        Assert.Contains(
+            "href: (params?: { page?: string | number }): string => `${params?.page !== undefined && params.page !== \"\" ? `/${params.page}` : \"/\"}`,",
+            ScreenBlockOf(text, "screen/library-app.root-paged"));
+        Assert.Contains(
+            "href: (params: { orgId: string | number; loanId: string | number }): string => `/orgs/${params.orgId}/loans/${params.loanId}`,",
+            ScreenBlockOf(text, "screen/library-app.mixed"));
+    }
+
+    /// <summary>Configuring moneyWireAmount switches MoneyValue between string (default) and number wire amounts.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void MoneyWireAmountConfiguresMoneyValueAndTemplateValue()
+    {
+        var defaultText = ScreenContractsRenderer.RenderTypeScript([]);
+        var numberText = ScreenContractsRenderer.RenderTypeScript([], moneyWireAmount: "number");
+
+        Assert.Contains("export type MoneyValue = { amount: string; currency: string };", defaultText);
+        Assert.Contains("export type MoneyValue = { amount: number; currency: string };", numberText);
+        Assert.Contains("export type TemplateValue = string | number | boolean | MoneyValue | null;", numberText);
+    }
+
+    /// <summary>Explicit offered operations emit operationId, kind, refusal unions, and queryKey, while inferred offers emit operationId and queryKey when known.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void OfferedOperationsEmitOperationIdsRefusalUnionsAndQueryKeys()
+    {
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/claimwick-app.expense-decision",
+                "/expenses/{expenseId}/decision",
+                "workbench",
+                "WorkbenchPage",
+                ["use-case/spending.approve-expense", "use-case/spending.read-expense"],
+                [],
+                [],
+                ["loading"],
+                Operations:
+                [
+                    new ScreenContractsRenderer.OfferedOperation(
+                        "use-case/spending.read-expense",
+                        "ReadExpense",
+                        "query",
+                        ["spending.expense-not-found"],
+                        ["spending", "read-expense"]),
+                    new ScreenContractsRenderer.OfferedOperation(
+                        "use-case/spending.approve-expense",
+                        "ApproveExpense",
+                        "command",
+                        ["spending.budget-exceeded", "spending.already-approved", "spending.budget-exceeded"]),
+                ]),
+            new(
+                "screen/library-app.empty-ops",
+                "/empty-ops",
+                "custom",
+                "PageFrame",
+                ["use-case/lending.read-loan"],
+                [],
+                [],
+                [],
+                Operations: []),
+            new(
+                "screen/library-app.loan-record",
+                "/loans/{loanId}",
+                "detail",
+                "DetailPage",
+                ["use-case/lending.read-loan"],
+                [],
+                [],
+                ["loading"],
+                Detail: new ScreenContractsRenderer.ScreenDetail("use-case/lending.read-loan", "loanId", [])),
+            new(
+                "screen/library-app.about",
+                "/about",
+                "custom",
+                "PageFrame",
+                [],
+                [],
+                [],
+                []),
+        };
+
+        var text = ScreenContractsRenderer.RenderTypeScript(screens);
+        var decision = ScreenBlockOf(text, "screen/claimwick-app.expense-decision");
+        var loan = ScreenBlockOf(text, "screen/library-app.loan-record");
+        var emptyOps = ScreenBlockOf(text, "screen/library-app.empty-ops");
+        var about = ScreenBlockOf(text, "screen/library-app.about");
+
+        Assert.Contains("export type RefusalUnionFor<", text);
+        Assert.Contains("export type ExpenseDecisionRefusals = RefusalUnionFor<(typeof screens)[\"screen/claimwick-app.expense-decision\"]>;", text);
+        Assert.Contains("export type LoanRecordRefusals = RefusalUnionFor<(typeof screens)[\"screen/library-app.loan-record\"]>;", text);
+        Assert.DoesNotContain("EmptyOpsRefusals", text);
+        Assert.DoesNotContain("AboutRefusals", text);
+        Assert.Contains("    operations: {} as const,", emptyOps);
+
+        Assert.Contains(
+            "      \"use-case/spending.approve-expense\": {\n"
+            + "        operationId: \"ApproveExpense\",\n"
+            + "        kind: \"command\",\n"
+            + "        refusals: [\"spending.already-approved\", \"spending.budget-exceeded\"] as const,\n"
+            + "      },\n",
+            decision);
+        Assert.Contains(
+            "      \"use-case/spending.read-expense\": {\n"
+            + "        operationId: \"ReadExpense\",\n"
+            + "        kind: \"query\",\n"
+            + "        refusals: [\"spending.expense-not-found\"] as const,\n"
+            + "        queryKey: [\"spending\", \"read-expense\"] as const,\n"
+            + "      },\n",
+            decision);
+        Assert.Contains(
+            "      \"use-case/lending.read-loan\": {\n"
+            + "        operationId: \"ReadLoan\",\n"
+            + "        kind: \"query\",\n"
+            + "        refusals: [] as const,\n"
+            + "        queryKey: [\"lending\", \"read-loan\"] as const,\n"
+            + "      },\n",
+            loan);
+        Assert.Contains("    operations: {} as const,", about);
     }
 
     /// <summary>The text of one screen's object in rendered contracts, from its key to its closing line.</summary>

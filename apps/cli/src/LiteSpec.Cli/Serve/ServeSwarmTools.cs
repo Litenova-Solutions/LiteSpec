@@ -22,12 +22,13 @@ namespace LiteSpec.Cli.Serve;
 #pragma warning disable SA1402 // The partial serve tools hooks live beside the swarm tools in this file by the wave contract.
 static partial class ServeTools
 {
-    /// <summary>Collects the rendered <c>litespec_plan_waves</c> output: the conflict-free wave plan as JSON or text.</summary>
+    /// <summary>Collects the rendered <c>litespec_plan_waves</c> output: the conflict-free wave plan as JSON or text, optionally scoped to a git diff base.</summary>
     /// <param name="state">The warm model the wave plan reads.</param>
     /// <param name="format">The requested output format: json (the default) or text.</param>
+    /// <param name="diff">Optional git base revision for transitive impact filtering.</param>
     /// <param name="text">The output text populated by this hook.</param>
     /// <param name="isError">Whether the call failed.</param>
-    static partial void CollectPlanWavesText(ServeModel state, string format, ref string? text, ref bool isError)
+    static partial void CollectPlanWavesText(ServeModel state, string format, string? diff, ref string? text, ref bool isError)
     {
         var normalized = format.Trim().ToLowerInvariant();
 
@@ -43,12 +44,34 @@ static partial class ServeTools
             return;
         }
 
-        var plan = PlanWavesPlan.Build(state.Model);
+        PlanWavesPlan.Plan plan;
+        string? diffBase = string.IsNullOrWhiteSpace(diff) ? null : diff.Trim();
+        IReadOnlyList<string>? changedRecords = null;
+
+        if (diffBase is not null)
+        {
+            var diffResult = PlanWavesPlan.BuildForDiff(state.Model, diffBase);
+
+            if (diffResult.Error is { Length: > 0 } diffError)
+            {
+                text = diffError;
+                isError = true;
+                return;
+            }
+
+            plan = diffResult.Plan!;
+            changedRecords = diffResult.ChangedRecords;
+        }
+        else
+        {
+            plan = PlanWavesPlan.Build(state.Model);
+        }
+
         var waveBySlice = WaveBySlice(plan);
         var dependsBySlice = DependsBySlice(state.Model, plan);
         text = normalized == "json"
-            ? RenderPlanWavesJson(plan, waveBySlice, dependsBySlice)
-            : RenderPlanWavesText(plan, waveBySlice, dependsBySlice);
+            ? RenderPlanWavesJson(plan, waveBySlice, dependsBySlice, diffBase, changedRecords)
+            : RenderPlanWavesText(plan, waveBySlice, dependsBySlice, diffBase, changedRecords);
         isError = false;
     }
 
@@ -270,11 +293,15 @@ static partial class ServeTools
     /// <param name="plan">The planned slices, waves and frozen paths.</param>
     /// <param name="waveBySlice">The 1-based wave number of every slice.</param>
     /// <param name="dependsBySlice">The dependency edges of every slice.</param>
+    /// <param name="diffBase">Optional git base revision when diff-scoped.</param>
+    /// <param name="changedRecords">Optional directly changed record ids when diff-scoped.</param>
     /// <returns>The JSON text the tool returns.</returns>
     static string RenderPlanWavesJson(
         PlanWavesPlan.Plan plan,
         IReadOnlyDictionary<string, int> waveBySlice,
-        IReadOnlyDictionary<string, List<string>> dependsBySlice)
+        IReadOnlyDictionary<string, List<string>> dependsBySlice,
+        string? diffBase = null,
+        IReadOnlyList<string>? changedRecords = null)
     {
         var slices = new JsonArray();
 
@@ -294,29 +321,49 @@ static partial class ServeTools
 
         var waves = new JsonArray([.. plan.Waves.Select(wave => (JsonNode?)CliJson.Strings(wave))]);
 
-        return CliJson.Serialize(new JsonObject
+        var payload = new JsonObject
         {
             ["slices"] = slices,
             ["waves"] = waves,
             ["frozen"] = CliJson.Strings(plan.Frozen),
-        });
+        };
+
+        if (diffBase is not null)
+        {
+            payload["diff"] = diffBase;
+            payload["changedRecords"] = CliJson.Strings(changedRecords ?? []);
+        }
+
+        return CliJson.Serialize(payload);
     }
 
     /// <summary>The text form of a wave plan: each slice with its wave, dependencies and owned globs, then the waves and frozen paths.</summary>
     /// <param name="plan">The planned slices, waves and frozen paths.</param>
     /// <param name="waveBySlice">The 1-based wave number of every slice.</param>
     /// <param name="dependsBySlice">The dependency edges of every slice.</param>
+    /// <param name="diffBase">Optional git base revision when diff-scoped.</param>
+    /// <param name="changedRecords">Optional directly changed record ids when diff-scoped.</param>
     /// <returns>The text the tool returns.</returns>
     static string RenderPlanWavesText(
         PlanWavesPlan.Plan plan,
         IReadOnlyDictionary<string, int> waveBySlice,
-        IReadOnlyDictionary<string, List<string>> dependsBySlice)
+        IReadOnlyDictionary<string, List<string>> dependsBySlice,
+        string? diffBase = null,
+        IReadOnlyList<string>? changedRecords = null)
     {
         var builder = new StringBuilder();
 
+        if (diffBase is not null)
+        {
+            builder.AppendLine($"Diff base: {diffBase}");
+            builder.AppendLine($"Changed records ({changedRecords?.Count ?? 0}): {(changedRecords is { Count: > 0 } ? string.Join(", ", changedRecords) : "none")}");
+        }
+
         if (plan.Slices.Count == 0)
         {
-            builder.AppendLine("No slices: the project holds no aggregates with use cases.");
+            builder.AppendLine(diffBase is not null
+                ? "No impacted slices: no slice is affected by the diff."
+                : "No slices: the project holds no aggregates with use cases.");
         }
         else
         {

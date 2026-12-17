@@ -6,6 +6,7 @@ export interface NavigationItem {
   detailLevel?: string;
   icon?: string;
   defaultOpen?: boolean;
+  permissions?: readonly string[];
   children?: NavigationItem[];
 }
 export interface NavigationGroup {

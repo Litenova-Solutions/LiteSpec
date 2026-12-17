@@ -15,4 +15,4 @@ The dotnet pack binds LiteSpec to a .NET backend. Selecting `dotnet` applies eve
 - [Naming](naming.md): file names, cancellation tokens, and event names in C#.
 - [Packages](packages.md): the LiteBus modules each layer references, and the analyzers.
 - [Workspace](workspace.md): solutions, the AppHost, and development shortcuts.
-- [Golden Slice](golden-slice.md): one complete end-to-end .NET vertical slice in v7 style.
+- [Golden Slice](golden-slice.md): one complete end-to-end .NET vertical slice.

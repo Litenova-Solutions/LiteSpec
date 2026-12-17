@@ -6,3 +6,16 @@ export class SignInRequiredError extends Error {
     this.name = "SignInRequiredError";
   }
 }
+
+/**
+ * Reads the HTTP status of one thrown API problem, when the thrown value
+ * carries one.
+ * @param error the value a generated SDK call threw.
+ */
+export function problemStatus(error: unknown): number | undefined {
+  if (error === null || typeof error !== "object") {
+    return undefined;
+  }
+  const status = (error as { status?: unknown }).status;
+  return typeof status === "number" ? status : undefined;
+}

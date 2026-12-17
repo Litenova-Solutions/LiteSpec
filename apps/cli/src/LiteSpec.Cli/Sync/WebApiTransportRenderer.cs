@@ -2,7 +2,9 @@ using System.Text.Json;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.OpenApi;
 using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Cli.Scaffold;
 using LiteSpec.Model;
 
@@ -50,8 +52,10 @@ static class WebApiTransportRenderer
 
     /// <summary>
     ///     Collects the generated transport files of every HTTP-reachable use case, in
-    ///     identifier order: the request model when the use case has HTTP-bound inputs
-    ///     and no hand-written request file stands in its Requests folder, the response
+    ///     identifier order: the request model when a body operation has HTTP-bound
+    ///     inputs, or the route and query string models when a GET or DELETE operation
+    ///     has them, each when no hand-written file of the same name stands in its
+    ///     Requests folder, the response
     ///     model when it declares outputs and no hand-written response file stands in
     ///     its Responses folder, and the endpoint contract when no hand-written
     ///     contract file stands in its WebApi folder. An aggregate-scoped use case
@@ -98,16 +102,46 @@ static class WebApiTransportRenderer
             var responsesFolder = Path.Combine(webFolder, "Responses");
 
             var requestFields = FieldsOf(HttpBoundInputs(record), stem + "Request", defaultRequired: false);
+            var bodyless = MethodOf(record, kind) is "GET" or "DELETE";
 
-            if (requestFields.Count > 0
-                && !File.Exists(Path.Combine(requestsFolder, stem + "Request.cs")))
+            if (bodyless)
             {
-                files.Add(new SyncPlan.SyncedFile(
-                    Path.Combine(requestsFolder, stem + "Request.generated.cs"),
-                    RenderRequestDotnet(record, stem, webNamespace + ".Requests", target.Namespace)));
-            }
+                var routeFields = FieldsOf(RouteInputs(record), stem + "Route", defaultRequired: true);
 
-            AddPartFiles(record, requestFields, stem + "Request", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "request");
+                if (routeFields.Count > 0
+                    && !File.Exists(Path.Combine(requestsFolder, stem + "Route.cs")))
+                {
+                    files.Add(new SyncPlan.SyncedFile(
+                        Path.Combine(requestsFolder, stem + "Route.generated.cs"),
+                        RenderRouteDotnet(record, stem, webNamespace + ".Requests", target.Namespace)));
+                }
+
+                AddPartFiles(record, routeFields, stem + "Route", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "route");
+
+                var queryFields = FieldsOf(HttpBoundInputs(record), stem + "QueryString", defaultRequired: false);
+
+                if (queryFields.Count > 0
+                    && !File.Exists(Path.Combine(requestsFolder, stem + "QueryString.cs")))
+                {
+                    files.Add(new SyncPlan.SyncedFile(
+                        Path.Combine(requestsFolder, stem + "QueryString.generated.cs"),
+                        RenderQueryStringDotnet(record, stem, webNamespace + ".Requests", target.Namespace)));
+                }
+
+                AddPartFiles(record, queryFields, stem + "QueryString", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "query-string");
+            }
+            else
+            {
+                if (requestFields.Count > 0
+                    && !File.Exists(Path.Combine(requestsFolder, stem + "Request.cs")))
+                {
+                    files.Add(new SyncPlan.SyncedFile(
+                        Path.Combine(requestsFolder, stem + "Request.generated.cs"),
+                        RenderRequestDotnet(record, stem, webNamespace + ".Requests", target.Namespace)));
+                }
+
+                AddPartFiles(record, requestFields, stem + "Request", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "request");
+            }
             var responseFields = FieldsOf(OutputNodes(record), stem + "Response", defaultRequired: true);
 
             if (responseFields.Count > 0
@@ -141,7 +175,9 @@ static class WebApiTransportRenderer
                         appNamespace + ".Outputs",
                         webNamespace + ".Requests",
                         webNamespace + ".Responses",
-                        target.Namespace)));
+                        target.Namespace,
+                        model,
+                        target)));
             }
         }
     }
@@ -165,6 +201,50 @@ static class WebApiTransportRenderer
             FieldsOf(HttpBoundInputs(useCase), typeName, defaultRequired: false),
             title + " over HTTP.",
             "request");
+    }
+
+    /// <summary>Renders the route model of one bodyless HTTP-reachable use case: its typed route identities, each bound with FromRoute, for the endpoint to bind with AsParameters.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="stem">The use case stem in PascalCase.</param>
+    /// <param name="requestNamespace">The C# namespace of the Requests folder.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderRouteDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace)
+    {
+        var typeName = stem + "Route";
+        var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
+
+        return RenderRecordDotnet(
+            useCase,
+            typeName,
+            requestNamespace,
+            targetNamespace,
+            FieldsOf(RouteInputs(useCase), typeName, defaultRequired: true),
+            title + " route values over HTTP.",
+            "route",
+            "route");
+    }
+
+    /// <summary>Renders the query string model of one bodyless HTTP-reachable use case: its caller inputs that are not route identities, each bound with FromQuery under its camelCase name, for the endpoint to bind with AsParameters.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="stem">The use case stem in PascalCase.</param>
+    /// <param name="requestNamespace">The C# namespace of the Requests folder.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderQueryStringDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace)
+    {
+        var typeName = stem + "QueryString";
+        var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
+
+        return RenderRecordDotnet(
+            useCase,
+            typeName,
+            requestNamespace,
+            targetNamespace,
+            FieldsOf(HttpBoundInputs(useCase), typeName, defaultRequired: false),
+            title + " query string over HTTP.",
+            "query-string",
+            "query-string");
     }
 
     /// <summary>Renders the response model of one HTTP-reachable use case from its outputs: the command output fields, or every query output group flattened in record order.</summary>
@@ -280,8 +360,10 @@ static class WebApiTransportRenderer
     /// <param name="requestsNamespace">The C# namespace holding the request type.</param>
     /// <param name="responsesNamespace">The C# namespace holding the response type.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="model">The built project model holding the result and query records, or null when the caller renders one record alone.</param>
+    /// <param name="target">The validated sync target holding the endpoint style and session binder options, or null for the defaults.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderEndpointDotnet(Record useCase, string stem, string webNamespace, string inputsNamespace, string outputsNamespace, string requestsNamespace, string responsesNamespace, string targetNamespace)
+    public static string RenderEndpointDotnet(Record useCase, string stem, string webNamespace, string inputsNamespace, string outputsNamespace, string requestsNamespace, string responsesNamespace, string targetNamespace, ProjectModel? model = null, SyncTarget? target = null)
     {
         var kind = useCase.Field(RecordFields.Kind) ?? "query";
         Identifiers.TrySplit(useCase.Id, out _, out var module, out var useCaseName);
@@ -292,23 +374,49 @@ static class WebApiTransportRenderer
         var inputs = useCase.Objects(RecordFields.Inputs);
         var routeInputs = RouteInputs(useCase);
         var routeNames = new HashSet<string>(routeInputs.Select(input => TextOf(input, RecordFields.Name) ?? ""), StringComparer.Ordinal);
-        var hasRequest = HttpBoundInputs(useCase).Count > 0;
+        var bodyless = method is "GET" or "DELETE";
+        var boundInputs = HttpBoundInputs(useCase);
+        var queryNames = new HashSet<string>(boundInputs.Select(input => TextOf(input, RecordFields.Name) ?? ""), StringComparer.Ordinal);
+        var hasRequest = !bodyless && boundInputs.Count > 0;
+        var hasRoute = bodyless && routeInputs.Count > 0;
+        var hasQuery = bodyless && boundInputs.Count > 0;
         var hasSession = inputs.Any(input => (TextOf(input, RecordFields.Origin) ?? "caller") == "verified-claim");
         var hasClock = inputs.Any(input => (TextOf(input, RecordFields.Origin) ?? "") == "derived" && (TextOf(input, RecordFields.Type) ?? "") is "date-time" or "date");
         var outputs = OutputNodes(useCase);
         var hasResponse = outputs.Count > 0;
-        var creation = isCommand && method == "POST" && !HasLoadInput(useCase);
+        var createdTemplate = TextOf(ObjectOf(useCase.Raw, RecordFields.Http), RecordFields.Created);
+        var creation = hasResponse && isCommand
+            && ((method == "POST" && !HasLoadInput(useCase)) || createdTemplate is { Length: > 0 });
+        var refusalCodes = RefusalCodesOf(model, useCase);
+        var problemStatuses = RefusalStatusesOf(model, useCase, refusalCodes);
+        var permission = UseCaseQueries.GrantedPermission(useCase);
+        var sessionBinder = SessionBinderOf(target);
+        var mapEndpointStyle = string.Equals(target?.EndpointStyle, "map-endpoint", StringComparison.Ordinal);
         var messageName = stem + (isCommand ? "Command" : "Query");
         var mediator = isCommand ? "ICommandMediator" : "IQueryMediator";
         var mediatorName = isCommand ? "commands" : "queries";
         var parameters = new List<string>();
         var parameterDocs = new List<(string Name, string Meaning)>();
 
-        foreach (var routeInput in routeInputs)
+        if (hasRoute)
         {
-            var routeName = TextOf(routeInput, RecordFields.Name) ?? "id";
-            parameters.Add($"{ScaffoldNaming.IdType(TextOf(routeInput, RecordFields.Identifies))} {routeName}");
-            parameterDocs.Add((routeName, "The route identity."));
+            parameters.Add($"[AsParameters] {stem}Route route");
+            parameterDocs.Add(("route", "The route values the endpoint binds with AsParameters."));
+        }
+        else
+        {
+            foreach (var routeInput in routeInputs)
+            {
+                var routeName = TextOf(routeInput, RecordFields.Name) ?? "id";
+                parameters.Add($"{ScaffoldNaming.IdType(TextOf(routeInput, RecordFields.Identifies))} {routeName}");
+                parameterDocs.Add((routeName, "The route identity."));
+            }
+        }
+
+        if (hasQuery)
+        {
+            parameters.Add($"[AsParameters] {stem}QueryString query");
+            parameterDocs.Add(("query", "The query string the endpoint binds with AsParameters."));
         }
 
         if (hasRequest)
@@ -319,7 +427,7 @@ static class WebApiTransportRenderer
 
         if (hasSession)
         {
-            parameters.Add("VerifiedSession session");
+            parameters.Add($"{sessionBinder} session");
             parameterDocs.Add(("session", "The verified session the shared binder supplies."));
         }
 
@@ -336,7 +444,13 @@ static class WebApiTransportRenderer
         var namedInputs = inputs.Where(input => TextOf(input, RecordFields.Name) is { Length: > 0 }).ToList();
         var messageTargetFields = FieldsOf(namedInputs, messageName, defaultRequired: false);
         var responseTargetFields = FieldsOf(outputs, stem + "Response", defaultRequired: true);
-        var messageValue = MessageValueOf(namedInputs, routeNames, messageName, messageTargetFields);
+        var messageValue = MessageValueOf(
+            namedInputs,
+            routeNames,
+            messageName,
+            messageTargetFields,
+            hasRoute ? "route" : null,
+            hasQuery ? queryNames : null);
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
             "Microsoft.AspNetCore.Builder",
@@ -356,9 +470,14 @@ static class WebApiTransportRenderer
             usings.Add(usingName);
         }
 
-        if (hasRequest)
+        if (hasRequest || hasRoute || hasQuery)
         {
             usings.Add(requestsNamespace);
+        }
+
+        if (hasRoute || hasQuery || problemStatuses.Count > 0)
+        {
+            usings.Add("Microsoft.AspNetCore.Http");
         }
 
         if (hasResponse)
@@ -396,13 +515,56 @@ static class WebApiTransportRenderer
         lines.Add(SyncNaming.ImplementsLine(useCase.Id));
         lines.Add($"internal sealed partial class {stem}Endpoint : IEndpoint");
         lines.Add("{");
-        lines.Add("    /// <summary>Maps the route the use case answers on.</summary>");
-        lines.Add("    /// <param name=\"group\">The route builder the endpoint maps on.</param>");
-        lines.Add("    public void Map(IEndpointRouteBuilder group)");
-        lines.Add("    {");
-        lines.Add("        ArgumentNullException.ThrowIfNull(group);");
-        lines.Add($"        group.{MapNameOf(method)}(\"{SyncNaming.EscapeLiteral(pattern)}\", HandleAsync).WithName(\"{SyncNaming.EscapeLiteral(stem)}\");");
-        lines.Add("    }");
+
+        var chain = new List<string>
+        {
+            $"        group.{MapNameOf(method)}(\"{SyncNaming.EscapeLiteral(pattern)}\", HandleAsync)",
+            $"            .WithName(\"{SyncNaming.EscapeLiteral(stem)}\")",
+            $"            .WithSummary(\"{SyncNaming.EscapeLiteral(SummaryOf(useCase, title))}\")",
+            $"            .WithDescription(\"{SyncNaming.EscapeLiteral(DescriptionOf(useCase, title))}\")",
+        };
+
+        foreach (var status in problemStatuses)
+        {
+            chain.Add($"            .ProducesProblem({StatusCodeNameOf(status)})");
+        }
+
+        if (permission is { Length: > 0 })
+        {
+            chain.Add($"            .RequireAuthorization(\"{SyncNaming.EscapeLiteral(permission)}\")");
+        }
+
+        var permissions = permission is { Length: > 0 } ? new[] { permission } : [];
+        var refusalEntries = RefusalEntriesOf(model, useCase, refusalCodes);
+        chain.Add(
+            $"            .WithMetadata(new {LiteSpecOpenApiExtensions.EndpointMetadataTypeName}("
+            + $"\"{SyncNaming.EscapeLiteral(useCase.Id)}\", \"{SyncNaming.EscapeLiteral(kind)}\", "
+            + $"{StringArrayOf(permissions)}, {RefusalArrayOf(refusalEntries)}, {StringArrayOf(InvalidatesOf(model, useCase))}));");
+
+        if (mapEndpointStyle)
+        {
+            lines.Add("    /// <summary>Maps the route the use case answers on.</summary>");
+            lines.Add("    /// <param name=\"group\">The route builder the endpoint maps on.</param>");
+            lines.Add("    public void MapEndpoint(IEndpointRouteBuilder group)");
+            lines.Add("    {");
+            lines.Add("        ArgumentNullException.ThrowIfNull(group);");
+            lines.AddRange(chain);
+            lines.Add("    }");
+            lines.Add("");
+            lines.Add("    /// <summary>Maps the route the use case answers on through the endpoint contract.</summary>");
+            lines.Add("    /// <param name=\"group\">The route builder the endpoint maps on.</param>");
+            lines.Add("    public void Map(IEndpointRouteBuilder group) => MapEndpoint(group);");
+        }
+        else
+        {
+            lines.Add("    /// <summary>Maps the route the use case answers on.</summary>");
+            lines.Add("    /// <param name=\"group\">The route builder the endpoint maps on.</param>");
+            lines.Add("    public void Map(IEndpointRouteBuilder group)");
+            lines.Add("    {");
+            lines.Add("        ArgumentNullException.ThrowIfNull(group);");
+            lines.AddRange(chain);
+            lines.Add("    }");
+        }
         lines.Add("");
         lines.Add("    /// <summary>Handles the HTTP call: converts the request, sends the message, and maps the result back.</summary>");
 
@@ -412,9 +574,12 @@ static class WebApiTransportRenderer
         }
 
         lines.Add("    /// <returns>The HTTP response.</returns>");
-        var returnType = !hasResponse
-            ? "Task<NoContentHttpResult>"
-            : creation ? $"Task<Created<{stem}Response>>" : $"Task<Ok<{stem}Response>>";
+        var successType = !hasResponse
+            ? "NoContentHttpResult"
+            : creation ? $"Created<{stem}Response>" : $"Ok<{stem}Response>";
+        var returnType = problemStatuses.Count > 0
+            ? $"Task<Results<{successType}, ProblemHttpResult>>"
+            : $"Task<{successType}>";
         lines.Add($"    private static async {returnType} HandleAsync({string.Join(", ", parameters)})");
         lines.Add("    {");
         var send = isCommand ? "SendAsync" : "QueryAsync";
@@ -424,7 +589,7 @@ static class WebApiTransportRenderer
             lines.Add($"        var result = await {mediatorName}.{send}({messageValue}, cancellationToken).ConfigureAwait(false);");
             var responseValue = ResponseValueOf(stem, responseTargetFields);
             lines.Add(creation
-                ? $"        return TypedResults.Created(\"{SyncNaming.EscapeLiteral(pattern)}\", {responseValue});"
+                ? $"        return TypedResults.Created({CreatedValueOf(createdTemplate, pattern, outputs, inputs, routeInputs, boundInputs, bodyless, hasRoute)}, {responseValue});"
                 : $"        return TypedResults.Ok({responseValue});");
         }
         else
@@ -459,21 +624,24 @@ static class WebApiTransportRenderer
     /// <param name="routeNames">The route identity input names.</param>
     /// <param name="messageName">The message type name.</param>
     /// <param name="targetFields">The typed message fields aligned with the named inputs.</param>
+    /// <param name="routeSource">The route parameter name on a bodyless operation, or null when route identities bind as separate parameters.</param>
+    /// <param name="queryNames">The query string input names on a bodyless operation, or null when caller values ride the request body.</param>
     /// <returns>The message construction expression.</returns>
-    private static string MessageValueOf(IReadOnlyList<JsonElement> inputs, HashSet<string> routeNames, string messageName, IReadOnlyList<TransportField> targetFields)
+    private static string MessageValueOf(IReadOnlyList<JsonElement> inputs, HashSet<string> routeNames, string messageName, IReadOnlyList<TransportField> targetFields, string? routeSource = null, HashSet<string>? queryNames = null)
     {
         var values = inputs.Zip(targetFields, (input, field) =>
         {
             var name = TextOf(input, RecordFields.Name) ?? "value";
             var origin = TextOf(input, RecordFields.Origin) ?? "caller";
+            var property = ScaffoldNaming.PropertyName(name);
 
             return routeNames.Contains(name)
-                ? name
+                ? routeSource is not null ? routeSource + "." + property : name
                 : origin == "verified-claim"
-                    ? "session." + ScaffoldNaming.PropertyName(name)
+                    ? "session." + property
                     : origin == "derived"
                         ? DerivedValueOf(input)
-                        : PartValueOf("request." + ScaffoldNaming.PropertyName(name), field);
+                        : PartValueOf((queryNames is not null && queryNames.Contains(name) ? "query." : "request.") + property, field);
         }).ToList();
 
         if (values.Count > MaxEndpointFields)
@@ -640,8 +808,9 @@ static class WebApiTransportRenderer
     /// <param name="fields">The typed fields in record order.</param>
     /// <param name="summary">The record summary text.</param>
     /// <param name="facet">The facet the transport mark carries: request or response.</param>
+    /// <param name="binding">The binding every field carries: route for FromRoute, query-string for FromQuery under its camelCase name, or null for a body or part record.</param>
     /// <returns>The file text with LF line endings.</returns>
-    private static string RenderRecordDotnet(Record useCase, string typeName, string @namespace, string targetNamespace, IReadOnlyList<TransportField> fields, string summary, string facet)
+    private static string RenderRecordDotnet(Record useCase, string typeName, string @namespace, string targetNamespace, IReadOnlyList<TransportField> fields, string summary, string facet, string? binding = null)
     {
         var lines = new List<string>
         {
@@ -651,6 +820,12 @@ static class WebApiTransportRenderer
             "",
         };
         var usings = UsingsOf(fields, @namespace, targetNamespace);
+
+        if (binding is not null && !usings.Contains("Microsoft.AspNetCore.Mvc"))
+        {
+            usings.Add("Microsoft.AspNetCore.Mvc");
+            usings.Sort(StringComparer.Ordinal);
+        }
 
         foreach (var usingName in usings)
         {
@@ -687,7 +862,13 @@ static class WebApiTransportRenderer
         {
             var field = fields[index];
             var comma = index + 1 < fields.Count ? "," : ");";
-            lines.Add($"    {field.CSharpType} {ParamNameOf(field, parameters)}{comma}");
+            var attribute = binding switch
+            {
+                "route" => "[FromRoute] ",
+                "query-string" => $"[FromQuery(Name = \"{SyncNaming.EscapeLiteral(Naming.Camel(field.Name))}\")] ",
+                _ => "",
+            };
+            lines.Add($"    {attribute}{field.CSharpType} {ParamNameOf(field, parameters)}{comma}");
         }
 
         return string.Join('\n', lines) + "\n";
@@ -1070,12 +1251,24 @@ static class WebApiTransportRenderer
 
         foreach (var routeInput in RouteInputs(useCase))
         {
-            if (TextOf(routeInput, RecordFields.Name) is { Length: > 0 } name
-                && seen.Add(name)
-                && !pattern.Contains("/{" + name + "}", StringComparison.Ordinal)
-                && !pattern.Contains("{" + name + "}", StringComparison.Ordinal))
+            if (TextOf(routeInput, RecordFields.Name) is not { Length: > 0 } name
+                || !seen.Add(name))
             {
-                pattern += "/{" + name + "}";
+                continue;
+            }
+
+            if (pattern.Contains("{" + name + ":guid}", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (pattern.Contains("{" + name + "}", StringComparison.Ordinal))
+            {
+                pattern = pattern.Replace("{" + name + "}", "{" + name + ":guid}", StringComparison.Ordinal);
+            }
+            else if (!pattern.Contains("{" + name + ":", StringComparison.Ordinal))
+            {
+                pattern += "/{" + name + ":guid}";
             }
         }
 
@@ -1103,10 +1296,10 @@ static class WebApiTransportRenderer
     }
 
     /// <summary>The declared refusal codes of the use case, in code order: the refusal of each written result, reading a result the entry names through the model.</summary>
-    /// <param name="model">The built project model holding the result records.</param>
+    /// <param name="model">The built project model holding the result records, or null when the caller renders one record alone.</param>
     /// <param name="useCase">The use case record.</param>
     /// <returns>The declared refusal codes, deduplicated and sorted.</returns>
-    private static List<string> RefusalCodesOf(ProjectModel model, Record useCase)
+    private static List<string> RefusalCodesOf(ProjectModel? model, Record useCase)
     {
         var codes = new SortedSet<string>(StringComparer.Ordinal);
 
@@ -1118,7 +1311,8 @@ static class WebApiTransportRenderer
                 codes.Add(direct);
             }
 
-            if (TextOf(entry, RecordFields.Id) is { Length: > 0 } id
+            if (model is not null
+                && TextOf(entry, RecordFields.Id) is { Length: > 0 } id
                 && model.ById.TryGetValue(id, out var result)
                 && RefusalCode.Of(result) is { Length: > 0 } named)
             {
@@ -1132,6 +1326,541 @@ static class WebApiTransportRenderer
         }
 
         return [.. codes];
+    }
+
+    /// <summary>The session binder parameter type the target selects, among the verified session, workspace and person binders and the optional session, or the verified session when the target names none or an unknown binder.</summary>
+    /// <param name="target">The validated sync target, or null for the defaults.</param>
+    /// <returns>The session binder type name.</returns>
+    private static string SessionBinderOf(SyncTarget? target)
+    {
+        var binder = target?.SessionBinder?.Trim();
+
+        return binder is "VerifiedSession" or "VerifiedWorkspace" or "VerifiedPerson" or "OptionalSession"
+            ? binder
+            : "VerifiedSession";
+    }
+
+    /// <summary>The operation summary the endpoint declares: the summary its http block states, else the record summary, else its title.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="title">The use case title, or its identifier when it states none.</param>
+    /// <returns>The summary text.</returns>
+    private static string SummaryOf(Record useCase, string title) =>
+        TextOf(ObjectOf(useCase.Raw, RecordFields.Http), "summary")
+        ?? useCase.Field(RecordFields.Summary)
+        ?? title;
+
+    /// <summary>The operation description the endpoint declares: the description its http block states, else the record summary, else its title.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="title">The use case title, or its identifier when it states none.</param>
+    /// <returns>The description text.</returns>
+    private static string DescriptionOf(Record useCase, string title) =>
+        TextOf(ObjectOf(useCase.Raw, RecordFields.Http), "description")
+        ?? useCase.Field(RecordFields.Summary)
+        ?? title;
+
+    /// <summary>One C# collection expression of string literals, such as ["permission/read-loans"] or [] when it holds none.</summary>
+    /// <param name="values">The literal values in order.</param>
+    /// <returns>The collection expression text.</returns>
+    private static string StringArrayOf(IEnumerable<string> values) =>
+        "[" + string.Join(", ", values.Select(value => "\"" + SyncNaming.EscapeLiteral(value) + "\"")) + "]";
+
+    /// <summary>One C# collection expression of <c>LiteSpecRefusal</c> entries, or [] when the operation declares no refusals.</summary>
+    /// <param name="refusals">The refusal metadata entries in code order.</param>
+    /// <returns>The collection expression text.</returns>
+    private static string RefusalArrayOf(IEnumerable<(string Code, int Status, string Category)> refusals) =>
+        "[" + string.Join(
+            ", ",
+            refusals.Select(entry =>
+                $"new LiteSpecRefusal(\"{SyncNaming.EscapeLiteral(entry.Code)}\", {entry.Status.ToString(System.Globalization.CultureInfo.InvariantCulture)}, \"{SyncNaming.EscapeLiteral(entry.Category)}\")")) + "]";
+
+    /// <summary>The StatusCodes constant of one HTTP status, or the status itself when no constant names it.</summary>
+    /// <param name="status">The HTTP status code.</param>
+    /// <returns>The status expression text.</returns>
+    private static string StatusCodeNameOf(int status) => status switch
+    {
+        200 => "StatusCodes.Status200OK",
+        201 => "StatusCodes.Status201Created",
+        204 => "StatusCodes.Status204NoContent",
+        400 => "StatusCodes.Status400BadRequest",
+        401 => "StatusCodes.Status401Unauthorized",
+        403 => "StatusCodes.Status403Forbidden",
+        404 => "StatusCodes.Status404NotFound",
+        409 => "StatusCodes.Status409Conflict",
+        410 => "StatusCodes.Status410Gone",
+        422 => "StatusCodes.Status422UnprocessableEntity",
+        429 => "StatusCodes.Status429TooManyRequests",
+        500 => "StatusCodes.Status500InternalServerError",
+        503 => "StatusCodes.Status503ServiceUnavailable",
+        _ => status.ToString(System.Globalization.CultureInfo.InvariantCulture),
+    };
+
+    /// <summary>The HTTP status one refusal category decides, or null for an unknown category.</summary>
+    /// <param name="category">The refusal category as written.</param>
+    /// <returns>The status, or null.</returns>
+    private static int? CategoryStatusOf(string? category) => category switch
+    {
+        "not-found" => 404,
+        "conflict" => 409,
+        "forbidden" => 403,
+        "invalid-input" => 400,
+        "precondition" => 422,
+        "gone" => 410,
+        "rate-limited" => 429,
+        "unavailable" => 503,
+        _ => null,
+    };
+
+    /// <summary>The canonical refusal category one HTTP status decides, or null for an unmapped status.</summary>
+    /// <param name="status">The HTTP status code, or null.</param>
+    /// <returns>The refusal category, or null.</returns>
+    private static string? StatusCategoryOf(int? status) => status switch
+    {
+        404 => "not-found",
+        409 => "conflict",
+        403 => "forbidden",
+        400 => "invalid-input",
+        422 => "precondition",
+        410 => "gone",
+        429 => "rate-limited",
+        503 => "unavailable",
+        _ => null,
+    };
+
+    /// <summary>The declared refusal metadata entries of the endpoint, in code order, for <c>LiteSpecEndpointMetadata</c>.</summary>
+    /// <param name="model">The built project model holding the refusal sets, or null when the caller renders one record alone.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="codes">The declared refusal codes, in code order.</param>
+    /// <returns>Each refusal's code, HTTP status, and category.</returns>
+    private static List<(string Code, int Status, string Category)> RefusalEntriesOf(ProjectModel? model, Record useCase, List<string> codes)
+    {
+        if (codes.Count == 0)
+        {
+            return [];
+        }
+
+        var categories = model is not null ? RefusalCategoriesOf(model) : new Dictionary<string, string>(StringComparer.Ordinal);
+        var entries = new List<(string Code, int Status, string Category)>(codes.Count);
+
+        foreach (var code in codes)
+        {
+            var (declaredStatus, declaredCategory) = RefusalInfoOf(model, useCase, code, categories);
+            var status = declaredStatus ?? 422;
+            var category = declaredCategory ?? StatusCategoryOf(status) ?? "precondition";
+            entries.Add((code, status, category));
+        }
+
+        return entries;
+    }
+
+    /// <summary>The problem statuses the endpoint declares, in status order: the status each declared refusal answers with, deduplicated.</summary>
+    /// <param name="model">The built project model holding the refusal sets, or null when the caller renders one record alone.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="codes">The declared refusal codes, in code order.</param>
+    /// <returns>The declared problem statuses, deduplicated and sorted.</returns>
+    private static List<int> RefusalStatusesOf(ProjectModel? model, Record useCase, IReadOnlyList<string> codes)
+    {
+        var categories = model is not null ? RefusalCategoriesOf(model) : new Dictionary<string, string>(StringComparer.Ordinal);
+        var statuses = new SortedSet<int>();
+
+        foreach (var code in codes)
+        {
+            if (RefusalInfoOf(model, useCase, code, categories).Status is { } status)
+            {
+                statuses.Add(status);
+            }
+        }
+
+        return [.. statuses];
+    }
+
+    /// <summary>The HTTP status and category one declared refusal answers with: read from its result entry, named result record, refusal set entry, or project refusal table.</summary>
+    /// <param name="model">The built project model holding the result records and refusal sets, or null for one record alone.</param>
+    /// <param name="useCase">The use case record declaring the refusal.</param>
+    /// <param name="code">The refusal code.</param>
+    /// <param name="categories">The refusal category by refusal code, read from the refusal set files.</param>
+    /// <returns>The resolved status and category, each null when no source states one.</returns>
+    private static (int? Status, string? Category) RefusalInfoOf(ProjectModel? model, Record useCase, string code, Dictionary<string, string> categories)
+    {
+        int? status = null;
+        string? category = null;
+
+        foreach (var entry in useCase.Objects(RecordFields.Results))
+        {
+            var direct = TextOf(entry, RecordFields.Refusal) is { Length: > 0 } refusal
+                ? RefusalCode.CodeOf(refusal)
+                : null;
+            var named = model is not null
+                && TextOf(entry, RecordFields.Id) is { Length: > 0 } id
+                && model.ById.TryGetValue(id, out var result)
+                    ? RefusalCode.Of(result)
+                    : null;
+
+            if (!string.Equals(direct ?? TextOf(entry, RecordFields.Code), code, StringComparison.Ordinal)
+                && !string.Equals(named, code, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            category ??= NullIfEmpty(TextOf(entry, RecordFields.Category));
+            status ??= NumberOf(entry, RecordFields.Status) ?? CategoryStatusOf(TextOf(entry, RecordFields.Category));
+
+            if (model is not null
+                && TextOf(entry, RecordFields.Id) is { Length: > 0 } resultId
+                && model.ById.TryGetValue(resultId, out var namedResult))
+            {
+                category ??= NullIfEmpty(TextOf(namedResult.Raw, RecordFields.Category));
+                status ??= NumberOf(namedResult.Raw, RecordFields.Status) ?? CategoryStatusOf(TextOf(namedResult.Raw, RecordFields.Category));
+            }
+        }
+
+        if (model?.RefusalSets.FirstOrDefault(entry => string.Equals(entry.Code, code, StringComparison.Ordinal))?.Status is { } declared)
+        {
+            status ??= declared;
+        }
+
+        if (model is not null && model.Config.RefusalStatuses.TryGetValue(code, out var mapped))
+        {
+            status ??= mapped;
+        }
+
+        if (categories.TryGetValue(code, out var setCategory))
+        {
+            category ??= setCategory;
+            status ??= CategoryStatusOf(setCategory);
+        }
+
+        return (status, category);
+    }
+
+    /// <summary>The refusal category each declared refusal states, by refusal code, read from the refusal set files under the behavior modules.</summary>
+    /// <param name="model">The built project model holding the behavior folder.</param>
+    /// <returns>The category by refusal code.</returns>
+    private static Dictionary<string, string> RefusalCategoriesOf(ProjectModel model)
+    {
+        var categories = new Dictionary<string, string>(StringComparer.Ordinal);
+        var modules = Path.Combine(model.Config.BehaviorDocs, "modules");
+
+        if (!Directory.Exists(modules))
+        {
+            return categories;
+        }
+
+        List<string> files;
+
+        try
+        {
+            files = Directory.EnumerateFiles(modules, "refusals.yaml", SearchOption.AllDirectories)
+                .OrderBy(file => file, StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return categories;
+        }
+
+        foreach (var file in files)
+        {
+            JsonText root;
+
+            try
+            {
+                root = YamlText.Parse(File.ReadAllText(file));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonTextException)
+            {
+                continue;
+            }
+
+            if (root.Kind != JsonKind.Object
+                || !root.TryGetProperty(RecordFields.Refusals, out var list)
+                || list.Kind != JsonKind.Array)
+            {
+                continue;
+            }
+
+            foreach (var item in list.Items)
+            {
+                var id = item.TryGetProperty(RecordFields.Id, out var idValue) ? idValue.GetString() : null;
+                var category = item.TryGetProperty(RecordFields.Category, out var categoryValue) ? categoryValue.GetString() : null;
+
+                if (id is { Length: > 0 } refusal && category is { Length: > 0 }
+                    && Identifiers.TrySplit(refusal, out _, out var home, out var name)
+                    && home is { Length: > 0 } && name.Length > 0)
+                {
+                    categories.TryAdd(home + "." + name, category);
+                }
+            }
+        }
+
+        return categories;
+    }
+
+    /// <summary>The query identifiers a command invalidates, in identifier order: every HTTP query that reads an aggregate the command writes.</summary>
+    /// <param name="model">The built project model holding the query records, or null for one record alone.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>The invalidated query identifiers, or an empty list for a query or one record alone.</returns>
+    private static List<string> InvalidatesOf(ProjectModel? model, Record useCase)
+    {
+        if (model is null || useCase.Field(RecordFields.Kind) != "command")
+        {
+            return [];
+        }
+
+        var writes = new HashSet<string>(useCase.Ids(RecordFields.Writes), StringComparer.Ordinal);
+
+        if (writes.Count == 0)
+        {
+            return [];
+        }
+
+        return model.Records
+            .Where(candidate => candidate.Type == RecordTypes.UseCase
+                && !candidate.Derived
+                && candidate.Field(RecordFields.Kind) == "query"
+                && IsHttpReachable(model, candidate)
+                && ReadsOf(model, candidate).Overlaps(writes))
+            .Select(candidate => candidate.Id)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(id => id, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>The aggregates one use case reads: its reads field and every reads list its output groups declare, with each read model resolved to the aggregate it is keyed by.</summary>
+    /// <param name="model">The built project model holding the read model records.</param>
+    /// <param name="record">The use case record.</param>
+    /// <returns>The read record identifiers, including every resolved keyed-by aggregate.</returns>
+    private static HashSet<string> ReadsOf(ProjectModel model, Record record)
+    {
+        var reads = new HashSet<string>(record.Ids(RecordFields.Reads), StringComparer.Ordinal);
+
+        if (record.Raw.ValueKind == JsonValueKind.Object)
+        {
+            CollectReads(record.Raw, reads);
+        }
+
+        var pending = new Queue<string>(reads);
+        var seen = new HashSet<string>(reads, StringComparer.Ordinal);
+
+        while (pending.Count > 0)
+        {
+            var id = pending.Dequeue();
+
+            if (model.ById.TryGetValue(id, out var read)
+                && read.Type == RecordTypes.ReadModel
+                && read.Field(RecordFields.KeyedBy) is { Length: > 0 } keyedBy)
+            {
+                reads.Add(keyedBy);
+
+                if (seen.Add(keyedBy))
+                {
+                    pending.Enqueue(keyedBy);
+                }
+            }
+        }
+
+        return reads;
+    }
+
+    /// <summary>Adds every string of every reads list under one JSON node to the set.</summary>
+    /// <param name="node">The node to walk.</param>
+    /// <param name="reads">The read identifiers so far, appended in place.</param>
+    private static void CollectReads(JsonElement node, HashSet<string> reads)
+    {
+        switch (node.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var property in node.EnumerateObject())
+                {
+                    if (property.NameEquals(RecordFields.Reads) && property.Value.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var entry in property.Value.EnumerateArray())
+                        {
+                            if (entry.ValueKind == JsonValueKind.String && entry.GetString() is { Length: > 0 } id)
+                            {
+                                reads.Add(id);
+                            }
+                        }
+                    }
+
+                    CollectReads(property.Value, reads);
+                }
+
+                break;
+            case JsonValueKind.Array:
+                foreach (var entry in node.EnumerateArray())
+                {
+                    CollectReads(entry, reads);
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>The created location expression of a 201 answer: the created template of the http block with each placeholder substituted from the matching response field, route parameter, or input parameter, or the route pattern as a literal when the record states no template.</summary>
+    /// <param name="template">The created template as written, or null when the record states none.</param>
+    /// <param name="pattern">The route pattern the endpoint answers on.</param>
+    /// <param name="outputs">The output field nodes whose result properties substitute the placeholders.</param>
+    /// <param name="inputs">All input field nodes, supplying verified-claim properties.</param>
+    /// <param name="routeInputs">The route identity input nodes, supplying route properties or parameters.</param>
+    /// <param name="boundInputs">The HTTP-bound caller input nodes, supplying request or query properties.</param>
+    /// <param name="bodyless">Whether the endpoint answers a bodyless method (GET or DELETE).</param>
+    /// <param name="hasRoute">Whether route identities bind through an <c>[AsParameters]</c> route record.</param>
+    /// <returns>The location string expression.</returns>
+    private static string CreatedValueOf(
+        string? template,
+        string pattern,
+        IReadOnlyList<JsonElement> outputs,
+        IReadOnlyList<JsonElement> inputs,
+        IReadOnlyList<JsonElement> routeInputs,
+        IReadOnlyList<JsonElement> boundInputs,
+        bool bodyless,
+        bool hasRoute)
+    {
+        if (string.IsNullOrWhiteSpace(template))
+        {
+            return "\"" + SyncNaming.EscapeLiteral(pattern) + "\"";
+        }
+
+        var byName = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var output in outputs)
+        {
+            if (TextOf(output, RecordFields.Name) is { Length: > 0 } name)
+            {
+                var expression = "result." + ScaffoldNaming.PropertyName(name);
+                byName.TryAdd(name, expression);
+                byName.TryAdd(Naming.Camel(name), expression);
+            }
+        }
+
+        foreach (var routeInput in routeInputs)
+        {
+            if (TextOf(routeInput, RecordFields.Name) is { Length: > 0 } name)
+            {
+                var expression = hasRoute ? "route." + ScaffoldNaming.PropertyName(name) : name;
+                byName.TryAdd(name, expression);
+                byName.TryAdd(Naming.Camel(name), expression);
+            }
+        }
+
+        var boundSource = bodyless ? "query." : "request.";
+
+        foreach (var boundInput in boundInputs)
+        {
+            if (TextOf(boundInput, RecordFields.Name) is { Length: > 0 } name)
+            {
+                var expression = boundSource + ScaffoldNaming.PropertyName(name);
+                byName.TryAdd(name, expression);
+                byName.TryAdd(Naming.Camel(name), expression);
+            }
+        }
+
+        foreach (var input in inputs)
+        {
+            if ((TextOf(input, RecordFields.Origin) ?? "") == "verified-claim"
+                && TextOf(input, RecordFields.Name) is { Length: > 0 } name)
+            {
+                var expression = "session." + ScaffoldNaming.PropertyName(name);
+                byName.TryAdd(name, expression);
+                byName.TryAdd(Naming.Camel(name), expression);
+            }
+        }
+
+        var placeholders = PlaceholdersOf(template);
+
+        if (placeholders.Count == 0 || placeholders.Any(name => !byName.ContainsKey(name)))
+        {
+            return "\"" + SyncNaming.EscapeLiteral(template.Trim()) + "\"";
+        }
+
+        var body = new System.Text.StringBuilder();
+        var text = template.Trim();
+        var index = 0;
+
+        while (index < text.Length)
+        {
+            var character = text[index];
+
+            if (character == '{')
+            {
+                var end = text.IndexOf('}', index + 1);
+
+                if (end < 0)
+                {
+                    body.Append("{{");
+                    index++;
+                    continue;
+                }
+
+                var token = text[(index + 1)..end];
+                var colon = token.IndexOf(':');
+                var name = colon >= 0 ? token[..colon] : token;
+                body.Append('{').Append(byName[name]).Append('}');
+                index = end + 1;
+                continue;
+            }
+
+            body.Append(character == '}' ? "}}" : SyncNaming.EscapeLiteral(character.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            index++;
+        }
+
+        return "$\"" + body + "\"";
+    }
+
+    /// <summary>The placeholder names a route template declares, in declaration order without duplicates, without inline constraints.</summary>
+    /// <param name="route">The route template whose placeholders are read.</param>
+    /// <returns>Each distinct placeholder name in the order it first appears.</returns>
+    private static List<string> PlaceholdersOf(string route)
+    {
+        var found = new List<string>();
+        var index = 0;
+
+        while (index < route.Length)
+        {
+            if (route[index] != '{')
+            {
+                index++;
+                continue;
+            }
+
+            var end = route.IndexOf('}', index + 1);
+
+            if (end < 0)
+            {
+                break;
+            }
+
+            var token = route[(index + 1)..end];
+            var colon = token.IndexOf(':');
+            var name = colon >= 0 ? token[..colon] : token;
+
+            if (name.Length > 0 && !found.Contains(name, StringComparer.Ordinal))
+            {
+                found.Add(name);
+            }
+
+            index = end + 1;
+        }
+
+        return found;
+    }
+
+    /// <summary>Reads one integer member of a JSON object, or null when it is missing or not a number.</summary>
+    /// <param name="entry">The object to read, or null.</param>
+    /// <param name="name">The member name.</param>
+    /// <returns>The integer value, or null.</returns>
+    private static int? NumberOf(JsonElement? entry, string name)
+    {
+        if (entry is not JsonElement element
+            || element.ValueKind != JsonValueKind.Object
+            || !element.TryGetProperty(name, out var value)
+            || value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt32(out var number))
+        {
+            return null;
+        }
+
+        return number;
     }
 
     /// <summary>The folder segment holding the use case: its aggregate plural, or null for a module-level use case.</summary>

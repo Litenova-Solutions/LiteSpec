@@ -5,10 +5,10 @@ namespace LiteSpec.Cli.Book.Live;
 
 /// <summary>
 ///     The live book's HTTP server: the built-in <see cref="HttpListener" /> on localhost. It answers
-///     only the names the current build holds, exactly as named, with no directory listing and no
-///     path read from disk, and it streams the change notifications to the open page as server-sent
-///     events. It refuses any host name other than the loopback names, so a page on another site
-///     cannot read the book through a rebound name.
+///     only the names the current build holds, the live traceability heatmap endpoints, and the
+///     server-sent event stream carrying build status and per-record freshness deltas. It refuses any
+///     host name other than the loopback names, so a page on another site cannot read the book
+///     through a rebound name.
 /// </summary>
 /// <follows>litespec/core/model#organize-the-book-by-the-record-layers</follows>
 static class BookLiveServer
@@ -18,6 +18,12 @@ static class BookLiveServer
 
     /// <summary>The path of the change notification stream, relative to the book.</summary>
     const string EventsPath = "events";
+
+    /// <summary>The path of the Live Traceability Heatmap HTML view.</summary>
+    const string HeatmapHtmlPath = "heatmap";
+
+    /// <summary>The path of the Live Traceability Heatmap JSON payload.</summary>
+    const string HeatmapJsonPath = "heatmap.json";
 
     /// <summary>Serves the live book on localhost until the token is cancelled, rebuilding it in the background.</summary>
     /// <param name="port">The local port to listen on.</param>
@@ -58,7 +64,7 @@ static class BookLiveServer
         await rebuilds;
     }
 
-    /// <summary>Answers one request: the event stream, a book file by its exact name, or a refusal.</summary>
+    /// <summary>Answers one request: the event stream, heatmap views, a book file by its exact name, or a refusal.</summary>
     /// <param name="context">The request and its response.</param>
     /// <param name="live">The live book the answer comes from.</param>
     /// <param name="token">The token that stops the server.</param>
@@ -89,6 +95,20 @@ static class BookLiveServer
                 return;
             }
 
+            if (name == HeatmapHtmlPath)
+            {
+                var bytes = Encoding.UTF8.GetBytes(live.CurrentHeatmapHtml());
+                await WriteBytesAsync(response, "text/html; charset=utf-8", bytes, request.HttpMethod == "GET", token);
+                return;
+            }
+
+            if (name == HeatmapJsonPath)
+            {
+                var bytes = Encoding.UTF8.GetBytes(live.CurrentHeatmapJson().ToJsonString());
+                await WriteBytesAsync(response, "application/json; charset=utf-8", bytes, request.HttpMethod == "GET", token);
+                return;
+            }
+
             if (name.Length == 0)
             {
                 name = "index.html";
@@ -100,15 +120,7 @@ static class BookLiveServer
                 return;
             }
 
-            response.StatusCode = 200;
-            response.ContentType = file.ContentType;
-            response.Headers["Cache-Control"] = "no-store";
-            response.Headers["X-Content-Type-Options"] = "nosniff";
-            response.ContentLength64 = file.Bytes.Length;
-            if (request.HttpMethod == "GET")
-            {
-                await response.OutputStream.WriteAsync(file.Bytes.AsMemory(), token);
-            }
+            await WriteBytesAsync(response, file.ContentType, file.Bytes, request.HttpMethod == "GET", token);
         }
         catch (Exception exception) when (exception is HttpListenerException or IOException or ObjectDisposedException or OperationCanceledException)
         {
@@ -117,6 +129,32 @@ static class BookLiveServer
         finally
         {
             response.Close();
+        }
+    }
+
+    /// <summary>Writes a byte payload with standard live-book headers.</summary>
+    /// <param name="response">The HTTP response.</param>
+    /// <param name="contentType">The MIME content type.</param>
+    /// <param name="bytes">The payload bytes.</param>
+    /// <param name="sendBody">Whether to write the response body (false for HEAD).</param>
+    /// <param name="token">The cancellation token.</param>
+    /// <returns>A task that completes when written.</returns>
+    static async Task WriteBytesAsync(
+        HttpListenerResponse response,
+        string contentType,
+        byte[] bytes,
+        bool sendBody,
+        CancellationToken token)
+    {
+        response.StatusCode = 200;
+        response.ContentType = contentType;
+        response.Headers["Cache-Control"] = "no-store";
+        response.Headers["X-Content-Type-Options"] = "nosniff";
+        response.ContentLength64 = bytes.Length;
+
+        if (sendBody)
+        {
+            await response.OutputStream.WriteAsync(bytes.AsMemory(), token);
         }
     }
 

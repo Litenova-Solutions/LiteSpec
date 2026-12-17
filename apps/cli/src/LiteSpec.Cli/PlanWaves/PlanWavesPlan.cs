@@ -1,6 +1,8 @@
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Links;
 using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Rules;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 
@@ -30,10 +32,142 @@ static class PlanWavesPlan
         IReadOnlyList<IReadOnlyList<string>> Waves,
         IReadOnlyList<string> Frozen);
 
+    /// <summary>The result of building a diff-scoped wave plan against a git base revision.</summary>
+    /// <param name="Plan">The filtered wave plan, or null when reading the git diff failed.</param>
+    /// <param name="ChangedRecords">The record identifiers directly touched by the diff, in ordinal order.</param>
+    /// <param name="Error">The git error when reading the diff failed, or null on success.</param>
+    public sealed record DiffResult(
+        Plan? Plan,
+        IReadOnlyList<string> ChangedRecords,
+        string? Error);
+
     /// <summary>Builds the slices, waves and frozen paths from the built project model.</summary>
     /// <param name="model">The built project model the slices read.</param>
     /// <returns>The planned slices, waves and frozen paths.</returns>
     public static Plan Build(ProjectModel model)
+    {
+        var graph = BuildGraph(model);
+        var waves = ComputeWaves(graph.Slices, graph.Dependencies);
+        return new Plan(graph.Slices, waves, FrozenFor(model.Config));
+    }
+
+    /// <summary>
+    ///     Builds a wave plan filtered to the slices transitively impacted by files changed
+    ///     since <paramref name="diffBase"/>.
+    /// </summary>
+    /// <param name="model">The built project model the slices read.</param>
+    /// <param name="diffBase">The git revision to diff the working tree against.</param>
+    /// <returns>The filtered plan, directly changed record ids, and any git error.</returns>
+    public static DiffResult BuildForDiff(ProjectModel model, string diffBase)
+    {
+        if (string.IsNullOrWhiteSpace(diffBase))
+        {
+            return new DiffResult(null, [], "Option --diff needs a git base revision.");
+        }
+
+        var (changedFiles, error) = RulesSince.ChangedFiles(model.Config.Root, diffBase.Trim());
+
+        if (changedFiles is null)
+        {
+            return new DiffResult(null, [], error);
+        }
+
+        var graph = BuildGraph(model);
+        var frozen = FrozenFor(model.Config);
+
+        if (changedFiles.Count == 0)
+        {
+            return new DiffResult(new Plan([], [], frozen), [], null);
+        }
+
+        var changedRecords = DirectlyChangedRecords(model, changedFiles);
+        var impactedRecords = TransitiveImpactedRecords(model, changedRecords);
+        var impactedSlices = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var recordId in impactedRecords)
+        {
+            if (graph.SliceByRecordId.TryGetValue(recordId, out var sliceId))
+            {
+                impactedSlices.Add(sliceId);
+            }
+            else if (graph.ModuleById.TryGetValue(recordId, out var moduleRecord))
+            {
+                foreach (var owned in graph.Slices.Where(slice => slice.Module == moduleRecord.Id))
+                {
+                    impactedSlices.Add(owned.Id);
+                }
+            }
+        }
+
+        // A file changed directly inside a slice's exclusive path globs also marks that slice impacted.
+        var changedRelative = changedFiles
+            .Select(path => Slashed(PathText.Relative(model.Config.Root, path)))
+            .ToList();
+
+        foreach (var slice in graph.Slices)
+        {
+            if (slice.Paths.Any(glob => changedRelative.Any(rel => MatchesGlob(rel, glob))))
+            {
+                impactedSlices.Add(slice.Id);
+            }
+        }
+
+        // Propagate impact across slice dependencies: if slice B is impacted and slice A depends on B, A is also impacted.
+        var reverseSliceDeps = graph.Slices.ToDictionary(
+            slice => slice.Id,
+            _ => new HashSet<string>(StringComparer.Ordinal),
+            StringComparer.Ordinal);
+
+        foreach (var (sliceId, deps) in graph.Dependencies)
+        {
+            foreach (var dep in deps)
+            {
+                if (reverseSliceDeps.TryGetValue(dep, out var dependents))
+                {
+                    dependents.Add(sliceId);
+                }
+            }
+        }
+
+        var queue = new Queue<string>(impactedSlices);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+
+            if (reverseSliceDeps.TryGetValue(current, out var dependents))
+            {
+                foreach (var dependent in dependents)
+                {
+                    if (impactedSlices.Add(dependent))
+                    {
+                        queue.Enqueue(dependent);
+                    }
+                }
+            }
+        }
+
+        var keptSlices = graph.Slices
+            .Where(slice => impactedSlices.Contains(slice.Id))
+            .ToList();
+        var keptDeps = keptSlices.ToDictionary(
+            slice => slice.Id,
+            slice => (ISet<string>)new HashSet<string>(
+                graph.Dependencies[slice.Id].Where(impactedSlices.Contains),
+                StringComparer.Ordinal),
+            StringComparer.Ordinal);
+        var waves = ComputeWaves(keptSlices, keptDeps);
+
+        return new DiffResult(
+            new Plan(keptSlices, waves, frozen),
+            [.. changedRecords.OrderBy(id => id, StringComparer.Ordinal)],
+            null);
+    }
+
+    /// <summary>Builds the full slice list, record-to-slice map, module index, and dependency graph.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The internal slice graph.</returns>
+    static SliceGraph BuildGraph(ProjectModel model)
     {
         var aggregates = model.Records
             .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived)
@@ -53,7 +187,6 @@ static class PlanWavesPlan
             }
         }
 
-        var aggregateById = aggregates.ToDictionary(record => record.Id, StringComparer.Ordinal);
         var moduleById = model.Records
             .Where(record => record.Type == RecordTypes.Module && !record.Derived)
             .ToDictionary(record => record.Id, StringComparer.Ordinal);
@@ -160,7 +293,7 @@ static class PlanWavesPlan
 
         var dependencies = slices.ToDictionary(
             slice => slice.Id,
-            slice => (ISet<string>)new HashSet<string>(StringComparer.Ordinal),
+            _ => (ISet<string>)new HashSet<string>(StringComparer.Ordinal),
             StringComparer.Ordinal);
 
         foreach (var slice in slices)
@@ -188,6 +321,17 @@ static class PlanWavesPlan
             }
         }
 
+        return new SliceGraph(slices, sliceByRecordId, moduleById, dependencies);
+    }
+
+    /// <summary>Computes the 1-based depth-ordered waves from a slice list and dependency map.</summary>
+    /// <param name="slices">The slices to schedule.</param>
+    /// <param name="dependencies">The slice dependencies by slice id.</param>
+    /// <returns>The wave lists in ascending wave order.</returns>
+    static List<IReadOnlyList<string>> ComputeWaves(
+        IReadOnlyList<Slice> slices,
+        IReadOnlyDictionary<string, ISet<string>> dependencies)
+    {
         var depths = new Dictionary<string, int>(StringComparer.Ordinal);
 
         foreach (var slice in slices)
@@ -195,7 +339,7 @@ static class PlanWavesPlan
             DepthOf(slice.Id, dependencies, depths);
         }
 
-        var waves = depths.Values
+        return depths.Values
             .Distinct()
             .OrderBy(depth => depth)
             .Select(depth => (IReadOnlyList<string>)slices
@@ -204,9 +348,194 @@ static class PlanWavesPlan
                 .OrderBy(id => id, StringComparer.Ordinal)
                 .ToList())
             .ToList();
-
-        return new Plan(slices, waves, FrozenFor(model.Config));
     }
+
+    /// <summary>Finds all record identifiers whose specification, implementation, screen, or test file is in <paramref name="changedFiles"/>.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="changedFiles">The changed absolute file paths.</param>
+    /// <returns>The directly changed record identifiers.</returns>
+    static HashSet<string> DirectlyChangedRecords(ProjectModel model, HashSet<string> changedFiles)
+    {
+        var changed = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var record in model.Records)
+        {
+            if (record.Id.Length == 0)
+            {
+                continue;
+            }
+
+            if ((record.File.Length > 0 && changedFiles.Contains(Path.GetFullPath(record.File)))
+                || (record.ExplanationFile is { Length: > 0 } && changedFiles.Contains(Path.GetFullPath(record.ExplanationFile))))
+            {
+                changed.Add(record.Id);
+
+                if (record.PageId is { Length: > 0 })
+                {
+                    changed.Add(record.PageId);
+                }
+            }
+        }
+
+        foreach (var link in model.Implements)
+        {
+            var full = Path.GetFullPath(Path.Combine(model.Config.Root, link.Path));
+
+            if (changedFiles.Contains(full))
+            {
+                changed.Add(link.To);
+            }
+        }
+
+        foreach (var test in model.Tests)
+        {
+            if (test.File.Length > 0 && changedFiles.Contains(Path.GetFullPath(test.File)))
+            {
+                foreach (var claim in test.Claims)
+                {
+                    changed.Add(Identifiers.BaseId(claim));
+                }
+            }
+        }
+
+        foreach (var browserTest in model.BrowserTests)
+        {
+            if (browserTest.File.Length > 0 && changedFiles.Contains(Path.GetFullPath(browserTest.File)))
+            {
+                foreach (var claim in browserTest.Proves)
+                {
+                    changed.Add(Identifiers.BaseId(claim));
+                }
+            }
+        }
+
+        foreach (var screen in model.Screens)
+        {
+            if (screen.ScreenId is not { Length: > 0 })
+            {
+                continue;
+            }
+
+            var frontendRoot = model.Config.Frontends
+                .FirstOrDefault(f => string.Equals(f.Name, screen.Frontend, StringComparison.Ordinal))
+                ?.Path;
+
+            if (frontendRoot is null)
+            {
+                continue;
+            }
+
+            var full = Path.GetFullPath(Path.Combine(frontendRoot, screen.File.Replace('/', Path.DirectorySeparatorChar)));
+
+            if (changedFiles.Contains(full))
+            {
+                changed.Add(screen.ScreenId);
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>Computes every record transitively impacted by changes to <paramref name="seedRecords"/>.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="seedRecords">The directly changed record identifiers.</param>
+    /// <returns>All transitively impacted record identifiers.</returns>
+    static HashSet<string> TransitiveImpactedRecords(ProjectModel model, HashSet<string> seedRecords)
+    {
+        var reverseLinks = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+        void AddImpact(string target, string impacted)
+        {
+            var baseTarget = Identifiers.BaseId(target);
+
+            if (baseTarget.Length == 0 || impacted.Length == 0 || baseTarget == impacted)
+            {
+                return;
+            }
+
+            if (!reverseLinks.TryGetValue(baseTarget, out var set))
+            {
+                set = new HashSet<string>(StringComparer.Ordinal);
+                reverseLinks[baseTarget] = set;
+            }
+
+            set.Add(impacted);
+        }
+
+        foreach (var record in model.Records)
+        {
+            if (record.Id.Length == 0)
+            {
+                continue;
+            }
+
+            if (record.PageId is { Length: > 0 } pageId)
+            {
+                // Changing a scenario/result impacts its parent use-case, and changing a use-case impacts its entries.
+                AddImpact(record.Id, pageId);
+                AddImpact(pageId, record.Id);
+            }
+
+            foreach (var (_, targets) in ModelLinks.ResolvedLinks(model, record))
+            {
+                foreach (var target in targets)
+                {
+                    AddImpact(target, record.Id);
+                }
+            }
+
+            foreach (var reference in ReferencesOf(record))
+            {
+                AddImpact(reference, record.Id);
+            }
+        }
+
+        var impacted = new HashSet<string>(seedRecords, StringComparer.Ordinal);
+        var queue = new Queue<string>(impacted);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+
+            if (!reverseLinks.TryGetValue(current, out var nextSet))
+            {
+                continue;
+            }
+
+            foreach (var next in nextSet)
+            {
+                if (impacted.Add(next))
+                {
+                    queue.Enqueue(next);
+                }
+            }
+        }
+
+        return impacted;
+    }
+
+    /// <summary>Whether a root-relative slashed file path matches a slice glob ending in <c>/**</c> or an exact path.</summary>
+    /// <param name="relativePath">The root-relative path with forward slashes.</param>
+    /// <param name="glob">The slice path glob.</param>
+    /// <returns>True when the path falls under the glob.</returns>
+    static bool MatchesGlob(string relativePath, string glob)
+    {
+        var slashedGlob = Slashed(glob);
+
+        if (slashedGlob.EndsWith("/**", StringComparison.Ordinal))
+        {
+            var prefix = slashedGlob[..^2];
+            return relativePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(relativePath, slashedGlob[..^3], StringComparison.OrdinalIgnoreCase);
+        }
+
+        return string.Equals(relativePath, slashedGlob, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Normalizes directory separators to forward slashes.</summary>
+    /// <param name="path">The path to normalize.</param>
+    /// <returns>The path with forward slashes.</returns>
+    static string Slashed(string path) => path.Replace('\\', '/');
 
     /// <summary>The depth of a slice: one more than its deepest dependency, or zero with none.</summary>
     /// <param name="slice">The slice id.</param>
@@ -504,4 +833,15 @@ static class PlanWavesPlan
     /// <returns>True when the path climbs above the root.</returns>
     static bool LeavesRoot(string relative) =>
         relative == ".." || relative.StartsWith("../", StringComparison.Ordinal);
+
+    /// <summary>Internal graph state produced before wave depth calculation.</summary>
+    /// <param name="Slices">All slices in ordinal order.</param>
+    /// <param name="SliceByRecordId">Maps record id to its owning slice id.</param>
+    /// <param name="ModuleById">Module records by id.</param>
+    /// <param name="Dependencies">Slice dependency edges by slice id.</param>
+    sealed record SliceGraph(
+        IReadOnlyList<Slice> Slices,
+        Dictionary<string, string> SliceByRecordId,
+        Dictionary<string, Record> ModuleById,
+        Dictionary<string, ISet<string>> Dependencies);
 }

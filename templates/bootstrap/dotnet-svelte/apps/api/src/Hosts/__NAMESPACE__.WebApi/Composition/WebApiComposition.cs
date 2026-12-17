@@ -35,6 +35,7 @@ public static class WebApiComposition
         services.AddProblemDetails();
         services.ConfigureHttpJsonOptions(json =>
         {
+            RequiredBodyMembers.Configure(json.SerializerOptions);
             json.SerializerOptions.Converters.Add(new MoneyJsonConverter());
             json.SerializerOptions.Converters.Add(new TypedIdJsonConverterFactory());
             json.SerializerOptions.Converters.Add(new CodedClosedSetJsonConverterFactory(new HashSet<Type>()));

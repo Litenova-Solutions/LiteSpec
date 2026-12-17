@@ -152,8 +152,13 @@ static class BookShards
     /// <param name="into">The book files the record shards join.</param>
     /// <param name="details">The enriched record details keyed by record identifier.</param>
     /// <param name="order">The record identifiers in pack order.</param>
+    /// <param name="heatmap">Optional precomputed heatmap JSON object; when null, builds from <paramref name="details"/>.</param>
     /// <returns>The shard identifier for each record identifier packed.</returns>
-    public static IReadOnlyDictionary<string, string> AddRecords(List<BookFile> into, IReadOnlyDictionary<string, JsonObject> details, IReadOnlyList<string> order)
+    public static IReadOnlyDictionary<string, string> AddRecords(
+        List<BookFile> into,
+        IReadOnlyDictionary<string, JsonObject> details,
+        IReadOnlyList<string> order,
+        JsonObject? heatmap = null)
     {
         var json = new Dictionary<string, string>(StringComparer.Ordinal);
         var sizes = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -206,7 +211,55 @@ static class BookShards
             into.Add(BookFile.Of(DataPath(key), Utf8NoBom.GetBytes(ShardScriptFromJson(key, built.ToString()) + "\n")));
         }
 
+        AddHeatmap(into, heatmap ?? BookTraceabilityHeatmap.BuildFromDetails(details));
+
         return shardOf;
+    }
+
+    /// <summary>
+    ///     Adds the traceability heatmap shard (<c>data/heatmap.js</c>, splitting overflow rows
+    ///     into <c>data/heatmap-&lt;nnn&gt;.js</c> when past the shard budget) and static <c>heatmap.html</c>.
+    /// </summary>
+    /// <param name="into">The book files the heatmap joins.</param>
+    /// <param name="heatmap">The built heatmap JSON object.</param>
+    public static void AddHeatmap(List<BookFile> into, JsonObject heatmap)
+    {
+        var rows = (heatmap["rows"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+        var texts = rows.Select(row => row.ToJsonString()).ToList();
+        var packs = Pack(texts, text => Encoding.UTF8.GetByteCount(text) + 2, PackTargetBytes);
+
+        if (packs.Count <= 1)
+        {
+            AddShard(into, "heatmap", heatmap);
+        }
+        else
+        {
+            var extraKeys = new JsonArray();
+
+            for (var index = 1; index < packs.Count; index++)
+            {
+                var extraKey = $"heatmap-{index:000}";
+                into.Add(BookFile.Of(DataPath(extraKey), Utf8NoBom.GetBytes(ShardScriptFromJson(extraKey, "[" + string.Join(",", packs[index]) + "]") + "\n")));
+                extraKeys.Add((JsonNode)extraKey);
+            }
+
+            var head = new JsonObject
+            {
+                ["columns"] = heatmap["columns"]?.DeepClone() ?? new JsonArray(),
+                ["generatedOn"] = heatmap["generatedOn"]?.DeepClone() ?? JsonValue.Create(""),
+                ["summary"] = heatmap["summary"]?.DeepClone() ?? new JsonObject(),
+                ["shards"] = extraKeys,
+            };
+            var headJson = head.ToJsonString();
+            var rowsJson = "[" + string.Join(",", packs[0]) + "]";
+            var combined = headJson[..^1] + ",\"rows\":" + rowsJson + "}";
+            into.Add(BookFile.Of(DataPath("heatmap"), Utf8NoBom.GetBytes(ShardScriptFromJson("heatmap", combined) + "\n")));
+        }
+
+        if (rows.Count <= 2000)
+        {
+            into.Add(BookFile.Of("heatmap.html", Utf8NoBom.GetBytes(BookTraceabilityHeatmap.RenderHtml(heatmap, liveSse: true))));
+        }
     }
 
     /// <summary>The record ids in outline order: each layer depth-first, so parents pack with children.</summary>

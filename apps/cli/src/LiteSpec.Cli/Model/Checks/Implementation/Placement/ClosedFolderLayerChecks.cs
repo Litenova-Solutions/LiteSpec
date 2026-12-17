@@ -1027,8 +1027,10 @@ internal static partial class ClosedFolderChecks
         foreach (var file in files)
         {
             var fileName = Path.GetFileName(file);
-            var isRoute = string.Equals(fileName, useCase + "Route.cs", StringComparison.Ordinal);
-            var isQuery = string.Equals(fileName, useCase + "QueryString.cs", StringComparison.Ordinal);
+            var isRoute = string.Equals(fileName, useCase + "Route.cs", StringComparison.Ordinal)
+                || string.Equals(fileName, useCase + "Route.generated.cs", StringComparison.Ordinal);
+            var isQuery = string.Equals(fileName, useCase + "QueryString.cs", StringComparison.Ordinal)
+                || string.Equals(fileName, useCase + "QueryString.generated.cs", StringComparison.Ordinal);
             var isRequest = fileName.StartsWith(useCase + "Request", StringComparison.Ordinal);
 
             if (!isRoute && !isQuery && !isRequest)

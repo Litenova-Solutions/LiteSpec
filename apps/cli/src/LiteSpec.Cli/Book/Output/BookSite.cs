@@ -45,6 +45,18 @@ sealed class BookSite
         return false;
     }
 
+    /// <summary>Returns a new <see cref="BookSite" /> with the given files added or replacing existing paths.</summary>
+    /// <param name="replacements">The files to add or replace.</param>
+    /// <returns>The updated book site.</returns>
+    public BookSite WithReplacedOrAdded(IEnumerable<BookFile> replacements) =>
+        new(files.Values.Concat(replacements));
+
+    /// <summary>Returns a new <see cref="BookSite" /> with files matching <paramref name="predicate"/> removed.</summary>
+    /// <param name="predicate">Predicate matching files to remove.</param>
+    /// <returns>The filtered book site.</returns>
+    public BookSite Without(Func<BookFile, bool> predicate) =>
+        new(files.Values.Where(file => !predicate(file)));
+
     /// <summary>Writes every file under a folder, creating the folders each path needs.</summary>
     /// <param name="outDir">The folder the book is written to.</param>
     public void WriteTo(string outDir)

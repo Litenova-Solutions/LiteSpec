@@ -77,8 +77,12 @@ public static class PlatformComposition
         services.AddOpenApi(options =>
         {
             options.AddSchemaTransformer<ClosedSetSchemaTransformer>();
-            options.AddSchemaTransformer<StronglyTypedIdSchemaTransformer>();
+            options.AddSchemaTransformer<TypedIdSchemaTransformer>();
+            options.AddSchemaTransformer<NumberSchemaTransformer>();
+            options.AddSchemaTransformer<MoneySchemaTransformer>();
+            options.AddSchemaTransformer<ProblemDetailsSchemaTransformer>();
             options.AddSchemaTransformer<DecimalSchemaTransformer>();
+            options.AddDocumentTransformer<PublishedCodesDocumentTransformer>();
             options.AddOperationTransformer<UseCaseOperationTransformer>();
         });
         services.AddLiteBusExecutionIdentity(options =>

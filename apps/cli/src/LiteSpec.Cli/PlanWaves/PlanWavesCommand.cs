@@ -19,7 +19,7 @@ static class PlanWavesCommand
     /// <summary>The usage text for the plan-waves command, printed on help and on usage errors.</summary>
     public const string Usage = """
         Usage:
-          litespec plan-waves [--root <consumer>] [--format json]
+          litespec plan-waves [--root <consumer>] [--format json] [--diff <base>]
           litespec plan-waves --help
 
         Prints the conflict-free parallel slices of the consumer, one per aggregate
@@ -32,14 +32,15 @@ static class PlanWavesCommand
 
           --root      The consumer repository to read. Defaults to the working directory.
           --format    json for a JSON object, or text. Defaults to text.
+          --diff      A git base revision; filters to slices transitively impacted by changed records.
           --help      Print this text and exit.
 
-        Exit codes: 0 the slices are printed, 1 the records cannot be read, 2 the options are invalid or the project file is missing.
+        Exit codes: 0 the slices are printed, 1 the records or diff cannot be read, 2 the options are invalid or the project file is missing.
         """;
 
     /// <summary>Runs the plan-waves command.</summary>
     /// <param name="args">The command arguments.</param>
-    /// <returns>The exit code: 0 printed, 1 unreadable records, 2 usage error or unreadable consumer.</returns>
+    /// <returns>The exit code: 0 printed, 1 unreadable records or git diff, 2 usage error or unreadable consumer.</returns>
     public static int Run(string[] args)
     {
         if (args is ["--help"] or ["-h"] or ["help"])
@@ -51,7 +52,7 @@ static class PlanWavesCommand
         var parsed = CliArgs.Parse(
             args,
             [],
-            ["--root", "--format"],
+            ["--root", "--format", "--diff"],
             maxPositionals: 0);
 
         if (parsed.Help && parsed.Error is null && parsed.FormatError is null)
@@ -107,15 +108,34 @@ static class PlanWavesCommand
             return 1;
         }
 
-        var plan = PlanWavesPlan.Build(model);
+        var diffBase = parsed.Value("--diff");
+        PlanWavesPlan.Plan plan;
+        IReadOnlyList<string>? changedRecords = null;
 
-        if (json)
+        if (diffBase is not null)
         {
-            CliHost.Out.WriteLine(CliJson.Serialize(JsonOf(plan)));
+            var diffResult = PlanWavesPlan.BuildForDiff(model, diffBase);
+
+            if (diffResult.Error is { Length: > 0 } diffError)
+            {
+                return CommandFailure.Fail(diffError, json: json, code: 1);
+            }
+
+            plan = diffResult.Plan!;
+            changedRecords = diffResult.ChangedRecords;
         }
         else
         {
-            Print(plan);
+            plan = PlanWavesPlan.Build(model);
+        }
+
+        if (json)
+        {
+            CliHost.Out.WriteLine(CliJson.Serialize(JsonOf(plan, diffBase, changedRecords)));
+        }
+        else
+        {
+            Print(plan, diffBase, changedRecords);
         }
 
         return 0;
@@ -130,11 +150,21 @@ static class PlanWavesCommand
 
     /// <summary>Prints the slices, waves and frozen paths as text.</summary>
     /// <param name="plan">The planned slices, waves and frozen paths.</param>
-    static void Print(PlanWavesPlan.Plan plan)
+    /// <param name="diffBase">Optional git base revision when diff-scoped.</param>
+    /// <param name="changedRecords">Optional changed record ids when diff-scoped.</param>
+    static void Print(PlanWavesPlan.Plan plan, string? diffBase, IReadOnlyList<string>? changedRecords)
     {
+        if (diffBase is not null)
+        {
+            CliHost.Out.WriteLine($"Diff base: {diffBase}");
+            CliHost.Out.WriteLine($"Changed records ({changedRecords?.Count ?? 0}): {(changedRecords is { Count: > 0 } ? string.Join(", ", changedRecords) : "none")}");
+        }
+
         if (plan.Slices.Count == 0)
         {
-            CliHost.Out.WriteLine("No slices: the project holds no aggregates with use cases.");
+            CliHost.Out.WriteLine(diffBase is not null
+                ? "No impacted slices: no slice is affected by the diff."
+                : "No slices: the project holds no aggregates with use cases.");
             return;
         }
 
@@ -172,8 +202,10 @@ static class PlanWavesCommand
 
     /// <summary>The JSON object of a plan: its slices, waves and frozen paths.</summary>
     /// <param name="plan">The planned slices, waves and frozen paths.</param>
+    /// <param name="diffBase">Optional git base revision when diff-scoped.</param>
+    /// <param name="changedRecords">Optional changed record ids when diff-scoped.</param>
     /// <returns>The JSON object the command prints.</returns>
-    static JsonObject JsonOf(PlanWavesPlan.Plan plan)
+    static JsonObject JsonOf(PlanWavesPlan.Plan plan, string? diffBase, IReadOnlyList<string>? changedRecords)
     {
         var waveBySlice = new Dictionary<string, int>(StringComparer.Ordinal);
 
@@ -196,11 +228,19 @@ static class PlanWavesCommand
 
         var waves = new JsonArray([.. plan.Waves.Select(wave => (JsonNode?)CliJson.Strings(wave))]);
 
-        return new JsonObject
+        var result = new JsonObject
         {
             ["slices"] = slices,
             ["waves"] = waves,
             ["frozen"] = CliJson.Strings(plan.Frozen),
         };
+
+        if (diffBase is not null)
+        {
+            result["diff"] = diffBase;
+            result["changedRecords"] = CliJson.Strings(changedRecords ?? []);
+        }
+
+        return result;
     }
 }

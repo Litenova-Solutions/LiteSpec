@@ -6,7 +6,7 @@
 
 A new .NET backend starts from one small working slice building, booting, and passing its checks in under two minutes. The slice holds one aggregate with one command and one query, written as explicit per-use-case files, with storage and one executable probe scenario. A team copies this shape for each new use case instead of inventing a second layout.
 
-The slice uses `litespec scaffold` for normal code files and `litespec sync` for pure generated data, with no partial twin files. The [architecture page](architecture.md) states the module layout, and the [persistence page](persistence.md) states how Marten stores each aggregate.
+The slice uses `litespec scaffold` for hand-written behavior files (handlers, custom body hooks, and custom query projections) and `litespec sync` for every artifact the records determine (`*.generated.cs`). The [architecture page](architecture.md) states the module layout, and the [persistence page](persistence.md) states how Marten and EF Core store each aggregate.
 
 ## Concepts
 

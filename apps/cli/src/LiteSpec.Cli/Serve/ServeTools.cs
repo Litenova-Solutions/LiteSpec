@@ -14,10 +14,10 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Serve;
 
 /// <summary>
-///     The five MCP tools the serve session exposes: the task packet, the open
-///     findings, the record impact, the use-case verify slice, and the conflict-free
-///     wave plan. Every tool reads the warm model, so it answers from cache when
-///     nothing changed.
+///     The seven MCP tools the serve session exposes: the task packet, the open
+///     findings, the record impact, the use-case verify slice, the conflict-free
+///     wave plan, the cross-layer trace, and the screen gap fix packet. Every tool
+///     reads the warm model, so it answers from cache when nothing changed.
 /// </summary>
 /// <follows>litespec/core/agent#select-task-context</follows>
 static partial class ServeTools
@@ -42,6 +42,12 @@ static partial class ServeTools
 
     /// <summary>The wave-planning tool name.</summary>
     public const string PlanWavesName = "litespec_plan_waves";
+
+    /// <summary>The cross-layer trace tool name.</summary>
+    public const string TraceName = "litespec_trace";
+
+    /// <summary>The screen gaps fix-packet tool name.</summary>
+    public const string ScreenGapsName = "litespec_screen_gaps";
 
     /// <summary>The tool descriptors in tools/list order, each with its name, description and input schema.</summary>
     /// <returns>The MCP tool objects.</returns>
@@ -108,9 +114,14 @@ static partial class ServeTools
             ["use_case_id"]),
         Descriptor(
             PlanWavesName,
-            "The conflict-free parallel slices, dependency waves, exclusive path globs, and frozen shared paths computed from the warm project model.",
+            "The conflict-free parallel slices, dependency waves, exclusive path globs, and frozen shared paths computed from the warm project model, optionally filtered to slices transitively impacted by a git diff.",
             new JsonObject
             {
+                ["diff"] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["description"] = "Optional git base revision; filters waves to slices transitively impacted by changed records.",
+                },
                 ["format"] = new JsonObject
                 {
                     ["type"] = "string",
@@ -118,7 +129,59 @@ static partial class ServeTools
                     ["description"] = "Output format: json or text. Defaults to json.",
                 },
             },
-            []));
+            []),
+        Descriptor(
+            TraceName,
+            "Shortest cross-layer paths from a record across records, code, OpenAPI contracts, screens, and tests, with optional depth, facet, and proof-plane filters.",
+            new JsonObject
+            {
+                ["record_id"] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["description"] = "The starting record id to trace across layers.",
+                },
+                ["depth"] = new JsonObject
+                {
+                    ["type"] = "integer",
+                    ["description"] = "Maximum cross-layer hop depth. Defaults to 4.",
+                },
+                ["facet"] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["description"] = "Optional implements facet filter (for example query, mutation, form, route, translation).",
+                },
+                ["plane"] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["enum"] = new JsonArray("domain", "integration", "http", "live"),
+                    ["description"] = "Optional proves proof-plane filter: domain, integration, http, or live.",
+                },
+                ["format"] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["enum"] = new JsonArray("text", "json"),
+                    ["description"] = "Output format: text or json. Defaults to text.",
+                },
+            },
+            ["record_id"]),
+        Descriptor(
+            ScreenGapsName,
+            "Structured file+line fix packet for a screen record across query calls, mutation calls, permission gates, refusal cases, cache invalidations, and route prefetches.",
+            new JsonObject
+            {
+                ["screen_id"] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["description"] = "The screen record id or route to inspect.",
+                },
+                ["format"] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["enum"] = new JsonArray("text", "json"),
+                    ["description"] = "Output format: text or json. Defaults to text.",
+                },
+            },
+            ["screen_id"]));
 
     /// <summary>Caps a packet at <see cref="PacketCap"/> characters, stating the cut.</summary>
     /// <param name="text">The packet text.</param>
@@ -205,7 +268,9 @@ static partial class ServeTools
             CheckName => CheckText(state, Paths(args)),
             ImpactName => ImpactText(state, Required(args, "record_id")),
             VerifySliceName => VerifySliceText(state, Required(args, "use_case_id"), OptionalBool(args, "execute", false)),
-            PlanWavesName => PlanWavesText(state, OptionalString(args, "format", "json")),
+            PlanWavesName => PlanWavesText(state, OptionalString(args, "format", "json"), OptionalNullableString(args, "diff")),
+            TraceName => TraceText(state, Required(args, "record_id"), OptionalInt(args, "depth"), OptionalNullableString(args, "facet"), OptionalNullableString(args, "plane"), OptionalString(args, "format", "text")),
+            ScreenGapsName => ScreenGapsText(state, Required(args, "screen_id"), OptionalString(args, "format", "text")),
             _ => (null as string, false),
         };
 
@@ -269,6 +334,37 @@ static partial class ServeTools
     /// <returns>The argument value or fallback.</returns>
     static string OptionalString(JsonObject? args, string field, string fallback) =>
         args is not null && JsonValues.AsString(args[field]) is { Length: > 0 } value ? value : fallback;
+
+    /// <summary>The optional string argument, or null when omitted or empty.</summary>
+    /// <param name="args">The tool arguments, or null.</param>
+    /// <param name="field">The argument field name.</param>
+    /// <returns>The trimmed string value, or null.</returns>
+    static string? OptionalNullableString(JsonObject? args, string field) =>
+        args is not null && JsonValues.AsString(args[field]) is { Length: > 0 } value ? value : null;
+
+    /// <summary>The optional integer argument, or null when omitted or not an integer.</summary>
+    /// <param name="args">The tool arguments, or null.</param>
+    /// <param name="field">The argument field name.</param>
+    /// <returns>The integer value, or null.</returns>
+    static int? OptionalInt(JsonObject? args, string field)
+    {
+        if (args is null || args[field] is not JsonValue value)
+        {
+            return null;
+        }
+
+        if (value.TryGetValue<int>(out var number))
+        {
+            return number;
+        }
+
+        if (value.TryGetValue<long>(out var wide) && wide is >= int.MinValue and <= int.MaxValue)
+        {
+            return (int)wide;
+        }
+
+        return null;
+    }
 
     /// <summary>The optional boolean argument, or the fallback when omitted or not a boolean.</summary>
     /// <param name="args">The tool arguments, or null.</param>
@@ -588,11 +684,19 @@ static partial class ServeTools
     /// <param name="state">The warm model the wave plan reads.</param>
     /// <param name="format">The output format: json or text.</param>
     /// <returns>The rendered wave plan and whether rendering failed.</returns>
-    internal static (string Text, bool IsError) PlanWavesText(ServeModel state, string format)
+    internal static (string Text, bool IsError) PlanWavesText(ServeModel state, string format) =>
+        PlanWavesText(state, format, diff: null);
+
+    /// <summary>The conflict-free wave plan text or JSON for the warm project model, optionally scoped to a git diff.</summary>
+    /// <param name="state">The warm model the wave plan reads.</param>
+    /// <param name="format">The output format: json or text.</param>
+    /// <param name="diff">Optional git base revision for transitive impact filtering.</param>
+    /// <returns>The rendered wave plan and whether rendering failed.</returns>
+    internal static (string Text, bool IsError) PlanWavesText(ServeModel state, string format, string? diff)
     {
         string? text = null;
         var isError = false;
-        CollectPlanWavesText(state, format, ref text, ref isError);
+        CollectPlanWavesText(state, format, diff, ref text, ref isError);
 
         if (text is null)
         {
@@ -604,12 +708,41 @@ static partial class ServeTools
             : (Cap(text), isError);
     }
 
+    /// <summary>Shortest cross-layer paths from a record across records, code, OpenAPI, screens, and tests.</summary>
+    /// <param name="state">The warm model.</param>
+    /// <param name="recordId">The starting record id.</param>
+    /// <param name="depth">Optional max BFS depth.</param>
+    /// <param name="facet">Optional implements facet filter.</param>
+    /// <param name="plane">Optional proves proof-plane filter.</param>
+    /// <param name="format">Output format: text or json.</param>
+    /// <returns>The rendered trace and whether the request failed validation.</returns>
+    internal static (string Text, bool IsError) TraceText(
+        ServeModel state,
+        string recordId,
+        int? depth = null,
+        string? facet = null,
+        string? plane = null,
+        string format = "text") =>
+        ServeTraceTools.TraceText(state, recordId, depth, facet, plane, format);
+
+    /// <summary>Structured file+line fix packet for a screen record across queries, mutations, permissions, refusals, invalidations, and prefetches.</summary>
+    /// <param name="state">The warm model.</param>
+    /// <param name="screenId">The screen record id or route.</param>
+    /// <param name="format">Output format: text or json.</param>
+    /// <returns>The rendered gap report and whether the request failed validation.</returns>
+    internal static (string Text, bool IsError) ScreenGapsText(
+        ServeModel state,
+        string screenId,
+        string format = "text") =>
+        ServeScreenGapTools.ScreenGapsText(state, screenId, format);
+
     /// <summary>Collects the rendered <c>litespec_plan_waves</c> output when linked.</summary>
     /// <param name="state">The warm model the wave plan reads.</param>
     /// <param name="format">The requested output format: json or text.</param>
+    /// <param name="diff">Optional git base revision for transitive impact filtering.</param>
     /// <param name="text">The output text populated by the linked implementation.</param>
     /// <param name="isError">Whether the call failed.</param>
-    static partial void CollectPlanWavesText(ServeModel state, string format, ref string? text, ref bool isError);
+    static partial void CollectPlanWavesText(ServeModel state, string format, string? diff, ref string? text, ref bool isError);
 
     /// <summary>Appends upstream intent, owned implementation and test files, and optional JSON packet serialization when linked.</summary>
     /// <param name="state">The warm model the packet reads.</param>

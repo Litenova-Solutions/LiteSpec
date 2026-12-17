@@ -83,7 +83,7 @@ public sealed class StarterSyncTests
         Assert.NotEmpty(SampleLiteralOffenders(platformRoot));
     }
 
-    /// <summary>A fresh dotnet-svelte starter registers the three OpenAPI schema transformers in its Platform composition.</summary>
+    /// <summary>A fresh dotnet-svelte starter registers the OpenAPI schema and document transformers in its Platform composition.</summary>
     /// <proves>litespec/packs/dotnet/api#register-openapi-schema-transformers-in-platform</proves>
     [Fact(DisplayName = "rendered starter Platform registers the OpenAPI schema transformers")]
     public void RenderedStarterPlatformRegistersOpenApiSchemaTransformers()
@@ -98,10 +98,17 @@ public sealed class StarterSyncTests
         var platformRoot = PlatformRoot(consumer.Path);
         var composition = File.ReadAllText(Path.Combine(platformRoot, "Modules", "PlatformComposition.cs"));
         Assert.Contains("AddSchemaTransformer<ClosedSetSchemaTransformer>()", composition);
-        Assert.Contains("AddSchemaTransformer<StronglyTypedIdSchemaTransformer>()", composition);
+        Assert.Contains("AddSchemaTransformer<TypedIdSchemaTransformer>()", composition);
+        Assert.Contains("AddSchemaTransformer<NumberSchemaTransformer>()", composition);
+        Assert.Contains("AddSchemaTransformer<MoneySchemaTransformer>()", composition);
+        Assert.Contains("AddSchemaTransformer<ProblemDetailsSchemaTransformer>()", composition);
         Assert.Contains("AddSchemaTransformer<DecimalSchemaTransformer>()", composition);
+        Assert.Contains("AddDocumentTransformer<PublishedCodesDocumentTransformer>()", composition);
+        Assert.Contains("AddOperationTransformer<UseCaseOperationTransformer>()", composition);
+        var webComposition = Directory.EnumerateFiles(consumer.Path, "WebApiComposition.cs", SearchOption.AllDirectories).Single();
+        Assert.Contains("RequiredBodyMembers.Configure", File.ReadAllText(webComposition));
 
-        foreach (var name in new[] { "ClosedSetSchemaTransformer", "StronglyTypedIdSchemaTransformer", "DecimalSchemaTransformer" })
+        foreach (var name in new[] { "ClosedSetSchemaTransformer", "TypedIdSchemaTransformer", "NumberSchemaTransformer", "MoneySchemaTransformer", "ProblemDetailsSchemaTransformer", "DecimalSchemaTransformer", "PublishedCodesDocumentTransformer" })
         {
             var file = Path.Combine(platformRoot, "Http", "OpenApi", name + ".cs");
             Assert.True(File.Exists(file), file);

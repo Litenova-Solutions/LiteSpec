@@ -4,6 +4,7 @@ using LiteSpec.Cli.Model.Checks;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.OpenApi;
 using LiteSpec.Cli.Model.Readers.Settings;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Refusals;
@@ -658,13 +659,20 @@ static partial class SyncPlan
             }
         }
 
+        var useCaseRefusals = UseCaseRefusalsOf(model);
+        var (defaultLocale, secondaryLocales) = DeclaredBrowserLocales(model);
+
         foreach (var folder in folders)
         {
-            if (refusals.Count > 0)
+            if (refusals.Count > 0 || useCaseRefusals.Count > 0)
             {
                 files.Add(new SyncedFile(
                     Path.Combine(folder, "refusals.ts"),
-                    RefusalCodesRenderer.RenderTypeScript(refusals)));
+                    RefusalCodesRenderer.RenderTypeScript(
+                        refusals,
+                        useCaseRefusals.Count > 0 ? useCaseRefusals : null,
+                        defaultLocale,
+                        secondaryLocales)));
             }
 
             if (permissions.Count > 0 || capabilities.Count > 0)
@@ -693,6 +701,9 @@ static partial class SyncPlan
     {
         var files = new List<SyncedFile>();
         var split = UsesWorkspaceApiClientSplit(model);
+        var moneyWireAmount = model.Config.Sync
+            .FirstOrDefault(target => target.MoneyWireAmount is { Length: > 0 })
+            ?.MoneyWireAmount;
 
         foreach (var frontend in model.Config.Frontends)
         {
@@ -711,7 +722,7 @@ static partial class SyncPlan
             {
                 files.Add(new SyncedFile(
                     Path.Combine(frontend.FrameRoot, "screen-contracts.generated.ts"),
-                    ScreenContractsRenderer.RenderTypeScript(contracts, EntryPointFormatsOf(model, frontend))));
+                    ScreenContractsRenderer.RenderTypeScript(contracts, EntryPointFormatsOf(model, frontend), moneyWireAmount)));
             }
 
             if (split)
@@ -838,6 +849,9 @@ static partial class SyncPlan
                 }
             }
 
+            var openApiIndex = OpenApiMetadataReader.ForContract(model, frontend.Client?.Contract);
+            var offeredOperations = OfferedOperationsOf(model, offers, openApiIndex);
+
             contracts.Add(new ScreenContractsRenderer.ScreenContract(
                 screen.Id,
                 route,
@@ -855,7 +869,8 @@ static partial class SyncPlan
                 report,
                 workbench,
                 forms,
-                reports));
+                reports,
+                offeredOperations.Count > 0 ? offeredOperations : null));
         }
 
         return contracts;
@@ -1405,7 +1420,7 @@ static partial class SyncPlan
         leadsTo.FirstOrDefault(target => model.ById.TryGetValue(target.Id, out var reached)
             && reached.Field(ArchetypeField) == "detail"
             && target.Route is { } route
-            && route.Contains("{" + identity + "}", StringComparison.Ordinal))?.Id;
+            && ScreenContractsRenderer.RouteParameters(route).Contains(identity, StringComparer.Ordinal))?.Id;
 
     /// <summary>The string entries of one array property, in order.</summary>
     /// <param name="node">The object holding the array.</param>
@@ -1648,6 +1663,7 @@ static partial class SyncPlan
 
         var defaultOpen = item.TryGetProperty("defaultOpen", out var openProp)
             && openProp.ValueKind == JsonValueKind.True;
+        var navPermissions = NavigationPermissionsOf(item, model);
 
         return new NavigationRenderer.NavigationItem(
             label,
@@ -1655,7 +1671,199 @@ static partial class SyncPlan
             JsonString(item, "detailLevel"),
             JsonString(item, "icon"),
             defaultOpen,
-            children);
+            children,
+            navPermissions);
+    }
+
+    /// <summary>Computes the sorted distinct permission identifiers for one navigation item's linked screen, or null when none apply.</summary>
+    /// <param name="item">The navigation item JSON object.</param>
+    /// <param name="model">The built project model holding screens and use cases.</param>
+    /// <returns>Sorted distinct permission identifiers, or null.</returns>
+    private static List<string>? NavigationPermissionsOf(JsonElement item, ProjectModel model)
+    {
+        if (JsonString(item, "screen") is not { Length: > 0 } screenId
+            || !model.ById.TryGetValue(screenId, out var screen))
+        {
+            return null;
+        }
+
+        var permissions = new SortedSet<string>(StringComparer.Ordinal);
+
+        foreach (var offered in screen.Ids(RecordFields.Offers))
+        {
+            if (model.ById.TryGetValue(offered, out var useCase)
+                && UseCaseQueries.GrantedPermission(useCase) is { } grant)
+            {
+                permissions.Add(grant);
+            }
+        }
+
+        return permissions.Count > 0 ? [.. permissions] : null;
+    }
+
+    /// <summary>Builds per-offered-use-case operation descriptors (operationId, kind, refusals, queryKey) for a screen contract.</summary>
+    /// <param name="model">The built project model holding use-case and result records.</param>
+    /// <param name="offers">The offered use-case identifiers.</param>
+    /// <param name="openApiIndex">The parsed OpenAPI metadata index for the frontend's client contract.</param>
+    /// <returns>The offered operation descriptors in offer order.</returns>
+    private static List<ScreenContractsRenderer.OfferedOperation> OfferedOperationsOf(
+        ProjectModel model,
+        IReadOnlyList<string> offers,
+        OpenApiMetadataIndex openApiIndex)
+    {
+        var operations = new List<ScreenContractsRenderer.OfferedOperation>();
+
+        foreach (var useCaseId in offers)
+        {
+            if (!model.ById.TryGetValue(useCaseId, out var useCase))
+            {
+                continue;
+            }
+
+            var kind = useCase.Field(RecordFields.Kind) ?? "";
+            var openApiOp = openApiIndex.OperationsByUseCase.TryGetValue(useCaseId, out var found) ? found : null;
+            var fallbackOpId = Identifiers.TrySplit(useCaseId, out _, out _, out var name) && name.Length > 0
+                ? SyncNaming.ModulePascal(name)
+                : "";
+            var operationId = openApiOp is { OperationId.Length: > 0 } ? openApiOp.OperationId : fallbackOpId;
+
+            var refusalCodes = new SortedSet<string>(StringComparer.Ordinal);
+
+            if (openApiOp is { Refusals.Count: > 0 })
+            {
+                foreach (var refusal in openApiOp.Refusals)
+                {
+                    refusalCodes.Add(refusal.Code);
+                }
+            }
+
+            foreach (var result in ObjectsIn(useCase.Raw, RecordFields.Results))
+            {
+                if (JsonString(result, RecordFields.Outcome) == "refusal"
+                    && RefusalCode.CodeOf(JsonString(result, RecordFields.Refusal) ?? JsonString(result, RecordFields.Code)) is { Length: > 0 } code)
+                {
+                    refusalCodes.Add(code);
+                }
+            }
+
+            foreach (var child in model.Records.Where(record => record.Type == RecordTypes.Result && string.Equals(record.PageId, useCaseId, StringComparison.Ordinal)))
+            {
+                if (child.Field(RecordFields.Outcome) == "refusal"
+                    && RefusalCode.Of(child) is { Length: > 0 } code)
+                {
+                    refusalCodes.Add(code);
+                }
+            }
+
+            IReadOnlyList<string>? queryKey = null;
+
+            if (string.Equals(kind, "query", StringComparison.Ordinal)
+                && Identifiers.TrySplit(useCaseId, out _, out var home, out var useCaseName)
+                && home is { Length: > 0 }
+                && useCaseName.Length > 0)
+            {
+                queryKey = [home, useCaseName];
+            }
+
+            operations.Add(new ScreenContractsRenderer.OfferedOperation(
+                useCaseId,
+                operationId,
+                kind,
+                [.. refusalCodes],
+                queryKey));
+        }
+
+        return operations;
+    }
+
+    /// <summary>Builds per-use-case localized refusal dictionaries from every use-case record's declared refusal results.</summary>
+    /// <param name="model">The built project model holding use-case and result records.</param>
+    /// <returns>The per-use-case refusal dictionaries in use-case identifier order.</returns>
+    private static List<RefusalCodesRenderer.UseCaseRefusalDictionary> UseCaseRefusalsOf(ProjectModel model)
+    {
+        var dictionaries = new List<RefusalCodesRenderer.UseCaseRefusalDictionary>();
+
+        foreach (var useCase in model.Records
+            .Where(record => record.Type == RecordTypes.UseCase && !record.Derived)
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            var results = new List<RefusalCodesRenderer.UseCaseRefusalResult>();
+
+            foreach (var result in ObjectsIn(useCase.Raw, RecordFields.Results))
+            {
+                if (JsonString(result, RecordFields.Outcome) != "refusal")
+                {
+                    continue;
+                }
+
+                var code = RefusalCode.CodeOf(JsonString(result, RecordFields.Refusal) ?? JsonString(result, RecordFields.Code));
+
+                if (code is not { Length: > 0 })
+                {
+                    continue;
+                }
+
+                var message = JsonString(result, RecordFields.Message);
+                Dictionary<string, string>? translations = null;
+
+                if (result.TryGetProperty("translations", out var translationsNode)
+                    && translationsNode.ValueKind == JsonValueKind.Object)
+                {
+                    translations = new Dictionary<string, string>(StringComparer.Ordinal);
+
+                    foreach (var prop in translationsNode.EnumerateObject())
+                    {
+                        if (prop.Value.ValueKind == JsonValueKind.String
+                            && prop.Value.GetString() is { } translated)
+                        {
+                            translations[prop.Name] = translated;
+                        }
+                    }
+                }
+
+                results.Add(new RefusalCodesRenderer.UseCaseRefusalResult(code, message, translations));
+            }
+
+            if (results.Count > 0)
+            {
+                dictionaries.Add(new RefusalCodesRenderer.UseCaseRefusalDictionary(useCase.Id, results));
+            }
+        }
+
+        return dictionaries;
+    }
+
+    /// <summary>Reads the default locale and secondary locales declared on browser entry points.</summary>
+    /// <param name="model">The built project model holding entry-point records.</param>
+    /// <returns>The default locale (defaulting to <c>en</c>) and any secondary locales in sorted order.</returns>
+    private static (string DefaultLocale, IReadOnlyList<string>? SecondaryLocales) DeclaredBrowserLocales(ProjectModel model)
+    {
+        var ordered = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var ep in model.Records
+            .Where(record => record.Type == RecordTypes.EntryPoint && !record.Derived)
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            foreach (var lang in JsonStrings(ep.Raw, RecordFields.Languages))
+            {
+                var trimmed = lang.Trim();
+
+                if (trimmed.Length > 0 && seen.Add(trimmed))
+                {
+                    ordered.Add(trimmed);
+                }
+            }
+        }
+
+        if (ordered.Count == 0)
+        {
+            return ("en", null);
+        }
+
+        var defaultLocale = ordered[0];
+        var secondary = ordered.Skip(1).ToList();
+        return (defaultLocale, secondary.Count > 0 ? secondary : null);
     }
 
     /// <summary>The address one navigation item opens: its screen's route, or the item's own route.</summary>

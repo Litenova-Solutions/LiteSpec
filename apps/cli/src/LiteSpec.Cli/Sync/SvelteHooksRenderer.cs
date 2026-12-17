@@ -1,6 +1,7 @@
 using System.Text.Json;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.OpenApi;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Scaffold;
 using LiteSpec.Model;
@@ -19,6 +20,16 @@ namespace LiteSpec.Cli.Sync;
 ///     it declares an http block or a web entry point reaches it through its via links,
 ///     and a use case with no declared route takes the synthesized module route. When no
 ///     screen offers any use case yet, the file covers every HTTP-reachable use case instead.
+///     When a frontend declares an OpenAPI client contract and the contract index carries
+///     an operation for a selected use case, the file is instead a HeyAPI composition
+///     module in the workspace API client's litespec folder: it imports the generated SDK
+///     functions, options, mutation and query-key factories and Zod schemas by operation,
+///     keeps the legacy contract descriptor beside a per-use-case hook wrapper, parses
+///     requests and responses with Zod at the edge, brands typed identifiers, mints
+///     idempotency request identifiers for keyed commands, narrows failures to a
+///     per-use-case ApiProblem, and invalidates every listed query through the generated
+///     query-key factories. With no matching OpenAPI operation the legacy standalone
+///     descriptor file remains the day-one fallback.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class SvelteHooksRenderer
@@ -32,6 +43,9 @@ static class SvelteHooksRenderer
     /// <param name="Path">The HTTP route template the use case declares, or the synthesized module route when it declares none.</param>
     /// <param name="Refusals">The declared refusal codes, in identifier order.</param>
     /// <param name="Invalidates">For a command, the identifiers of the queries reading an aggregate it writes, in identifier order; empty for a query.</param>
+    /// <param name="OperationId">The OpenAPI operationId of the use case in composition mode, or empty in the legacy fallback.</param>
+    /// <param name="Audience">The transport audience profile of the hook in composition mode: session, capability-token, device-key, or static.</param>
+    /// <param name="Keyed">Whether a command declares keyed idempotency, so its wrapper mints a request identifier.</param>
     public sealed record UseCaseHook(
         string Module,
         string Name,
@@ -40,13 +54,20 @@ static class SvelteHooksRenderer
         string Method,
         string Path,
         IReadOnlyList<string> Refusals,
-        IReadOnlyList<string> Invalidates);
+        IReadOnlyList<string> Invalidates,
+        string OperationId = "",
+        string Audience = "session",
+        bool Keyed = false);
 
     /// <summary>
     ///     Collects the one generated hook file of the svelte-use-case-hooks target: every
     ///     HTTP-reachable use case a browser screen offers, ordered by module then use-case
     ///     identifier, or every HTTP-reachable use case when no screen offers one. A command
-    ///     invalidates every HTTP query that reads an aggregate the command writes.
+    ///     invalidates every HTTP query that reads an aggregate the command writes. When the
+    ///     OpenAPI index of a declared client contract carries an operation for a selected
+    ///     use case, the collected file is the HeyAPI composition module of those use cases
+    ///     in the workspace API client's litespec folder; otherwise it is the legacy
+    ///     standalone descriptor file in the target folder.
     /// </summary>
     /// <param name="model">The built project model holding the use case and screen records.</param>
     /// <param name="target">The validated svelte-use-case-hooks sync target.</param>
@@ -75,9 +96,11 @@ static class SvelteHooksRenderer
             .Select(record => (record.Id, Reads: ReadsOf(model, record)))
             .ToList();
         var hooks = new List<UseCaseHook>();
+        var recordById = new Dictionary<string, Record>(StringComparer.Ordinal);
 
         foreach (var record in selected)
         {
+            recordById[record.Id] = record;
             Identifiers.TrySplit(record.Id, out _, out var module, out var name);
             var kind = record.Field(RecordFields.Kind)!;
             var method = MethodOf(record, kind);
@@ -102,9 +125,56 @@ static class SvelteHooksRenderer
                 invalidates));
         }
 
+        var index = OperationsIndexOf(model);
+        var resolved = new List<UseCaseHook>(hooks.Count);
+        var hasComposed = false;
+
+        foreach (var hook in hooks)
+        {
+            if (!index.OperationsByUseCase.TryGetValue(hook.Id, out var operation))
+            {
+                resolved.Add(hook);
+                continue;
+            }
+
+            hasComposed = true;
+            var record = recordById[hook.Id];
+            var refusals = hook.Refusals
+                .Concat(operation.Refusals.Select(refusal => refusal.Code))
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(code => code, StringComparer.Ordinal)
+                .ToList();
+            var invalidates = hook.Invalidates
+                .Concat(operation.Invalidates)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(id => id, StringComparer.Ordinal)
+                .ToList();
+
+            resolved.Add(new UseCaseHook(
+                hook.Module,
+                hook.Name,
+                hook.Id,
+                hook.Kind,
+                operation.Method.Length > 0 ? operation.Method : hook.Method,
+                operation.Path.Length > 0 ? operation.Path : hook.Path,
+                refusals,
+                invalidates,
+                operation.OperationId.Length > 0 ? operation.OperationId : SyncNaming.SanitizeConstName(hook.Name),
+                AudienceOf(model, record),
+                IsKeyedIdempotency(record)));
+        }
+
+        if (!hasComposed)
+        {
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(FolderOf(model.Config.Root, target.Path), "use-case-hooks.generated.ts"),
+                RenderTypeScript(hooks)));
+            return;
+        }
+
         files.Add(new SyncPlan.SyncedFile(
-            Path.Combine(FolderOf(model.Config.Root, target.Path), "use-case-hooks.generated.ts"),
-            RenderTypeScript(hooks)));
+            Path.Combine(CompositionFolderOf(model, target), "use-case-hooks.generated.ts"),
+            RenderCompositionTypeScript(resolved, index.TypedIdSchemas)));
     }
 
     /// <summary>
@@ -138,32 +208,700 @@ static class SvelteHooksRenderer
 
             if (hook.Kind == "query")
             {
-                lines.Add($"export const {camel}Keys = {{");
-                lines.Add($"  all: [\"{SyncNaming.EscapeLiteral(hook.Module)}\", \"{SyncNaming.EscapeLiteral(hook.Name)}\"] as const,");
-                lines.Add($"  detail: (params?: Record<string, unknown>) => [\"{SyncNaming.EscapeLiteral(hook.Module)}\", \"{SyncNaming.EscapeLiteral(hook.Name)}\", params] as const,");
-                lines.Add("};");
+                AddLegacyQueryKeys(lines, hook, camel);
                 lines.Add("");
             }
 
-            lines.Add($"export type {pascal}RefusalCode = {(hook.Refusals.Count == 0 ? "never" : string.Join(" | ", hook.Refusals.OrderBy(code => code, StringComparer.Ordinal).Select(code => $"\"{SyncNaming.EscapeLiteral(code)}\"")))};");
+            AddRefusalCodeType(lines, hook, pascal);
             lines.Add("");
-            lines.Add($"export const {camel}Contract = {{");
-            lines.Add($"  id: \"{SyncNaming.EscapeLiteral(hook.Id)}\",");
-            lines.Add($"  kind: \"{SyncNaming.EscapeLiteral(hook.Kind)}\",");
-            lines.Add($"  method: \"{SyncNaming.EscapeLiteral(hook.Method)}\",");
-            lines.Add($"  path: \"{SyncNaming.EscapeLiteral(hook.Path)}\",");
-
-            if (hook.Kind == "command")
-            {
-                lines.Add($"  invalidates: [{StringList(hook.Invalidates)}] as const,");
-            }
-
-            lines.Add($"  refusals: [{StringList(hook.Refusals)}] as const,");
-            lines.Add("} as const;");
+            AddContract(lines, hook, camel);
         }
 
         return string.Join('\n', lines) + "\n";
     }
+
+    /// <summary>
+    ///     Renders the HeyAPI composition module: the generated SDK, options, mutation and
+    ///     query-key imports and the Zod schemas of every composed operation, the branded
+    ///     typed identifiers the contract declares, the shared transport and ApiProblem
+    ///     helpers, then per use case its refusal code union, its ApiProblem alias, the
+    ///     legacy contract descriptor, and its hook wrapper. Export names derive from the
+    ///     use-case name, with a numeric suffix when two modules declare the same name;
+    ///     generated names derive from the operationId the contract index names.
+    /// </summary>
+    /// <param name="hooks">Every use-case hook the composition covers, each carrying its operationId and audience.</param>
+    /// <param name="typedIdSchemas">Component schema names mapped to their typed identifier names, keyed by schema name.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderCompositionTypeScript(
+        IReadOnlyList<UseCaseHook> hooks,
+        IReadOnlyDictionary<string, string> typedIdSchemas)
+    {
+        var ordered = hooks
+            .OrderBy(hook => hook.Module, StringComparer.Ordinal)
+            .ThenBy(hook => hook.Id, StringComparer.Ordinal)
+            .ToList();
+        var composed = ordered.Where(hook => hook.OperationId.Length > 0).ToList();
+        var typedIds = TypedIdsOf(typedIdSchemas);
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// Auto-generated by litespec sync. Do not edit.",
+            "",
+            "import type { QueryClient } from \"@tanstack/svelte-query\";",
+        };
+        AddSdkImports(lines, composed);
+        AddZodImports(lines, composed);
+        AddBrandedIds(lines, typedIds);
+        lines.AddRange(SharedHelpers.Split('\n'));
+
+        var takenCamel = new HashSet<string>(StringComparer.Ordinal);
+        var takenPascal = new HashSet<string>(StringComparer.Ordinal);
+        var namesById = new Dictionary<string, (string Camel, string Pascal)>(StringComparer.Ordinal);
+
+        foreach (var hook in ordered)
+        {
+            var camel = SyncNaming.UniqueName(CamelName(hook.Name), takenCamel);
+            var pascal = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(hook.Name), takenPascal);
+            namesById[hook.Id] = (camel, pascal);
+        }
+
+        var composedById = composed.ToDictionary(hook => hook.Id, StringComparer.Ordinal);
+        var uncomposedQueriesById = ordered
+            .Where(hook => hook.OperationId.Length == 0 && hook.Kind == "query")
+            .ToDictionary(hook => hook.Id, StringComparer.Ordinal);
+
+        foreach (var hook in ordered)
+        {
+            var (camel, pascal) = namesById[hook.Id];
+            lines.Add("");
+
+            if (hook.OperationId.Length == 0)
+            {
+                if (hook.Kind == "query")
+                {
+                    AddLegacyQueryKeys(lines, hook, camel);
+                    lines.Add("");
+                }
+
+                AddRefusalCodeType(lines, hook, pascal);
+                lines.Add("");
+                AddContract(lines, hook, camel);
+                continue;
+            }
+
+            var invalidates = ComposedInvalidatesOf(hook, composedById);
+            var legacyInvalidates = hook.Invalidates
+                .Where(id => uncomposedQueriesById.ContainsKey(id))
+                .Select(id => namesById[id].Camel)
+                .ToList();
+
+            lines.Add($"export type {pascal}HookArgs = Parameters<typeof {OperationCamelOf(hook)}>[0] & {{ timeoutMs?: number; secret?: string; contentType?: string }};");
+            AddRefusalCodeType(lines, hook, pascal);
+            lines.Add("");
+            lines.Add($"export type {pascal}ApiProblem = ApiProblem<{pascal}RefusalCode>;");
+            AddContract(lines, hook, camel);
+            lines.Add("");
+
+            if (hook.Kind == "query")
+            {
+                AddQueryHook(lines, hook, camel, pascal, typedIds);
+            }
+            else
+            {
+                AddCommandHook(lines, hook, camel, pascal, invalidates, legacyInvalidates, typedIds);
+            }
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The shared transport and problem helpers every composition module carries once.</summary>
+    private const string SharedHelpers = """
+        export type AudienceProfile = "session" | "capability-token" | "device-key" | "static";
+
+        export interface TransportProfile {
+          audience: AudienceProfile;
+          credentials: "include" | "omit";
+          authorization?: "bearer" | "device-key";
+        }
+
+        export const transportProfiles = {
+          session: { audience: "session", credentials: "include" },
+          "capability-token": { audience: "capability-token", credentials: "include", authorization: "bearer" },
+          "device-key": { audience: "device-key", credentials: "include", authorization: "device-key" },
+          static: { audience: "static", credentials: "omit" },
+        } as const satisfies Record<AudienceProfile, TransportProfile>;
+
+        export interface TransportCallOptions {
+          signal?: AbortSignal;
+          timeoutMs?: number;
+          contentType?: string;
+        }
+
+        export function transportSignal(options: TransportCallOptions): AbortSignal | undefined {
+          const isStream = options.contentType?.includes("text/event-stream") ?? false;
+          const isBlob = options.contentType?.includes("blob") ?? false;
+          if (!options.timeoutMs || options.timeoutMs <= 0 || isStream || isBlob) {
+            return options.signal;
+          }
+          const timeout = AbortSignal.timeout(options.timeoutMs);
+          return options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+        }
+
+        export function transportHeaders(profile: TransportProfile, secret?: string): Record<string, string> {
+          if (!secret) {
+            return {};
+          }
+          if (profile.authorization === "bearer") {
+            return { Authorization: `Bearer ${secret}` };
+          }
+          if (profile.authorization === "device-key") {
+            return { "X-Device-Key": secret };
+          }
+          return {};
+        }
+
+        export interface ApiProblem<Code extends string = string> {
+          status: number;
+          code: Code;
+          title: string;
+          detail?: string;
+          traceId?: string;
+        }
+
+        const apiProblemRegistryKey = Symbol.for("litespec.apiProblem");
+
+        interface ApiProblemRegistry {
+          readonly version: 1;
+        }
+
+        function apiProblemRegistry(): ApiProblemRegistry {
+          const host = globalThis as unknown as Record<symbol, unknown>;
+          const existing = host[apiProblemRegistryKey] as ApiProblemRegistry | undefined;
+          if (existing?.version === 1) {
+            return existing;
+          }
+          const created: ApiProblemRegistry = { version: 1 };
+          host[apiProblemRegistryKey] = created;
+          return created;
+        }
+
+        export function isApiProblem(value: unknown): value is ApiProblem {
+          if (value === null || typeof value !== "object") {
+            return false;
+          }
+          const candidate = value as Record<string, unknown>;
+          return typeof candidate.status === "number" && typeof candidate.code === "string" && typeof candidate.title === "string";
+        }
+
+        export function asProblem<Code extends string = string>(value: unknown): ApiProblem<Code> {
+          void apiProblemRegistry();
+          if (isApiProblem(value)) {
+            return value as ApiProblem<Code>;
+          }
+          if (value instanceof Error) {
+            return { status: 0, code: "unknown" as Code, title: value.message };
+          }
+          return { status: 0, code: "unknown" as Code, title: "The request failed." };
+        }
+        """;
+
+    /// <summary>Adds the legacy query-key factory of one uncomposed query hook.</summary>
+    /// <param name="lines">The file lines so far, appended in place.</param>
+    /// <param name="hook">The query use-case hook.</param>
+    /// <param name="camel">The camelCase export base of the hook.</param>
+    private static void AddLegacyQueryKeys(List<string> lines, UseCaseHook hook, string camel)
+    {
+        lines.Add($"export const {camel}Keys = {{");
+        lines.Add($"  all: [\"{SyncNaming.EscapeLiteral(hook.Module)}\", \"{SyncNaming.EscapeLiteral(hook.Name)}\"] as const,");
+        lines.Add($"  detail: (params?: Record<string, unknown>) => [\"{SyncNaming.EscapeLiteral(hook.Module)}\", \"{SyncNaming.EscapeLiteral(hook.Name)}\", params] as const,");
+        lines.Add("};");
+    }
+
+    /// <summary>Adds the refusal code union type line of one hook.</summary>
+    /// <param name="lines">The file lines so far, appended in place.</param>
+    /// <param name="hook">The use-case hook.</param>
+    /// <param name="pascal">The PascalCase export base of the hook.</param>
+    private static void AddRefusalCodeType(List<string> lines, UseCaseHook hook, string pascal) =>
+        lines.Add($"export type {pascal}RefusalCode = {(hook.Refusals.Count == 0 ? "never" : string.Join(" | ", hook.Refusals.OrderBy(code => code, StringComparer.Ordinal).Select(code => $"\"{SyncNaming.EscapeLiteral(code)}\"")))};");
+
+    /// <summary>Adds the legacy contract descriptor of one hook: its identifier, kind, method, path, invalidates and refusals.</summary>
+    /// <param name="lines">The file lines so far, appended in place.</param>
+    /// <param name="hook">The use-case hook.</param>
+    /// <param name="camel">The camelCase export base of the hook.</param>
+    private static void AddContract(List<string> lines, UseCaseHook hook, string camel)
+    {
+        lines.Add($"export const {camel}Contract = {{");
+        lines.Add($"  id: \"{SyncNaming.EscapeLiteral(hook.Id)}\",");
+        lines.Add($"  kind: \"{SyncNaming.EscapeLiteral(hook.Kind)}\",");
+        lines.Add($"  method: \"{SyncNaming.EscapeLiteral(hook.Method)}\",");
+        lines.Add($"  path: \"{SyncNaming.EscapeLiteral(hook.Path)}\",");
+
+        if (hook.Kind == "command")
+        {
+            lines.Add($"  invalidates: [{StringList(hook.Invalidates)}] as const,");
+        }
+
+        lines.Add($"  refusals: [{StringList(hook.Refusals)}] as const,");
+        lines.Add("} as const;");
+    }
+
+    /// <summary>Adds the generated SDK import of the composition module: per query its function, options and query-key factories, per command its function and mutation factory.</summary>
+    /// <param name="lines">The file lines so far, appended in place.</param>
+    /// <param name="ordered">Every composed hook in file order.</param>
+    private static void AddSdkImports(List<string> lines, IReadOnlyList<UseCaseHook> ordered)
+    {
+        var names = new List<string>();
+
+        foreach (var hook in ordered)
+        {
+            var operation = OperationCamelOf(hook);
+            names.Add(operation);
+            names.Add(hook.Kind == "query" ? operation + "Options" : operation + "Mutation");
+
+            if (hook.Kind == "query")
+            {
+                names.Add(operation + "QueryKey");
+            }
+        }
+
+        lines.Add("import {");
+
+        foreach (var name in names.Distinct(StringComparer.Ordinal))
+        {
+            lines.Add($"  {name},");
+        }
+
+        lines.Add("} from \"../generated/sdk.gen.ts\";");
+    }
+
+    /// <summary>Adds the generated Zod import of the composition module: the response schema of every operation and the request schema of every body-carrying command.</summary>
+    /// <param name="lines">The file lines so far, appended in place.</param>
+    /// <param name="ordered">Every composed hook in file order.</param>
+    private static void AddZodImports(List<string> lines, IReadOnlyList<UseCaseHook> ordered)
+    {
+        var names = new List<string>();
+
+        foreach (var hook in ordered)
+        {
+            if (hook.Kind == "command" && HasBodyOf(hook))
+            {
+                names.Add("z" + OperationPascalOf(hook) + "Request");
+            }
+
+            names.Add("z" + OperationPascalOf(hook) + "Response");
+        }
+
+        lines.Add("import {");
+
+        foreach (var name in names.Distinct(StringComparer.Ordinal))
+        {
+            lines.Add($"  {name},");
+        }
+
+        lines.Add("} from \"../generated/zod.gen.ts\";");
+    }
+
+    /// <summary>Adds one branded type and its branding function per distinct typed identifier the contract declares.</summary>
+    /// <param name="lines">The file lines so far, appended in place.</param>
+    /// <param name="typedIds">Every distinct typed identifier name, in identifier order.</param>
+    private static void AddBrandedIds(List<string> lines, IReadOnlyList<string> typedIds)
+    {
+        foreach (var typedId in typedIds)
+        {
+            lines.Add("");
+            lines.Add($"export type {typedId} = string & {{ readonly __litespecId: \"{SyncNaming.EscapeLiteral(typedId)}\" }};");
+            lines.Add($"export function brand{typedId}(value: string): {typedId} {{");
+            lines.Add($"  return value as {typedId};");
+            lines.Add("}");
+        }
+    }
+
+    /// <summary>Adds the hook object header shared by a query and a command wrapper.</summary>
+    /// <param name="lines">The file lines so far, appended in place.</param>
+    /// <param name="hook">The use-case hook.</param>
+    /// <param name="camel">The camelCase export base of the hook.</param>
+    private static void AddHookHeader(List<string> lines, UseCaseHook hook, string camel)
+    {
+        lines.Add($"export const {camel}Hook = {{");
+        lines.Add($"  useCase: \"{SyncNaming.EscapeLiteral(hook.Id)}\",");
+        lines.Add($"  operationId: \"{SyncNaming.EscapeLiteral(hook.OperationId)}\",");
+        lines.Add($"  kind: \"{SyncNaming.EscapeLiteral(hook.Kind)}\",");
+        lines.Add($"  method: \"{SyncNaming.EscapeLiteral(hook.Method)}\",");
+        lines.Add($"  path: \"{SyncNaming.EscapeLiteral(hook.Path)}\",");
+        lines.Add($"  audience: \"{SyncNaming.EscapeLiteral(hook.Audience)}\",");
+        lines.Add($"  transport: transportProfiles{AudienceKeyOf(hook.Audience)},");
+        lines.Add($"  refusals: [{StringList(hook.Refusals)}] as const,");
+    }
+
+    /// <summary>The transportProfiles member key of one audience: the bare name except capability-token and device-key, which stay quoted.</summary>
+    /// <param name="audience">The audience profile.</param>
+    /// <returns>The member access text.</returns>
+    private static string AudienceKeyOf(string audience) => audience switch
+    {
+        "capability-token" => "[\"capability-token\"]",
+        "device-key" => "[\"device-key\"]",
+        _ => "." + audience,
+    };
+
+    /// <summary>Adds the query wrapper of one hook: generated options extended with a query function that brands path identifiers, applies the transport signal and headers, calls the SDK function, parses the response with Zod, and narrows failures to the hook ApiProblem.</summary>
+    /// <param name="lines">The file lines so far, appended in place.</param>
+    /// <param name="hook">The use-case hook.</param>
+    /// <param name="camel">The camelCase export base of the hook.</param>
+    /// <param name="pascal">The PascalCase export base of the hook.</param>
+    /// <param name="typedIds">Every distinct typed identifier name, in identifier order.</param>
+    private static void AddQueryHook(List<string> lines, UseCaseHook hook, string camel, string pascal, IReadOnlyList<string> typedIds)
+    {
+        var operation = OperationCamelOf(hook);
+        var branded = BrandedParamsOf(hook, typedIds);
+
+        AddHookHeader(lines, hook, camel);
+        lines.Add("  invalidateKeys: [] as const,");
+        lines.Add("  invalidates: [] as const,");
+        lines.Add($"  queryKey: {operation}QueryKey,");
+        lines.Add($"  queryOptions: (args: {pascal}HookArgs) => ({{");
+        lines.Add($"    ...{operation}Options(args),");
+        lines.Add("    queryFn: async ({ signal }: { signal?: AbortSignal }) => {");
+        lines.Add("      try {");
+
+        if (branded.Count > 0)
+        {
+            lines.Add($"        const path = args.path === undefined ? args.path : {{ ...args.path, {string.Join(", ", branded.Select(pair => $"{pair.Param}: brand{pair.TypedId}(args.path.{pair.Param})"))} }};");
+        }
+
+        lines.Add($"        const result = await {operation}({{");
+        lines.Add("          ...args,");
+
+        if (branded.Count > 0)
+        {
+            lines.Add("          path,");
+        }
+
+        lines.Add("          signal: transportSignal({ signal: args.signal ?? signal, timeoutMs: args.timeoutMs, contentType: args.contentType }),");
+        lines.Add($"          headers: {{ ...args.headers, ...transportHeaders(transportProfiles{AudienceKeyOf(hook.Audience)}, args.secret) }},");
+        lines.Add("          throwOnError: true,");
+        lines.Add("        });");
+        lines.Add($"        return z{OperationPascalOf(hook)}Response.parse(result);");
+        lines.Add("      } catch (error) {");
+        lines.Add($"        throw asProblem<{pascal}RefusalCode>(error);");
+        lines.Add("      }");
+        lines.Add("    },");
+        lines.Add("  }),");
+        lines.Add("} as const;");
+    }
+
+    /// <summary>Adds the command wrapper of one hook: generated mutation extended with a mutation function that parses the body with Zod when the command carries one, brands path identifiers, mints an idempotency request identifier for a keyed command, calls the SDK function, parses the response with Zod, narrows failures to the hook ApiProblem, and invalidates every listed query on success through the generated query-key factories or legacy keys for uncomposed queries.</summary>
+    /// <param name="lines">The file lines so far, appended in place.</param>
+    /// <param name="hook">The use-case hook.</param>
+    /// <param name="camel">The camelCase export base of the hook.</param>
+    /// <param name="pascal">The PascalCase export base of the hook.</param>
+    /// <param name="invalidates">The composed query hooks the command invalidates, in identifier order.</param>
+    /// <param name="legacyInvalidates">The camelCase export bases of uncomposed query hooks in the same file that the command invalidates.</param>
+    /// <param name="typedIds">Every distinct typed identifier name, in identifier order.</param>
+    private static void AddCommandHook(
+        List<string> lines,
+        UseCaseHook hook,
+        string camel,
+        string pascal,
+        List<UseCaseHook> invalidates,
+        List<string> legacyInvalidates,
+        IReadOnlyList<string> typedIds)
+    {
+        var operation = OperationCamelOf(hook);
+        var branded = BrandedParamsOf(hook, typedIds);
+        var keyFns = invalidates.Select(target => OperationCamelOf(target) + "QueryKey").ToList();
+
+        AddHookHeader(lines, hook, camel);
+        lines.Add($"  invalidateKeys: [{string.Join(", ", keyFns)}] as const,");
+        lines.Add($"  invalidates: [{string.Join(", ", keyFns)}] as const,");
+        lines.Add($"  mutationOptions: (queryClient: QueryClient, args: {pascal}HookArgs = {{}}) => ({{");
+        lines.Add($"    ...{operation}Mutation(),");
+        lines.Add($"    mutationFn: async (variables: {pascal}HookArgs) => {{");
+        lines.Add("      try {");
+
+        if (HasBodyOf(hook))
+        {
+            lines.Add($"        const body = z{OperationPascalOf(hook)}Request.parse(variables.body);");
+        }
+
+        if (branded.Count > 0)
+        {
+            lines.Add($"        const path = variables.path === undefined ? variables.path : {{ ...variables.path, {string.Join(", ", branded.Select(pair => $"{pair.Param}: brand{pair.TypedId}(variables.path.{pair.Param})"))} }};");
+        }
+
+        lines.Add($"        const result = await {operation}({{");
+        lines.Add("          ...variables,");
+
+        if (HasBodyOf(hook))
+        {
+            lines.Add("          body,");
+        }
+
+        if (branded.Count > 0)
+        {
+            lines.Add("          path,");
+        }
+
+        lines.Add("          signal: transportSignal({ signal: variables.signal ?? args.signal, timeoutMs: args.timeoutMs ?? variables.timeoutMs, contentType: args.contentType ?? variables.contentType }),");
+
+        var headers = $"          headers: {{ ...variables.headers, ...transportHeaders(transportProfiles{AudienceKeyOf(hook.Audience)}, args.secret)";
+        headers += hook.Keyed ? ", \"Idempotency-Key\": crypto.randomUUID() }," : " },";
+        lines.Add(headers);
+        lines.Add("          throwOnError: true,");
+        lines.Add("        });");
+        lines.Add($"        return z{OperationPascalOf(hook)}Response.parse(result);");
+        lines.Add("      } catch (error) {");
+        lines.Add($"        throw asProblem<{pascal}RefusalCode>(error);");
+        lines.Add("      }");
+        lines.Add("    },");
+        lines.Add("    onSuccess: async () => {");
+
+        if (invalidates.Count == 0 && legacyInvalidates.Count == 0)
+        {
+            lines.Add("      await Promise.all([]);");
+        }
+        else
+        {
+            lines.Add("      await Promise.all([");
+
+            foreach (var target in invalidates)
+            {
+                lines.Add($"        queryClient.invalidateQueries({{ predicate: (q) => (q.queryKey[0] as {{ _id?: string }} | undefined)?._id === \"{SyncNaming.EscapeLiteral(OperationCamelOf(target))}\" }}),");
+            }
+
+            foreach (var targetCamel in legacyInvalidates)
+            {
+                lines.Add($"        queryClient.invalidateQueries({{ queryKey: {targetCamel}Keys.all }}),");
+            }
+
+            lines.Add("      ]);");
+        }
+
+        lines.Add("    },");
+        lines.Add("  }),");
+        lines.Add("} as const;");
+    }
+
+    /// <summary>The PascalCase generated base of one hook operation, such as RecordCheckIn for RecordCheckIn.</summary>
+    /// <param name="hook">The use-case hook.</param>
+    /// <returns>The PascalCase operation base.</returns>
+    private static string OperationPascalOf(UseCaseHook hook) =>
+        SyncNaming.SanitizeConstName(hook.OperationId.Length > 0 ? hook.OperationId : hook.Name);
+
+    /// <summary>The camelCase generated base of one hook operation, such as recordCheckIn for RecordCheckIn.</summary>
+    /// <param name="hook">The use-case hook.</param>
+    /// <returns>The camelCase operation base.</returns>
+    private static string OperationCamelOf(UseCaseHook hook) => SyncNaming.Camel(OperationPascalOf(hook));
+
+    /// <summary>Whether a command carries a request body under its HTTP method: POST, PUT or PATCH.</summary>
+    /// <param name="hook">The use-case hook.</param>
+    /// <returns>True for a body-carrying method.</returns>
+    private static bool HasBodyOf(UseCaseHook hook) =>
+        hook.Method is "POST" or "PUT" or "PATCH";
+
+    /// <summary>The distinct typed identifier type names of the contract index, in identifier order.</summary>
+    /// <param name="typedIdSchemas">Component schema names mapped to their typed identifier names.</param>
+    /// <returns>The distinct typed identifier names.</returns>
+    private static List<string> TypedIdsOf(IReadOnlyDictionary<string, string> typedIdSchemas) =>
+        typedIdSchemas.Values
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => SyncNaming.SanitizeConstName(name))
+            .Where(name => name.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>The query hooks one command invalidates that the composition itself carries, in the command invalidates order.</summary>
+    /// <param name="hook">The use-case hook.</param>
+    /// <param name="composedById">Every composed hook by use-case identifier.</param>
+    /// <returns>The composed query hooks to invalidate.</returns>
+    private static List<UseCaseHook> ComposedInvalidatesOf(UseCaseHook hook, Dictionary<string, UseCaseHook> composedById) =>
+        hook.Invalidates
+            .Where(id => composedById.TryGetValue(id, out var target) && target.Kind == "query")
+            .Select(id => composedById[id])
+            .ToList();
+
+    /// <summary>The route parameters of one hook path that name a typed identifier of the contract, in path order.</summary>
+    /// <param name="hook">The use-case hook.</param>
+    /// <param name="typedIds">Every distinct typed identifier name, in identifier order.</param>
+    /// <returns>The branded route parameters, each with its typed identifier name.</returns>
+    private static List<(string Param, string TypedId)> BrandedParamsOf(UseCaseHook hook, IReadOnlyList<string> typedIds)
+    {
+        var branded = new List<(string Param, string TypedId)>();
+
+        foreach (var param in RouteParamsOf(hook.Path))
+        {
+            var pascal = SyncNaming.SanitizeConstName(param);
+            var match = typedIds.FirstOrDefault(name => string.Equals(name, pascal, StringComparison.Ordinal));
+
+            if (match is not null)
+            {
+                branded.Add((param, match));
+            }
+        }
+
+        return branded;
+    }
+
+    /// <summary>The route parameter names of one route template, in template order.</summary>
+    /// <param name="path">The route template.</param>
+    /// <returns>The parameter names inside braces.</returns>
+    private static List<string> RouteParamsOf(string path)
+    {
+        var parameters = new List<string>();
+        var at = 0;
+
+        while (at < path.Length)
+        {
+            var open = path.IndexOf('{', at);
+
+            if (open < 0)
+            {
+                break;
+            }
+
+            var close = path.IndexOf('}', open + 1);
+
+            if (close < 0)
+            {
+                break;
+            }
+
+            var name = path[(open + 1)..close].Trim();
+
+            if (name.Length > 0)
+            {
+                parameters.Add(name);
+            }
+
+            at = close + 1;
+        }
+
+        return parameters;
+    }
+
+    /// <summary>The transport audience of one use case: the frontend serving its web entry point when its via names one, else the first client frontend audience, normalized to the closed profile set and session when undeclared or unknown.</summary>
+    /// <param name="model">The built project model holding the declared frontends.</param>
+    /// <param name="record">The use case record.</param>
+    /// <returns>The audience profile name.</returns>
+    private static string AudienceOf(ProjectModel model, Record record)
+    {
+        foreach (var target in record.Ids(RecordFields.Via))
+        {
+            var frontend = model.Config.Frontends.FirstOrDefault(candidate =>
+                candidate.Client is not null
+                && string.Equals(candidate.EntryPoint, target, StringComparison.Ordinal));
+
+            if (frontend is not null)
+            {
+                return NormalizeAudience(frontend.Audience);
+            }
+        }
+
+        var first = model.Config.Frontends.FirstOrDefault(candidate => candidate.Client is not null);
+
+        return first is null ? "session" : NormalizeAudience(first.Audience);
+    }
+
+    /// <summary>The closed audience profile of a declared value, session when it names none of the four.</summary>
+    /// <param name="audience">The declared audience text, or null.</param>
+    /// <returns>The audience profile name.</returns>
+    private static string NormalizeAudience(string? audience) =>
+        (audience?.Trim().ToLowerInvariant() ?? "") switch
+        {
+            "capability-token" => "capability-token",
+            "device-key" => "device-key",
+            "static" => "static",
+            _ => "session",
+        };
+
+    /// <summary>Whether a command record declares keyed idempotency (mode: key).</summary>
+    /// <param name="record">The use case record.</param>
+    /// <returns>True when the command declares keyed idempotency.</returns>
+    private static bool IsKeyedIdempotency(Record record) =>
+        record.Raw.ValueKind == JsonValueKind.Object
+        && record.Raw.TryGetProperty(RecordFields.Idempotency, out var idempotency)
+        && idempotency.ValueKind == JsonValueKind.Object
+        && idempotency.TryGetProperty(RecordFields.Mode, out var mode)
+        && mode.ValueKind == JsonValueKind.String
+        && mode.GetString() == "key";
+
+    /// <summary>The merged OpenAPI index of every declared client contract and the declared contract path, first operation per use case wins in frontend declaration order.</summary>
+    /// <param name="model">The built project model holding the declared frontends.</param>
+    /// <returns>The merged operation index, empty when no contract declares an operation.</returns>
+    internal static OpenApiMetadataIndex OperationsIndexOf(ProjectModel model)
+    {
+        var paths = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var frontend in model.Config.Frontends)
+        {
+            if (frontend.Client is { } client && seen.Add(Path.GetFullPath(client.Contract)))
+            {
+                paths.Add(client.Contract);
+            }
+        }
+
+        if (model.Config.ContractPath is { Length: > 0 } contractPath && seen.Add(Path.GetFullPath(contractPath)))
+        {
+            paths.Add(contractPath);
+        }
+
+        if (paths.Count == 0)
+        {
+            return OpenApiMetadataIndex.Empty;
+        }
+
+        var operations = new List<OpenApiOperationMetadata>();
+        var byUseCase = new Dictionary<string, OpenApiOperationMetadata>(StringComparer.Ordinal);
+        var byOperationId = new Dictionary<string, OpenApiOperationMetadata>(StringComparer.OrdinalIgnoreCase);
+        var typedIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        var closedSets = new Dictionary<string, OpenApiClosedSetMetadata>(StringComparer.Ordinal);
+        var records = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var path in paths)
+        {
+            var index = OpenApiMetadataReader.ForContract(model, path);
+            operations.AddRange(index.Operations);
+
+            foreach (var entry in index.OperationsByUseCase)
+            {
+                byUseCase.TryAdd(entry.Key, entry.Value);
+            }
+
+            foreach (var entry in index.OperationsByOperationId)
+            {
+                byOperationId.TryAdd(entry.Key, entry.Value);
+            }
+
+            foreach (var entry in index.TypedIdSchemas)
+            {
+                typedIds.TryAdd(entry.Key, entry.Value);
+            }
+
+            foreach (var entry in index.ClosedSetSchemas)
+            {
+                closedSets.TryAdd(entry.Key, entry.Value);
+            }
+
+            foreach (var entry in index.RecordSchemas)
+            {
+                records.TryAdd(entry.Key, entry.Value);
+            }
+        }
+
+        return new OpenApiMetadataIndex(operations, byUseCase, byOperationId, typedIds, closedSets, records);
+    }
+
+    /// <summary>The folder the composition module goes in: the workspace API client's litespec folder when configured, else the API client src litespec folder, else the sync target folder.</summary>
+    /// <param name="model">The built project model holding the API client configuration.</param>
+    /// <param name="target">The validated svelte-use-case-hooks sync target.</param>
+    /// <returns>The absolute litespec folder.</returns>
+    private static string CompositionFolderOf(ProjectModel model, SyncTarget target) =>
+        SyncPlan.WorkspaceClientLitespecFolder(model)
+        ?? (model.Config.ApiClientSrc.Length > 0
+            ? Path.Combine(model.Config.ApiClientSrc, "litespec")
+            : FolderOf(model.Config.Root, target.Path));
 
     /// <summary>The camelCase export base of one use-case name, such as listCheckIns for list-check-ins.</summary>
     /// <param name="name">The use-case name in kebab-case.</param>

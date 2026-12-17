@@ -573,7 +573,9 @@ A mark is a written link from a code element to the record it serves. The link r
 
 It comes in one of two kinds: `implements` names the record served, and `follows` names the provision, decision, waiver, or project convention that shapes the code.
 
-An `implements` mark on a primary implementation kind carries a bare record id and asserts proof (`ProvesImplementation = true`); an `implements` mark on a supporting artifact carries a facet-qualified mark `<record-id>#<facet>` and asserts no proof (`ProvesImplementation = false`). The closed facet vocabulary is `#inputs`, `#outputs`, `#validation`, `#parser`, `#mappings`, `#authorization`, `#audit`, `#tenancy`, `#idempotency`, `#hold`, `#request`, `#response`, `#route`, `#query-string`, `#state`, `#entity`, `#value`, `#closed-set`, `#identifier`, `#repository`, `#snapshot`, `#persistence`, `#model`, `#schedule`, `#selection`, `#key`, `#reader`, `#projection`, `#row`, `#options`, `#exception`. A module entry class carrying `IModule` carries a bare `module/<id>` mark, called `ModuleEntry`. Marks carrying `follows`, `proves`, or `seeds`, and method-level anchors of the form `external-system/<id>#<operation>`, are not type facets.
+An `implements` mark on a primary implementation kind carries a bare record id and asserts proof (`ProvesImplementation = true`); an `implements` mark on a supporting artifact carries a facet-qualified mark `<record-id>#<facet>` and asserts no proof (`ProvesImplementation = false`). The closed facet vocabulary is `#inputs`, `#outputs`, `#validation`, `#parser`, `#mappings`, `#authorization`, `#audit`, `#tenancy`, `#idempotency`, `#hold`, `#request`, `#response`, `#route`, `#query-string`, `#state`, `#entity`, `#value`, `#closed-set`, `#identifier`, `#repository`, `#snapshot`, `#persistence`, `#model`, `#schedule`, `#selection`, `#key`, `#reader`, `#projection`, `#row`, `#options`, `#exception`, `#translation`, `#context`, `#query`, `#mutation`, `#form`, `#refusal-handler`, `#cell`, `#permission-gate`, and `#prefetch`.
+
+A `ModuleEntry` class implementing `IModule` carries a bare `module/<id>` mark, while a `ModulePart` (`DbContext` or module store class) carries `module/<id>#context`, and an `EventTranslator` (`IDomainEventTranslator<T>`) carries `domain-event/<id>#translation`. Anchored member facets `external-system/<id>#<operation>` and `process/<id>#step-<act>` bind external operations and process step methods to declared identifiers. A `proves` mark on `scenario/*` or `rule/*` carries an optional closed proof-plane facet (`#domain`, `#integration`, `#http`, or `#live`), enforcing `minPlane` when declared, while `#` stays intact on `litespec/<page>#<slug>` and `<project>/conventions#<slug>` targets.
 
 This page is the one home of the mark rules: the marks table below states the mark each code element carries, and the [Write Code for a Use Case](../guide/write-code-for-a-use-case.md) page states where each element goes and what checks it. A folder path stays the map a reader follows through the code, with no link role beside it, and a Domain part type belongs to the aggregate whose folder holds it, carrying a facet-qualified mark on that aggregate where it carries a mark (`litespec/core/backend-domain#place-every-part-type-in-its-aggregates-folder`).
 
@@ -590,12 +592,15 @@ This page is the one home of the mark rules: the marks table below states the ma
 | Application or Infrastructure | Job host | `job/<module>.<name>` |
 | Application | Port for an external system | `external-system/<name>` |
 | Infrastructure | Adapter implementing that port | `external-system/<name>` |
+| Infrastructure | Event translator implementing `IDomainEventTranslator<T>` | `domain-event/<aggregate>.<fact>#translation` |
+| Infrastructure | Hand-written `DbContext` or module store class | `module/<name>#context` |
+| Infrastructure | SQL migration file | `-- <follows>migration/<id></follows>` comment |
 | API | Endpoint | `use-case/<module>.<name>` |
-| Frontend | Use-case module | `use-case/<module>.<name>` |
-| Frontend | Route entry: a web route file | `screen/<entry-point>.<name>`, exactly one |
+| Frontend | Use-case module or slice part | `use-case/<module>.<name>` (or `#query`, `#mutation`, `#form`, `#refusal-handler` on a `FrontendPart`) |
+| Frontend | Route entry or screen slice part | `screen/<entry-point>.<name>` on `+page.svelte` (or `#route`, `#cell`, `#permission-gate`, `#prefetch` on a `FrontendPart`) |
 | Operations | Deployment, proxy, host, or CI workflow file listed in `paths.operations` | One or more `follows` marks in the file's `#` comments, such as `# <follows>decision/<number>-<name></follows>` |
 | Operations | Alert rule in a file listed in `paths.alerts` | A `requirement` label naming a quality requirement and a `runbook` label naming a runbook |
-| Tests | Test | The lowest record it verifies: `scenario/<parent>.<name>` or `rule/<home>.<name>` for behavior; `requirement/<feature>.<name>` or `requirement/<name>` of kind quality; `decision/<number>-<name>` for a technical choice; `external-system/<name>` or `integration-event/<name>` for an outside agreement; `litespec/<page>#<slug>` for a provision the code must keep; `<project>/conventions#<slug>` for a project convention the code must keep |
+| Tests | Test | The lowest record it verifies: `scenario/<parent>.<name>` or `rule/<home>.<name>` (with optional `#domain`, `#integration`, `#http`, or `#live` proof-plane facet); `requirement/<feature>.<name>` or `requirement/<name>` of kind quality; `decision/<number>-<name>` for a technical choice; `external-system/<name>` or `integration-event/<name>` for an outside agreement; `litespec/<page>#<slug>` for a provision; `<project>/conventions#<slug>` for a project convention |
 | Application, Infrastructure or API | Technical class: a top-level class that declares a method, or an options class that binds a setting, and takes no other mark. Nested types, records, interfaces, generated code, migrations, and model snapshots are never technical classes | One or more: a Behavior record it serves in an `implements` mark, or `litespec/<page>#<slug>`, `decision/<number>-<name>`, `waiver/<name>`, or `<project>/conventions#<slug>` in a `follows` mark |
 
 A code element serving a record names it in an `implements` mark. A technical class names the record it serves in an `implements` mark, as an input validator names its use case under `#validation` and a repository names its aggregate under `#repository`.
@@ -731,6 +736,8 @@ A missing gallery folder captures nothing and fails nothing. A gallery inside a 
 
 The model builder is the tool that turns records, code, and test runs into one model. It reads record files, explanation files, documents, code, routes, tests, and test runs. It holds the model in memory, runs the model checks, and renders generated regions. The [model command page](../tools/model.md) lists the subcommands and finding codes.
 
+When running in `litespec serve` and the live book (`litespec book`), one unified warm snapshot service watches the workspace and publishes per-record freshness deltas over SSE. Agents query that warm model through `litespec serve` tools including `litespec_trace` (`record_id`, `depth`, `facet`, `plane`, `format` for shortest cross-layer paths across records, code, OpenAPI, screens, and tests), `litespec_screen_gaps` (`screen_id`, `format` for file-and-line fix packets across `missing-query-call`, `missing-mutation-call`, `missing-permission-gate`, `missing-refusal-case`, `missing-invalidation`, and `uncaught-prefetch`), and `litespec_plan_waves` with `--diff` (`diff` base git ref filtering waves to slices transitively impacted by changed records).
+
 Generated regions sit inside fences that only the builder writes and prose checks skip, in explanation files and documents. Handwritten prose and computed views stay in one file without mixing: a region that renders facts about its record finds the record through the explanation file name, and each project runs the builder in its own gate.
 
 The `decision-index` region renders one table of the decisions beside it, grouped by kind, then by the computed concern of each decision's followers. The `waiver-index` region renders the waivers beside it, gaps by `expiresOn` with their `closedBy`, then lasting waivers with their consequences. The [decision records page](../reference/decision-records.md) states the columns of the decision table.
@@ -781,7 +788,7 @@ Two flags tune blocking without changing the levels:
 
 ### The Book
 
-The book is the model made readable: it renders the in-memory model for people, and judges nothing itself. It lives in the Proof record layer.
+The book is the model made readable: it renders the in-memory model for people, and judges nothing itself. It lives in the Proof record layer, carrying facet badges, proof-plane badges, schema-driven outgoing edges, and a Live Traceability Heatmap (`Spec`, `Domain`, `Persistence`, `HTTP`, `OpenAPI`, `UI Hook`, `Refusal`, `Permission`, `Proof Plane`, and `Freshness`).
 
 The book leads with completion, and it says `claimed` for a link and `verified` for proof: a `fulfills` link reads as a claim until its scenarios pass.
 

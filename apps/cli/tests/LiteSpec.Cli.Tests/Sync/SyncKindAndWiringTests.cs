@@ -315,8 +315,9 @@ public sealed class SyncKindAndWiringTests
               path: apps/web/tests/generated
             """);
 
-        var valid = TestCli.Run("sync", "--root", validTemp.Path, "--check");
+        var valid = TestCli.Run("sync", "--root", validTemp.Path);
         Assert.Equal(0, valid.Status);
+        Assert.Equal(0, TestCli.Run("sync", "--root", validTemp.Path, "--check").Status);
 
         using var badTemp = ModelFixture.Prepare("small");
         SyncCommandTests.AppendGenerate(badTemp.Path, """

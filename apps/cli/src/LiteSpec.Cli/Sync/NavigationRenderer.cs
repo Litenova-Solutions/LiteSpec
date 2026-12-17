@@ -16,13 +16,17 @@ static class NavigationRenderer
     /// <param name="Icon">The Lucide icon name, or null when the item declares none.</param>
     /// <param name="DefaultOpen">Whether a collapsible branch starts open before the user toggles it.</param>
     /// <param name="Children">Child subpage links nested one level under this branch, or null for a leaf item.</param>
+    /// <param name="Permissions">Optional permission ids required by the target screen, or null when omitted.</param>
+    /// <param name="DefaultParams">Optional default parameter values used to resolve parameterized routes for navigation links.</param>
     public sealed record NavigationItem(
         string Label,
         string? Href,
         string? DetailLevel,
         string? Icon,
         bool DefaultOpen = false,
-        IReadOnlyList<NavigationItem>? Children = null);
+        IReadOnlyList<NavigationItem>? Children = null,
+        IReadOnlyList<string>? Permissions = null,
+        IReadOnlyDictionary<string, string>? DefaultParams = null);
 
     /// <summary>One navigation group: the named sidebar section with the items it holds.</summary>
     /// <param name="Name">The group name the entry point declares.</param>
@@ -58,6 +62,7 @@ static class NavigationRenderer
             "  detailLevel?: string;",
             "  icon?: string;",
             "  defaultOpen?: boolean;",
+            "  permissions?: readonly string[];",
             "  children?: NavigationItem[];",
             "}",
             "export interface NavigationGroup {",
@@ -92,7 +97,10 @@ static class NavigationRenderer
 
             foreach (var item in group.Items)
             {
-                AppendItemLines(lines, item, "        ");
+                if (ResolveItem(item, allowChildren: true) is { } resolved)
+                {
+                    AppendItemLines(lines, resolved, "        ");
+                }
             }
 
             lines.Add("      ],");
@@ -129,6 +137,91 @@ static class NavigationRenderer
         return string.Join('\n', lines) + "\n";
     }
 
+    /// <summary>Resolves parameterized routes on a navigation item and its children, excluding unresolved leaf links.</summary>
+    /// <param name="item">The navigation item to resolve.</param>
+    /// <param name="allowChildren">Whether child links are resolved.</param>
+    /// <returns>The resolved navigation item, or null when neither its href nor any child resolves.</returns>
+    private static NavigationItem? ResolveItem(NavigationItem item, bool allowChildren)
+    {
+        var resolvedHref = ResolveHref(item.Href, item.DefaultParams);
+        List<NavigationItem>? resolvedChildren = null;
+
+        if (allowChildren && item.Children is { Count: > 0 } rawChildren)
+        {
+            var collected = new List<NavigationItem>();
+
+            foreach (var child in rawChildren)
+            {
+                if (ResolveItem(child, allowChildren: false) is { } resolvedChild)
+                {
+                    collected.Add(resolvedChild);
+                }
+            }
+
+            if (collected.Count > 0)
+            {
+                resolvedChildren = collected;
+            }
+        }
+
+        if (resolvedHref is null && resolvedChildren is null)
+        {
+            return null;
+        }
+
+        return item with
+        {
+            Href = resolvedHref,
+            Children = resolvedChildren,
+        };
+    }
+
+    /// <summary>Resolves a route href against explicit default parameters, returning null for unresolved parameterized routes.</summary>
+    /// <param name="href">The route href template, or null.</param>
+    /// <param name="defaultParams">Optional explicit default parameter map.</param>
+    /// <returns>The concrete href, or null when parameterized without complete resolution.</returns>
+    internal static string? ResolveHref(string? href, IReadOnlyDictionary<string, string>? defaultParams)
+    {
+        if (href is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        var tokens = ScreenContractsRenderer.ParseRouteParameterTokens(href);
+
+        if (tokens.Count == 0)
+        {
+            return href;
+        }
+
+        if (defaultParams is null)
+        {
+            return null;
+        }
+
+        var built = new System.Text.StringBuilder(href.Length);
+        var cursor = 0;
+
+        foreach (var token in tokens)
+        {
+            if (!defaultParams.TryGetValue(token.Name, out var value) || string.IsNullOrWhiteSpace(value))
+            {
+                return null;
+            }
+
+            built.Append(href[cursor..token.Start]);
+            built.Append(value.Trim());
+            cursor = token.Start + token.Length;
+        }
+
+        built.Append(href[cursor..]);
+        var resolved = built.ToString();
+
+        return ScreenContractsRenderer.ParseRouteParameterTokens(resolved).Count == 0
+            ? resolved
+            : null;
+    }
+
     /// <summary>Appends the TypeScript object literal lines for one navigation item and any child subpage links.</summary>
     /// <param name="lines">The output line buffer.</param>
     /// <param name="item">The navigation item to emit.</param>
@@ -145,6 +238,9 @@ static class NavigationRenderer
             ? $", icon: \"{SyncNaming.EscapeLiteral(iconName)}\""
             : "";
         var defaultOpenText = item.DefaultOpen ? ", defaultOpen: true" : "";
+        var permissionsText = item.Permissions is { } perms
+            ? $", permissions: [{PermissionsList(perms)}]"
+            : "";
 
         if (item.Children is { Count: > 0 } children)
         {
@@ -171,6 +267,11 @@ static class NavigationRenderer
                 lines.Add($"{indent}  defaultOpen: true,");
             }
 
+            if (item.Permissions is { } parentPermissions)
+            {
+                lines.Add($"{indent}  permissions: [{PermissionsList(parentPermissions)}],");
+            }
+
             lines.Add($"{indent}  children: [");
             foreach (var child in children)
             {
@@ -182,6 +283,12 @@ static class NavigationRenderer
             return;
         }
 
-        lines.Add($"{indent}{{ {hrefPart}label: \"{SyncNaming.EscapeLiteral(item.Label)}\", active: false{detail}{iconText}{defaultOpenText} }},");
+        lines.Add($"{indent}{{ {hrefPart}label: \"{SyncNaming.EscapeLiteral(item.Label)}\", active: false{detail}{iconText}{defaultOpenText}{permissionsText} }},");
     }
+
+    /// <summary>The quoted literal list of one permission array.</summary>
+    /// <param name="permissions">The permission identifiers.</param>
+    /// <returns>The comma-separated quoted literals.</returns>
+    private static string PermissionsList(IReadOnlyList<string> permissions) =>
+        string.Join(", ", permissions.Select(id => $"\"{SyncNaming.EscapeLiteral(id)}\""));
 }

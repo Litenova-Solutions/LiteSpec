@@ -116,6 +116,7 @@ static class TemplateRoute
         attributes.Add("{labels}");
         attributes.AddRange(parts.Attributes);
         lines.Add($"<{context.Template} {string.Join(' ', attributes)} />");
+        lines.AddRange(ProofHookLines(context));
 
         return string.Join('\n', lines) + "\n";
     }
@@ -132,6 +133,163 @@ static class TemplateRoute
         "</script>",
         "",
     ];
+
+    /// <summary>
+    ///     The dev/test-only proof hook lines of one route: hidden marker elements carrying
+    ///     the screen, each offered command and each contract field name, rendered only in a
+    ///     dev or test build so production markup stays clean and browser proof locates the screen,
+    ///     its actions and its fields by their record names.
+    /// </summary>
+    /// <param name="context">The route inputs.</param>
+    /// <returns>The marker lines guarded by the Vite dev/test check.</returns>
+    internal static List<string> ProofHookLines(RouteContext context)
+    {
+        var lines = new List<string>
+        {
+            "{#if import.meta.env.DEV || import.meta.env.MODE === \"test\"}",
+            $"  <span hidden data-litespec-screen=\"{SyncNaming.EscapeLiteral(context.Screen.Id)}\"></span>",
+        };
+
+        foreach (var offered in context.Contract.Offers.Where(offered => IsCommand(context, offered)))
+        {
+            lines.Add($"  <span hidden data-litespec-action=\"{SyncNaming.EscapeLiteral(offered)}\"></span>");
+        }
+
+        foreach (var field in ProofFieldNamesOf(context))
+        {
+            lines.Add($"  <span hidden data-litespec-field=\"{SyncNaming.EscapeLiteral(field)}\"></span>");
+        }
+
+        lines.Add("{/if}");
+
+        return lines;
+    }
+
+    /// <summary>The field names the contract of one screen carries, each once in contract order: columns, filters, facts and form fields with their nested fields.</summary>
+    /// <param name="context">The route inputs.</param>
+    /// <returns>The distinct field names.</returns>
+    private static List<string> ProofFieldNamesOf(RouteContext context)
+    {
+        var names = new List<string>();
+        var contract = context.Contract;
+
+        void Add(string name)
+        {
+            if (name.Length > 0 && !names.Contains(name, StringComparer.Ordinal))
+            {
+                names.Add(name);
+            }
+        }
+
+        void AddFields(IEnumerable<ScreenContractsRenderer.ScreenFormField> fields)
+        {
+            foreach (var field in fields)
+            {
+                Add(field.Name);
+
+                if (field.Fields is { } nested)
+                {
+                    AddFields(nested);
+                }
+
+                if (field.Item is { } item)
+                {
+                    AddFields([item]);
+                }
+            }
+        }
+
+        if (contract.Columns is not null)
+        {
+            foreach (var column in contract.Columns)
+            {
+                Add(column.Name);
+            }
+        }
+
+        if (contract.List is not null)
+        {
+            foreach (var filter in contract.List.Filters)
+            {
+                Add(filter.Name);
+            }
+
+            if (contract.List.Inputs is not null)
+            {
+                AddFields(contract.List.Inputs);
+            }
+        }
+
+        if (contract.Detail is not null)
+        {
+            foreach (var fact in contract.Detail.Facts)
+            {
+                Add(fact.Name);
+            }
+        }
+
+        if (contract.Form is not null)
+        {
+            AddFields(contract.Form.Fields);
+        }
+
+        if (contract.Forms is not null)
+        {
+            foreach (var form in contract.Forms)
+            {
+                AddFields(form.Fields);
+            }
+        }
+
+        if (contract.Settings is not null)
+        {
+            foreach (var section in contract.Settings.Sections)
+            {
+                AddFields(section.Fields);
+            }
+        }
+
+        if (contract.Report is not null)
+        {
+            AddFields(contract.Report.Parameters);
+
+            foreach (var column in contract.Report.Columns)
+            {
+                Add(column.Name);
+            }
+        }
+
+        if (contract.Reports is not null)
+        {
+            foreach (var report in contract.Reports)
+            {
+                AddFields(report.Parameters);
+
+                foreach (var column in report.Columns)
+                {
+                    Add(column.Name);
+                }
+            }
+        }
+
+        if (contract.Workbench is not null)
+        {
+            if (contract.Workbench.Detail is { } workbenchDetail)
+            {
+                foreach (var fact in workbenchDetail.Facts)
+                {
+                    Add(fact.Name);
+                }
+            }
+
+            foreach (var decision in contract.Workbench.Decisions)
+            {
+                AddFields(decision.Fields);
+            }
+        }
+
+        return names;
+    }
 
     /// <summary>The sentence a display state says, from the table of state sentences.</summary>
     /// <param name="state">The state token.</param>

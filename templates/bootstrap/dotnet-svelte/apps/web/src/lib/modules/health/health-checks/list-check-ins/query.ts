@@ -3,7 +3,7 @@
 // gets SignInRequiredError, so the page shows its failure state instead of
 // rows.
 import { listCheckIns, listCheckInsQueryKey } from "@__SCOPE__/api";
-import { SignInRequiredError } from "../../sign-in-required.ts";
+import { problemStatus, SignInRequiredError } from "../../sign-in-required.ts";
 
 export function listCheckInsQueryOptions(fetchFn?: typeof fetch) {
   return {
@@ -13,12 +13,12 @@ export function listCheckInsQueryOptions(fetchFn?: typeof fetch) {
 }
 
 export async function loadCheckIns(fetchFn: typeof fetch = fetch) {
-  const result = await listCheckIns({ fetchFn });
-  if (result.response.status === 401) {
-    throw new SignInRequiredError();
+  try {
+    return await listCheckIns({ fetch: fetchFn, throwOnError: true });
+  } catch (error) {
+    if (problemStatus(error) === 401) {
+      throw new SignInRequiredError();
+    }
+    throw error instanceof Error ? error : new Error("The check-ins could not be read.");
   }
-  if (result.data === undefined) {
-    throw result.error ?? new Error("The check-ins could not be read.");
-  }
-  return result.data;
 }

@@ -464,6 +464,247 @@ public sealed class SyncRendererTests
         Assert.DoesNotContain("new MessageContract(", text);
     }
 
+    /// <summary>A GET operation renders its route identities and query inputs as separate FromRoute and FromQuery records, binds them with AsParameters, constrains the typed route parameter to guid, and declares summary, description, authorization and endpoint metadata on the mapped route.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void GetOperationRendersRouteAndQueryStringBindings()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = TestModel.Record(
+            "use-case", "use-case/lending.read-loan", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "Read Loan", "summary": "Reads one loan.", "kind": "query", "http": {"method": "GET", "route": "/api/lending/loans"}, "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "loanId", "meaning": "The loan to read.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller"}, {"name": "status", "meaning": "The loan status filter.", "type": "choice", "required": false, "origin": "caller"}], "outputs": {"include": {"rows": {"fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}}}}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+
+        var route = WebApiTransportRenderer.RenderRouteDotnet(record, "ReadLoan", "Library.Lending.WebApi.Loans.ReadLoan.Requests", "Library.{Module}");
+        var queryString = WebApiTransportRenderer.RenderQueryStringDotnet(record, "ReadLoan", "Library.Lending.WebApi.Loans.ReadLoan.Requests", "Library.{Module}");
+        var endpoint = WebApiTransportRenderer.RenderEndpointDotnet(
+            record, "ReadLoan", "Library.Lending.WebApi.Loans.ReadLoan",
+            "Library.Lending.Application.UseCases.Loans.ReadLoan.Inputs",
+            "Library.Lending.Application.UseCases.Loans.ReadLoan.Outputs",
+            "Library.Lending.WebApi.Loans.ReadLoan.Requests",
+            "Library.Lending.WebApi.Loans.ReadLoan.Responses",
+            "Library.{Module}", model);
+
+        Assert.Contains("public sealed partial record ReadLoanRoute(", route);
+        Assert.Contains("[FromRoute] LoanId LoanId", route);
+        Assert.Contains("/// <implements>use-case/lending.read-loan#route</implements>", route);
+        Assert.Contains("using Microsoft.AspNetCore.Mvc;", route);
+        Assert.DoesNotContain("[FromQuery", route);
+        Assert.Contains("public sealed partial record ReadLoanQueryString(", queryString);
+        Assert.Contains("[FromQuery(Name = \"status\")] string? Status", queryString);
+        Assert.Contains("/// <implements>use-case/lending.read-loan#query-string</implements>", queryString);
+        Assert.DoesNotContain("[FromRoute]", queryString);
+        Assert.Contains("[AsParameters] ReadLoanRoute route", endpoint);
+        Assert.Contains("[AsParameters] ReadLoanQueryString query", endpoint);
+        Assert.Contains("group.MapGet(\"/api/lending/loans/{loanId:guid}\", HandleAsync)", endpoint);
+        Assert.Contains(".WithSummary(\"Reads one loan.\")", endpoint);
+        Assert.Contains(".WithDescription(\"Reads one loan.\")", endpoint);
+        Assert.Contains(".RequireAuthorization(\"permission/read-loans\")", endpoint);
+        Assert.Contains(".WithMetadata(new LiteSpecEndpointMetadata(\"use-case/lending.read-loan\", \"query\", [\"permission/read-loans\"], [], []))", endpoint);
+        Assert.Contains("new ReadLoanQuery(route.LoanId, query.Status)", endpoint);
+        Assert.Contains("Task<Ok<ReadLoanResponse>>", endpoint);
+        Assert.DoesNotContain("ReadLoanRequest request", endpoint);
+    }
+
+    /// <summary>A POST operation keeps its JSON body request and its separate route parameters, with no AsParameters query binding.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PostOperationKeepsBodyRequestAndSeparateRouteParameters()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = TestModel.Record(
+            "use-case", "use-case/lending.borrow-copy", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "Borrow Copy", "kind": "command", "http": {"method": "POST", "route": "/api/lending/loans"}, "access": {"grant": "permission/borrow-copy", "tenant": "own"}, "inputs": [{"name": "copyId", "meaning": "The copy to borrow.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}, {"name": "note", "meaning": "A note on the borrowing.", "type": "text", "required": false, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The loan that was made.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+
+        var endpoint = WebApiTransportRenderer.RenderEndpointDotnet(
+            record, "BorrowCopy", "Library.Lending.WebApi.Loans.BorrowCopy",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs",
+            "Library.Lending.WebApi.Loans.BorrowCopy.Requests",
+            "Library.Lending.WebApi.Loans.BorrowCopy.Responses",
+            "Library.{Module}", model);
+
+        Assert.Contains("BorrowCopyRequest request", endpoint);
+        Assert.Contains("CopyId copyId", endpoint);
+        Assert.Contains("\"/api/lending/loans/{copyId:guid}\"", endpoint);
+        Assert.Contains("new BorrowCopyCommand(copyId, request.Note)", endpoint);
+        Assert.DoesNotContain("[AsParameters]", endpoint);
+        Assert.DoesNotContain("QueryString", endpoint);
+        Assert.DoesNotContain("query.Note", endpoint);
+    }
+
+    /// <summary>A declared refusal with a stated status renders ProducesProblem for that status, a Results union return type, and the refusal code in the endpoint metadata; an anonymous grant with no stated status renders neither authorization nor problem declarations.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DeclaredRefusalStatusRendersProducesProblemAndResultsUnion()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = TestModel.Records(
+            "use-case", "use-case/lending.list-loans", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "List Loans", "kind": "query", "http": {"method": "GET", "route": "/api/lending/loans"}, "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "status", "meaning": "The loan status filter.", "type": "choice", "required": false, "origin": "caller"}], "outputs": {"include": {"rows": {"fields": [{"name": "loanId", "meaning": "The listed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}}}, "results": [{"outcome": "refusal", "meaning": "The loan is already returned.", "refusal": "refusal/lending.loan-not-active"}]}""")[0];
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+        model.RefusalSets.Add(new RefusalEntry("lending", "lending.loan-not-active", "The loan is already returned.", "refusals.yaml", "loans") { Status = 404 });
+
+        var endpoint = WebApiTransportRenderer.RenderEndpointDotnet(
+            record, "ListLoans", "Library.Lending.WebApi.Loans.ListLoans",
+            "Library.Lending.Application.UseCases.Loans.ListLoans.Inputs",
+            "Library.Lending.Application.UseCases.Loans.ListLoans.Outputs",
+            "Library.Lending.WebApi.Loans.ListLoans.Requests",
+            "Library.Lending.WebApi.Loans.ListLoans.Responses",
+            "Library.{Module}", model);
+
+        Assert.Contains(".ProducesProblem(StatusCodes.Status404NotFound)", endpoint);
+        Assert.Contains("Task<Results<Ok<ListLoansResponse>, ProblemHttpResult>>", endpoint);
+        Assert.Contains("[new LiteSpecRefusal(\"lending.loan-not-active\", 404, \"not-found\")]", endpoint);
+
+        var anonymous = TestModel.Record(
+            "use-case", "use-case/lending.list-loans", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "List Loans", "kind": "query", "http": {"method": "GET", "route": "/api/lending/loans"}, "access": {"grant": "anonymous", "tenant": "own"}, "inputs": [{"name": "status", "meaning": "The loan status filter.", "type": "choice", "required": false, "origin": "caller"}], "outputs": {"include": {"rows": {"fields": [{"name": "loanId", "meaning": "The listed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}}}}""");
+        var bareModel = TestModel.Model(TestModel.Config(temp.Path), anonymous);
+
+        var bare = WebApiTransportRenderer.RenderEndpointDotnet(
+            anonymous, "ListLoans", "Library.Lending.WebApi.Loans.ListLoans",
+            "Library.Lending.Application.UseCases.Loans.ListLoans.Inputs",
+            "Library.Lending.Application.UseCases.Loans.ListLoans.Outputs",
+            "Library.Lending.WebApi.Loans.ListLoans.Requests",
+            "Library.Lending.WebApi.Loans.ListLoans.Responses",
+            "Library.{Module}", bareModel);
+
+        Assert.DoesNotContain(".RequireAuthorization(", bare);
+        Assert.DoesNotContain(".ProducesProblem(", bare);
+        Assert.Contains("Task<Ok<ListLoansResponse>>", bare);
+    }
+
+    /// <summary>The created template of a 201 answer substitutes each placeholder from the matching response field; without a template the location is the route pattern literal.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CreatedTemplateSubstitutesResponseFieldsInLocation()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = TestModel.Record(
+            "use-case", "use-case/lending.register-loan", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "Register Loan", "kind": "command", "http": {"method": "POST", "route": "/api/lending/loans", "created": "/api/lending/loans/{loanId}"}, "inputs": [{"name": "note", "meaning": "A note on the loan.", "type": "text", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The registered loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+
+        var endpoint = WebApiTransportRenderer.RenderEndpointDotnet(
+            record, "RegisterLoan", "Library.Lending.WebApi.Loans.RegisterLoan",
+            "Library.Lending.Application.UseCases.Loans.RegisterLoan.Inputs",
+            "Library.Lending.Application.UseCases.Loans.RegisterLoan.Outputs",
+            "Library.Lending.WebApi.Loans.RegisterLoan.Requests",
+            "Library.Lending.WebApi.Loans.RegisterLoan.Responses",
+            "Library.{Module}", model);
+
+        Assert.Contains("TypedResults.Created($\"/api/lending/loans/{result.LoanId}\"", endpoint);
+        Assert.Contains("Task<Created<RegisterLoanResponse>>", endpoint);
+
+        var plain = TestModel.Record(
+            "use-case", "use-case/lending.register-loan", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "Register Loan", "kind": "command", "http": {"method": "POST", "route": "/api/lending/loans"}, "inputs": [{"name": "note", "meaning": "A note on the loan.", "type": "text", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The registered loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+
+        var plainEndpoint = WebApiTransportRenderer.RenderEndpointDotnet(
+            plain, "RegisterLoan", "Library.Lending.WebApi.Loans.RegisterLoan",
+            "Library.Lending.Application.UseCases.Loans.RegisterLoan.Inputs",
+            "Library.Lending.Application.UseCases.Loans.RegisterLoan.Outputs",
+            "Library.Lending.WebApi.Loans.RegisterLoan.Requests",
+            "Library.Lending.WebApi.Loans.RegisterLoan.Responses",
+            "Library.{Module}", TestModel.Model(TestModel.Config(temp.Path), plain));
+
+        Assert.Contains("TypedResults.Created(\"/api/lending/loans\",", plainEndpoint);
+        Assert.DoesNotContain("{result.LoanId}", plainEndpoint);
+    }
+
+    /// <summary>The created template of a 201 answer substitutes mixed route, request and response placeholders into an interpolated location expression.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CreatedTemplateSubstitutesMixedRouteAndResponseFieldsInLocation()
+    {
+        using var temp = TestCli.Temp("sync");
+        var postWithRoute = TestModel.Record(
+            "use-case", "use-case/lending.register-loan", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "Register Loan", "kind": "command", "http": {"method": "POST", "route": "/api/lending/copies/{copyId}/loans", "created": "/api/lending/copies/{copyId}/loans/{loanId}"}, "inputs": [{"name": "copyId", "meaning": "The copy to register the loan on.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}, {"name": "note", "meaning": "A note on the loan.", "type": "text", "required": false, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The registered loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+
+        var postRouteEndpoint = WebApiTransportRenderer.RenderEndpointDotnet(
+            postWithRoute, "RegisterLoan", "Library.Lending.WebApi.Loans.RegisterLoan",
+            "Library.Lending.Application.UseCases.Loans.RegisterLoan.Inputs",
+            "Library.Lending.Application.UseCases.Loans.RegisterLoan.Outputs",
+            "Library.Lending.WebApi.Loans.RegisterLoan.Requests",
+            "Library.Lending.WebApi.Loans.RegisterLoan.Responses",
+            "Library.{Module}", TestModel.Model(TestModel.Config(temp.Path), postWithRoute));
+
+        Assert.Contains("TypedResults.Created($\"/api/lending/copies/{copyId}/loans/{result.LoanId}\"", postRouteEndpoint);
+
+        var postWithRequestInput = TestModel.Record(
+            "use-case", "use-case/lending.register-loan", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "Register Loan", "kind": "command", "http": {"method": "POST", "route": "/api/lending/shelves/{shelf}/loans", "created": "/api/lending/shelves/{shelf}/loans/{loanId}"}, "inputs": [{"name": "shelf", "meaning": "The shelf code.", "type": "text", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The registered loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+
+        var postRequestEndpoint = WebApiTransportRenderer.RenderEndpointDotnet(
+            postWithRequestInput, "RegisterLoan", "Library.Lending.WebApi.Loans.RegisterLoan",
+            "Library.Lending.Application.UseCases.Loans.RegisterLoan.Inputs",
+            "Library.Lending.Application.UseCases.Loans.RegisterLoan.Outputs",
+            "Library.Lending.WebApi.Loans.RegisterLoan.Requests",
+            "Library.Lending.WebApi.Loans.RegisterLoan.Responses",
+            "Library.{Module}", TestModel.Model(TestModel.Config(temp.Path), postWithRequestInput));
+
+        Assert.Contains("TypedResults.Created($\"/api/lending/shelves/{request.Shelf}/loans/{result.LoanId}\"", postRequestEndpoint);
+
+        var bodylessWithRoute = TestModel.Record(
+            "use-case", "use-case/lending.register-loan", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "Register Loan", "kind": "command", "http": {"method": "DELETE", "route": "/api/lending/copies/{copyId}/loans", "created": "/api/lending/copies/{copyId}/loans/{loanId}"}, "inputs": [{"name": "copyId", "meaning": "The copy to register the loan on.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The registered loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+
+        var bodylessEndpoint = WebApiTransportRenderer.RenderEndpointDotnet(
+            bodylessWithRoute, "RegisterLoan", "Library.Lending.WebApi.Loans.RegisterLoan",
+            "Library.Lending.Application.UseCases.Loans.RegisterLoan.Inputs",
+            "Library.Lending.Application.UseCases.Loans.RegisterLoan.Outputs",
+            "Library.Lending.WebApi.Loans.RegisterLoan.Requests",
+            "Library.Lending.WebApi.Loans.RegisterLoan.Responses",
+            "Library.{Module}", TestModel.Model(TestModel.Config(temp.Path), bodylessWithRoute));
+
+        Assert.Contains("TypedResults.Created($\"/api/lending/copies/{route.CopyId}/loans/{result.LoanId}\"", bodylessEndpoint);
+    }
+
+    /// <summary>The target session binder and endpoint style select the handler session parameter type and the MapEndpoint mapping method; an unknown binder falls back to the verified session.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SessionBinderAndEndpointStyleSelectHandlerDialect()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = TestModel.Record(
+            "use-case", "use-case/lending.borrow-copy", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "Borrow Copy", "kind": "command", "http": {"method": "POST", "route": "/api/lending/loans"}, "inputs": [{"name": "readerId", "meaning": "The signed-in reader borrowing the copy.", "type": "id", "identifies": "actor/reader", "required": false, "origin": "verified-claim", "verifiedBy": "entry-point/library-app"}], "outputs": [{"name": "loanId", "meaning": "The loan that was made.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+        var target = new SyncTarget(
+            "webapi-transport", "dotnet", "apps/api/src/Modules/Library.{Module}", "Library.{Module}",
+            EndpointStyle: "map-endpoint", SessionBinder: "VerifiedWorkspace");
+
+        var endpoint = WebApiTransportRenderer.RenderEndpointDotnet(
+            record, "BorrowCopy", "Library.Lending.WebApi.Loans.BorrowCopy",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs",
+            "Library.Lending.WebApi.Loans.BorrowCopy.Requests",
+            "Library.Lending.WebApi.Loans.BorrowCopy.Responses",
+            "Library.{Module}", model, target);
+
+        Assert.Contains("VerifiedWorkspace session", endpoint);
+        Assert.Contains("public void MapEndpoint(IEndpointRouteBuilder group)", endpoint);
+        Assert.Contains("session.ReaderId", endpoint);
+
+        var fallback = new SyncTarget(
+            "webapi-transport", "dotnet", "apps/api/src/Modules/Library.{Module}", "Library.{Module}",
+            SessionBinder: "ClaimReader");
+        var fallbackEndpoint = WebApiTransportRenderer.RenderEndpointDotnet(
+            record, "BorrowCopy", "Library.Lending.WebApi.Loans.BorrowCopy",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs",
+            "Library.Lending.WebApi.Loans.BorrowCopy.Requests",
+            "Library.Lending.WebApi.Loans.BorrowCopy.Responses",
+            "Library.{Module}", model, fallback);
+
+        Assert.Contains("VerifiedSession session", fallbackEndpoint);
+        Assert.DoesNotContain("ClaimReader", fallbackEndpoint);
+        Assert.DoesNotContain("MapEndpoint", fallbackEndpoint);
+    }
+
     /// <summary>Reads the rendered decision word by event id from the dictionary entries of a synced table.</summary>
     /// <param name="text">The synced table text.</param>
     /// <returns>The decision word by event identifier.</returns>

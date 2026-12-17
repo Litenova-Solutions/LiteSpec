@@ -1,5 +1,6 @@
 using System.Text.Json;
 using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Checks.Implementation;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model.Checks;
@@ -420,6 +421,529 @@ public sealed class SvelteHooksSyncTests
         Assert.Contains("  method: \"POST\",", text);
         Assert.Contains("  path: \"/api/health/list-check-ins\",", text);
         Assert.Contains("  path: \"/api/health/check-ins\",", text);
+    }
+
+    /// <summary>With a declared OpenAPI client contract naming operations for the selected use cases, the collected file is the HeyAPI composition module in the workspace API client folder, keeping the legacy contract beside each hook wrapper.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CompositionModuleComposesOverHeyApiWhenContractDeclaresOperations()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "capability-token");
+        WriteOpenApi(temp.Path);
+        var files = CollectFiles(CompositionModel(temp.Path, keyed: true));
+
+        Assert.Single(files);
+        Assert.EndsWith("packages/api/src/litespec/use-case-hooks.generated.ts", files[0].AbsolutePath.Replace('\\', '/'));
+        var text = files[0].Content;
+
+        Assert.Contains("import type { QueryClient } from \"@tanstack/svelte-query\";", text);
+        Assert.Contains("} from \"../generated/sdk.gen.ts\";", text);
+        Assert.Contains("  listCheckIns,", text);
+        Assert.Contains("  listCheckInsOptions,", text);
+        Assert.Contains("  listCheckInsQueryKey,", text);
+        Assert.Contains("  readCheckInQueryKey,", text);
+        Assert.Contains("  recordCheckInMutation,", text);
+        Assert.Contains("} from \"../generated/zod.gen.ts\";", text);
+        Assert.Contains("  zListCheckInsResponse,", text);
+        Assert.Contains("  zRecordCheckInRequest,", text);
+        Assert.Contains("  zRecordCheckInResponse,", text);
+        Assert.Contains("export type CheckInId = string & { readonly __litespecId: \"CheckInId\" };", text);
+        Assert.Contains("export function brandCheckInId(value: string): CheckInId {", text);
+        Assert.Contains("checkInId: brandCheckInId(args.path.checkInId)", text);
+        Assert.Contains("export type AudienceProfile = \"session\" | \"capability-token\" | \"device-key\" | \"static\";", text);
+        Assert.Contains("export const transportProfiles = {", text);
+        Assert.Contains("AbortSignal.any([options.signal, timeout])", text);
+        Assert.Contains("\"text/event-stream\"", text);
+        Assert.Contains("\"blob\"", text);
+        Assert.Contains("Symbol.for(\"litespec.apiProblem\")", text);
+        Assert.Contains("export function asProblem<Code extends string = string>(value: unknown): ApiProblem<Code> {", text);
+        Assert.Contains("export type RecordCheckInRefusalCode = \"health.note-too-long\";", text);
+        Assert.Contains("export type RecordCheckInApiProblem = ApiProblem<RecordCheckInRefusalCode>;", text);
+        Assert.Contains("export const recordCheckInContract = {", text);
+        Assert.Contains("  invalidates: [\"use-case/health.list-check-ins\", \"use-case/health.read-check-in\"] as const,", text);
+        Assert.Contains("export const recordCheckInHook = {", text);
+        Assert.Contains("  operationId: \"RecordCheckIn\",", text);
+        Assert.Contains("  audience: \"capability-token\",", text);
+        Assert.Contains("  transport: transportProfiles[\"capability-token\"],", text);
+        Assert.Contains("  invalidateKeys: [listCheckInsQueryKey, readCheckInQueryKey] as const,", text);
+        Assert.Contains("  invalidates: [listCheckInsQueryKey, readCheckInQueryKey] as const,", text);
+        Assert.Contains("    ...recordCheckInMutation(),", text);
+        Assert.Contains("const body = zRecordCheckInRequest.parse(variables.body);", text);
+        Assert.Contains("\"Idempotency-Key\": crypto.randomUUID()", text);
+        Assert.Contains("return zRecordCheckInResponse.parse(result);", text);
+        Assert.Contains("return zListCheckInsResponse.parse(result);", text);
+        Assert.Contains("throw asProblem<RecordCheckInRefusalCode>(error);", text);
+        Assert.Contains("(q.queryKey[0] as { _id?: string } | undefined)?._id === \"listCheckIns\"", text);
+        Assert.Contains("(q.queryKey[0] as { _id?: string } | undefined)?._id === \"readCheckIn\"", text);
+        Assert.DoesNotContain(": any", text);
+        Assert.DoesNotContain("as any", text);
+        Assert.DoesNotContain("\r", text);
+        Assert.EndsWith("} as const;\n", text);
+        Assert.False(text.EndsWith("} as const;\n\n", StringComparison.Ordinal), "exactly one trailing newline");
+    }
+
+    /// <summary>With a declared client contract that names no operation for a selected use case, the collected file stays the legacy standalone descriptor in the target folder with no hook wrapper and no SDK import.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void LegacyFallbackWhenNoOperationMatchesClientContract()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session");
+        WriteOpenApi(temp.Path, operations: false);
+        var files = CollectFiles(CompositionModel(temp.Path, keyed: true));
+
+        Assert.Single(files);
+        Assert.EndsWith("apps/web/src/lib/litespec/use-case-hooks.generated.ts", files[0].AbsolutePath.Replace('\\', '/'));
+        var text = files[0].Content;
+
+        Assert.Contains("export const listCheckInsKeys = {", text);
+        Assert.Contains("export const recordCheckInContract = {", text);
+        Assert.DoesNotContain("recordCheckInHook", text);
+        Assert.DoesNotContain("sdk.gen", text);
+        Assert.DoesNotContain("crypto.randomUUID()", text);
+    }
+
+    /// <summary>A command without keyed idempotency mints no request identifier in its hook wrapper.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void UnkeyedCommandDoesNotMintRequestId()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session");
+        WriteOpenApi(temp.Path);
+        var text = CollectFiles(CompositionModel(temp.Path, keyed: false))[0].Content;
+        var segment = HookSegment(text, "recordCheckIn");
+
+        Assert.DoesNotContain("crypto.randomUUID()", segment);
+        Assert.DoesNotContain("Idempotency-Key", segment);
+        Assert.Contains("const body = zRecordCheckInRequest.parse(variables.body);", segment);
+    }
+
+    /// <summary>An audience outside the four transport profiles falls back to the session profile in the hook wrapper.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void UnknownAudienceFallsBackToSessionProfile()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "bogus-profile");
+        WriteOpenApi(temp.Path);
+        var text = CollectFiles(CompositionModel(temp.Path, keyed: true))[0].Content;
+        var segment = HookSegment(text, "listCheckIns");
+
+        Assert.Contains("  audience: \"session\",", segment);
+        Assert.Contains("  transport: transportProfiles.session,", segment);
+    }
+
+    /// <summary>The device-key audience profile emits a quoted transportProfiles key and maps secret to the X-Device-Key header.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DeviceKeyAudienceUsesQuotedTransportKeyAndDeviceKeyHeader()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "device-key");
+        WriteOpenApi(temp.Path);
+        var text = CollectFiles(CompositionModel(temp.Path, keyed: true))[0].Content;
+        var querySegment = HookSegment(text, "listCheckIns");
+        var commandSegment = HookSegment(text, "recordCheckIn");
+
+        Assert.Contains("\"device-key\": { audience: \"device-key\", credentials: \"include\", authorization: \"device-key\" },", text);
+        Assert.Contains("return { \"X-Device-Key\": secret };", text);
+        Assert.Contains("  audience: \"device-key\",", querySegment);
+        Assert.Contains("  transport: transportProfiles[\"device-key\"],", querySegment);
+        Assert.Contains("transportHeaders(transportProfiles[\"device-key\"], args.secret)", querySegment);
+        Assert.Contains("  audience: \"device-key\",", commandSegment);
+        Assert.Contains("  transport: transportProfiles[\"device-key\"],", commandSegment);
+        Assert.Contains("transportHeaders(transportProfiles[\"device-key\"], args.secret)", commandSegment);
+    }
+
+    /// <summary>The static audience profile emits the static transport profile with omit credentials.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void StaticAudienceUsesStaticTransportProfileWithOmitCredentials()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "static");
+        WriteOpenApi(temp.Path);
+        var text = CollectFiles(CompositionModel(temp.Path, keyed: true))[0].Content;
+        var querySegment = HookSegment(text, "listCheckIns");
+        var commandSegment = HookSegment(text, "recordCheckIn");
+
+        Assert.Contains("static: { audience: \"static\", credentials: \"omit\" },", text);
+        Assert.Contains("  audience: \"static\",", querySegment);
+        Assert.Contains("  transport: transportProfiles.static,", querySegment);
+        Assert.Contains("transportHeaders(transportProfiles.static, args.secret)", querySegment);
+        Assert.Contains("  audience: \"static\",", commandSegment);
+        Assert.Contains("  transport: transportProfiles.static,", commandSegment);
+        Assert.Contains("transportHeaders(transportProfiles.static, args.secret)", commandSegment);
+    }
+
+    /// <summary>In a partial OpenAPI contract, a composed command keeps every record-derived query in its contract invalidates, emits invalidateKeys for composed queries, invalidates uncomposed query keys, and preserves uncomposed use cases without dropping hooks.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PartialOpenApiContractPreservesInvalidatesAndUncomposedHooks()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session", hooksEnabled: true);
+        WritePartialOpenApi(temp.Path);
+
+        var listed = UseCase(
+            "use-case/health.list-check-ins",
+            """{"title": "List Check-ins", "kind": "query", "http": {"method": "GET", "route": "/api/health/check-ins"}, "reads": ["aggregate/health.health-check"]}""");
+        var read = UseCase(
+            "use-case/health.read-check-in",
+            """{"title": "Read Check-in", "kind": "query", "http": {"method": "GET", "route": "/api/health/check-ins/{checkInId}"}, "reads": ["aggregate/health.health-check"]}""");
+        var record = UseCase(
+            "use-case/health.record-check-in",
+            """{"title": "Record Check-in", "kind": "command", "http": {"method": "POST", "route": "/api/health/check-ins"}, "writes": ["aggregate/health.health-check"]}""");
+        var archive = UseCase(
+            "use-case/health.archive-check-in",
+            """{"title": "Archive Check-in", "kind": "command", "http": {"method": "POST", "route": "/api/health/check-ins/{checkInId}/archive"}, "writes": ["aggregate/health.health-check"]}""");
+
+        var files = CollectFiles(Model(temp.Path, listed, read, record, archive));
+        Assert.Single(files);
+        Assert.EndsWith("packages/api/src/litespec/use-case-hooks.generated.ts", files[0].AbsolutePath.Replace('\\', '/'));
+
+        var text = files[0].Content;
+        Assert.Contains("  listCheckInsQueryKey,", text);
+        Assert.DoesNotContain("readCheckInQueryKey", text);
+        Assert.DoesNotContain("zReadCheckInResponse", text);
+        Assert.DoesNotContain("archiveCheckInMutation", text);
+        Assert.Contains("export const readCheckInKeys = {", text);
+        Assert.Contains("export type ReadCheckInRefusalCode = never;", text);
+        Assert.Contains("export const readCheckInContract = {", text);
+        Assert.Contains("export type ArchiveCheckInRefusalCode = never;", text);
+        Assert.Contains("export const archiveCheckInContract = {", text);
+        Assert.Contains("export const recordCheckInContract = {", text);
+        Assert.Contains("  invalidates: [\"use-case/health.list-check-ins\", \"use-case/health.read-check-in\"] as const,", text);
+
+        var commandSegment = HookSegment(text, "recordCheckIn");
+        Assert.Contains("  invalidateKeys: [listCheckInsQueryKey] as const,", commandSegment);
+        Assert.Contains("(q.queryKey[0] as { _id?: string } | undefined)?._id === \"listCheckIns\"", commandSegment);
+        Assert.Contains("queryClient.invalidateQueries({ queryKey: readCheckInKeys.all }),", commandSegment);
+
+        Directory.CreateDirectory(Path.GetDirectoryName(files[0].AbsolutePath)!);
+        File.WriteAllText(files[0].AbsolutePath, text);
+        var findings = FrontendFindings(temp.Path);
+        var recordContractLine = LineOf(text, "export const recordCheckInContract");
+        Assert.DoesNotContain(findings, finding =>
+            finding.Code == "cache-invalidation-missing"
+            && finding.Line == recordContractLine);
+    }
+
+    /// <summary>Real SvelteHooksRenderer composition output satisfies FrontendDataChecks with zero cache-invalidation-missing or frontend-hooks-disabled findings.</summary>
+    /// <proves>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</proves>
+    [Fact]
+    public void CompositionInvalidationSatisfiesFrontendDataCheck()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session", hooksEnabled: true);
+        WriteOpenApi(temp.Path);
+        var files = CollectFiles(CompositionModel(temp.Path, keyed: true));
+        Assert.Single(files);
+        Directory.CreateDirectory(Path.GetDirectoryName(files[0].AbsolutePath)!);
+        File.WriteAllText(files[0].AbsolutePath, files[0].Content);
+
+        var findings = FrontendFindings(temp.Path);
+
+        Assert.DoesNotContain(findings, finding => finding.Code == "cache-invalidation-missing");
+        Assert.DoesNotContain(findings, finding => finding.Code == "frontend-hooks-disabled");
+    }
+
+    /// <summary>When an OpenAPI operationId camelCase differs from the use-case name camelCase, real composition output satisfies FrontendDataChecks via the operationId-derived query key and predicate.</summary>
+    /// <proves>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</proves>
+    [Fact]
+    public void CompositionWithDistinctOperationIdSatisfiesFrontendDataCheck()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session", hooksEnabled: true);
+        WriteDistinctOperationIdOpenApi(temp.Path);
+        var files = CollectFiles(CompositionModel(temp.Path, keyed: true));
+        Assert.Single(files);
+        var text = files[0].Content;
+        Assert.Contains("  fetchAllCheckInsQueryKey,", text);
+        Assert.Contains("  submitHealthEntryMutation,", text);
+        Assert.Contains("_id === \"fetchAllCheckIns\"", text);
+
+        Directory.CreateDirectory(Path.GetDirectoryName(files[0].AbsolutePath)!);
+        File.WriteAllText(files[0].AbsolutePath, text);
+
+        var findings = FrontendFindings(temp.Path);
+
+        Assert.DoesNotContain(findings, finding => finding.Code == "cache-invalidation-missing");
+        Assert.DoesNotContain(findings, finding => finding.Code == "frontend-hooks-disabled");
+
+        WriteHooksFile(temp.Path, withSdkImport: true);
+        var staleFindings = FrontendFindings(temp.Path);
+        var missing = Assert.Single(staleFindings, finding => finding.Code == "cache-invalidation-missing");
+        Assert.Equal("use-case/health.list-check-ins", missing.Subject);
+    }
+
+    /// <summary>A generated contract whose hook imports no query key factory and names none reports cache-invalidation-missing for the listed query.</summary>
+    /// <proves>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</proves>
+    [Fact]
+    public void CompositionWithoutSdkImportReportsCacheInvalidationMissing()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session", hooksEnabled: true);
+        WriteHooksFile(temp.Path, withSdkImport: false);
+
+        var findings = FrontendFindings(temp.Path);
+        var finding = Assert.Single(findings, candidate => candidate.Code == "cache-invalidation-missing");
+
+        Assert.Equal("use-case/health.list-check-ins", finding.Subject);
+    }
+
+    /// <summary>A frontend declaring a client contract while the svelte-use-case-hooks target is disabled reports frontend-hooks-disabled for that frontend.</summary>
+    /// <proves>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</proves>
+    [Fact]
+    public void ClientContractWithDisabledHooksReportsFrontendHooksDisabled()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session", hooksEnabled: false);
+
+        var findings = FrontendFindings(temp.Path);
+        var finding = Assert.Single(findings, candidate => candidate.Code == "frontend-hooks-disabled");
+
+        Assert.Equal("web", finding.Subject);
+        Assert.EndsWith("packages/api/openapi/openapi.json", finding.Path.Replace('\\', '/'));
+    }
+
+    /// <summary>A frontend declaring a client contract with the svelte-use-case-hooks target enabled reports no frontend-hooks-disabled.</summary>
+    /// <proves>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</proves>
+    [Fact]
+    public void ClientContractWithEnabledHooksPasses()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session", hooksEnabled: true);
+
+        var findings = FrontendFindings(temp.Path);
+
+        Assert.DoesNotContain(findings, finding => finding.Code == "frontend-hooks-disabled");
+    }
+
+    /// <summary>A frontend declaring no client contract reports no frontend-hooks-disabled even while the target is disabled.</summary>
+    /// <proves>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</proves>
+    [Fact]
+    public void ClientlessFrontendPassesWhileHooksDisabled()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session", hooksEnabled: false, withClient: false);
+
+        var findings = FrontendFindings(temp.Path);
+
+        Assert.DoesNotContain(findings, finding => finding.Code == "frontend-hooks-disabled");
+    }
+
+    /// <summary>Collects the hook files of the model through the collect hook.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The collected files.</returns>
+    private static List<SyncPlan.SyncedFile> CollectFiles(ProjectModel model)
+    {
+        var files = new List<SyncPlan.SyncedFile>();
+        SvelteHooksRenderer.Collect(model, Target, files);
+
+        return files;
+    }
+
+    /// <summary>The text of one hook wrapper, from its export to the next export or the end of the file.</summary>
+    /// <param name="text">The rendered hook file text.</param>
+    /// <param name="camel">The camelCase export base of the hook.</param>
+    /// <returns>The hook wrapper text.</returns>
+    private static string HookSegment(string text, string camel)
+    {
+        var start = text.IndexOf($"export const {camel}Hook", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"hook {camel}Hook is rendered");
+        var end = text.IndexOf("\nexport ", start + 1, StringComparison.Ordinal);
+
+        return end < 0 ? text[start..] : text[start..end];
+    }
+
+    /// <summary>The model of the composition case: two queries reading one aggregate and a command writing it, keyed when the case asks.</summary>
+    /// <param name="root">The consumer root folder.</param>
+    /// <param name="keyed">Whether the command declares keyed idempotency.</param>
+    /// <returns>The project model.</returns>
+    private static ProjectModel CompositionModel(string root, bool keyed)
+    {
+        var listed = UseCase(
+            "use-case/health.list-check-ins",
+            """{"title": "List Check-ins", "kind": "query", "http": {"method": "GET", "route": "/api/health/check-ins"}, "reads": ["aggregate/health.health-check"]}""");
+        var read = UseCase(
+            "use-case/health.read-check-in",
+            """{"title": "Read Check-in", "kind": "query", "http": {"method": "GET", "route": "/api/health/check-ins/{checkInId}"}, "reads": ["aggregate/health.health-check"]}""");
+        var idempotency = keyed ? "\"idempotency\": {\"mode\": \"key\", \"key\": \"record-check-in\"}, " : "";
+        var command = UseCase(
+            "use-case/health.record-check-in",
+            "{\"title\": \"Record Check-in\", \"kind\": \"command\", \"http\": {\"method\": \"POST\", \"route\": \"/api/health/check-ins\"}, "
+            + idempotency
+            + "\"writes\": [\"aggregate/health.health-check\"], \"results\": [{\"id\": \"result/record-check-in.note-too-long\", \"outcome\": \"refusal\", \"refusal\": \"refusal/health.note-too-long\"}]}");
+
+        return Model(root, listed, read, command);
+    }
+
+    /// <summary>Writes the project file of the composition case: one Svelte frontend at the workspace API client, with the hooks target when the case enables it.</summary>
+    /// <param name="root">The consumer root folder.</param>
+    /// <param name="audience">The declared frontend audience.</param>
+    /// <param name="hooksEnabled">Whether the svelte-use-case-hooks sync target is declared.</param>
+    /// <param name="withClient">Whether the frontend declares a client contract.</param>
+    private static void WriteProject(string root, string audience, bool hooksEnabled = false, bool withClient = true)
+    {
+        var lines = new List<string>
+        {
+            "schemaVersion: 1",
+            "project:",
+            "  name: Hooks Fixture",
+            "size: small",
+            "shape: server",
+            "stacks:",
+            "- svelte",
+            "paths:",
+            "  apiClient: packages/api",
+            "frontends:",
+            "- name: web",
+            "  path: apps/web",
+            "  platform: svelte",
+            $"  audience: {audience}",
+        };
+
+        if (withClient)
+        {
+            lines.Add("  client:");
+            lines.Add("    contract: packages/api/openapi/openapi.json");
+            lines.Add("    generated: packages/api/src/generated");
+        }
+
+        if (hooksEnabled)
+        {
+            lines.Add("sync:");
+            lines.Add("- kind: svelte-use-case-hooks");
+            lines.Add("  stack: svelte");
+            lines.Add("  path: packages/api/src/litespec");
+        }
+
+        var folder = Path.Combine(root, ".litespec");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "project.yaml"), string.Join("\n", lines) + "\n");
+    }
+
+    /// <summary>Writes the OpenAPI contract of the composition case, naming an operation per use case and one typed identifier schema, or an empty document when the case names none.</summary>
+    /// <param name="root">The consumer root folder.</param>
+    /// <param name="operations">Whether the contract names the health operations.</param>
+    private static void WriteOpenApi(string root, bool operations = true)
+    {
+        var folder = Path.Combine(root, "packages", "api", "openapi");
+        Directory.CreateDirectory(folder);
+        var text = operations
+            ? """
+              {"openapi": "3.1.0", "paths": {
+                "/api/health/check-ins": {
+                  "get": {"operationId": "ListCheckIns", "x-litespec-use-case": "use-case/health.list-check-ins", "x-litespec-kind": "query", "x-litespec-refusals": [], "x-litespec-permissions": []},
+                  "post": {"operationId": "RecordCheckIn", "x-litespec-use-case": "use-case/health.record-check-in", "x-litespec-kind": "command", "x-litespec-refusals": [{"code": "health.note-too-long", "status": 422, "category": "business"}], "x-litespec-invalidates": ["use-case/health.list-check-ins"]}
+                },
+                "/api/health/check-ins/{checkInId}": {
+                  "get": {"operationId": "ReadCheckIn", "x-litespec-use-case": "use-case/health.read-check-in", "x-litespec-kind": "query", "x-litespec-refusals": []}
+                }
+              }, "components": {"schemas": {"CheckInId": {"type": "string", "format": "uuid", "x-litespec-id": "CheckInId"}}}}
+              """
+            : """{"openapi": "3.1.0", "paths": {}, "components": {"schemas": {}}}""";
+        File.WriteAllText(Path.Combine(folder, "openapi.json"), text);
+    }
+
+    /// <summary>Writes a partial OpenAPI contract naming operations only for list-check-ins and record-check-in, leaving read-check-in and archive-check-in uncomposed.</summary>
+    /// <param name="root">The consumer root folder.</param>
+    private static void WritePartialOpenApi(string root)
+    {
+        var folder = Path.Combine(root, "packages", "api", "openapi");
+        Directory.CreateDirectory(folder);
+        const string text = """
+            {"openapi": "3.1.0", "paths": {
+              "/api/health/check-ins": {
+                "get": {"operationId": "ListCheckIns", "x-litespec-use-case": "use-case/health.list-check-ins", "x-litespec-kind": "query", "x-litespec-refusals": []},
+                "post": {"operationId": "RecordCheckIn", "x-litespec-use-case": "use-case/health.record-check-in", "x-litespec-kind": "command", "x-litespec-refusals": []}
+              }
+            }, "components": {"schemas": {}}}
+            """;
+        File.WriteAllText(Path.Combine(folder, "openapi.json"), text);
+    }
+
+    /// <summary>Writes an OpenAPI contract whose operationIds have camelCase names distinct from the use-case record names.</summary>
+    /// <param name="root">The consumer root folder.</param>
+    private static void WriteDistinctOperationIdOpenApi(string root)
+    {
+        var folder = Path.Combine(root, "packages", "api", "openapi");
+        Directory.CreateDirectory(folder);
+        const string text = """
+            {"openapi": "3.1.0", "paths": {
+              "/api/health/check-ins": {
+                "get": {"operationId": "FetchAllCheckIns", "x-litespec-use-case": "use-case/health.list-check-ins", "x-litespec-kind": "query", "x-litespec-refusals": []},
+                "post": {"operationId": "SubmitHealthEntry", "x-litespec-use-case": "use-case/health.record-check-in", "x-litespec-kind": "command", "x-litespec-refusals": [{"code": "health.note-too-long", "status": 422, "category": "business"}], "x-litespec-invalidates": ["use-case/health.list-check-ins"]}
+              },
+              "/api/health/check-ins/{checkInId}": {
+                "get": {"operationId": "FetchSingleCheckIn", "x-litespec-use-case": "use-case/health.read-check-in", "x-litespec-kind": "query", "x-litespec-refusals": []}
+              }
+            }, "components": {"schemas": {"CheckInId": {"type": "string", "format": "uuid", "x-litespec-id": "CheckInId"}}}}
+            """;
+        File.WriteAllText(Path.Combine(folder, "openapi.json"), text);
+    }
+
+    /// <summary>Writes one generated composition hooks file in the workspace API client folder, importing the query key factory when the case asks.</summary>
+    /// <param name="root">The consumer root folder.</param>
+    /// <param name="withSdkImport">Whether the file imports the generated query key factory and its hook names it.</param>
+    private static void WriteHooksFile(string root, bool withSdkImport)
+    {
+        var folder = Path.Combine(root, "packages", "api", "src", "litespec");
+        Directory.CreateDirectory(folder);
+        var importBlock = withSdkImport
+            ? "import {\n  listCheckInsQueryKey,\n} from \"../generated/sdk.gen.ts\";\n"
+            : "";
+        var invalidateKeys = withSdkImport ? "  invalidateKeys: [listCheckInsQueryKey] as const,\n" : "";
+        var predicate = withSdkImport
+            ? "        queryClient.invalidateQueries({ predicate: (q) => (q.queryKey[0] as { _id?: string } | undefined)?._id === \"listCheckIns\" }),\n"
+            : "";
+        var text = importBlock
+            + "export const recordCheckInContract = {\n"
+            + "  id: \"use-case/health.record-check-in\",\n"
+            + "  kind: \"command\",\n"
+            + "  method: \"POST\",\n"
+            + "  path: \"/api/health/check-ins\",\n"
+            + "  invalidates: [\"use-case/health.list-check-ins\"] as const,\n"
+            + "  refusals: [] as const,\n"
+            + "} as const;\n"
+            + "export const recordCheckInHook = {\n"
+            + "  useCase: \"use-case/health.record-check-in\",\n"
+            + invalidateKeys
+            + "  mutationOptions: (queryClient) => ({\n"
+            + "    onSuccess: async () => {\n"
+            + "      await Promise.all([\n"
+            + predicate
+            + "      ]);\n"
+            + "    },\n"
+            + "  }),\n"
+            + "} as const;\n";
+        File.WriteAllText(Path.Combine(folder, "use-case-hooks.generated.ts"), text);
+    }
+
+    /// <summary>The 1-based line number of the first occurrence of a token in text.</summary>
+    /// <param name="text">The source text.</param>
+    /// <param name="token">The token to locate.</param>
+    /// <returns>The 1-based line number.</returns>
+    private static int LineOf(string text, string token)
+    {
+        var index = text.IndexOf(token, StringComparison.Ordinal);
+        Assert.True(index >= 0, $"token '{token}' found in text");
+        return text[..index].Count(ch => ch == '\n') + 1;
+    }
+
+    /// <summary>Runs the frontend data checks over a model built from the project file at the root and returns the findings.</summary>
+    /// <param name="root">The consumer root folder.</param>
+    /// <returns>The findings the check reports.</returns>
+    private static List<Finding> FrontendFindings(string root)
+    {
+        var model = TestModel.Model(TestModel.Config(root));
+        var findings = new List<Finding>();
+        FrontendDataChecks.Run(model, findings);
+
+        return findings;
     }
 
     /// <summary>The model holding the records, built for a consumer config rooted at the folder.</summary>

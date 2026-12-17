@@ -30,6 +30,7 @@ static class CustomRoute
         lines.Add("    </Stack>");
         lines.Add("  {/snippet}");
         lines.Add("</PageFrame>");
+        lines.AddRange(TemplateRoute.ProofHookLines(context));
 
         return string.Join('\n', lines) + "\n";
     }

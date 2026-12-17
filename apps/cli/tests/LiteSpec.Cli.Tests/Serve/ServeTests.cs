@@ -104,15 +104,23 @@ public sealed class ServeTests : IClassFixture<ServeTests.ServeFixture>
         Assert.Equal("litespec-serve", result["serverInfo"]!["name"]!.GetValue<string>());
     }
 
-    /// <summary>Tools/list names the five tools.</summary>
+    /// <summary>Tools/list names the seven MCP tools.</summary>
     [Fact]
-    public void ToolsListNamesFiveTools()
+    public void ToolsListNamesSevenTools()
     {
         var result = ResultOf(Serve(Request(1, "tools/list")));
         var tools = Assert.IsType<JsonArray>(result["tools"]);
 
         Assert.Equal(
-            ["litespec_task_packet", "litespec_check", "litespec_impact", "litespec_verify_slice", "litespec_plan_waves"],
+            [
+                "litespec_task_packet",
+                "litespec_check",
+                "litespec_impact",
+                "litespec_verify_slice",
+                "litespec_plan_waves",
+                "litespec_trace",
+                "litespec_screen_gaps",
+            ],
             tools.Select(tool => tool!["name"]!.GetValue<string>()));
     }
 
@@ -130,6 +138,17 @@ public sealed class ServeTests : IClassFixture<ServeTests.ServeFixture>
         Assert.Equal(["record_id"], RequiredOf(tools["litespec_impact"]));
         Assert.Equal(["use_case_id"], RequiredOf(tools["litespec_verify_slice"]));
         Assert.Equal([], RequiredOf(tools["litespec_plan_waves"]));
+        Assert.Equal(["record_id"], RequiredOf(tools["litespec_trace"]));
+        Assert.Equal(["screen_id"], RequiredOf(tools["litespec_screen_gaps"]));
+
+        var traceProps = Assert.IsType<JsonObject>(tools["litespec_trace"]["inputSchema"]!["properties"]);
+        Assert.True(traceProps.ContainsKey("depth"));
+        Assert.True(traceProps.ContainsKey("facet"));
+        Assert.True(traceProps.ContainsKey("plane"));
+        Assert.True(traceProps.ContainsKey("format"));
+
+        var planWavesProps = Assert.IsType<JsonObject>(tools["litespec_plan_waves"]["inputSchema"]!["properties"]);
+        Assert.True(planWavesProps.ContainsKey("diff"));
 
         static IReadOnlyList<string> RequiredOf(JsonObject tool) =>
             Assert.IsType<JsonArray>(tool["inputSchema"]!["required"]!).Select(node => node!.GetValue<string>()).ToList();

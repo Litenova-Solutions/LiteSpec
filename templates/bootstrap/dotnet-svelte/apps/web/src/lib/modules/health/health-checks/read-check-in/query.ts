@@ -3,25 +3,25 @@
 // unknown identifier reads back as null, so the page shows its missing
 // state, and a signed-out reader gets SignInRequiredError.
 import { readCheckIn, readCheckInQueryKey } from "@__SCOPE__/api";
-import { SignInRequiredError } from "../../sign-in-required.ts";
+import { problemStatus, SignInRequiredError } from "../../sign-in-required.ts";
 
 export function readCheckInQueryOptions(input: { checkInId: string; fetchFn?: typeof fetch }) {
   return {
-    queryKey: readCheckInQueryKey(input.checkInId),
+    queryKey: readCheckInQueryKey({ path: { checkInId: input.checkInId } }),
     queryFn: () => loadCheckIn(input.checkInId, input.fetchFn),
   };
 }
 
 export async function loadCheckIn(checkInId: string, fetchFn: typeof fetch = fetch) {
-  const result = await readCheckIn({ path: { checkInId }, fetchFn });
-  if (result.response.status === 401) {
-    throw new SignInRequiredError();
+  try {
+    return await readCheckIn({ path: { checkInId }, fetch: fetchFn, throwOnError: true });
+  } catch (error) {
+    if (problemStatus(error) === 401) {
+      throw new SignInRequiredError();
+    }
+    if (problemStatus(error) === 404) {
+      return null;
+    }
+    throw error instanceof Error ? error : new Error(`The check-in ${checkInId} could not be read.`);
   }
-  if (result.response.status === 404) {
-    return null;
-  }
-  if (result.data === undefined) {
-    throw result.error ?? new Error(`The check-in ${checkInId} could not be read.`);
-  }
-  return result.data;
 }

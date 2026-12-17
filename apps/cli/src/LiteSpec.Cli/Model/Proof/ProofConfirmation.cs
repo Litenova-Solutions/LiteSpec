@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Links;
+using LiteSpec.Cli.Model.OpenApi;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Readers;
 using LiteSpec.Cli.Model.Refusals;
@@ -948,10 +949,18 @@ static class ProofConfirmation
 
         var resultId = claimed.Ids(RecordFields.Result) is { Count: > 0 } claimedIds ? claimedIds[0] : null;
         var result = resultId is not null && model.ById.TryGetValue(resultId, out var found) ? found : null;
+        var isRefusal = result?.Field(RecordFields.Outcome) == "refusal";
+        var expectedRefusal = isRefusal ? RefusalCode.Of(result!) : null;
 
-        if (result?.Field(RecordFields.Outcome) == "refusal")
+        if (RequiresBrowserNetworkVerification(model)
+            && !HasBrowserNetworkVerification(test, isRefusal, expectedRefusal))
         {
-            return RefusalCode.Of(result) is { } code && test.Codes.Contains(code, StringComparer.Ordinal);
+            return false;
+        }
+
+        if (isRefusal)
+        {
+            return expectedRefusal is { } code && test.Codes.Contains(code, StringComparer.Ordinal);
         }
 
         var sentences = new HashSet<string>(StringComparer.Ordinal);
@@ -967,6 +976,153 @@ static class ProofConfirmation
         }
 
         return sentences.Count > 0 && test.Texts.Any(text => sentences.Contains(text.Trim()));
+    }
+
+    /// <summary>
+    ///     Whether the project declares a browser scenario harness target or has generated
+    ///     <c>scenarios.gen.ts</c> fixtures, requiring browser proofs to verify HTTP traffic.
+    /// </summary>
+    /// <param name="model">The project model.</param>
+    /// <returns>True when network-aware browser confirmation applies.</returns>
+    private static bool RequiresBrowserNetworkVerification(ProjectModel model)
+    {
+        if (model.Config.Sync.Any(target => string.Equals(target.Kind, "browser-scenario-harness", StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        if (string.IsNullOrEmpty(model.Config.Root))
+        {
+            return false;
+        }
+
+        if (File.Exists(Path.Combine(model.Config.Root, "tests", "generated", "scenarios.gen.ts")))
+        {
+            return true;
+        }
+
+        return model.Config.Frontends.Any(frontend =>
+            frontend.Path.Length > 0
+            && File.Exists(Path.Combine(model.Config.Root, frontend.Path.Replace('/', Path.DirectorySeparatorChar), "tests", "generated", "scenarios.gen.ts")));
+    }
+
+    /// <summary>
+    ///     Whether a browser test verifies real HTTP traffic using the generated
+    ///     <c>scenarios.gen.ts</c> harness (<c>assertScenarioTraffic</c>, <c>liteSpecTraffic</c>,
+    ///     <c>assertVerified</c>, <c>LiteSpecTrafficRecorder</c>, <c>createLiteSpecScenarioFixture</c>)
+    ///     or explicit <c>x-litespec-use-case</c> and <c>x-litespec-refusals</c> checks.
+    /// </summary>
+    /// <param name="test">The browser test.</param>
+    /// <param name="isRefusal">Whether the claimed scenario expects a refusal outcome.</param>
+    /// <param name="expectedRefusal">The expected refusal code when <paramref name="isRefusal"/> is true.</param>
+    /// <returns>True when the test carries network traffic verification.</returns>
+    private static bool HasBrowserNetworkVerification(CodeBrowserTest test, bool isRefusal, string? expectedRefusal)
+    {
+        var hasHarnessToken = test.Texts.Any(text =>
+            text.Contains("assertScenarioTraffic", StringComparison.Ordinal)
+            || text.Contains("assertVerified", StringComparison.Ordinal)
+            || text.Contains("liteSpecTraffic", StringComparison.Ordinal)
+            || text.Contains("LiteSpecTrafficRecorder", StringComparison.Ordinal)
+            || text.Contains("scenarios.gen", StringComparison.Ordinal));
+
+        if (hasHarnessToken)
+        {
+            return true;
+        }
+
+        var hasUseCaseHeader = test.Texts.Any(text =>
+            text.Contains(LiteSpecOpenApiExtensions.UseCase, StringComparison.Ordinal));
+        var hasRefusalHeaderOrCheck = test.Texts.Any(text =>
+            text.Contains(LiteSpecOpenApiExtensions.Refusals, StringComparison.Ordinal)
+            || text.Contains("liteSpecRefusalsExtension", StringComparison.Ordinal));
+
+        if (hasUseCaseHeader && (!isRefusal || hasRefusalHeaderOrCheck))
+        {
+            return true;
+        }
+
+        if (test.File.Length == 0 || !File.Exists(test.File))
+        {
+            return false;
+        }
+
+        string source;
+
+        try
+        {
+            source = File.ReadAllText(test.File);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        var slice = TestSliceOf(source, test.Line);
+
+        if (source.Contains("scenarios.gen", StringComparison.Ordinal)
+            && (slice.Contains("liteSpecTraffic", StringComparison.Ordinal)
+                || slice.Contains("assertScenarioTraffic", StringComparison.Ordinal)
+                || slice.Contains("assertVerified", StringComparison.Ordinal)
+                || slice.Contains("LiteSpecTrafficRecorder", StringComparison.Ordinal)
+                || slice.Contains("createLiteSpecScenarioFixture", StringComparison.Ordinal)
+                || slice.Contains("ScenarioTest(", StringComparison.Ordinal)
+                || slice.Contains("ScenarioTest.", StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        var sliceHasUseCaseHeader = slice.Contains(LiteSpecOpenApiExtensions.UseCase, StringComparison.Ordinal)
+            || slice.Contains("liteSpecUseCaseHeader", StringComparison.Ordinal);
+
+        if (!sliceHasUseCaseHeader)
+        {
+            return false;
+        }
+
+        if (!isRefusal)
+        {
+            return true;
+        }
+
+        return slice.Contains(LiteSpecOpenApiExtensions.Refusals, StringComparison.Ordinal)
+            || slice.Contains("liteSpecRefusalsExtension", StringComparison.Ordinal);
+    }
+
+    /// <summary>Extracts the text of the browser test starting at <paramref name="line"/> through the end of its call block or file.</summary>
+    /// <param name="source">The full TypeScript test file source.</param>
+    /// <param name="line">The 1-based line number of the test declaration.</param>
+    /// <returns>The test slice, or the full source when <paramref name="line"/> is out of range.</returns>
+    private static string TestSliceOf(string source, int line)
+    {
+        if (line <= 1)
+        {
+            return source;
+        }
+
+        var lines = source.Split('\n');
+
+        if (line > lines.Length)
+        {
+            return source;
+        }
+
+        var start = line - 1;
+        var end = lines.Length;
+
+        for (var index = start + 1; index < lines.Length; index++)
+        {
+            var trimmed = lines[index].TrimStart();
+
+            if (trimmed.StartsWith("test(", StringComparison.Ordinal)
+                || trimmed.StartsWith("test.", StringComparison.Ordinal)
+                || Regex.IsMatch(trimmed, @"^[A-Za-z_][A-Za-z0-9_]*ScenarioTest\("))
+            {
+                end = index;
+                break;
+            }
+        }
+
+        return string.Join('\n', lines[start..end]);
     }
 
     /// <summary>

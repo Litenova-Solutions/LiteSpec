@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Code;
+using LiteSpec.Cli.Model.OpenApi;
 using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
+using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Ui;
 using LiteSpec.Model;
@@ -12,7 +14,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation;
 
-/// <summary>The API operation checks: every published operation has a unique operation id, names the use case it runs, matches the use case's declared HTTP contract, and every declared MCP tool is mounted.</summary>
+/// <summary>The API operation checks: every published operation has a unique operation id, names the use case it runs, matches the use case's declared HTTP contract, publishes the permissions and refusals its use case declares, and every declared MCP tool is mounted.</summary>
 /// <follows>litespec/core/backend-api#name-the-use-case-on-every-published-operation</follows>
 internal static class ApiOperationChecks
 {
@@ -417,6 +419,7 @@ internal static class ApiOperationChecks
 
             CheckPublishedOperations(model, contract, published, uses, findings);
             CheckOpenApiUseCaseParity(model, contract, contractOperations, findings);
+            CheckRefusalPermissionParity(model, contract, findings);
         }
     }
 
@@ -574,6 +577,318 @@ internal static class ApiOperationChecks
             1,
             useCase.Id);
     }
+
+    /// <summary>Reports each published operation whose x-litespec-permissions or x-litespec-refusals extension disagrees with the use case record it names. An operation publishing neither extension is a hand-written contract and reports nothing; an operation publishing one publishes both.</summary>
+    /// <param name="model">The loaded project model that holds every use case record, refusal set and the contract path.</param>
+    /// <param name="contract">The absolute OpenAPI contract path.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckRefusalPermissionParity(ProjectModel model, string contract, List<Finding> findings)
+    {
+        var index = OpenApiMetadataReader.ForContract(model, contract);
+        if (index.Operations.Count == 0)
+        {
+            return;
+        }
+
+        var useCases = model.RecordsOfType(RecordTypes.UseCase)
+            .Where(record => !record.Derived)
+            .GroupBy(record => record.Id, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var categories = RefusalCategories(model);
+        var declaredRefusals = model.RefusalSets
+            .GroupBy(entry => entry.Code, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+
+        foreach (var operation in index.Operations)
+        {
+            if (operation.UseCaseId is not { Length: > 0 } useCaseId
+                || (!operation.HasPermissionsExtension && !operation.HasRefusalsExtension)
+                || !useCases.TryGetValue(useCaseId, out var useCase))
+            {
+                continue;
+            }
+
+            var shown = $"{operation.Method} {operation.Path}";
+            var expectedPermissions = DeclaredPermissionsOf(useCase);
+
+            if (!operation.HasPermissionsExtension)
+            {
+                findings.Add(new Finding(
+                    "openapi-contract-drift",
+                    $"Operation '{operation.OperationId}' ({shown}) carries no x-litespec-permissions, but use case '{useCaseId}' declares [{string.Join(", ", expectedPermissions)}].",
+                    contract,
+                    1,
+                    useCaseId));
+            }
+            else if (!operation.Permissions
+                .OrderBy(permission => permission, StringComparer.Ordinal)
+                .SequenceEqual(expectedPermissions.OrderBy(permission => permission, StringComparer.Ordinal), StringComparer.Ordinal))
+            {
+                findings.Add(new Finding(
+                    "openapi-contract-drift",
+                    $"Operation '{operation.OperationId}' ({shown}) publishes x-litespec-permissions [{string.Join(", ", operation.Permissions)}], but use case '{useCaseId}' declares [{string.Join(", ", expectedPermissions)}].",
+                    contract,
+                    1,
+                    useCaseId));
+            }
+
+            var expectedRefusals = DeclaredRefusalsOf(model, useCase);
+
+            if (!operation.HasRefusalsExtension)
+            {
+                findings.Add(new Finding(
+                    "openapi-contract-drift",
+                    $"Operation '{operation.OperationId}' ({shown}) carries no x-litespec-refusals, but use case '{useCaseId}' declares [{string.Join(", ", expectedRefusals)}].",
+                    contract,
+                    1,
+                    useCaseId));
+                continue;
+            }
+
+            var actualRefusals = operation.Refusals
+                .Select(refusal => refusal.Code)
+                .OrderBy(code => code, StringComparer.Ordinal)
+                .ToList();
+
+            if (!actualRefusals.SequenceEqual(expectedRefusals, StringComparer.Ordinal))
+            {
+                findings.Add(new Finding(
+                    "openapi-contract-drift",
+                    $"Operation '{operation.OperationId}' ({shown}) publishes x-litespec-refusals [{string.Join(", ", actualRefusals)}], but use case '{useCaseId}' declares [{string.Join(", ", expectedRefusals)}].",
+                    contract,
+                    1,
+                    useCaseId));
+            }
+
+            foreach (var refusal in operation.Refusals)
+            {
+                if (!declaredRefusals.TryGetValue(refusal.Code, out var declaredEntry))
+                {
+                    continue;
+                }
+
+                if (ExpectedStatusOf(declaredEntry, categories) is { } expectedStatus && refusal.Status != expectedStatus)
+                {
+                    findings.Add(new Finding(
+                        "openapi-contract-drift",
+                        $"Operation '{operation.OperationId}' ({shown}) publishes refusal '{refusal.Code}' with status {refusal.Status}, but the refusal declares status {expectedStatus}.",
+                        contract,
+                        1,
+                        useCaseId));
+                }
+
+                if (categories.TryGetValue(refusal.Code, out var expectedCategory)
+                    && !string.Equals(refusal.Category, expectedCategory, StringComparison.Ordinal))
+                {
+                    findings.Add(new Finding(
+                        "openapi-contract-drift",
+                        $"Operation '{operation.OperationId}' ({shown}) publishes refusal '{refusal.Code}' with category '{refusal.Category}', but the refusal declares category '{expectedCategory}'.",
+                        contract,
+                        1,
+                        useCaseId));
+                }
+            }
+        }
+    }
+
+    /// <summary>The permission identifiers one use case's access grant requires: a permission grant names its permission, a self or in-tenant permission its permission, and an any grant every listed permission.</summary>
+    /// <param name="useCase">The use case record whose grant is read.</param>
+    /// <returns>The required permission identifiers in declaration order, without duplicates.</returns>
+    private static List<string> DeclaredPermissionsOf(Record useCase)
+    {
+        if (useCase.Raw.ValueKind != JsonValueKind.Object
+            || !useCase.Raw.TryGetProperty(RecordFields.Access, out var access)
+            || access.ValueKind != JsonValueKind.Object
+            || !access.TryGetProperty(RecordFields.Grant, out var grantNode)
+            || grantNode.ValueKind != JsonValueKind.String)
+        {
+            return [];
+        }
+
+        var grant = grantNode.GetString() ?? "";
+        var permissions = new List<string>();
+
+        void Add(string permission)
+        {
+            var trimmed = permission.Trim();
+            if (trimmed.Length > 0 && !permissions.Contains(trimmed, StringComparer.Ordinal))
+            {
+                permissions.Add(trimmed);
+            }
+        }
+
+        void AddGrant(string candidate)
+        {
+            var trimmed = candidate.Trim();
+            if (trimmed.StartsWith("self(permission/", StringComparison.Ordinal) && trimmed.EndsWith(')'))
+            {
+                Add("permission/" + trimmed["self(permission/".Length..^1]);
+            }
+            else if (trimmed.StartsWith("in-tenant(permission/", StringComparison.Ordinal) && trimmed.EndsWith(')'))
+            {
+                Add("permission/" + trimmed["in-tenant(permission/".Length..^1]);
+            }
+            else if (trimmed.StartsWith("permission/", StringComparison.Ordinal))
+            {
+                Add(trimmed);
+            }
+        }
+
+        if (grant.StartsWith("any(", StringComparison.Ordinal) && grant.EndsWith(')'))
+        {
+            foreach (var part in grant["any(".Length..^1].Split(','))
+            {
+                AddGrant(part);
+            }
+        }
+        else
+        {
+            AddGrant(grant);
+        }
+
+        return permissions;
+    }
+
+    /// <summary>The refusal codes one use case declares: its refusal results, read from its results list and from its result records, derived generics included.</summary>
+    /// <param name="model">The loaded project model that holds the result records.</param>
+    /// <param name="useCase">The use case record whose refusals are read.</param>
+    /// <returns>The declared refusal codes in identifier order.</returns>
+    private static SortedSet<string> DeclaredRefusalsOf(ProjectModel model, Record useCase)
+    {
+        var codes = new SortedSet<string>(StringComparer.Ordinal);
+        var named = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var entry in useCase.Objects(RecordFields.Results))
+        {
+            if (TextOf(entry, RecordFields.Id) is { Length: > 0 } resultId)
+            {
+                named.Add(resultId);
+            }
+
+            if (TextOf(entry, RecordFields.Outcome) == "refusal"
+                && (RefusalCode.CodeOf(TextOf(entry, RecordFields.Refusal)) ?? TextOf(entry, RecordFields.Code)) is { Length: > 0 } code)
+            {
+                codes.Add(code);
+            }
+        }
+
+        foreach (var result in model.Records.Where(candidate =>
+            candidate.Type == RecordTypes.Result
+            && candidate.Field(RecordFields.Outcome) == "refusal"
+            && (string.Equals(candidate.PageId, useCase.Id, StringComparison.Ordinal) || named.Contains(candidate.Id))))
+        {
+            if (RefusalCode.Of(result) is { Length: > 0 } code)
+            {
+                codes.Add(code);
+            }
+        }
+
+        return codes;
+    }
+
+    /// <summary>The HTTP status a declared refusal requires: its stated status, else the status its category decides.</summary>
+    /// <param name="entry">The declared refusal.</param>
+    /// <param name="categories">The refusal category by code.</param>
+    /// <returns>The required status, or null when the refusal states neither.</returns>
+    private static int? ExpectedStatusOf(RefusalEntry entry, Dictionary<string, string> categories) =>
+        entry.Status ?? (categories.TryGetValue(entry.Code, out var category) ? CategoryStatusOf(category) : null);
+
+    /// <summary>The HTTP status a refusal category decides.</summary>
+    /// <param name="category">The refusal category as written.</param>
+    /// <returns>The status, or null for an unknown category.</returns>
+    private static int? CategoryStatusOf(string category) => category switch
+    {
+        "not-found" => 404,
+        "conflict" => 409,
+        "forbidden" => 403,
+        "invalid-input" => 400,
+        "precondition" => 422,
+        "gone" => 410,
+        "rate-limited" => 429,
+        "unavailable" => 503,
+        _ => null,
+    };
+
+    /// <summary>The refusal category each declared refusal states, by refusal code, read from the refusal set files.</summary>
+    /// <param name="model">The loaded project model that holds the behavior folder.</param>
+    /// <returns>The category by refusal code.</returns>
+    private static Dictionary<string, string> RefusalCategories(ProjectModel model)
+    {
+        var categories = new Dictionary<string, string>(StringComparer.Ordinal);
+        var modules = Path.Combine(model.Config.BehaviorDocs, "modules");
+
+        if (!Directory.Exists(modules))
+        {
+            return categories;
+        }
+
+        List<string> files;
+
+        try
+        {
+            files = Directory.EnumerateFiles(modules, "refusals.yaml", SearchOption.AllDirectories)
+                .OrderBy(file => file, StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return categories;
+        }
+
+        foreach (var file in files)
+        {
+            JsonText root;
+
+            try
+            {
+                root = YamlText.Parse(File.ReadAllText(file));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonTextException)
+            {
+                continue;
+            }
+
+            if (root.Kind != JsonKind.Object
+                || !root.TryGetProperty(RecordFields.Refusals, out var list)
+                || list.Kind != JsonKind.Array)
+            {
+                continue;
+            }
+
+            foreach (var item in list.Items)
+            {
+                var id = TextOf(item, RecordFields.Id);
+                var category = TextOf(item, RecordFields.Category);
+
+                if (id is { Length: > 0 } refusal && category is { Length: > 0 }
+                    && Identifiers.TrySplit(refusal, out _, out var home, out var name)
+                    && home is { Length: > 0 } && name.Length > 0)
+                {
+                    categories.TryAdd(home + "." + name, category);
+                }
+            }
+        }
+
+        return categories;
+    }
+
+    /// <summary>The string value of one property on a refusal set entry, or null when it holds none.</summary>
+    /// <param name="item">The refusal set entry being read.</param>
+    /// <param name="name">The property name.</param>
+    /// <returns>The property string, or null.</returns>
+    private static string? TextOf(JsonText item, string name) =>
+        item.TryGetProperty(name, out var value) ? value.GetString() : null;
+
+    /// <summary>The string value of one property on a JSON object, or null when it holds none.</summary>
+    /// <param name="entry">The JSON object being read.</param>
+    /// <param name="name">The property name.</param>
+    /// <returns>The property string, or null.</returns>
+    private static string? TextOf(JsonElement entry, string name) =>
+        entry.ValueKind == JsonValueKind.Object
+        && entry.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     /// <summary>Normalizes a route template by stripping ASP.NET Core inline parameter constraints and trailing slashes.</summary>
     /// <param name="route">The route template.</param>

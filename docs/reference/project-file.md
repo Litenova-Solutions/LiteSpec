@@ -51,7 +51,7 @@ The schema states the codes the derived generic results carry and the statuses, 
 
 ### The `paths` Object
 
-The schema states every location the tools read, with its default. The model builder reads the records, tests, contracts, operations files, and optional `seeds` directories holding development seeds or fixtures carrying seeds marks from these paths.
+The schema states every location the tools read, with its default. The model builder reads the records, tests, contracts, operations files, optional `apiClient` shared package root (such as `packages/api`, receiving shared `refusals.ts`, `permissions.ts`, and `use-case-hooks.generated.ts` across multi-frontend workspaces), and optional `seeds` directories holding development seeds or fixtures carrying seeds marks from these paths.
 
 ### The `stackConfig.dotnet` Object
 
@@ -63,7 +63,7 @@ The schema states the optional shared UI settings of the workspace: the `package
 
 ### A `frontends` Entry
 
-The schema states every field of a frontend entry. The model builder reads each frontend directory, route suite, and visual goldens from it, and `litespec model check` checks the platform value against the stacks the project names and the stylesheet path.
+The schema states every field of a frontend entry, including `name`, `path`, `platform`, `entryPoint`, `audience` (`session`, `capability-token`, `device-key`, or `static`), `client`, `routeSuite`, `visualGoldens`, and `ui`. The model builder reads each frontend directory, route suite, and visual goldens from it, and `litespec model check` checks the platform value against the stacks the project names and the stylesheet path.
 
 ### The `tenancy` Object
 
@@ -77,7 +77,9 @@ The schema states how the verify commands reach the running product: `baseUrl` f
 
 ### The `sync` Object
 
-The schema states the files `litespec sync` writes from the records: one target per `kind` and `stack`, each naming the `path` folder the files go in. A target requires `kind`, `stack`, and `path`; a `dotnet` target also requires the C# `namespace`, and an `efcore-repositories` target may name the qualified `dbContext` type. The kinds are `refusal-codes`, `permissions`, `event-decisions`, `closed-sets`, `module-wiring`, `cast`, `typed-ids`, `aggregate-states`, `domain-events`, `domain-exceptions`, `marten-repositories`, `efcore-repositories`, `pipeline-definitions`, `use-case-messages`, `webapi-transport`, and `svelte-use-case-hooks`. For a .NET stack the `path` and `namespace` may hold `{module}` or `{Module}` placeholders, and each module writes into its own resolved folder. The [Sync](../tools/sync.md) page states the files each target writes and the folders they land in.
+The schema states the files `litespec sync` writes from the records: one target per `kind` and `stack`, each naming `path`, plus C# `namespace` for `dotnet`. Optional target options configure `placement` (`contracts` or `domain`), `visibility` (`public` or `internal`), `allowNewInContracts`, `accessPoliciesNamespace`, `dbContext`, `persistenceDialect` (`relational`, `hybrid-sqlite`, `marten-standard`, or `marten-module-store`), `schemaPerModule`, `martenTenancy` (`row-level` or `session`), `indexStrategy` (`index` or `duplicate-field`), `endpointStyle` (`map` or `map-endpoint`), `sessionBinder`, `recordStyle` (`positional` or `init-properties`), `exceptionConstructor` (`parameterless`, `message`, or `message-and-id`), `moneyWireAmount` (`string` or `number`), and `assertionScope`.
+
+The schema supports 37 kinds: `refusal-codes`, `permissions`, `event-decisions`, `closed-sets`, `module-wiring`, `cast`, `typed-ids`, `aggregate-states`, `domain-events`, `domain-exceptions`, `marten-repositories`, `efcore-repositories`, `pipeline-definitions`, `use-case-messages`, `webapi-transport`, `svelte-use-case-hooks`, `calculation-examples`, `aggregate-transitions`, `scenario-harness`, `efcore-configurations`, `marten-configurations`, `read-models`, `contract-events`, `rule-tables`, `persistence-registry`, `validators`, `settings-accessors`, `aggregate-transition-guards`, `mcp-tools`, `scope-lookups`, `read-model-projectors`, `cross-module-readers`, `outbox-wiring`, `reaction-dispatch`, `telemetry-wiring`, `scenario-tests`, and `browser-scenario-harness`. For a .NET stack, `path` and `namespace` accept `{module}` or `{Module}` placeholders; the [Sync](../tools/sync.md) page states what each target writes.
 
 ### A `selectedExtensions` Entry
 

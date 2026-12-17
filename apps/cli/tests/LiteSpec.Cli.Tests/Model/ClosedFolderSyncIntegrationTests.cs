@@ -53,7 +53,7 @@ public sealed class ClosedFolderSyncIntegrationTests
         Assert.NotEmpty(scaffold);
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("SearchCatalogQuery.generated.cs", StringComparison.Ordinal));
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("SearchCatalogQueryAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
-        Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("SearchCatalogRequest.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("SearchCatalogQueryString.generated.cs", StringComparison.Ordinal));
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("SearchCatalogEndpointContract.generated.cs", StringComparison.Ordinal));
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("SearchCatalogEndpoint.generated.cs", StringComparison.Ordinal));
         Assert.Empty(Run(model));

@@ -137,4 +137,98 @@ public sealed class NavigationRendererTests
         Assert.Contains("{ href: \"/reports/summary\", label: \"Summary\", active: false },", text);
         Assert.Contains("{ href: \"/reports/tax\", label: \"Tax export\", active: false, detailLevel: \"finance\" },", text);
     }
+
+    /// <summary>Navigation items emit permissions when provided and preserve backward-compatible omission when omitted.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void NavigationItemsEmitPermissionsWhenDeclared()
+    {
+        var groups = new List<NavigationRenderer.NavigationGroup>
+        {
+            new(
+                "Spending",
+                [
+                    new("Expenses", "/expenses", null, null, Permissions: ["permission/spending.read-expenses"]),
+                    new("Public help", "/help", null, null, Permissions: []),
+                    new(
+                        "Reports",
+                        null,
+                        null,
+                        "chart-bar",
+                        Permissions: ["permission/reporting.view"],
+                        Children:
+                        [
+                            new("Monthly", "/reports/monthly", null, null, Permissions: ["permission/reporting.monthly"]),
+                        ]),
+                ],
+                null),
+        };
+
+        var text = NavigationRenderer.RenderTypeScript(groups, [], null);
+
+        Assert.Contains("permissions?: readonly string[];", text);
+        Assert.Contains("{ href: \"/expenses\", label: \"Expenses\", active: false, permissions: [\"permission/spending.read-expenses\"] },", text);
+        Assert.Contains("{ href: \"/help\", label: \"Public help\", active: false, permissions: [] },", text);
+        Assert.Contains("  permissions: [\"permission/reporting.view\"],", text);
+        Assert.Contains("{ href: \"/reports/monthly\", label: \"Monthly\", active: false, permissions: [\"permission/reporting.monthly\"] },", text);
+    }
+
+    /// <summary>Parameterized routes are excluded from navigation unless an explicit default parameter map resolves every parameter.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ParameterizedRoutesAreExcludedUnlessExplicitlyResolved()
+    {
+        var groups = new List<NavigationRenderer.NavigationGroup>
+        {
+            new(
+                "Taxes",
+                [
+                    new("Overview", "/taxes", null, null),
+                    new("Unresolved brace year", "/taxes/year-end/{year}", null, null),
+                    new("Unresolved bracket year", "/taxes/year-end/[year]", null, null),
+                    new("Unresolved optional year", "/taxes/[[year]]/summary", null, null),
+                    new("Unresolved rest route", "/files/[...path]", null, null),
+                    new(
+                        "Partial params",
+                        "/orgs/{orgId}/taxes/{year}",
+                        null,
+                        null,
+                        DefaultParams: new Dictionary<string, string> { ["orgId"] = "main" }),
+                    new(
+                        "Year End 2026",
+                        "/taxes/year-end/{year}",
+                        null,
+                        null,
+                        DefaultParams: new Dictionary<string, string> { ["year"] = "2026" }),
+                    new(
+                        "Closing",
+                        "/taxes/year-end/[year]",
+                        null,
+                        null,
+                        Children:
+                        [
+                            new("Checklist", "/taxes/checklist", null, null),
+                            new("Filing", "/taxes/[year]/filing", null, null),
+                        ]),
+                ],
+                null),
+        };
+
+        var text = NavigationRenderer.RenderTypeScript(groups, [], null);
+
+        Assert.Contains("{ href: \"/taxes\", label: \"Overview\", active: false },", text);
+        Assert.Contains("{ href: \"/taxes/year-end/2026\", label: \"Year End 2026\", active: false },", text);
+        Assert.Contains("label: \"Closing\",", text);
+        Assert.Contains("{ href: \"/taxes/checklist\", label: \"Checklist\", active: false },", text);
+        Assert.DoesNotContain("{year}", text);
+        Assert.DoesNotContain("[year]", text);
+        Assert.DoesNotContain("[[year]]", text);
+        Assert.DoesNotContain("[...path]", text);
+        Assert.DoesNotContain("Unresolved brace year", text);
+        Assert.DoesNotContain("Unresolved bracket year", text);
+        Assert.DoesNotContain("Unresolved optional year", text);
+        Assert.DoesNotContain("Unresolved rest route", text);
+        Assert.DoesNotContain("Partial params", text);
+        Assert.DoesNotContain("Filing", text);
+    }
 }
