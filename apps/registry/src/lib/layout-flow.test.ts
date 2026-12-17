@@ -150,6 +150,18 @@ describe('settingsHasSave', () => {
 			})
 		).toBe(true);
 	});
+
+	it('boundary: a section with hideSave hides its Save button even with fields or saveAll', () => {
+		expect(settingsHasSave({ ...threshold, hideSave: true })).toBe(false);
+		expect(
+			settingsHasSave({
+				command: 'demo.toggle',
+				fields: [{ name: 'on', kind: 'boolean', required: false }],
+				saveAll: true,
+				hideSave: true
+			})
+		).toBe(false);
+	});
 });
 
 describe('homeHasAttention', () => {

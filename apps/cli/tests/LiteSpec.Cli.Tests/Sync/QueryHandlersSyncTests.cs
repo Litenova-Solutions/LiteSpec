@@ -699,6 +699,300 @@ public sealed class QueryHandlersSyncTests
         Assert.DoesNotContain("Application.UseCases.Loans.ReadLoan.Outputs", file.Content);
     }
 
+    /// <summary>When IReadDbContext declares Query&lt;T&gt;() and Platform provides LoadFirstOrDefaultAsync/LoadListAsync, hybrid-sqlite emits Query&lt;T&gt;() and those load helpers instead of Set&lt;T&gt;().AsNoTracking().</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Hybrid-sqlite uses Query and Load helpers when IReadDbContext declares Query instead of Set")]
+    public void HybridSqliteUsesQueryAndLoadMethodsWhenDeclared()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "hybrid-sqlite");
+        DeleteFixtureListLoansFolder(temp.Path);
+        var persistenceDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Persistence");
+        Directory.CreateDirectory(persistenceDir);
+        File.WriteAllText(
+            Path.Combine(persistenceDir, "IReadDbContext.cs"),
+            """
+            using System.Linq;
+
+            namespace Library.Platform.Persistence;
+
+            public interface IReadDbContext
+            {
+                IQueryable<T> Query<T>() where T : class;
+            }
+            """);
+        File.WriteAllText(
+            Path.Combine(persistenceDir, "ReadDbContextExtensions.cs"),
+            """
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Platform.Persistence.Queries;
+
+            public static class ReadDbContextExtensions
+            {
+                public static Task<T?> LoadFirstOrDefaultAsync<T>(this IQueryable<T> source, CancellationToken cancellationToken = default) =>
+                    Task.FromResult(source.FirstOrDefault());
+
+                public static Task<List<T>> LoadListAsync<T>(this IQueryable<T> source, CancellationToken cancellationToken = default) =>
+                    Task.FromResult(source.ToList());
+            }
+            """);
+
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson()),
+            ListLoansRecord(temp.Path)));
+
+        Assert.Empty(plan.Errors);
+        Assert.Equal(2, plan.Files.Count);
+
+        var readHandler = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReadLoanQueryHandler.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Platform.Persistence;", readHandler.Content);
+        Assert.Contains("using Library.Platform.Persistence.Queries;", readHandler.Content);
+        Assert.DoesNotContain("using Microsoft.EntityFrameworkCore;", readHandler.Content);
+        Assert.Contains("var source = _readContext.Query<Loan>();", readHandler.Content);
+        Assert.Contains("await source.LoadFirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);", readHandler.Content);
+        Assert.DoesNotContain(".Set<", readHandler.Content);
+        Assert.DoesNotContain("AsNoTracking", readHandler.Content);
+
+        var listHandler = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansQueryHandler.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain("using Microsoft.EntityFrameworkCore;", listHandler.Content);
+        Assert.Contains("var source = _readContext.Query<Loan>();", listHandler.Content);
+        Assert.Contains("await source.LoadListAsync(cancellationToken).ConfigureAwait(false);", listHandler.Content);
+        Assert.DoesNotContain(".Set<", listHandler.Content);
+        Assert.DoesNotContain("AsNoTracking", listHandler.Content);
+
+        const string customContextContracts = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace LiteBus.Queries.Abstractions
+            {
+                public interface IQueryHandler<TQuery, TResult>
+                {
+                    Task<TResult> HandleAsync(TQuery query, CancellationToken cancellationToken = default);
+                }
+            }
+
+            namespace Library.Platform.Persistence
+            {
+                public interface IReadDbContext
+                {
+                    IQueryable<T> Query<T>() where T : class;
+                }
+            }
+
+            namespace Library.Platform.Persistence.Queries
+            {
+                public static class ReadDbContextExtensions
+                {
+                    public static Task<T?> LoadFirstOrDefaultAsync<T>(this IQueryable<T> source, CancellationToken cancellationToken = default) =>
+                        Task.FromResult(source.FirstOrDefault());
+
+                    public static Task<List<T>> LoadListAsync<T>(this IQueryable<T> source, CancellationToken cancellationToken = default) =>
+                        Task.FromResult(source.ToList());
+                }
+            }
+
+            namespace Library.Lending.Domain.Loans.Identifiers
+            {
+                public readonly record struct LoanId(Guid Value);
+            }
+
+            namespace Library.Lending.Domain.Tenants.Identifiers
+            {
+                public readonly record struct TenantId(Guid Value);
+            }
+
+            namespace Library.Lending.Domain.Loans
+            {
+                using Library.Lending.Domain.Loans.Identifiers;
+                using Library.Lending.Domain.Tenants.Identifiers;
+
+                public sealed class Loan
+                {
+                    public LoanId Id { get; init; }
+                    public string Code { get; init; } = "";
+                    public DateOnly DueDate { get; init; }
+                    public TenantId TenantId { get; init; }
+                    public string Branch { get; init; } = "";
+                }
+            }
+
+            namespace Library.Lending.Domain.Loans.Exceptions
+            {
+                public sealed class LoanNotFoundDomainException : Exception { }
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ReadLoan.Inputs
+            {
+                using Library.Lending.Domain.Loans.Identifiers;
+                using Library.Lending.Domain.Tenants.Identifiers;
+
+                public sealed partial record ReadLoanQuery(LoanId LoanId, TenantId? TenantId);
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ReadLoan.Outputs
+            {
+                using Library.Lending.Domain.Loans.Identifiers;
+
+                public sealed partial record ReadLoanQueryResult(LoanId Id, string Code, DateOnly DueDate, string Branch);
+            }
+            """;
+
+        var compiled = CompileSources("HybridCustomContextProbe", customContextContracts, readHandler.Content);
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics));
+    }
+
+    /// <summary>When use-case-messages selects recordStyle init-properties, ReadById, ListPaged, and Marten short-circuits emit object initializers even when Outputs.Count &lt;= 6.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Init-properties record style emits object initializers for ReadById and ListPaged with six or fewer fields")]
+    public void InitPropertiesRecordStyleEmitsObjectInitializers()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: use-case-messages
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              recordStyle: init-properties
+            - kind: query-handlers
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              persistenceDialect: marten-standard
+            """);
+        DeleteFixtureListLoansFolder(temp.Path);
+
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson()),
+            ListLoansRecord(
+                temp.Path,
+                extraInputs: ",{\"name\":\"branches\",\"meaning\":\"The branches.\",\"type\":\"list\",\"items\":{\"type\":\"text\"},\"required\":false,\"origin\":\"caller\",\"classification\":\"internal\"}")));
+
+        Assert.Empty(plan.Errors);
+        var readHandler = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReadLoanQueryHandler.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("return new ReadLoanQueryResult\n        {\n            Id = loan.Id,\n            Code = loan.Code,\n            DueDate = loan.DueDate,\n            Branch = loan.Branch,\n        };", readHandler.Content);
+
+        var listHandler = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansQueryHandler.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("return new ListLoansQueryResult { Loans = [] };", listHandler.Content);
+        Assert.Contains("return new ListLoansQueryResult\n        {\n            Loans = rows.Select(candidate => new ListLoansQueryResultLoanRow\n            {\n                Code = candidate.Code,\n                DueDate = candidate.DueDate,\n            }).ToList(),\n        };", listHandler.Content);
+    }
+
+    /// <summary>Tenant filter recognition matches the configured tenancy.tenant term (such as Workspace or Organizer) and allows the identifying input on the tenant aggregate itself to satisfy tenant scope.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Configured tenancy term matches tenant filter and satisfies scope on tenant aggregate reads")]
+    public void ConfiguredTenancyTermRecognizedAndTenantAggregateReadSatisfiesScope()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+
+            tenancy:
+              criterion: Independent workspaces share one deployment.
+              tenant: term/workspace
+
+            """);
+        AppendSyncTarget(temp.Path, "relational");
+
+        var workspaceAggregate = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.workspace",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "workspaces", "aggregate.yaml"),
+            """{"title": "Workspace", "data": [{"name": "name", "meaning": "The workspace name.", "type": "text", "classification": "internal"}]}""");
+        var loanWithWorkspace = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "aggregate.yaml"),
+            """{"title": "Loan", "data": [{"name": "code", "meaning": "The loan code.", "type": "text", "classification": "internal"}, {"name": "workspaceId", "meaning": "The workspace.", "type": "id", "identifies": "aggregate/lending.workspace", "classification": "internal"}]}""");
+        var readLoan = ReadLoanRecord(
+            temp.Path,
+            "use-case/lending.read-loan",
+            "read-loan",
+            """{"title": "Read Loan", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller", "classification": "internal"}, {"name": "workspaceId", "meaning": "The workspace.", "type": "id", "identifies": "aggregate/lending.workspace", "required": true, "origin": "caller", "classification": "internal"}], "outputs": {"include": {"loan": {"fields": [{"name": "id", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "code", "meaning": "The code.", "type": "text"}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "none", "reason": "Reads one loan."}}""");
+        var readWorkspace = TestModel.Record(
+            "use-case",
+            "use-case/lending.read-workspace",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "workspaces", "use-cases", "read-workspace", "read-workspace.yaml"),
+            """{"title": "Read Workspace", "kind": "query", "access": {"grant": "permission/read-workspace", "tenant": "own"}, "inputs": [{"name": "workspaceId", "meaning": "The workspace.", "type": "id", "identifies": "aggregate/lending.workspace", "required": true, "origin": "caller", "classification": "internal"}], "outputs": {"include": {"workspace": {"fields": [{"name": "id", "meaning": "The workspace.", "type": "id", "identifies": "aggregate/lending.workspace"}, {"name": "name", "meaning": "The name.", "type": "text"}], "classification": "internal", "reads": ["aggregate/lending.workspace"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "none", "reason": "Reads one workspace."}}""");
+
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            workspaceAggregate,
+            loanWithWorkspace,
+            readLoan,
+            readWorkspace));
+
+        Assert.Empty(plan.Errors);
+        var loanHandler = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReadLoanQueryHandler.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("candidate.Id == query.LoanId", loanHandler.Content);
+        Assert.Contains("candidate.WorkspaceId == query.WorkspaceId", loanHandler.Content);
+
+        var workspaceHandler = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReadWorkspaceQueryHandler.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("candidate.Id == query.WorkspaceId", workspaceHandler.Content);
+        Assert.DoesNotContain("candidate.WorkspaceId == query.WorkspaceId", workspaceHandler.Content);
+    }
+
+    /// <summary>An unpaged list query with paging.mode none and a single row-list output generates across relational, hybrid-sqlite, and Marten without paging or ordering clauses.</summary>
+    /// <param name="dialect">The persistence dialect under test.</param>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Theory]
+    [InlineData("relational")]
+    [InlineData("hybrid-sqlite")]
+    [InlineData("marten-standard")]
+    [Trait("Category", "Sync")]
+    public void UnpagedListQueryGeneratesHandlerAcrossDialects(string dialect)
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, dialect);
+        DeleteFixtureListLoansFolder(temp.Path);
+
+        var unpagedList = ReadLoanRecord(
+            temp.Path,
+            "use-case/lending.list-loans",
+            "list-loans",
+            """{"title": "List Loans", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "tenantId", "meaning": "The tenant.", "type": "id", "identifies": "aggregate/lending.tenant", "required": true, "origin": "caller", "classification": "internal"}, {"name": "branch", "meaning": "Optional branch filter.", "type": "text", "required": false, "origin": "caller", "classification": "internal"}], "outputs": {"include": {"rows": {"fields": [{"name": "loans", "meaning": "One row per loan.", "type": "list", "items": {"fields": [{"name": "code", "meaning": "The loan code.", "type": "text", "required": true}, {"name": "dueDate", "meaning": "The due date.", "type": "date", "required": true}], "unique": ["code"]}}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "none", "reason": "Bounded per-tenant list."}}""");
+
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            unpagedList));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains("candidate.TenantId == query.TenantId", file.Content);
+        Assert.Contains("new ListLoansQueryResultLoanRow(candidate.Code, candidate.DueDate)", file.Content);
+        Assert.DoesNotContain("Skip(", file.Content);
+        Assert.DoesNotContain("Take(", file.Content);
+        Assert.DoesNotContain("OrderBy", file.Content);
+
+        if (dialect == "hybrid-sqlite")
+        {
+            Assert.Contains("ApplyPostLoadFilter(query, ref loaded);", file.Content);
+            Assert.Contains("rows = rows.Where(candidate => candidate.Branch == query.Branch).ToList();", file.Content);
+        }
+        else
+        {
+            Assert.Contains("ApplyCustomFilter(query, ref source);", file.Content);
+            Assert.Contains("candidate.Branch == query.Branch", file.Content);
+        }
+    }
+
     /// <summary>The loans aggregate record every fixture reads, with data fields, a tenant identity field, lifecycle states and a due-date index.</summary>
     /// <param name="root">The prepared fixture root.</param>
     /// <returns>The aggregate record.</returns>

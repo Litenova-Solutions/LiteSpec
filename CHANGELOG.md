@@ -2,16 +2,16 @@
 
 ## v7.0.0
 
-LiteSpec 7.0.0 moves the record model to explicit records held by checks. Field names read in the context of their record type, one concept keeps one name across types, and `migrations/7.0.0.yaml` lists each rename beside the record types that hold each field. Two isolated Stack Packs replace the five-target tree, the extension set folds into Core plus five optional extensions, and code output splits into `litespec scaffold` for hand-edited files and `litespec sync` for pure data. Screens name a job and a page type, and proof comes from the running product with probes and measured UI requirements.
+LiteSpec 7.0.0 moves the record model to explicit records held by checks. Field names read in the context of their record type, one concept keeps one name across types, and `migrations/7.0.0.yaml` lists each rename beside the record types that hold each field. Two isolated Stack Packs replace the five-target tree, the extension set folds into Core plus seven optional extensions, code generation splits into `litespec scaffold` for hand-edited files and `litespec sync` across 44 target kinds, `@litespec/eslint-plugin` enforces 22 rules, and `LiteSpec.Analyzers` ships 124 active diagnostics. Screens name a job and a page type, and proof comes from the running product with probes and measured UI requirements.
 
 It is a major release: record fields, finding codes, analyzer IDs, commands, extensions and stack selection change, as the parts below state. Read the Upgrade Steps first, run the migration script, then run `litespec upgrade --check` until it reports no changes.
 
 ### Upgrade Steps
 
-- Run `scripts/migrate-v7-records.mjs` with `--check` over each records folder, then without the flag to rewrite. The script applies the 28 renames in `migrations/7.0.0.yaml`, writes deterministic two-space YAML, skips `project.yaml`, `glossary.yaml` and `ui-source-lock.yaml` files and `model/` and `book/` subtrees, leaves files that fail to parse unchanged, and leaves a migrated tree byte-identical on a second run.
-- Update `.litespec/project.yaml`: select the `dotnet` or `svelte` stack, drop `blazor` and `react`, select only from `delivery`, `ai-mcp`, `compat`, `realtime` and `plans`, and set `reviewedLiteSpecVersion` to `7.0.0`. Run `litespec upgrade --check --root <consumer>`; it exits 1 while changes apply and 0 when none do.
-- Replace `litespec generate` with `litespec scaffold` for hand-edited files and `litespec sync` for pure data, and delete the `exposure` and `background` fields. Rename `carries` and `payload` to `fields`, `input` and `output` to `inputs` and `outputs`, `settles` to `tracksState`, the four preposition variants (`through`, `arrivesThrough`, `reachedThrough`, `deliveredThrough`) to `via`, `binds` to `governs`, `pageFrame` to `archetype` with `job`, and `view` to `read-model`.
-- Move analyzer suppressions naming `LS2017` or a removed code into waivers: `analyzer-lowering-unrecorded` reports a rule lowered with no live waiver covering the provision it enforces. Part E lists the added, changed and removed analyzer IDs.
+- Run `scripts/migrate-v7-records.mjs` with `--check` over each records folder, then without the flag to rewrite. The script applies the 54 field renames listed in `migrations/7.0.0.yaml`, writes deterministic two-space YAML, skips `project.yaml`, `glossary.yaml` and `ui-source-lock.yaml` files and `model/` and `book/` subtrees, leaves files that fail to parse unchanged, and leaves a migrated tree byte-identical on a second run.
+- Update `.litespec/project.yaml`: select the `dotnet` or `svelte` stack, drop `blazor` and `react`, select only from `delivery`, `ai-mcp`, `compat`, `realtime` and `plans` (plus `public-surfaces` and `check-in` for `svelte`), and set `reviewedLiteSpecVersion` to `7.0.0`. Run `litespec upgrade --check --root <consumer>`; it exits 1 while changes apply and 0 when none do.
+- Replace `litespec generate` with `litespec scaffold` for hand-edited files and `litespec sync` for record-determined code and data, and delete the `exposure` and `background` fields. Rename `carries` and `payload` to `fields`, `input` and `output` to `inputs` and `outputs`, `settles` to `tracksState`, the four preposition variants (`through`, `arrivesThrough`, `reachedThrough`, `deliveredThrough`) to `via`, `binds` to `governs`, `pageFrame` to `archetype` with `job`, and `view` to `read-model`.
+- Move analyzer suppressions naming `LS2017` or a removed code into waivers: `analyzer-lowering-unrecorded` reports a rule lowered with no live waiver covering the provision it enforces. Part E and Part Q list the added, changed and removed analyzer IDs.
 - Rerun `litespec model format`, `litespec sync`, `litespec agent sync` and `litespec model check` until the run reports no findings.
 
 ### Part A: Stack Packs and Extensions
@@ -55,7 +55,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - A command handler loads, calls one act and stages; it sends no command, query or event. LS2021 reports a mediator held by a type that is no endpoint, event handler or job, and LS2022 reports an event published by user code: only the pipeline publishes, staging each declared module event and integration event in the same commit.
 - Domain holds state records for each aggregate lifecycle, closed sets as record hierarchies with stable codes, typed version 7 identifiers, domain exceptions for refused rules, and immutable domain facts. LS1018 reports a static helper class in Domain; only a class whose members are all extension methods is allowed. LS1019 reports an asynchronous member in Domain; only a repository interface declares asynchronous members. LS2041 reports a closed-set code compared or held as a string literal; its code fix replaces the literal with the typed case or its `CodeValue` constant so a renamed code fails the build.
 - A result is named after its use case and message kind: the result of a `{UseCase}Command` is `{UseCase}CommandResult`, and of a `{UseCase}Query` is `{UseCase}QueryResult`. LS2042 reports a result named otherwise, including a framework type. The submit expense command returns `SubmitExpenseCommandResult`.
-- The `LiteSpec.Analyzers` package ships 123 active diagnostics. Added: LS1014 through LS1026, LS2021 through LS2071, LS3002, LS3003, LS3005 through LS3008, LS4001 through LS4010, LS5013 through LS5016. Changed: LS1001, LS1014, LS2007, LS2014, LS2018, LS2019, LS2021, LS2038, LS2039 and LS2040. Removed: LS2017, LS5001, LS5002, LS5007 and LS5008. Code fixes ship beside the rules they correct: closed-set code literals (LS2041), floating point in exact quantities (LS1008), async names (LS3001), cancellation token position (LS3002), internal sealed implementation types (LS2001), unsealed concrete and state types (LS1004, LS3004), partial declarations, mark style, and hand-written runtime values.
+- The `LiteSpec.Analyzers` package ships 124 active diagnostics. Added (84): LS1014 through LS1026, LS2021 through LS2072, LS3002, LS3003, LS3005 through LS3008, LS4002 through LS4010, and LS5013 through LS5016. Changed: LS1001, LS1014, LS2007, LS2014, LS2018, LS2019, LS2021, LS2038, LS2039 and LS2040. Removed (5): LS2017, LS5001, LS5002, LS5007 and LS5008. Code fixes ship beside the rules they correct: closed-set code literals (LS2041), floating point in exact quantities (LS1008), async names (LS3001), cancellation token position (LS3002), internal sealed implementation types (LS2001), unsealed concrete and state types (LS1004, LS3004), partial declarations, mark style, and hand-written runtime values.
 - Decision 0139 supersedes the no-mark rule for definitions and supporting artifacts: a primary implementation mark stays bare and asserts proof, a supporting artifact carries a facet-qualified mark from the closed facet vocabulary (`#authorization`, `#audit`, `#tenancy`, `#idempotency`, `#hold`, `#validation`, and the rest of the closed set), and an `IModule` entry class carries a bare `module/<id>` mark as `ModuleEntry`. `dotnet build` reports `LS5016` for a mark with an invalid or missing facet, and `litespec upgrade --apply` retags existing supporting files to the facet-qualified grammar and marks module entries. Decision 0139, Facet-Qualified Implements Marks Across Supporting Artifacts, records why.
 - Finding codes merge and move with the model: `generated-drift` is now `sync-drift`; `atomic-group-*` is now `atomicity-*`; `constituent-parent-missing` is now `part-parent-missing`; `notification-sender-missing` is now `notification-effect-missing`; `permission-orphaned` and `role-orphaned` are now `permission-unused` and `role-unused`; `integration-event-field-uncarried` is now `event-field-uncarried`; `knowledge-reference-invalid` is now `rulebook-reference-invalid`; `knowledge-set-missing` is now `variant-set-missing`; `knowledge-variation-undeclared` is now `rulebook-variation-undeclared`; and the six `reference-data-*` codes are now `rule-table-*`. Removed: `decision-decides-duplicate`, `async-settles-missing`, `constraint-effect-unlisted` and `constraint-effect-uncited`.
 - Parity checks compare code and contracts with the records: `audit-missing`, `tenant-reason-missing`, `refusal-catalog-drift`, `policy-undeclared`, `frontend-refusal-unknown`, `frontend-permission-unknown`, `openapi-contract-drift`, `operation-use-case-drift`, `client-drift`, `definition-drift`, `contract-break`, `screen-command-limit`, `screen-section-limit`, `route-line-limit`, `mcp-tool-unmounted`, and `analyzer-lowering-unrecorded`.
@@ -63,14 +63,14 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 ### Part F: Scaffold and Sync
 
 - `litespec scaffold <use-case-id>` writes the normal single-file C# files for one use case: message, handler, validator, result, and one definition file each for authorization, audit, tenancy and idempotency, plus the endpoint with transport models when a web entry point reaches the use case. Existing files are never overwritten; `--diff` prints each file it would write. Names follow the record id, so `use-case/spending.submit-expense` becomes `SubmitExpenseCommand` in `Application/UseCases/Expenses/SubmitExpense/`.
-- `litespec sync` writes the pure data the records determine from the `sync` targets: refusal codes, permission lists, event decisions and frontend maps. `litespec sync --check` writes nothing and exits 1 when a file is missing, differs or is replaced. `sync-drift` reports the same in `model check`.
-- `litespec sync` adds the `kind: persistence-registry` target, which writes the registry entries the store reads, including the closed-set hierarchies with their case discriminators. The project file may name the derived not-found refusal code in `refusals.notFound`, and the result and refusal declaration checks read that code from the declaration instead of a fixed literal.
+- `litespec sync` writes the pure data and generated code files the records determine from the `sync` targets: refusal codes, permission lists, event decisions, frontend maps, and the backend and frontend code targets listed in Part P. `litespec sync --check` writes nothing and exits 1 when a file is missing, differs or is replaced. `sync-drift` reports the same in `model check`.
+- `litespec sync` adds the `kind: persistence-registry` target, which writes `<Module>PersistenceRegistry.generated.cs` with typed identifiers, single-value wrappers, closed-set hierarchies with their case discriminators, executable `IStoreJsonConfiguration` (`CodedValueJsonConverter<T>` and `$kind` hierarchies), and partial `{Product}DbContext.generated.cs` wiring. The project file may name the derived not-found refusal code in `refusals.notFound`, and the result and refusal declaration checks read that code from the declaration instead of a fixed literal.
 - A contract field takes `type: object` with `fields:` holding two or more scalar fields, so a query result or a list row groups related values into one nested record.
 - Decision 0120, Scaffold Explicit Files and Sync Pure Data, records why.
 
 ### Part G: Warm Model, Agent Files and Plan Waves
 
-- `litespec serve` keeps the project model warm over stdio and answers four MCP tools: `litespec_task_packet` for the packet before an edit, `litespec_check` for the open findings on touched paths, `litespec_impact` before renaming a record, and `litespec_verify_slice` after changing a use case. It owns the YAML graph and the parity checks with code; compiler diagnostics stay with the analyzers.
+- `litespec serve` keeps one unified warm project model over stdio and a local socket/named pipe, exposing seven MCP tools: `litespec_task_packet` for the packet before an edit, `litespec_check` for open findings on touched paths, `litespec_impact` before renaming a record, `litespec_verify_slice` after changing a use case, `litespec_plan_waves` for conflict-free parallel slices, `litespec_trace` for shortest cross-layer paths, and `litespec_screen_gaps` for structured screen fix packets. It owns the YAML graph and parity checks with code; compiler diagnostics stay with the analyzers.
 - `litespec agent sync` writes the thin root agent context, the path-scoped rule files (`.claude/rules/`, `.cursor/rules/`, `.github/instructions/`) and the hook settings. `litespec hook` runs the harness hooks (`post-edit`, `pre-stop`). `litespec plan-waves` lists conflict-free parallel slices with their exclusive paths from the module graph. `litespec upgrade --check` diffs the consumer's `reviewedLiteSpecVersion` against embedded release manifests (`migrations/7.0.0.yaml`).
 - Decision 0125, Deliver Standards Through Five Agent Layers, records why.
 
@@ -84,7 +84,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 
 ### Part I: Presets, the Book and Publishing
 
-- `litespec init` starts a consumer from a preset: `dotnet-svelte` for a server project with a Svelte web client, and `records` for Intent and Behavior only. `--bootstrap` copies the runnable starter for `dotnet-svelte` from the carried release archive.
+- `litespec init` starts a consumer from a preset: `dotnet-svelte` for a server project with a Svelte web client, and `records` for Intent and Behavior only, with `--persistence <marten|efcore>` selecting the .NET persistence starter (defaulting to `marten`). `--bootstrap` copies the runnable starter for `dotnet-svelte` or `dotnet-svelte-efcore` from the carried release archive and runs `litespec sync` automatically after writing starter files.
 - `litespec book` serves the book live on localhost, or writes the static book with `--out`. `litespec rules` lists the provisions governing a path or record grouped by strength. `litespec model` checks, reviews, formats, renders and queries the project model; `litespec context` writes the specification as one text file; `litespec api` walks a running API from its OpenAPI document and reports server faults.
 - `litespec-maintain publish-local` hands the checkout's CLI and analyzers to a consumer through a local feed, building the frontend reader bundle from its sources first and stopping before the first pack when that build fails; `--fast` packs the analyzers and the framework-dependent tool only, and `--from-ci <run>` builds nothing and pins the consumer to the `release/*` build published to GitHub Packages.
 - `litespec-maintain changelog`, `litespec-maintain provisions` and `litespec-maintain validate` keep this file, the provision index and the standard itself consistent; the generated provision list below enumerates every provision change since v6.0.0.
@@ -137,7 +137,7 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 - The options that let a route choose a layout are removed from the items: the settings page mobile navigation mode, the dashboard split ratio, the shell content width, the detail page sticky footer and badge snippet, and the centered and width variants of the page frame.
 - `litespec ui registry` adds offline `list`, `show <name>`, `add <name>`, and `diff [<name>]` commands that read the bundled UI Registry without network access, and the standalone showcase in `apps/registry` publishes interactive previews at `/7.0.0/registry` with individual manifests at `/7.0.0/r/<name>.json`.
 - The primitives are the 44 upstream shadcn-svelte primitives pinned at 1.8.2 in the `nova` style, each matching its upstream source with the registry command's substitutions applied; `card-header` is the one named exception, with a grid track of `minmax(0,1fr)`. The light `--input` border token reaches 3:1 contrast. The starter and the UI Registry Preview no longer depend on `@tanstack/table-core`, and the starter adds `svelte-sonner`.
-- `@litespec/eslint-plugin` ships 13 rules and puts all 13 in `configs.recommended`, each at error level: `no-raw-color`, `route-imports`, `no-non-const-assertions`, `no-style-element`, `no-unpaired-overflow-x`, `no-sm-container-in-blocks`, `no-iso-date-constructor`, `block-imports`, `logical-direction` (physical left and right classes in UI Registry items), `route-layout-vocabulary` (spacing, sizing, typography, color, border, radius and shadow utilities, arbitrary values and inline styles in route markup), `no-block-outer-margin` (an outer margin or fixed width on an item's root), and `block-chrome` (a frame on the root of an item whose usage contract says it owns no chrome). `route-template` (a route that does not render the template its screen contract names).
+- `@litespec/eslint-plugin` ships 22 rules and puts all 22 in `configs.recommended`, each at error level: the 13 layout, import, and style rules (`no-raw-color`, `route-imports`, `no-non-const-assertions`, `no-style-element`, `no-unpaired-overflow-x`, `no-sm-container-in-blocks`, `no-iso-date-constructor`, `block-imports`, `logical-direction`, `route-layout-vocabulary`, `no-block-outer-margin`, `block-chrome`, `route-template`) plus the 9 coding-discipline and contract rules listed in Part Q (`no-raw-fetch`, `no-manual-query-keys`, `no-legacy-svelte-stores`, `no-state-sync-effect`, `module-entry-imports`, `use-shared-form-creator`, `exhaustive-refusal-handling`, `route-permission-gate`, `thin-route-script`), with `createRecommendedConfig` and `recommendedWith` helpers.
 - The Svelte pack adds UX Standards covering `@container` layout adaptation without `@sm:` breakpoints, paired sideways overflow and focusable scroll regions, line tabs versus toggle button groups, stock accessible progress bars, stable shell frames, multi-UX input variants, exact money sums, row actions per table, one command zone per screen state, and undo for reversible removals with a confirming dialog for irreversible commands, paired with synced consumer skills (`litespec-svelte-design`, `litespec-application-design`, `litespec-domain-design`).
 - The application stylesheet carries one token block between `litespec-tokens:start` and `litespec-tokens:end`: spacing roles (`tight`, `group`, `section`, `page`), type roles (`page-title`, `section-title`, `body`, `meta`, `badge`, none under 12 px), content widths (`frame` 80 rem, `form-body` 40 rem), and a touch rule that gives every control a 44 px target below 40 rem and 16 px text entry. The starter and the UI Registry Preview carry the same block and `litespec-maintain validate` fails when they differ. The stress suite holds every UI Registry item to 44 px at phone width.
 - `Stack`, `Cluster`, `Grid`, `Split`, and `Section` are the layout primitives. Their props are closed (a gap role, a justify value, an item width token, an aside side and width token, a section title, description, actions, and measure), every gap comes from a spacing role, and each carries `data-region`. `Section` sets its heading level from its nesting depth, from `h2` to `h6`.
@@ -188,9 +188,9 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 
 ### Part M: Software Factory Sync Targets, Concurrent Serve IPC, Verification, and Iteration Speed
 
-- `litespec sync` adds five code-generation targets: `efcore-repositories`, `pipeline-definitions`, `use-case-messages`, `webapi-transport`, and `svelte-use-case-hooks`, alongside `typed-ids`, `aggregate-states`, `domain-events`, `domain-exceptions`, `marten-repositories`, and `module-wiring`. Generated and scaffolded use-case files align with `ClosedFolderLayerChecks` under `Application/UseCases/{Aggregates|Module}/{UseCase}/` and `WebApi/{Aggregates|Module}/{UseCase}/`.
+- `litespec sync` introduces code-generation targets `efcore-repositories`, `pipeline-definitions`, `use-case-messages`, `webapi-transport`, `svelte-use-case-hooks`, `typed-ids`, `aggregate-states`, `domain-events`, `domain-exceptions`, `marten-repositories`, and `module-wiring`. Generated and scaffolded use-case files align with `ClosedFolderLayerChecks` under `Application/UseCases/{Aggregates|Module}/{UseCase}/` and `WebApi/{Aggregates|Module}/{UseCase}/`.
 - `litespec serve` adds concurrent IPC (`litespec serve call`) and `litespec_plan_waves` MCP tool support; `litespec verify --full` runs probes, adversarial checks, persistence compatibility, UI audit, and filmstrip in one command; `litespec model review --intent` audits intent provenance transitively through requirements; `litespec new process` scaffolds process records; and `rule-sibling-uncited` exempts tenant-erasure process step commands.
-- `@litespec/eslint-plugin` scopes `route-layout-vocabulary` to `src/routes/**/*.svelte` (leaving product-specific `src/lib/domain/` components free to style themselves), fixes non-color utility false positives, supports trailing wildcard prefix patterns in `route-imports` `allow`, and adds `allowFiles` on `no-raw-color` with glob and app-relative entries, and exposes `createRecommendedConfig` and `recommendedWith` helpers that build the recommended config with consumer overrides.
+- `@litespec/eslint-plugin` scopes `route-layout-vocabulary` to `src/routes/**/*.svelte` (leaving product-specific `src/lib/domain/` components free to style themselves), fixes non-color utility false positives, supports trailing wildcard prefix patterns in `route-imports` `allow`, adds `allowFiles` on `no-raw-color` with glob and app-relative entries, and exposes `createRecommendedConfig` and `recommendedWith` helpers that build the recommended config with consumer overrides.
 - `check-in` and `public-surfaces` UI Registry items add route-supplied camera decoder support, optional verified offline-manifest mode (`offlineMode: 'manifest'`), extensible outcome tones, `PublicShell` `embedded` mode with `banner`/`locale`/`footer` snippets, and explicit non-extendable `HoldTimer` copy.
 - `litespec model check --verbose` prints per-phase load and top-8 slowest check timings in milliseconds, and `litespec-maintain publish-local` accepts repeatable `--consumer` flags (packing once and restoring consumers concurrently) with `corepack pnpm` fallback and elapsed phase timings.
 
@@ -203,18 +203,36 @@ It is a major release: record fields, finding codes, analyzer IDs, commands, ext
 
 ### Part O: Package Pins, Boundary Proof, Sync Completeness, and Tool Hardening
 
-- The manifest pins the LiteBus packages to `8.2` releases or later, including `LiteBus.Testing.Hosting` and `LiteBus.Analyzers`, and backend tests prove each boundary at its own tier of the Boundary-First Proof Pyramid: Domain rules with explicit inputs alone, use-case and reaction behavior through the real mediator and database, plumbing and persistence against the selected provider, HTTP contracts through the real host, and live verification against the running product. The build reports `LB1032` for a lowered LiteBus declaration.
+- The manifest pins the LiteBus packages to `8.2+`, including `LiteBus.Testing.Hosting` and `LiteBus.Analyzers`, and backend tests prove each boundary at its own tier of the Boundary-First Proof Pyramid: Domain rules with explicit inputs alone, use-case and reaction behavior through the real mediator and database, plumbing and persistence against the selected provider, HTTP contracts through the real host, and live verification against the running product. The build reports `LB1032` for a lowered LiteBus declaration.
 - `litespec sync` writes the complete screen contracts the page templates read: every submitted command of a form or wizard screen, the report queries with their parameters, columns and exports, and the workbench facts, decisions and modes, so a scaffolded route fills its template from the contract alone.
 - `litespec ui registry add` and `upgrade` keep `.litespec/ui-registry.lock.yaml` at the consumer root beside `.litespec/project.yaml`, whichever Svelte frontend folder receives the copied items, and record each written file with the SHA-256 hash of this release's copy.
 - `litespec ui audit` reports an unintended inner vertical scrollbar as `inner-vertical-scrollbar`; the project file's optional `verify.ui` block forwards its states, storage state, widths, schemes and routes to the `ui-audit` stage of `litespec verify --full`; and the axe-core sensor finds its script through the consumer's `@axe-core/playwright` install, including a nested or pnpm-store `axe-core` copy, and fails naming `@axe-core/playwright` when the consumer holds none.
 - `litespec serve` replaces its file watchers when a rebuild reads a changed configuration, so a root created after startup is watched from that rebuild on, and an MCP tool call returns a flagged error result when the last reload failed instead of answering from the stale model; `litespec_task_packet` refuses a format other than text or json.
 - Analyzer calibrations land with the rules they correct: `LS1001` allows `System.Diagnostics.UnreachableException` and reads of `Type.Name` in Domain and treats a rulebook model namespace as the inner layer it is, the parameter-budget analyzers count the dependencies their budgets state, and the test-assertion analyzer accepts the assertions the boundary tiers state.
-- `litespec-maintain validate` scans `AGENTS.md` as prose while skipping the tool-written Fuse region between its markers, `litespec model check` caches parsed syntax trees and skips checker layers a change does not claim, and `litespec init --bootstrap` preflights the skill folders it writes against the running release version before writing them, with the starter carrying the pinned LiteBus 8.2 packages.
+- `litespec-maintain validate` scans `AGENTS.md` as prose while skipping the tool-written Fuse region between its markers, `litespec model check` caches parsed syntax trees and skips checker layers a change does not claim, and `litespec init --bootstrap` preflights the skill folders it writes against the running release version before writing them, with the starter carrying the pinned LiteBus 8.2+ packages.
+
+### Part P: High-Automation Sync Targets Across .NET and Svelte
+
+- `litespec sync` dispatches 44 target kinds across `dotnet` and `svelte` (`refusal-codes`, `permissions`, `event-decisions`, `closed-sets`, `module-wiring`, `cast`, `typed-ids`, `aggregate-states`, `aggregate-transition-guards`, `domain-events`, `domain-exceptions`, `contract-events`, `rule-tables`, `persistence-registry`, `marten-repositories`, `efcore-repositories`, `marten-configurations`, `efcore-configurations`, `read-models`, `read-model-projectors`, `cross-module-readers`, `scope-lookups`, `outbox-wiring`, `pipeline-definitions`, `validators`, `settings-accessors`, `use-case-messages`, `command-handlers`, `query-handlers`, `reaction-dispatch`, `external-systems`, `notifications`, `webapi-transport`, `mcp-tools`, `telemetry-wiring`, `calculation-examples`, `aggregate-transitions`, `scenario-harness`, `scenario-tests`, `browser-scenario-harness`, `svelte-use-case-hooks`, `screen-data-slices`, `screen-forms`, `screen-shells`). Orphaned `*.generated.cs` files, `*.generated.ts` and `*.generated.svelte.ts` files under `src/lib/screens/`, and `*ScreenShell.generated.svelte` files are removed on subsequent sync runs.
+- Domain and contract targets generate `typed-ids` (`<Aggregate>Id.generated.cs` as `public readonly record struct` in `Contracts/` or `internal readonly record struct` in `Domain/`, with `New()`, `From`, `Parse`, `TryParse`, and `allowNewInContracts`), `aggregate-states` (`<Aggregate>State.generated.cs` abstract partial records with `Code`, `FromCode`, and `TryFromCode`), `aggregate-transition-guards` (`{Root}.generated.cs` partial aggregate guards invoking `partial void {Act}Body`), `domain-events` (resolving cross-module `identifies` namespaces), `domain-exceptions` (`parameterless`, `message`, and `message-and-id` `exceptionConstructor` modes with `IsNotFound` and `IsUnprocessable`), `contract-events` (`[MessageContract(..., 1)]`, `IEvent` / `IIntegrationEvent`, `SchemaFingerprint`, and `From` factories), `rule-tables` (static dated tables with `TryFind`, `EffectiveOn`, and `RefersTo`), `closed-sets`, and `use-case-messages` (positional or init-property records, `placement: contracts`, and static cross-module dispatch factories).
+- Application and pipeline targets generate `pipeline-definitions` (`<Message>Definitions.generated.cs` emitting LiteBus 8.2.0 `AuthorizationDeclaration.Authorized` via `AccessPolicies`, separate `IAuditDefinition<T>` and `IAuditTargetDefinition<T>`, `ITenancyDefinition<T>`, `ReplayResult = true` with `ReleaseClaimWhen`, and `HoldDeclaration`), `validators` (`ICommandValidator<T>` / `IQueryValidator<T>` checking scalar rules, `contentTypes`, `maxSize`, and nested lists with `partial void ValidateAdditional`), `settings-accessors` (`{Pascal}SettingAccessor.generated.cs` enforcing `default`, bounds, choices, and `outOfRange`), `command-handlers` (`{Message}Handler.generated.cs` honoring `clockAbstraction`, conditional persistence on `bool` acts, and sync or async partial hooks), `query-handlers` (`ReadById` and `ListPaged` with `offset` or `opaque-cursor` `pagingStyle`, `hybrid-sqlite` splitting, and `DocumentSql.StateIs*` filters), `reaction-dispatch` (reaction handlers, scheduled jobs, and process state/orchestrators), and `notifications` (`{Pascal}Notification.generated.cs`, `{Pascal}NotificationDeduplicationKey.generated.cs`, `{Pascal}NotificationDispatcher.generated.cs`, and `NotificationRegistry.generated.cs`).
+- Persistence, read-model, and cross-module targets generate `efcore-configurations` (`relational` converters and `hybrid-sqlite` `MapHybridAggregate<T>` with shadow `Payload`, `Version`, and `ValueComparer` mappings), `efcore-repositories` (partial CRUD plus `hybrid-sqlite` `FindLocal<T>`, `LoadForWriteAsync`, `StageHybrid`, `RemoveHybrid`, and `EraseWorkspaceAsync`), `marten-configurations` (per-root or per-module `marten-module-store` configurations with `DocumentAlias`, optimistic concurrency, `martenTenancy: row-level|session`, `schemaPerModule`, and `indexStrategy`), `marten-repositories` (partial CRUD over `MartenDocumentRepository<T, TId>` with `LoadedAggregates`), `persistence-registry`, `read-models` (flat sealed records or EF Core partial classes in `ReadModels/` or `Contracts/`), `read-model-projectors` (partial `IEventHandler<TEvent>` handlers applying `from`, `accumulate`, `erasedBy`, and `removedBy`), `cross-module-readers` (`Contracts/{Plural}/I{Pascal}Reader.generated.cs` and `Infrastructure/Readers/` Marten or EF Core implementations), `scope-lookups` (`IScopeOwnerLookup<TId>` and `IScopeEventLookup<TId>`), `outbox-wiring` (`IDomainEventTranslator<T>` and `{Module}OutboxWiring.generated.cs` with `VerifyEventProducers`), and `module-wiring`.
+- Transport, integration, proof, and telemetry targets generate `webapi-transport` (body `Request` or `[AsParameters]` `Route`/`QueryString`, `Response`, `EndpointContract`, and `Endpoint.generated.cs` with `{param:guid}` constraints, `Results<...>`, `LiteSpecEndpointMetadata`, `endpointStyle`, `sessionBinder`, and `moneyWireAmount`), `mcp-tools` (`{Stem}McpTool.generated.cs` for `ai-mcp`), `external-systems` (ports, models, adapters, `Add{Pascal}HttpClient`, and optional `{Pascal}PortStub.generated.cs`), `telemetry-wiring` (`{Module}TelemetryWiring.generated.cs` stamping `litespec.use_case`, `litespec.rules`, and `litespec.refusal`), `calculation-examples`, `aggregate-transitions`, `scenario-harness`, `scenario-tests` (probe, example theory, and `competesWith` concurrency race tests), and `browser-scenario-harness` (`scenarios.gen.ts`).
+- Svelte targets generate `svelte-use-case-hooks` (`use-case-hooks.generated.ts` integrating HeyAPI SDK functions, `*Options`, `*Mutation`, `*QueryKey`, Zod edge parsing, `ApiProblem<UseCaseRefusalCode>`, query invalidation, and `audience` profiles), `screen-data-slices` (`queries.generated.ts`, `commands.generated.ts`, `prefetch.generated.ts`, and `+page.ts` loaders respecting `slices: custom`, `transport: server-session`, and `offlineCapable`), `screen-forms` (`forms.generated.svelte.ts` runes controllers over `@tanstack/svelte-form` and HeyAPI Zod schemas), and `screen-shells` (opt-in `ListScreenShell.generated.svelte`, `DetailScreenShell.generated.svelte`, `FormScreenShell.generated.svelte`, and `SettingsScreenShell.generated.svelte` when `shell: generated`).
+
+### Part Q: Cross-Module Analyzers, ESLint Rules, Serve Traceability, and Starters
+
+- Roslyn analyzer `LS2072` reports constructing another module's command directly with `new` outside its owning module, generated dispatch factories, and test projects so cross-module callers pass explicit tenant and idempotency settings via `{CommandName}Dispatch.ForSystem`.
+- `@litespec/eslint-plugin` completes its 22-rule `configs.recommended` preset with 9 coding-discipline and contract rules: `no-raw-fetch`, `no-manual-query-keys`, `no-legacy-svelte-stores`, `no-state-sync-effect`, `module-entry-imports`, `use-shared-form-creator`, `exhaustive-refusal-handling`, `route-permission-gate`, and `thin-route-script`. `createRecommendedConfig` and `recommendedWith` omit undefined `files`, `ignores`, and `rules` entries when cloning for ESLint 10 flat config validation.
+- `litespec serve` adds `litespec_trace` (shortest cross-layer paths across records, code, OpenAPI, screens, and tests), `litespec_screen_gaps` (structured file-and-line fix packets for `missing-query-call`, `missing-mutation-call`, `missing-permission-gate`, `missing-refusal-case`, `missing-invalidation`, and `uncaught-prefetch`), and `litespec_plan_waves --diff` (filtering waves to slices impacted by a git diff). One unified warm snapshot service backs `litespec serve` and `litespec book` with SSE freshness deltas and a Live Traceability Heatmap.
+- `litespec init` adds `--persistence <marten|efcore>` and ships both `dotnet-svelte` (Marten) and `dotnet-svelte-efcore` (EF Core) runnable bootstrap starters with the full `sync` target set enabled, running `litespec sync` automatically at the end of `--bootstrap`.
+- `litespec verify` and `litespec verify production-smoke` validate generated `telemetry-wiring` files and readiness `telemetry` payloads against the `litespec.use_case`, `litespec.rules`, and `litespec.refusal` attributes, reporting failures as `telemetry-wiring-failed`.
+- `litespec model check` adds 13 semantic, choreography, and frontend contract finding codes: `frontend-hooks-disabled`, `event-resolution-unknown`, `webhook-event-unproduced`, `placeholder-probe-mismatch`, `frontend-refusal-unhandled`, `process-step-unreachable`, `process-step-duplicate`, `process-correlation-unscoped`, `compensation-missing`, `dead-letter-incomplete`, `contract-event-type-drift`, `integration-event-pii-undeclared`, and `integration-event-unused`.
 
 <!-- generated:provision-diff -->
 ### Provision Changes Since v6.0.0
 
-Added (615):
+Added (640):
 
 - `litespec/core/access#admit-the-system-identity-on-every-system-run-use-case`
 - `litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind`
@@ -360,6 +378,7 @@ Added (615):
 - `litespec/core/backend-persistence#use-one-persistence-folder`
 - `litespec/core/backend-persistence#use-one-session-per-command`
 - `litespec/core/backend-persistence#version-every-aggregate`
+- `litespec/core/backend-persistence#version-every-stored-aggregate`
 - `litespec/core/concurrency#compare-caller-and-stored-versions-in-one-transaction`
 - `litespec/core/concurrency#delay-irreversible-provider-calls`
 - `litespec/core/concurrency#document-write-conflict-behavior`
@@ -367,12 +386,15 @@ Added (615):
 - `litespec/core/concurrency#reject-silent-overwrites`
 - `litespec/core/concurrency#replay-completed-results`
 - `litespec/core/concurrency#store-idempotency-state-atomically`
+- `litespec/core/designing#automate-every-deterministic-step-from-init-to-release-gate`
 - `litespec/core/designing#build-extensible-mechanisms-and-populate-values-on-demand`
 - `litespec/core/designing#change-every-instance-of-a-shape-in-one-change`
+- `litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes`
 - `litespec/core/designing#deliver-each-record-type-complete`
 - `litespec/core/designing#give-a-record-with-its-own-reasoning-its-own-folder`
 - `litespec/core/designing#give-every-type-field-and-value-a-reader`
 - `litespec/core/designing#hold-one-thing-in-each-record`
+- `litespec/core/designing#keep-generators-templates-and-analyzers-on-one-contract`
 - `litespec/core/designing#shape-each-record-type-for-its-next-field`
 - `litespec/core/designing#state-each-deviation-from-a-design-rule`
 - `litespec/core/designing#update-a-design-rule-that-keeps-bending`
@@ -473,8 +495,14 @@ Added (615):
 - `litespec/core/outbox#stage-messages-with-business-work`
 - `litespec/core/outbox#wait-for-target-acceptance-before-completing`
 - `litespec/core/principles#add-new-machinery-only-for-a-current-requirement`
+- `litespec/core/principles#bound-proof-execution-to-the-host`
+- `litespec/core/principles#close-the-proof-loop-across-every-stack-and-boundary`
 - `litespec/core/principles#confine-atomic-consistency-to-one-use-case`
+- `litespec/core/principles#enforce-every-claimed-layer-to-equal-depth`
+- `litespec/core/principles#generate-everything-the-records-determine`
+- `litespec/core/principles#guarantee-the-spec-with-a-green-proof-layer`
 - `litespec/core/principles#keep-varying-facts-in-data-not-hardcoded-assumptions`
+- `litespec/core/principles#separate-the-author-from-the-oracle`
 - `litespec/core/principles#share-no-transaction-across-an-edge`
 - `litespec/core/principles#weigh-declared-directions-on-core-changes`
 - `litespec/core/privacy#enforce-a-data-class-through-its-aggregate`
@@ -637,6 +665,7 @@ Added (615):
 - `litespec/packs/dotnet/architecture#separate-the-kernel-the-platform-and-the-modules`
 - `litespec/packs/dotnet/config#bind-every-keyed-setting-in-one-options-class`
 - `litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root`
+- `litespec/packs/dotnet/domain#declare-shared-domain-contracts-once-in-the-kernel`
 - `litespec/packs/dotnet/domain#define-the-shared-domain-contracts-once`
 - `litespec/packs/dotnet/domain#implement-domain-services-as-stateless-classes`
 - `litespec/packs/dotnet/domain#keep-asynchronous-reads-out-of-domain`
@@ -649,6 +678,7 @@ Added (615):
 - `litespec/packs/dotnet/domain#model-child-entities-as-sealed-classes`
 - `litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records`
 - `litespec/packs/dotnet/domain#model-every-closed-set-of-domain-values-without-enums`
+- `litespec/packs/dotnet/domain#name-aggregate-parts-after-their-root`
 - `litespec/packs/dotnet/domain#offer-a-non-throwing-parse-on-validated-value-types`
 - `litespec/packs/dotnet/domain#raise-immutable-domain-facts`
 - `litespec/packs/dotnet/domain#reference-other-aggregates-by-typed-identifier`
@@ -675,6 +705,13 @@ Added (615):
 - `litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader`
 - `litespec/packs/dotnet/stack#report-a-stack-root-that-matches-no-folder`
 - `litespec/packs/dotnet/stack#write-each-mark-in-the-declared-style`
+- `litespec/packs/dotnet/testing#keep-closed-test-folder-sets`
+- `litespec/packs/dotnet/testing#keep-support-folders-free-of-tests`
+- `litespec/packs/dotnet/testing#mark-arrange-act-assert-in-every-test`
+- `litespec/packs/dotnet/testing#name-scenario-methods-from-scenario-slugs`
+- `litespec/packs/dotnet/testing#split-domain-tests-by-module-at-large-size`
+- `litespec/packs/dotnet/testing#use-one-pinned-testing-library-stack`
+- `litespec/packs/dotnet/testing#use-test-and-support-role-suffixes`
 - `litespec/packs/dotnet/workspace#exclude-development-shortcuts-from-release-builds`
 - `litespec/packs/svelte/components#enforce-trusted-types-on-raw-markup`
 - `litespec/packs/svelte/components#keep-blocks-free-of-module-and-route-imports`
@@ -694,11 +731,13 @@ Added (615):
 - `litespec/packs/svelte/components#use-links-with-aria-current-for-navigation-rows`
 - `litespec/packs/svelte/components#wrap-registry-input-items-in-field`
 - `litespec/packs/svelte/data#add-the-stack-query-plugin-to-the-client-generator`
+- `litespec/packs/svelte/data#bind-form-controllers-to-generated-schemas-and-field-problems`
 - `litespec/packs/svelte/data#build-a-web-form-on-the-shared-form-entry-point`
 - `litespec/packs/svelte/data#derive-synced-values-from-source-state`
 - `litespec/packs/svelte/data#export-the-generated-route-helpers-from-the-module-entry-point`
 - `litespec/packs/svelte/data#expose-generated-schemas-and-query-options-from-the-product-package`
 - `litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale`
+- `litespec/packs/svelte/data#keep-generated-screen-data-slices-authoritative`
 - `litespec/packs/svelte/data#keep-request-state-in-svelte-context`
 - `litespec/packs/svelte/data#name-every-filter-axis-in-query-keys`
 - `litespec/packs/svelte/data#page-a-list-on-the-server-or-in-the-client-never-both`
@@ -781,6 +820,7 @@ Added (615):
 - `litespec/packs/svelte/ui-package#keep-contextual-help-out-of-critical-work-paths`
 - `litespec/packs/svelte/ui-package#keep-core-ui-registry-items-free-of-extension-dependencies`
 - `litespec/packs/svelte/ui-package#keep-layout-choices-out-of-item-options`
+- `litespec/packs/svelte/ui-package#keep-non-crud-and-bespoke-screens-on-custom-composition`
 - `litespec/packs/svelte/ui-package#keep-one-stable-shell-frame-width`
 - `litespec/packs/svelte/ui-package#keep-route-imports-inside-the-boundary`
 - `litespec/packs/svelte/ui-package#keep-route-markup-to-the-layout-vocabulary`
@@ -823,6 +863,9 @@ Added (615):
 - `litespec/quality/development#seed-only-development-and-test-environments`
 - `litespec/quality/development#show-failure-causes-in-development`
 - `litespec/quality/development#start-the-stack-with-one-local-command`
+- `litespec/quality/testing#bound-proof-execution-to-the-host`
+- `litespec/quality/testing#guarantee-the-spec-with-a-green-proof-layer`
+- `litespec/quality/testing#separate-the-author-from-the-oracle`
 - `litespec/workspace/design#declare-each-pipeline-concern-in-its-own-class`
 - `litespec/workspace/design#give-each-class-one-responsibility`
 - `litespec/workspace/design#implement-one-capability-per-class`

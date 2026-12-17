@@ -19,6 +19,8 @@
 		fields?: readonly FormField[];
 		// True when Save sends every field, booleans included. Otherwise a boolean applies at once through a switch.
 		saveAll?: boolean;
+		// True when the section's own body owns its triggers or dialogs, so the template omits the Save button.
+		hideSave?: boolean;
 	}
 
 	// What a section body receives: the section it is drawn in, whether it is busy, and a way to mark the section changed.
@@ -135,7 +137,7 @@
 		guardTitle?: string | undefined;
 		guardDescription?: string | undefined;
 		// Route-owned content of each section, drawn after its fields. It receives the section id, so the route draws its own content for one section.
-		// When a body is given, every section draws Save, because the body may change any section.
+		// When a body is given, every section draws Save unless hideSave is true, because the body may change any section.
 		sectionBody?: Snippet<[SectionBodyContext]> | undefined;
 		// Saves one section's draft. The route must not throw: it reports a refusal through refusals.
 		onSave: (sectionId: string, values: FormValues) => void | Promise<void>;
@@ -340,7 +342,8 @@
 	{@const anchor = settingsSectionAnchorOf(id)}
 	{@const changed = changedIds.includes(id)}
 	{@const refusal = refusals[id]}
-	{@const hasSave = settingsHasSave(section) || sectionBody !== undefined}
+	{@const hasSave = section.hideSave !== true && (settingsHasSave(section) || sectionBody !== undefined)}
+	{@const sectionStatus = statusOf(id, changed)}
 	{@const formId = `${anchor}-form`}
 	<div id={anchor} class="scroll-mt-20">
 		<Section title={copy.title} description={copy.description}>
@@ -386,26 +389,28 @@
 						})}
 					</div>
 				{/if}
-				<div class="flex flex-wrap items-center gap-3">
-					{#if hasSave}
-						<Button
-							type="submit"
-							form={formId}
-							variant={changed ? 'default' : 'outline'}
-							disabled={!changed || busyOf(id) || applying[id] === true}
-							aria-busy={busyOf(id) || undefined}
-							data-command={id}
-						>
-							{busyOf(id) ? copy.saving : copy.save}
-						</Button>
-					{/if}
-					{#if changed && copy.discard !== undefined}
-						<Button type="button" variant="ghost" disabled={busyOf(id) || applying[id] === true} onclick={() => void discard(id)} data-discard={id}>
-							{copy.discard}
-						</Button>
-					{/if}
-					<p role="status" class="min-w-0 text-sm text-muted-foreground">{statusOf(id, changed)}</p>
-				</div>
+				{#if hasSave || (changed && copy.discard !== undefined) || sectionStatus !== ''}
+					<div class="flex flex-wrap items-center gap-3">
+						{#if hasSave}
+							<Button
+								type="submit"
+								form={formId}
+								variant={changed ? 'default' : 'outline'}
+								disabled={!changed || busyOf(id) || applying[id] === true}
+								aria-busy={busyOf(id) || undefined}
+								data-command={id}
+							>
+								{busyOf(id) ? copy.saving : copy.save}
+							</Button>
+						{/if}
+						{#if changed && copy.discard !== undefined}
+							<Button type="button" variant="ghost" disabled={busyOf(id) || applying[id] === true} onclick={() => void discard(id)} data-discard={id}>
+								{copy.discard}
+							</Button>
+						{/if}
+						<p role="status" class="min-w-0 text-sm text-muted-foreground">{sectionStatus}</p>
+					</div>
+				{/if}
 			</div>
 		</Section>
 	</div>

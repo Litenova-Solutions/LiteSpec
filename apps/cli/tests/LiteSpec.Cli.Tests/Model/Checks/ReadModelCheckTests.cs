@@ -220,6 +220,62 @@ public sealed class ReadModelCheckTests
             found => found.Code == "mark-unknown" && found.Subject == "read-model/reporting.reimbursed-expense");
     }
 
+    /// <summary>Read-model documents and reader interfaces placed in a separate Contracts project folder under {Module}.Contracts/{ReadModel}/ do not emit false mark-unknown stray findings.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact]
+    public void ReadModelTypesInSeparateContractsFolderDoNotReportStrayMarkUnknown()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(TestModel.Config(temp.Path), ReadModel(temp.Path, EmployeeField), Reader(temp.Path));
+        var documentFile = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Reporting.Contracts", "ReimbursedExpenses", "ReimbursedExpense.generated.cs");
+        var readerFile = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Reporting.Contracts", "ReimbursedExpenses", "IReimbursedExpenseReader.generated.cs");
+        model.Code.StrayMarks.Add(new StrayMark(
+            "ReimbursedExpense",
+            null,
+            documentFile,
+            8,
+            [new CodeMark("read-model/reporting.reimbursed-expense", MarkStyle.Xml, MarkVerb.Implements, documentFile, 7, IsGenerated: true)]));
+        model.Code.StrayMarks.Add(new StrayMark(
+            "IReimbursedExpenseReader",
+            null,
+            readerFile,
+            8,
+            [new CodeMark("read-model/reporting.reimbursed-expense", MarkStyle.Xml, MarkVerb.Implements, readerFile, 7, Facet: "reader", IsGenerated: true)]));
+
+        var findings = Checker.Check(model).Findings;
+
+        Assert.DoesNotContain(findings, found => found.Code == "mark-unknown" && found.Subject == "read-model/reporting.reimbursed-expense");
+    }
+
+    /// <summary>A stray read-model mark in another module's Contracts folder or an unrelated Contracts subfolder still reports mark-unknown.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact]
+    public void ReadModelMarkInWrongContractsModuleOrFolderStillReportsMarkUnknown()
+    {
+        using var temp = TestCli.Temp("checks");
+        var model = TestModel.Model(TestModel.Config(temp.Path), ReadModel(temp.Path, EmployeeField), Reader(temp.Path));
+        var wrongModuleFile = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Billing.Contracts", "ReimbursedExpenses", "ReimbursedExpense.generated.cs");
+        var wrongFolderFile = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Reporting.Contracts", "OtherModels", "ReimbursedExpense.generated.cs");
+        model.Code.StrayMarks.Add(new StrayMark(
+            "ReimbursedExpense",
+            null,
+            wrongModuleFile,
+            8,
+            [new CodeMark("read-model/reporting.reimbursed-expense", MarkStyle.Xml, MarkVerb.Implements, wrongModuleFile, 7, IsGenerated: true)]));
+        model.Code.StrayMarks.Add(new StrayMark(
+            "ReimbursedExpense",
+            null,
+            wrongFolderFile,
+            8,
+            [new CodeMark("read-model/reporting.reimbursed-expense", MarkStyle.Xml, MarkVerb.Implements, wrongFolderFile, 7, IsGenerated: true)]));
+
+        var findings = Checker.Check(model).Findings
+            .Where(found => found.Code == "mark-unknown" && found.Subject == "read-model/reporting.reimbursed-expense")
+            .ToList();
+
+        Assert.Equal(2, findings.Count);
+    }
+
     /// <summary>A projection event handler carrying the read-model mark.</summary>
     /// <param name="file">The file the projection sits in.</param>
     /// <returns>The marked event handler element.</returns>

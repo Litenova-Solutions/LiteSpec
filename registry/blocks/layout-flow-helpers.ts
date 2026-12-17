@@ -42,11 +42,12 @@ export function wizardCompletedCount(completedCount: number, stepCount: number):
   return Math.min(stepCount, Math.max(0, Math.trunc(completedCount)));
 }
 
-/** The part of a settings section the helpers read: its use case id, its fields and whether Save covers every field. */
+/** The part of a settings section the helpers read: its use case id, its fields, whether Save covers every field, and whether Save is hidden. */
 export interface SettingsSectionShape {
   command: string;
   fields: readonly FormField[];
   saveAll?: boolean;
+  hideSave?: boolean;
 }
 
 /**
@@ -102,9 +103,10 @@ export function settingsChangedIds(
 
 /**
  * Whether a section draws a Save button. A section whose fields all apply at
- * once through switches has nothing to save.
+ * once through switches, or whose Save button is hidden, has nothing to save.
  */
 export function settingsHasSave(section: SettingsSectionShape): boolean {
+  if (section.hideSave === true) return false;
   return section.saveAll === true || section.fields.some((field) => field.kind !== 'boolean');
 }
 

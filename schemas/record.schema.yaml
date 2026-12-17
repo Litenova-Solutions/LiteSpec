@@ -2125,7 +2125,6 @@ $defs:
     - accepted
     - unknown
     - onUnknown
-    - response
     - cache
     properties:
       name:

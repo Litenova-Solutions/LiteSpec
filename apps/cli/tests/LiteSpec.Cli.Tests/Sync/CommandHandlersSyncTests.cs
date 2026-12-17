@@ -227,6 +227,44 @@ public sealed class CommandHandlersSyncTests
         Assert.Contains("return new ExtendLoanCommandResult(loan.Id, command.Days, loan.DaysRemaining);", text);
     }
 
+    /// <summary>An explicit empty outputs array emits a parameterless result construction.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Explicit empty outputs emits parameterless result construction")]
+    public void ExplicitEmptyOutputsEmitsParameterlessResult()
+    {
+        using var temp = Prepare(extendOutputs: false);
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "inputs:\n",
+            "outputs: []\ninputs:\n");
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("return new ExtendLoanCommandResult();", text);
+        Assert.DoesNotContain("ExtendLoanCommandResult(loan.Id)", text);
+    }
+
+    /// <summary>A hand-written parameterless result file emits a parameterless result construction and compiles clean.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Hand-written empty result type emits parameterless result construction")]
+    public void HandWrittenEmptyResultEmitsParameterlessResult()
+    {
+        using var temp = Prepare(extendOutputs: false);
+        WriteCode(
+            Path.Combine(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "Outputs"),
+            "ExtendLoanCommandResult.cs",
+            "namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;\n\npublic sealed record ExtendLoanCommandResult;\n");
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("return new ExtendLoanCommandResult();", text);
+        var stubsWithEmptyResult = HandlerStubs.Replace(
+            "public sealed record ExtendLoanCommandResult(LoanId LoanId, int Days);",
+            "public sealed record ExtendLoanCommandResult;",
+            StringComparison.Ordinal);
+        AssertCompilesClean(stubsWithEmptyResult, text);
+    }
+
     /// <summary>More than six result fields take the init-properties construction, mirroring the messages renderer.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact(DisplayName = "More than six result fields take the init-properties construction")]
@@ -347,7 +385,41 @@ public sealed class CommandHandlersSyncTests
         var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
 
         Assert.Contains("var loan = await _loanRepository.GetByIdAsync(command.TenantId, command.LoanId, cancellationToken).ConfigureAwait(false);", text);
-        Assert.Contains("loan.ExtendLoan(command.Days, command.TenantId);", text);
+        Assert.Contains("loan.ExtendLoan(command.Days);", text);
+        Assert.DoesNotContain("command.TenantId);", text);
+    }
+
+    /// <summary>All composite loader inputs (such as workspace and branch identifiers) are excluded from the domain act arguments.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "All composite loader inputs are excluded from domain act arguments")]
+    public void AllCompositeLoaderInputsExcludedFromActArguments()
+    {
+        using var temp = Prepare();
+        WriteCode(DomainFolder(temp.Path, "Loans"), "ILoanRepository.cs", """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Domain.Loans;
+
+            internal interface ILoanRepository
+            {
+                Task<Loan?> FindByIdAsync(Guid workspaceId, Guid branchId, LoanId id, CancellationToken cancellationToken);
+
+                void Store(Loan loan);
+            }
+            """);
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: workspaceId\n  meaning: The workspace owning the loan.\n  type: id\n  required: true\n  origin: caller\n  classification: internal\n- name: branchId\n  meaning: The branch owning the loan.\n  type: id\n  required: true\n  origin: caller\n  classification: internal\nidempotency:");
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("var loan = await _loanRepository.FindByIdAsync(command.WorkspaceId, command.BranchId, command.LoanId, cancellationToken).ConfigureAwait(false);", text);
+        Assert.Contains("loan.ExtendLoan(command.Days);", text);
+        Assert.DoesNotContain("command.WorkspaceId);", text);
+        Assert.DoesNotContain("command.BranchId);", text);
     }
 
     /// <summary>A composite loader parameter with no matching command input refuses generation.</summary>
@@ -651,6 +723,7 @@ public sealed class CommandHandlersSyncTests
 
         var compositeText = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
         Assert.Contains("await _loanRepository.GetByIdAsync(command.TenantId, command.LoanId, cancellationToken).ConfigureAwait(false);", compositeText);
+        Assert.Contains("loan.ExtendLoan(command.Days);", compositeText);
     }
 
     /// <summary>A Domain aggregate act declaring a timestamp parameter binds the configured clock even when the command omits that input.</summary>
@@ -822,6 +895,21 @@ public sealed class CommandHandlersSyncTests
         AssertRefused(BuildPlan(temp.Path), "reads");
     }
 
+    /// <summary>A command reading only the same aggregate it writes generates its handler.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Self-aggregate reads generates handler")]
+    public void SelfAggregateReadsGeneratesHandler()
+    {
+        using var temp = Prepare();
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.loan\nreads:\n- aggregate/lending.loan\naccess:");
+
+        var plan = BuildPlan(temp.Path);
+        var text = GeneratedText(plan, "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains("loan.ExtendLoan(command.Days);", text);
+    }
+
     /// <summary>A command declaring consistency guards refuses generation.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact(DisplayName = "Consistency guards refuse generation")]
@@ -844,18 +932,24 @@ public sealed class CommandHandlersSyncTests
         AssertRefused(BuildPlan(temp.Path), "inline effect");
     }
 
-    /// <summary>A derived input passed to the act refuses generation.</summary>
+    /// <summary>Derived inputs such as pipeline, idempotency, or tenant fields are skipped when building domain act arguments.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Derived act input refuses generation")]
-    public void DerivedActInputRefuses()
+    [Fact(DisplayName = "Derived inputs are skipped from domain act arguments")]
+    public void DerivedInputsAreSkippedFromDomainAct()
     {
         using var temp = Prepare();
         PatchFile(
             UseCasePath(temp.Path, "loans", "extend-loan"),
-            "- name: days\n  meaning: The number of days the loan is extended.\n  type: integer\n  required: true\n  origin: caller",
-            "- name: days\n  meaning: The number of days the loan is extended.\n  type: integer\n  required: true\n  origin: derived");
+            "idempotency:",
+            "- name: derivedTenantId\n  meaning: The tenant resolved by the pipeline.\n  type: id\n  required: true\n  origin: derived\n  classification: internal\n- name: idempotencyToken\n  meaning: The derived idempotency token.\n  type: text\n  required: true\n  origin: derived\n  classification: internal\nidempotency:");
 
-        AssertRefused(BuildPlan(temp.Path), "derived");
+        var plan = BuildPlan(temp.Path);
+        var text = GeneratedText(plan, "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains("loan.ExtendLoan(command.Days);", text);
+        Assert.DoesNotContain("DerivedTenantId", text);
+        Assert.DoesNotContain("IdempotencyToken", text);
     }
 
     /// <summary>A row-list input passed to the act refuses generation.</summary>

@@ -121,6 +121,13 @@ static class QueryHandlersRenderer
     /// <param name="HasBeforeQueryHook">Whether a hand-written partial companion defines BeforeQueryAsync.</param>
     /// <param name="ModulePascal">The PascalCase module name, naming the module query session for marten-module-store.</param>
     /// <param name="ExtraUsings">Additional namespaces the mapped member types need.</param>
+    /// <param name="RecordStyle">The declared <c>use-case-messages</c> record style (<c>positional</c> or <c>init-properties</c>), or null for the automatic threshold.</param>
+    /// <param name="ListFieldProperty">The PascalCase result property name holding the row list for list queries, or null for ReadById.</param>
+    /// <param name="UseReadQuery">Whether <c>IReadDbContext</c> declares <c>Query&lt;T&gt;()</c> instead of <c>Set&lt;T&gt;()</c>.</param>
+    /// <param name="UseLoadFirstOrDefault">Whether <c>LoadFirstOrDefaultAsync</c> is used instead of EF Core's <c>FirstOrDefaultAsync</c>.</param>
+    /// <param name="UseLoadList">Whether <c>LoadListAsync</c> is used instead of EF Core's <c>ToListAsync</c>.</param>
+    /// <param name="ReadContextNamespace">The resolved namespace of <c>IReadDbContext</c>, or null for the default persistence namespace.</param>
+    /// <param name="ReadHelperUsings">Additional namespaces declaring <c>LoadFirstOrDefaultAsync</c> or <c>LoadListAsync</c>.</param>
     public sealed record QueryHandlerSpec(
         string RecordId,
         string Summary,
@@ -155,7 +162,14 @@ static class QueryHandlersRenderer
         string PagingStyle,
         bool HasBeforeQueryHook,
         string ModulePascal,
-        IReadOnlyList<string> ExtraUsings);
+        IReadOnlyList<string> ExtraUsings,
+        string? RecordStyle = null,
+        string? ListFieldProperty = null,
+        bool UseReadQuery = false,
+        bool UseLoadFirstOrDefault = false,
+        bool UseLoadList = false,
+        string? ReadContextNamespace = null,
+        IReadOnlyList<string>? ReadHelperUsings = null);
 
     /// <summary>
     ///     Collects one generated handler file per supported query use case under
@@ -319,19 +333,10 @@ static class QueryHandlersRenderer
         error = null;
         var paging = ObjectOf(record.Raw, RecordFields.Paging);
         var mode = paging is { } declaredPaging ? SyncPlan.EntryText(declaredPaging, RecordFields.Mode) : "";
-        string shape;
 
-        if (mode == "none")
+        if (mode is not ("none" or "pages"))
         {
-            shape = "read-by-id";
-        }
-        else if (mode == "pages")
-        {
-            shape = "list-paged";
-        }
-        else
-        {
-            error = $"Query '{record.Id}' declares paging mode '{(mode.Length > 0 ? mode : "none declared")}'; query-handlers supports paging mode 'none' (ReadById) or 'pages' (ListPaged).";
+            error = $"Query '{record.Id}' declares paging mode '{(mode.Length > 0 ? mode : "none declared")}'; query-handlers supports paging mode 'none' (ReadById or unpaged list) or 'pages' (ListPaged).";
             return false;
         }
 
@@ -350,6 +355,13 @@ static class QueryHandlersRenderer
             error = $"Query '{record.Id}' states visibleWhen on its output group; query-handlers does not support visibleWhen groups.";
             return false;
         }
+
+        var groupFields = FieldNodesOf(group);
+        var shape = mode == "pages"
+            ? "list-paged"
+            : groupFields.Count == 1 && SyncPlan.EntryText(groupFields[0], RecordFields.Type) == "list"
+                ? "list-unpaged"
+                : "read-by-id";
 
         var reads = SyncPlan.EntryStrings(group, RecordFields.Reads);
 
@@ -434,9 +446,8 @@ static class QueryHandlersRenderer
         var access = ObjectOf(record.Raw, RecordFields.Access);
         var accessTenant = access is { } accessNode ? SyncPlan.EntryText(accessNode, RecordFields.Tenant) : "";
         var inputs = InputInfosOf(record);
-        var tenantInput = inputs.FirstOrDefault(input =>
-            input.Property.Contains("Tenant", StringComparison.Ordinal)
-            && input.Type is not ("list" or "object" or "file"));
+        var tenantTerm = TenantTermNameOf(model.Config.TenancyTenantTerm);
+        var tenantInput = FindTenantInput(inputs, tenantTerm);
         var limitInput = shape == "list-paged"
             ? inputs.FirstOrDefault(input => input.Property is "Limit" or "PageSize" && input.Type == "integer")
             : null;
@@ -465,6 +476,15 @@ static class QueryHandlersRenderer
                     && !pagingInputs.Contains(input)
                     && string.Equals(input.Identifies, expectedIdentityId, StringComparison.Ordinal))
                 .ToList();
+
+            if (identifying.Count == 0
+                && tenantInput is not null
+                && tenantInput.Type == "id"
+                && !pagingInputs.Contains(tenantInput)
+                && string.Equals(tenantInput.Identifies, expectedIdentityId, StringComparison.Ordinal))
+            {
+                identifying = [tenantInput];
+            }
 
             if (identifying.Count != 1)
             {
@@ -495,9 +515,9 @@ static class QueryHandlersRenderer
             filters.Add(filter);
         }
 
-        var groupFields = FieldNodesOf(group);
         List<OutputFieldMap> outputs;
         string? rowTypeName = null;
+        string? listFieldProperty = null;
 
         if (shape == "read-by-id")
         {
@@ -515,16 +535,18 @@ static class QueryHandlersRenderer
             }
 
             var listField = groupFields[0];
+            var listFieldName = SyncPlan.EntryText(listField, RecordFields.Name);
             var rowFields = RowFieldNodesOf(listField);
 
             if (rowFields is null || rowFields.Count == 0)
             {
-                error = $"Query '{record.Id}' row-list field '{SyncPlan.EntryText(listField, RecordFields.Name)}' carries no multi-field rows; query-handlers supports row lists only.";
+                error = $"Query '{record.Id}' row-list field '{listFieldName}' carries no multi-field rows; query-handlers supports row lists only.";
                 return false;
             }
 
+            listFieldProperty = ScaffoldNaming.PropertyName(listFieldName);
             rowTypeName = resultName
-                + ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(SyncPlan.EntryText(listField, RecordFields.Name)))
+                + ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(listFieldName))
                 + "Row";
 
             if (!TryMapOutputs(record, rowFields, members, isReadModel, groupClassification, out outputs, out error))
@@ -621,6 +643,27 @@ static class QueryHandlersRenderer
             }
         }
 
+        var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
+        var recordStyle = messagesTarget?.RecordStyle ?? target.RecordStyle;
+        var useReadQuery = false;
+        var useLoadFirstOrDefault = false;
+        var useLoadList = false;
+        string? readContextNamespace = null;
+        IReadOnlyList<string>? readHelperUsings = null;
+
+        if (IsEfCore(dialect))
+        {
+            var root = appNamespace.Split('.')[0];
+            var (rcNs, queryMethod, hasLoadFirst, hasLoadList, helperUsings) = PlatformTypeLocator.InspectReadDbContext(
+                model,
+                root + ".Platform.Persistence");
+            readContextNamespace = rcNs;
+            useReadQuery = queryMethod;
+            useLoadFirstOrDefault = queryMethod && hasLoadFirst;
+            useLoadList = queryMethod && hasLoadList;
+            readHelperUsings = queryMethod ? helperUsings : null;
+        }
+
         spec = new QueryHandlerSpec(
             record.Id,
             record.Field(RecordFields.Summary) ?? record.Title,
@@ -655,8 +698,60 @@ static class QueryHandlersRenderer
             pagingStyle,
             hasBeforeQueryHook,
             SyncNaming.ModulePascal(module),
-            extraUsings);
+            extraUsings,
+            recordStyle,
+            listFieldProperty,
+            useReadQuery,
+            useLoadFirstOrDefault,
+            useLoadList,
+            readContextNamespace,
+            readHelperUsings);
         return true;
+    }
+
+    /// <summary>Extracts the PascalCase tenant term name from a configured <c>tenancy.tenant</c> identifier, or an empty string when none is configured.</summary>
+    /// <param name="tenancyTenantTerm">The configured <c>tenancy.tenant</c> term id or name.</param>
+    /// <returns>The PascalCase term name, or empty.</returns>
+    private static string TenantTermNameOf(string tenancyTenantTerm)
+    {
+        if (string.IsNullOrWhiteSpace(tenancyTenantTerm))
+        {
+            return "";
+        }
+
+        if (Identifiers.TrySplit(tenancyTenantTerm, out _, out _, out var termName) && termName.Length > 0)
+        {
+            return Naming.Pascal(termName);
+        }
+
+        return Naming.Pascal(tenancyTenantTerm.Trim());
+    }
+
+    /// <summary>Finds the scalar tenant filter input matching either the configured <c>tenancy.tenant</c> term or <c>Tenant</c>, preferring exact <c>{Term}Id</c>/<c>{Term}</c> and <c>id</c> inputs.</summary>
+    /// <param name="inputs">The caller inputs of the query.</param>
+    /// <param name="tenantTerm">The PascalCase configured tenant term name, or empty.</param>
+    /// <returns>The matched tenant input, or null.</returns>
+    private static InputInfo? FindTenantInput(IReadOnlyList<InputInfo> inputs, string tenantTerm)
+    {
+        var scalarInputs = inputs
+            .Where(input => input.Type is not ("list" or "object" or "file"))
+            .ToList();
+
+        bool IsExactTenantName(InputInfo input) =>
+            string.Equals(input.Property, "TenantId", StringComparison.Ordinal)
+            || string.Equals(input.Property, "Tenant", StringComparison.Ordinal)
+            || (tenantTerm.Length > 0
+                && (string.Equals(input.Property, tenantTerm + "Id", StringComparison.Ordinal)
+                    || string.Equals(input.Property, tenantTerm, StringComparison.Ordinal)));
+
+        bool ContainsTenantName(InputInfo input) =>
+            input.Property.Contains("Tenant", StringComparison.Ordinal)
+            || (tenantTerm.Length > 0 && input.Property.Contains(tenantTerm, StringComparison.Ordinal));
+
+        return scalarInputs.FirstOrDefault(input => input.Type == "id" && IsExactTenantName(input))
+            ?? scalarInputs.FirstOrDefault(IsExactTenantName)
+            ?? scalarInputs.FirstOrDefault(input => input.Type == "id" && ContainsTenantName(input))
+            ?? scalarInputs.FirstOrDefault(ContainsTenantName);
     }
 
     /// <summary>One declared query input with its resolved message property name.</summary>
@@ -1366,8 +1461,23 @@ static class QueryHandlersRenderer
 
         if (efCore)
         {
-            usings.Add("Microsoft.EntityFrameworkCore");
-            usings.Add(root + ".Platform.Persistence");
+            var needsEfCoreUsing = !spec.UseReadQuery
+                || (spec.Shape == "read-by-id" ? !spec.UseLoadFirstOrDefault : !spec.UseLoadList);
+
+            if (needsEfCoreUsing)
+            {
+                usings.Add("Microsoft.EntityFrameworkCore");
+            }
+
+            usings.Add(spec.ReadContextNamespace is { Length: > 0 } rcNs ? rcNs : root + ".Platform.Persistence");
+
+            if (spec.ReadHelperUsings is { Count: > 0 } helperUsings)
+            {
+                foreach (var helperUsing in helperUsings)
+                {
+                    usings.Add(helperUsing);
+                }
+            }
         }
         else
         {
@@ -1514,7 +1624,10 @@ static class QueryHandlersRenderer
 
         if (IsEfCore(spec.Dialect))
         {
-            lines.Add($"        var source = _readContext.Set<{spec.SourceType}>().AsNoTracking();");
+            var sourceExpr = spec.UseReadQuery
+                ? $"_readContext.Query<{spec.SourceType}>()"
+                : $"_readContext.Set<{spec.SourceType}>().AsNoTracking()";
+            lines.Add($"        var source = {sourceExpr};");
         }
         else
         {
@@ -1541,7 +1654,8 @@ static class QueryHandlersRenderer
 
         if (spec.Shape == "read-by-id")
         {
-            lines.Add($"        var {rowVariable} = await source.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);");
+            var loadFirstMethod = spec.UseLoadFirstOrDefault ? "LoadFirstOrDefaultAsync" : "FirstOrDefaultAsync";
+            lines.Add($"        var {rowVariable} = await source.{loadFirstMethod}(cancellationToken).ConfigureAwait(false);");
 
             if (hybrid)
             {
@@ -1563,32 +1677,41 @@ static class QueryHandlersRenderer
             return;
         }
 
+        var loadListMethod = spec.UseLoadList ? "LoadListAsync" : "ToListAsync";
+
         if (hybrid)
         {
-            lines.Add("        var rows = await source.ToListAsync(cancellationToken).ConfigureAwait(false);");
+            lines.Add($"        var rows = await source.{loadListMethod}(cancellationToken).ConfigureAwait(false);");
             AddPayloadFilters(lines, spec, payloadFilters);
             lines.Add($"        IEnumerable<{spec.SourceType}> loaded = rows;");
             lines.Add("        ApplyPostLoadFilter(query, ref loaded);");
 
-            if (spec.PagingStyle == "opaque-cursor" && spec.CursorInputProperty is not null)
+            if (spec.Shape == "list-unpaged")
             {
-                AddCursorLines(lines, spec, "loaded");
-            }
-
-            var orderCall = spec.OrderDescending ? "OrderByDescending" : "OrderBy";
-            lines.Add($"        var ordered = loaded.{orderCall}(candidate => candidate.{spec.OrderMember!.Property}).ThenBy(candidate => candidate.{spec.IdentityMember.Property});");
-
-            if (spec.PagingStyle == "opaque-cursor")
-            {
-                lines.Add("        var page = ordered.Take(limit + 1).ToList();");
-                lines.Add("        if (page.Count > limit)");
-                lines.Add("        {");
-                lines.Add("            page.RemoveAt(page.Count - 1);");
-                lines.Add("        }");
+                lines.Add("        var page = loaded.ToList();");
             }
             else
             {
-                lines.Add($"        var page = ordered{SkipTakeOf(spec)}.ToList();");
+                if (spec.PagingStyle == "opaque-cursor" && spec.CursorInputProperty is not null)
+                {
+                    AddCursorLines(lines, spec, "loaded");
+                }
+
+                var orderCall = spec.OrderDescending ? "OrderByDescending" : "OrderBy";
+                lines.Add($"        var ordered = loaded.{orderCall}(candidate => candidate.{spec.OrderMember!.Property}).ThenBy(candidate => candidate.{spec.IdentityMember.Property});");
+
+                if (spec.PagingStyle == "opaque-cursor")
+                {
+                    lines.Add("        var page = ordered.Take(limit + 1).ToList();");
+                    lines.Add("        if (page.Count > limit)");
+                    lines.Add("        {");
+                    lines.Add("            page.RemoveAt(page.Count - 1);");
+                    lines.Add("        }");
+                }
+                else
+                {
+                    lines.Add($"        var page = ordered{SkipTakeOf(spec)}.ToList();");
+                }
             }
 
             lines.Add("");
@@ -1596,25 +1719,32 @@ static class QueryHandlersRenderer
             return;
         }
 
-        var method = spec.OrderDescending ? "OrderByDescending" : "OrderBy";
-        lines.Add($"        source = source.{method}(candidate => candidate.{spec.OrderMember!.Property}).ThenBy(candidate => candidate.{spec.IdentityMember.Property});");
-
-        if (spec.PagingStyle == "opaque-cursor" && spec.CursorInputProperty is not null)
+        if (spec.Shape == "list-unpaged")
         {
-            AddCursorLines(lines, spec, "source");
-        }
-
-        if (spec.PagingStyle == "opaque-cursor")
-        {
-            lines.Add("        var rows = await source.Take(limit + 1).ToListAsync(cancellationToken).ConfigureAwait(false);");
-            lines.Add("        if (rows.Count > limit)");
-            lines.Add("        {");
-            lines.Add("            rows.RemoveAt(rows.Count - 1);");
-            lines.Add("        }");
+            lines.Add($"        var rows = await source.{loadListMethod}(cancellationToken).ConfigureAwait(false);");
         }
         else
         {
-            lines.Add($"        var rows = await source{SkipTakeOf(spec)}.ToListAsync(cancellationToken).ConfigureAwait(false);");
+            var method = spec.OrderDescending ? "OrderByDescending" : "OrderBy";
+            lines.Add($"        source = source.{method}(candidate => candidate.{spec.OrderMember!.Property}).ThenBy(candidate => candidate.{spec.IdentityMember.Property});");
+
+            if (spec.PagingStyle == "opaque-cursor" && spec.CursorInputProperty is not null)
+            {
+                AddCursorLines(lines, spec, "source");
+            }
+
+            if (spec.PagingStyle == "opaque-cursor")
+            {
+                lines.Add($"        var rows = await source.Take(limit + 1).{loadListMethod}(cancellationToken).ConfigureAwait(false);");
+                lines.Add("        if (rows.Count > limit)");
+                lines.Add("        {");
+                lines.Add("            rows.RemoveAt(rows.Count - 1);");
+                lines.Add("        }");
+            }
+            else
+            {
+                lines.Add($"        var rows = await source{SkipTakeOf(spec)}.{loadListMethod}(cancellationToken).ConfigureAwait(false);");
+            }
         }
 
         lines.Add("");
@@ -1661,9 +1791,13 @@ static class QueryHandlersRenderer
             lines.Add($"        if (query.{filter.InputProperty} is {{ Count: 0 }})");
             lines.Add("        {");
 
-            if (spec.Shape == "list-paged")
+            if (spec.Shape is "list-paged" or "list-unpaged")
             {
-                lines.Add($"            return new {spec.ResultName}([]);");
+                var emptyResult = string.Equals(spec.RecordStyle, "init-properties", StringComparison.Ordinal)
+                    && spec.ListFieldProperty is { Length: > 0 }
+                    ? $"new {spec.ResultName} {{ {spec.ListFieldProperty} = [] }}"
+                    : $"new {spec.ResultName}([])";
+                lines.Add($"            return {emptyResult};");
             }
             else
             {
@@ -1845,8 +1979,10 @@ static class QueryHandlersRenderer
     private static void AddReturnLines(List<string> lines, QueryHandlerSpec spec, string rowVariable, bool isRow)
     {
         var candidate = isRow ? "candidate" : rowVariable;
+        var useInit = string.Equals(spec.RecordStyle, "init-properties", StringComparison.Ordinal)
+            || (!string.Equals(spec.RecordStyle, "positional", StringComparison.Ordinal) && spec.Outputs.Count > 6);
 
-        if (!isRow && spec.Outputs.Count <= 6)
+        if (!isRow && !useInit)
         {
             var args = string.Join(", ", spec.Outputs.Select(output => $"{candidate}.{output.MemberProperty}{output.Suffix}"));
             lines.Add($"        return new {spec.ResultName}({args});");
@@ -1867,10 +2003,40 @@ static class QueryHandlersRenderer
             return;
         }
 
-        if (spec.Outputs.Count <= 6)
+        var outerInit = string.Equals(spec.RecordStyle, "init-properties", StringComparison.Ordinal)
+            && spec.ListFieldProperty is { Length: > 0 };
+
+        if (!useInit && !outerInit)
         {
             var args = string.Join(", ", spec.Outputs.Select(output => $"{candidate}.{output.MemberProperty}{output.Suffix}"));
             lines.Add($"        return new {spec.ResultName}({rowVariable}.Select(candidate => new {spec.RowTypeName}({args})).ToList());");
+            return;
+        }
+
+        if (!useInit && outerInit)
+        {
+            var args = string.Join(", ", spec.Outputs.Select(output => $"{candidate}.{output.MemberProperty}{output.Suffix}"));
+            lines.Add($"        return new {spec.ResultName}");
+            lines.Add("        {");
+            lines.Add($"            {spec.ListFieldProperty} = {rowVariable}.Select(candidate => new {spec.RowTypeName}({args})).ToList(),");
+            lines.Add("        };");
+            return;
+        }
+
+        if (outerInit)
+        {
+            lines.Add($"        return new {spec.ResultName}");
+            lines.Add("        {");
+            lines.Add($"            {spec.ListFieldProperty} = {rowVariable}.Select(candidate => new {spec.RowTypeName}");
+            lines.Add("            {");
+
+            foreach (var output in spec.Outputs)
+            {
+                lines.Add($"                {ScaffoldNaming.PropertyName(output.FieldName)} = {candidate}.{output.MemberProperty}{output.Suffix},");
+            }
+
+            lines.Add("            }).ToList(),");
+            lines.Add("        };");
             return;
         }
 

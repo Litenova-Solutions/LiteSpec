@@ -423,7 +423,8 @@ internal static class MarkChecks
         SourceRoots.ModulePath(config, file);
 
     /// <summary>
-    ///     Whether a read model mark sits on a type inside a module's <c>ReadModels</c> folder. A read model is built
+    ///     Whether a read model mark sits on a type inside a module's <c>ReadModels</c> folder
+    ///     or a separate <c>{Module}.Contracts/{ReadModel}/</c> folder. A read model is built
     ///     by several types, such as its document, its reader and its projections, and a projection
     ///     implements an event handler, so the folder names the read model's code rather than the kind.
     ///     Several types may carry the same read model mark.
@@ -431,7 +432,7 @@ internal static class MarkChecks
     /// <param name="model">The loaded project model that holds the consumer configuration.</param>
     /// <param name="element">The marked code element that carries the mark.</param>
     /// <param name="mark">The mark under test.</param>
-    /// <returns>True when the mark names a read model and the element sits in a module ReadModels folder.</returns>
+    /// <returns>True when the mark names a read model and the element sits in a module ReadModels or Contracts read-model folder.</returns>
     /// <follows>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</follows>
     private static bool IsViewMarkInViewsFolder(ProjectModel model, MarkedElement element, CodeMark mark)
     {
@@ -445,8 +446,101 @@ internal static class MarkChecks
         // the raw path is read rather than the module segments.
         var folders = element.File.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
 
-        return folders.Length > 2
-            && folders[1..^1].Any(folder => string.Equals(folder, "ReadModels", StringComparison.OrdinalIgnoreCase));
+        if (folders.Length > 2
+            && folders[1..^1].Any(folder => string.Equals(folder, "ReadModels", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        return IsReadModelMarkInContractsFolder(model, folders, mark, requireKnownRecord: false);
+    }
+
+    /// <summary>
+    ///     Whether a read-model mark sits on a file placed under a module's separate
+    ///     <c>{Module}.Contracts/{ReadModel}/</c> folder, where <c>ReadModelsRenderer</c> and
+    ///     <c>CrossModuleReadersRenderer</c> emit read-model contracts and readers.
+    /// </summary>
+    /// <param name="model">The loaded project model holding the read-model records.</param>
+    /// <param name="file">The full path of the marked file.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <returns>True when the mark names a known read-model record (with no facet or a valid read-model part facet) inside its module Contracts read-model folder.</returns>
+    private static bool IsReadModelMarkInContractsFolder(ProjectModel model, string file, CodeMark mark)
+    {
+        var folders = file.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return IsReadModelMarkInContractsFolder(model, folders, mark, requireKnownRecord: true);
+    }
+
+    /// <summary>
+    ///     Whether a read-model mark matches a <c>{Module}.Contracts/{ReadModel}/</c> path layout.
+    /// </summary>
+    /// <param name="model">The loaded project model holding the read-model records.</param>
+    /// <param name="folders">The non-empty path segments of the marked file.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <param name="requireKnownRecord">Whether the mark must resolve to a declared read-model record and carry a valid read-model facet.</param>
+    /// <returns>True when the file sits under <c>{Module}.Contracts/{ReadModel}/</c> matching the read-model mark.</returns>
+    private static bool IsReadModelMarkInContractsFolder(
+        ProjectModel model,
+        string[] folders,
+        CodeMark mark,
+        bool requireKnownRecord)
+    {
+        if (!mark.RecordId.StartsWith(RecordTypes.ReadModel + "/", StringComparison.Ordinal)
+            || !Identifiers.TrySplit(mark.RecordId, out _, out var home, out var readModelName)
+            || readModelName.Length == 0
+            || folders.Length < 3)
+        {
+            return false;
+        }
+
+        string? expectedModule = home;
+
+        if (requireKnownRecord)
+        {
+            if (!model.ById.TryGetValue(mark.RecordId, out var record)
+                || record.Type != RecordTypes.ReadModel)
+            {
+                return false;
+            }
+
+            if (mark.Facet is not null
+                && !MarkRules.AcceptsFacet(CodeKind.ReadModelPart, mark.RecordId, mark.Facet))
+            {
+                return false;
+            }
+
+            expectedModule = record.Module ?? home;
+        }
+
+        var plural = Naming.PluralPascal(readModelName);
+
+        for (var index = 0; index <= folders.Length - 3; index++)
+        {
+            var segment = folders[index];
+
+            if (!segment.EndsWith(".Contracts", StringComparison.OrdinalIgnoreCase)
+                || segment.Length <= ".Contracts".Length)
+            {
+                continue;
+            }
+
+            var prefix = segment[..^".Contracts".Length];
+            var dot = prefix.LastIndexOf('.');
+            var contractsModule = dot >= 0 && dot + 1 < prefix.Length ? prefix[(dot + 1)..] : prefix;
+
+            if (expectedModule is { Length: > 0 } && !SameName(contractsModule, expectedModule))
+            {
+                continue;
+            }
+
+            var readModelFolder = folders[index + 1];
+
+            if (SameName(readModelFolder, readModelName) || SameName(readModelFolder, plural))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -711,6 +805,11 @@ internal static class MarkChecks
                 // the process step it declares.
                 if (AnchoredFacetOf(model, stray, mark) is { } anchored
                     && AnchoredFacetValid(model, anchored, mark))
+                {
+                    continue;
+                }
+
+                if (IsReadModelMarkInContractsFolder(model, stray.File, mark))
                 {
                     continue;
                 }

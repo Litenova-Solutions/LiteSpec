@@ -76,6 +76,184 @@ internal static class PlatformTypeLocator
         return fallbackNamespace;
     }
 
+    /// <summary>
+    ///     Inspects Platform, Kernel, and model source trees for <c>IReadDbContext</c>
+    ///     and custom async query load helpers (<c>LoadFirstOrDefaultAsync</c> and
+    ///     <c>LoadListAsync</c>) so EF Core query handlers match the consumer's read-context contract.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="fallbackPersistenceNamespace">The default persistence namespace when <c>IReadDbContext</c> is absent.</param>
+    /// <returns>The resolved <c>IReadDbContext</c> namespace, whether <c>IReadDbContext</c> declares <c>Query</c> instead of <c>Set</c>, whether <c>LoadFirstOrDefaultAsync</c> and <c>LoadListAsync</c> exist, and the namespaces declaring those load helpers.</returns>
+    internal static (
+        string ReadContextNamespace,
+        bool UseQueryMethod,
+        bool HasLoadFirstOrDefaultAsync,
+        bool HasLoadListAsync,
+        IReadOnlyList<string> LoadHelperUsings) InspectReadDbContext(
+        ProjectModel model,
+        string fallbackPersistenceNamespace)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentException.ThrowIfNullOrWhiteSpace(fallbackPersistenceNamespace);
+
+        string? readContextNamespace = null;
+        var hasQuery = false;
+        var hasSet = false;
+        var hasLoadFirstOrDefault = false;
+        var hasLoadList = false;
+        var helperUsings = new SortedSet<string>(StringComparer.Ordinal);
+
+        void InspectTree(SyntaxTree tree)
+        {
+            var root = tree.GetRoot();
+
+            foreach (var iface in root.DescendantNodes().OfType<InterfaceDeclarationSyntax>())
+            {
+                if (iface.Parent is TypeDeclarationSyntax
+                    || !string.Equals(iface.Identifier.ValueText, "IReadDbContext", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                readContextNamespace ??= NamespaceOf(iface);
+
+                foreach (var method in iface.Members.OfType<MethodDeclarationSyntax>())
+                {
+                    switch (method.Identifier.ValueText)
+                    {
+                        case "Query":
+                            hasQuery = true;
+                            break;
+                        case "Set":
+                            hasSet = true;
+                            break;
+                    }
+                }
+            }
+
+            foreach (var method in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
+            {
+                var name = method.Identifier.ValueText;
+
+                if (name is not ("LoadFirstOrDefaultAsync" or "LoadListAsync"))
+                {
+                    continue;
+                }
+
+                if (name == "LoadFirstOrDefaultAsync")
+                {
+                    hasLoadFirstOrDefault = true;
+                }
+                else
+                {
+                    hasLoadList = true;
+                }
+
+                if (NamespaceOf(method) is { Length: > 0 } ns)
+                {
+                    helperUsings.Add(ns);
+                }
+            }
+        }
+
+        var checkedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            if (!IsSharedFile(model.Config, file))
+            {
+                continue;
+            }
+
+            checkedFiles.Add(NormalizeKey(file));
+            InspectTree(tree);
+        }
+
+        foreach (var sharedRoot in SharedRootsOf(model.Config))
+        {
+            IEnumerable<string> files;
+
+            try
+            {
+                files = Directory.EnumerateFiles(sharedRoot, "*.cs", SearchOption.AllDirectories);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var file in files.OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (IsBuildOutputPath(sharedRoot, file))
+                {
+                    continue;
+                }
+
+                var normalized = NormalizeKey(file);
+
+                if (!checkedFiles.Add(normalized) || model.SourceTrees.ContainsKey(file))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                if (!text.Contains("IReadDbContext", StringComparison.Ordinal)
+                    && !text.Contains("LoadFirstOrDefaultAsync", StringComparison.Ordinal)
+                    && !text.Contains("LoadListAsync", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                InspectTree(CSharpSyntaxTree.ParseText(text));
+            }
+        }
+
+        if (readContextNamespace is null)
+        {
+            foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            {
+                if (checkedFiles.Contains(NormalizeKey(file)))
+                {
+                    continue;
+                }
+
+                InspectTree(tree);
+            }
+        }
+
+        return (
+            readContextNamespace ?? fallbackPersistenceNamespace,
+            hasQuery && !hasSet,
+            hasLoadFirstOrDefault,
+            hasLoadList,
+            helperUsings.ToList());
+    }
+
+    /// <summary>The dotted namespace enclosing a syntax node, or null when none wraps it.</summary>
+    /// <param name="node">The syntax node to inspect.</param>
+    /// <returns>The enclosing namespace text, or null.</returns>
+    private static string? NamespaceOf(SyntaxNode node)
+    {
+        var parts = node.Ancestors()
+            .OfType<BaseNamespaceDeclarationSyntax>()
+            .Select(namespaceNode => namespaceNode.Name.ToString())
+            .Reverse()
+            .Where(name => name.Length > 0)
+            .ToList();
+
+        return parts.Count > 0 ? string.Join('.', parts) : null;
+    }
+
     /// <summary>Finds the declared namespace of one top-level type declaration in a syntax tree.</summary>
     /// <param name="tree">The syntax tree to inspect.</param>
     /// <param name="typeName">The simple C# type identifier to match.</param>

@@ -176,9 +176,13 @@ static class CommandHandlersRenderer
                 continue;
             }
 
-            if (record.Ids(RecordFields.Reads) is { Count: > 0 } reads)
+            var otherReads = record.Ids(RecordFields.Reads)
+                .Where(read => !string.Equals(read, aggregate.Id, StringComparison.Ordinal))
+                .ToList();
+
+            if (otherReads.Count > 0)
             {
-                errors.Add($"Use case '{record.Id}' reads {string.Join(", ", reads)}; command-handlers generates only commands that read nothing.");
+                errors.Add($"Use case '{record.Id}' reads {string.Join(", ", otherReads)}; command-handlers generates only commands that read nothing.");
                 continue;
             }
 
@@ -195,10 +199,12 @@ static class CommandHandlersRenderer
             }
 
             var inputs = ScaffoldPlan.ReadInputs(record)
-                .Where(input => SyncPlan.IsTopLevelFieldName(input.Name))
+                .Where(input => SyncPlan.IsTopLevelFieldName(input.Name)
+                    && !string.Equals(input.Origin, "derived", StringComparison.Ordinal))
                 .ToList();
             var inputNodes = record.Objects(RecordFields.Inputs)
-                .Where(node => SyncPlan.IsTopLevelFieldName(SyncPlan.EntryText(node, RecordFields.Name)))
+                .Where(node => SyncPlan.IsTopLevelFieldName(SyncPlan.EntryText(node, RecordFields.Name))
+                    && !string.Equals(SyncPlan.EntryText(node, RecordFields.Origin), "derived", StringComparison.Ordinal))
                 .GroupBy(node => SyncPlan.EntryText(node, RecordFields.Name), StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
             var loaders = inputs
@@ -232,7 +238,32 @@ static class CommandHandlersRenderer
                 loader = candidates[0];
             }
 
-            var actInputs = creation ? inputs : inputs.Where(input => !ReferenceEquals(input, loader)).ToList();
+            var variable = char.ToLowerInvariant(aggregatePascal[0]) + aggregatePascal[1..];
+            var repositoryType = "I" + aggregatePascal + "Repository";
+            var repositoryField = "_" + variable + "Repository";
+            string aggregateCall = "";
+            var loadNeedsGuard = false;
+            var excludedLoaderInputs = new HashSet<ScaffoldPlan.ScaffoldInput>(ReferenceEqualityComparer.Instance);
+
+            if (!creation)
+            {
+                var load = LoadCallOf(record, domainFolder, aggregatePascal, loader!, inputs, repositoryField, errors, out loadNeedsGuard, out var boundInputs);
+
+                if (load is null)
+                {
+                    continue;
+                }
+
+                aggregateCall = load;
+                excludedLoaderInputs.Add(loader!);
+
+                foreach (var boundInput in boundInputs)
+                {
+                    excludedLoaderInputs.Add(boundInput);
+                }
+            }
+
+            var actInputs = creation ? inputs : inputs.Where(input => !excludedLoaderInputs.Contains(input)).ToList();
             var refusal = ActRefusalOf(record, actInputs, inputNodes, stem);
 
             if (refusal is not null)
@@ -244,30 +275,14 @@ static class CommandHandlersRenderer
             var actSignature = InspectAggregateAct(domainFolder, aggregatePascal, stem, creation, actInputs.Count);
             var (clockType, clockField, clockExpression, clockUsing) = ClockOf(model, target, moduleNamespace, actInputs, actSignature.ClockParameterIndex >= 0);
             var actArguments = BuildActArguments(actInputs, actSignature.ClockParameterIndex, clockExpression);
-            var variable = char.ToLowerInvariant(aggregatePascal[0]) + aggregatePascal[1..];
-            var repositoryType = "I" + aggregatePascal + "Repository";
-            var repositoryField = "_" + variable + "Repository";
-            string aggregateCall;
-            var loadNeedsGuard = false;
 
             if (creation)
             {
                 aggregateCall = $"{aggregatePascal}.{stem}({string.Join(", ", actArguments)})";
             }
-            else
-            {
-                var load = LoadCallOf(record, domainFolder, aggregatePascal, loader!, inputs, repositoryField, errors, out loadNeedsGuard);
-
-                if (load is null)
-                {
-                    continue;
-                }
-
-                aggregateCall = load;
-            }
 
             var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
-            var result = ResultExpressionOf(record, aggregate, module, aggregateName, aggregatePascal, variable, messageName, resultName, messagesTarget?.RecordStyle, out var refusal2);
+            var result = ResultExpressionOf(record, aggregate, module, aggregateName, aggregatePascal, variable, messageName, resultName, messagesTarget?.RecordStyle, useCaseFolder, moduleFolder, segment, stem, out var refusal2);
 
             if (refusal2 is not null)
             {
@@ -545,11 +560,6 @@ static class CommandHandlersRenderer
     {
         foreach (var input in actInputs)
         {
-            if (string.Equals(input.Origin, "derived", StringComparison.Ordinal))
-            {
-                return $"Use case '{record.Id}' input '{input.Name}' is derived and passed to {actName}; command-handlers cannot map derived act arguments.";
-            }
-
             inputNodes.TryGetValue(input.Name, out var node);
             var type = node.ValueKind == JsonValueKind.Object ? SyncPlan.EntryText(node, RecordFields.Type) : input.Type;
 
@@ -664,6 +674,7 @@ static class CommandHandlersRenderer
     /// <param name="repositoryField">The repository field name.</param>
     /// <param name="errors">The error list receiving composite binding refusals.</param>
     /// <param name="needsGuard">Whether the chosen loader returns null for an unknown identity.</param>
+    /// <param name="boundInputs">All inputs bound by the chosen loader signature.</param>
     /// <returns>The load call expression, or null when a composite parameter cannot bind.</returns>
     private static string? LoadCallOf(
         Record record,
@@ -673,9 +684,11 @@ static class CommandHandlersRenderer
         IReadOnlyList<ScaffoldPlan.ScaffoldInput> inputs,
         string repositoryField,
         List<string> errors,
-        out bool needsGuard)
+        out bool needsGuard,
+        out IReadOnlyList<ScaffoldPlan.ScaffoldInput> boundInputs)
     {
         needsGuard = false;
+        boundInputs = [];
         var loaderProperty = ScaffoldNaming.PropertyName(loader.Name);
         var loaders = LoaderMethodsOf(domainFolder, aggregatePascal)
             .Where(method => method.IdentityIndex >= 0)
@@ -683,6 +696,7 @@ static class CommandHandlersRenderer
 
         if (loaders.Count == 0)
         {
+            boundInputs = [loader];
             return $"await {repositoryField}.GetByIdAsync(command.{loaderProperty}, cancellationToken).ConfigureAwait(false)";
         }
 
@@ -698,6 +712,7 @@ static class CommandHandlersRenderer
         if (bound.Arguments is not null)
         {
             needsGuard = bound.Method.Name == "FindByIdAsync" || bound.Method.NullableReturn;
+            boundInputs = bound.BoundInputs;
             return $"await {repositoryField}.{bound.Method.Name}({string.Join(", ", bound.Arguments)}).ConfigureAwait(false)";
         }
 
@@ -714,14 +729,15 @@ static class CommandHandlersRenderer
     /// <param name="loader">The aggregate identity loader input.</param>
     /// <param name="loaderProperty">The PascalCase property name of the loader input.</param>
     /// <param name="inputs">All declared command inputs in record order.</param>
-    /// <returns>The bound call arguments (or null when a parameter fails to bind), the composite key count, and any missing parameter name.</returns>
-    private static (LoaderMethod Method, List<string>? Arguments, int CompositeCount, string? MissingParameter) BindLoaderMethod(
+    /// <returns>The bound call arguments (or null when a parameter fails to bind), the bound inputs, the composite key count, and any missing parameter name.</returns>
+    private static (LoaderMethod Method, List<string>? Arguments, List<ScaffoldPlan.ScaffoldInput> BoundInputs, int CompositeCount, string? MissingParameter) BindLoaderMethod(
         LoaderMethod method,
         ScaffoldPlan.ScaffoldInput loader,
         string loaderProperty,
         IReadOnlyList<ScaffoldPlan.ScaffoldInput> inputs)
     {
         var arguments = new List<string>();
+        var boundInputs = new List<ScaffoldPlan.ScaffoldInput>();
         var compositeCount = 0;
 
         for (var index = 0; index < method.Parameters.Count; index++)
@@ -738,6 +754,7 @@ static class CommandHandlersRenderer
             if (index == method.IdentityIndex)
             {
                 arguments.Add($"command.{loaderProperty}");
+                boundInputs.Add(loader);
                 continue;
             }
 
@@ -766,13 +783,14 @@ static class CommandHandlersRenderer
 
             if (match is null)
             {
-                return (method, null, compositeCount, parameter.Name);
+                return (method, null, [], compositeCount, parameter.Name);
             }
 
             arguments.Add("command." + ScaffoldNaming.PropertyName(match.Name));
+            boundInputs.Add(match);
         }
 
-        return (method, arguments, compositeCount, null);
+        return (method, arguments, boundInputs, compositeCount, null);
     }
 
     /// <summary>One repository loader signature read from the hand-written repository interface.</summary>
@@ -792,6 +810,10 @@ static class CommandHandlersRenderer
     /// <param name="messageName">The command type name.</param>
     /// <param name="resultName">The result type name.</param>
     /// <param name="recordStyle">The declared result record style, or null for the automatic threshold.</param>
+    /// <param name="useCaseFolder">The use-case Application folder.</param>
+    /// <param name="moduleFolder">The owning module folder.</param>
+    /// <param name="segment">The plural aggregate segment.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
     /// <param name="refusal">The actionable sync error when an output does not map, or null.</param>
     /// <returns>The result construction expression, or null.</returns>
     private static string? ResultExpressionOf(
@@ -804,9 +826,21 @@ static class CommandHandlersRenderer
         string messageName,
         string resultName,
         string? recordStyle,
+        string useCaseFolder,
+        string moduleFolder,
+        string segment,
+        string stem,
         out string? refusal)
     {
         refusal = null;
+        var emptyResult = HasExplicitEmptyOutputs(record)
+            || HasEmptyHandWrittenResult(useCaseFolder, moduleFolder, segment, stem, resultName);
+
+        if (emptyResult)
+        {
+            return $"new {resultName}()";
+        }
+
         var outputs = UseCaseMessagesRenderer.ResultFieldsOf(record, "command", resultName, aggregateName);
         var inputFields = UseCaseMessagesRenderer.InputFieldsOf(record, messageName);
         var dataProperties = new Dictionary<string, (string BaseType, bool Nullable)>(StringComparer.Ordinal);
@@ -865,8 +899,80 @@ static class CommandHandlersRenderer
         }
 
         return expressions.Count == 0
-            ? $"new {resultName}({variable}.Id)"
+            ? $"new {resultName}()"
             : ResultExpression(resultName, outputs, expressions, recordStyle);
+    }
+
+    /// <summary>Whether the command record explicitly declares an empty <c>outputs: []</c> array.</summary>
+    /// <param name="record">The command use case record.</param>
+    /// <returns>True when <c>outputs</c> is present as an empty JSON array; otherwise false.</returns>
+    private static bool HasExplicitEmptyOutputs(Record record) =>
+        record.Raw.ValueKind == JsonValueKind.Object
+        && record.Raw.TryGetProperty(RecordFields.Outputs, out var outputs)
+        && outputs.ValueKind == JsonValueKind.Array
+        && outputs.GetArrayLength() == 0;
+
+    /// <summary>Whether a hand-written result file declares the command result type with zero constructor parameters and zero public properties.</summary>
+    /// <param name="useCaseFolder">The Application use-case folder.</param>
+    /// <param name="moduleFolder">The owning module folder.</param>
+    /// <param name="segment">The plural aggregate segment.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <param name="resultName">The result type name.</param>
+    /// <returns>True when a hand-written result type exists and carries no fields; otherwise false.</returns>
+    private static bool HasEmptyHandWrittenResult(
+        string useCaseFolder,
+        string moduleFolder,
+        string segment,
+        string stem,
+        string resultName)
+    {
+        var fileName = resultName + ".cs";
+        string[] candidates =
+        [
+            Path.Combine(useCaseFolder, "Outputs", fileName),
+            Path.Combine(SyncPlan.ResolveContractsFolder(moduleFolder), segment, stem, "Outputs", fileName),
+            Path.Combine(moduleFolder, "Contracts", segment, stem, "Outputs", fileName),
+        ];
+
+        foreach (var candidate in candidates)
+        {
+            if (!File.Exists(candidate))
+            {
+                continue;
+            }
+
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(candidate);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+            var declaration = root.DescendantNodes()
+                .OfType<TypeDeclarationSyntax>()
+                .FirstOrDefault(type => string.Equals(type.Identifier.ValueText, resultName, StringComparison.Ordinal));
+
+            if (declaration is null)
+            {
+                continue;
+            }
+
+            var hasParams = declaration.ParameterList is { Parameters.Count: > 0 };
+            var hasSettableProperties = declaration.Members
+                .OfType<PropertyDeclarationSyntax>()
+                .Any(property => property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword))
+                    && property.AccessorList is { Accessors: var accessors }
+                    && accessors.Any(accessor => accessor.IsKind(SyntaxKind.InitKeyword) || accessor.IsKind(SyntaxKind.SetKeyword)));
+
+            return !hasParams && !hasSettableProperties;
+        }
+
+        return false;
     }
 
     /// <summary>The non-nullable C# type of one scalar, typed-identity, or scalar-list <c>aggregate.data[]</c> entry, or null for nested objects and row lists.</summary>
