@@ -546,9 +546,12 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            if (!fileName.EndsWith("ReadModelConfiguration.cs", StringComparison.Ordinal) && !fileName.EndsWith("ReadModelReader.cs", StringComparison.Ordinal))
+            if (!fileName.EndsWith("Configuration.cs", StringComparison.Ordinal)
+                && !fileName.EndsWith("Configuration.generated.cs", StringComparison.Ordinal)
+                && !fileName.EndsWith("ReadModelReader.cs", StringComparison.Ordinal)
+                && !fileName.EndsWith("ReadModelReader.generated.cs", StringComparison.Ordinal))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in Persistence read model '{Path.GetFileName(folder)}', which holds only '*ReadModelConfiguration.cs' with its optional '*ReadModelReader.cs'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in Persistence read model '{Path.GetFileName(folder)}', which holds only '*Configuration.cs', '*Configuration.generated.cs', or optional '*ReadModelReader.cs'.", file, 1, null));
             }
         }
     }

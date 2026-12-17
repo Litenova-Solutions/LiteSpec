@@ -132,6 +132,9 @@ sealed class ConsumerConfig
     /// <summary>Gets the shared UI package root, from <c>ui.package.path</c>; empty when the project declares none.</summary>
     public string SharedUiPackageRoot { get; private set; } = "";
 
+    /// <summary>Gets the shared UI package configuration from <c>ui.package</c>, or null when the project declares none.</summary>
+    public UiPackageConfig? UiPackage { get; private set; }
+
     /// <summary>Gets the screen composition limits the checks read, from <c>ui.limits</c> or their defaults.</summary>
     public UiLimits UiLimits { get; private set; } = UiLimits.Defaults;
 
@@ -391,10 +394,22 @@ sealed class ConsumerConfig
             Combine(config.Root, ReadString(paths, "apiClient", "packages/api")), "src");
 
         if (ObjectAt(document, "ui") is { } ui
-            && ObjectAt(ui, "package") is { } package
-            && StringAt(package, "path") is { } packagePath)
+            && ObjectAt(ui, "package") is { } package)
         {
-            config.SharedUiPackageRoot = Combine(config.Root, packagePath);
+            var packageName = StringAt(package, "name") ?? "";
+            var packagePath = StringAt(package, "path");
+            var resolvedPath = packagePath is not null ? Combine(config.Root, packagePath) : "";
+            var publicExports = ReadNames(package, "publicExports");
+
+            if (packagePath is not null)
+            {
+                config.SharedUiPackageRoot = resolvedPath;
+            }
+
+            if (packageName.Length > 0)
+            {
+                config.UiPackage = new UiPackageConfig(packageName, resolvedPath, publicExports);
+            }
         }
 
         config.UiLimits = UiLimits.Read(document);

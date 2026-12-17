@@ -196,7 +196,7 @@ public sealed class PersistenceRegistrySyncTests
             "Library.Platform.Persistence",
             [
                 new("lending", "Copy", "Library.Lending.Domain.Copies", "CopyConfiguration", "Library.Lending.Infrastructure.Persistence.Copies"),
-                new("lending", "LoanSummary", "Library.Lending.ReadModels.LoanSummaries", "LoanSummaryConfiguration", "Library.Lending.Infrastructure.Persistence.LoanSummaries"),
+                new("lending", "LoanSummary", "Library.Lending.ReadModels.LoanSummaries", "LoanSummaryConfiguration", "Library.Lending.Infrastructure.Persistence.ReadModelMappings.LoanSummaries"),
             ]);
 
         var text = PersistenceRegistryRenderer.RenderDbContext(wiring, "7.0.0");
@@ -425,5 +425,45 @@ public sealed class PersistenceRegistrySyncTests
         Assert.Contains("public DbSet<Library.Lending.Domain.Copies.Copy> Copies2 => Set<Library.Lending.Domain.Copies.Copy>();", text);
         Assert.Contains("modelBuilder.ApplyConfiguration(new Library.Catalog.Infrastructure.Persistence.Copies.CopyConfiguration());", text);
         Assert.Contains("modelBuilder.ApplyConfiguration(new Library.Lending.Infrastructure.Persistence.Copies.CopyConfiguration());", text);
+    }
+
+    /// <summary>The sync plan DbContext imports read-model configurations from Infrastructure.Persistence.ReadModelMappings.{Plural}.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanCollectsProductDbContextWithReadModelConfigurationUnderReadModelMappings()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+
+            sync:
+            - kind: efcore-configurations
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              dbContext: LibraryDbContext
+
+            """);
+        var readModel = TestModel.Record(
+            "read-model",
+            "read-model/lending.loan-summary",
+            Path.Combine(temp.Path, "loan-summary.yaml"),
+            """
+            {"title": "Loan Summary",
+             "keyedBy": "aggregate/lending.loan",
+             "fields": [
+               {"name": "loan-id", "type": "id", "identifies": "aggregate/lending.loan"}]}
+            """);
+        var model = TestModel.Model(TestModel.Config(temp.Path), readModel);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var dbContext = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Infrastructure.Persistence.ReadModelMappings.LoanSummaries;", dbContext.Content);
+        Assert.Contains("modelBuilder.ApplyConfiguration(new LoanSummaryConfiguration());", dbContext.Content);
     }
 }

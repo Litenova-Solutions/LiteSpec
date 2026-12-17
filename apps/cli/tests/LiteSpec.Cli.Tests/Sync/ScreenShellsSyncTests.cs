@@ -332,13 +332,85 @@ public sealed class ScreenShellsSyncTests
         Assert.Empty(directFiles);
     }
 
+    /// <summary>When ui.package declares @claimwick/ui with ./floorplans and ./primitives/* in publicExports, all four shells import floorplans and primitives from the package instead of #lib/components/.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "External ui.package resolves floorplans and primitives imports instead of #lib/components/")]
+    public void ExternalUiPackageResolvesFloorplansAndPrimitivesImports()
+    {
+        using var temp = PrepareBaseProject(uiPackageYaml: """
+            ui:
+              package:
+                name: '@claimwick/ui'
+                path: packages/ui
+                publicExports:
+                - ./floorplans
+                - ./primitives/*
+            """);
+        WriteReadLoanQuery(temp.Path);
+        WriteCrudScreen(temp.Path, "loan-list", "/loans", "list", ["use-case/lending.list-loans"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-detail", "/loans/{loanId}", "detail", ["use-case/lending.read-loan"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-extend", "/loans/{loanId}/extend", "form", ["use-case/lending.extend-loan"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-settings", "/settings", "settings", ["use-case/lending.extend-loan"], shell: "generated");
+
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var shells = plan.Files
+            .Where(file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal))
+            .ToDictionary(file => Path.GetFileName(file.AbsolutePath), file => file.Content, StringComparer.Ordinal);
+
+        Assert.Empty(plan.Errors);
+        Assert.Equal(4, shells.Count);
+
+        foreach (var (name, content) in shells)
+        {
+            Assert.DoesNotContain("#lib/components/blocks/", content, StringComparison.Ordinal);
+            Assert.DoesNotContain("#lib/components/ui/", content, StringComparison.Ordinal);
+            Assert.Contains("import * as Alert from '@claimwick/ui/primitives/alert';", content);
+            Assert.Contains("import { Button } from '@claimwick/ui/primitives/button';", content);
+            Assert.Contains("from '@claimwick/ui/floorplans';", content);
+            Assert.True(content.Length > 0, name);
+        }
+
+        Assert.Contains("ListPage,", shells["ListScreenShell.generated.svelte"]);
+        Assert.Contains("EntityPage as DetailPage,", shells["DetailScreenShell.generated.svelte"]);
+        Assert.Contains("import { FormPage, type FormContract, type FormPageLabels } from '@claimwick/ui/floorplans';", shells["FormScreenShell.generated.svelte"]);
+        Assert.Contains("SettingsPage,", shells["SettingsScreenShell.generated.svelte"]);
+    }
+
+    /// <summary>When ui.package exports ./feedback, ./primitives/button, and ./utils without ./primitives/*, Alert resolves to {pkg}/feedback, Button to {pkg}/primitives/button, and cn to {pkg}/utils.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "External ui.package supports feedback, specific primitive, and utils exports")]
+    public void ExternalUiPackageSupportsFeedbackAndUtilsExports()
+    {
+        var pkg = new UiPackageConfig(
+            "@claimwick/ui",
+            "",
+            ["./floorplans", "./feedback", "./primitives/button", "./utils"]);
+
+        var list = ScreenShellsRenderer.RenderShell("list", uiPackage: pkg);
+        var detail = ScreenShellsRenderer.RenderShell("detail", uiPackage: pkg);
+
+        Assert.Contains("import * as Alert from '@claimwick/ui/feedback';", list);
+        Assert.Contains("import { Button } from '@claimwick/ui/primitives/button';", list);
+        Assert.Contains("import { cn } from '@claimwick/ui/utils';", list);
+        Assert.Contains("EntityPage as DetailPage,", detail);
+        Assert.DoesNotContain("#lib/components/", list, StringComparison.Ordinal);
+        Assert.DoesNotContain("#lib/utils.js", list, StringComparison.Ordinal);
+    }
+
     /// <summary>Prepares the small library fixture configured with a browser entry point, web frontend, formats, and screen-shells sync target.</summary>
     /// <param name="shellsPath">The configured <c>screen-shells</c> target path.</param>
+    /// <param name="uiPackageYaml">Optional top-level <c>ui.package</c> YAML block to append.</param>
     /// <returns>The prepared temporary project folder.</returns>
-    private static TempFolder PrepareBaseProject(string shellsPath = "apps/web/src/lib/components/blocks")
+    private static TempFolder PrepareBaseProject(string shellsPath = "apps/web/src/lib/components/blocks", string? uiPackageYaml = null)
     {
         var temp = ModelFixture.Prepare("small");
         SyncCommandTests.ReplaceFrontends(temp.Path);
+
+        if (uiPackageYaml is { Length: > 0 })
+        {
+            Directory.CreateDirectory(Path.Combine(temp.Path, "packages", "ui"));
+            SyncCommandTests.AppendGenerate(temp.Path, uiPackageYaml);
+        }
 
         var entryPointFile = Path.Combine(temp.Path, ".litespec", "behavior", "entry-points", "library-app", "entry-point.yaml");
         File.WriteAllText(

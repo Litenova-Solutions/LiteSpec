@@ -769,10 +769,13 @@ static class SvelteHooksRenderer
         var responseZod = ResponseZodNameOf(hook, zodExports);
         var keyFns = invalidates.Select(target => OperationCamelOf(target) + "QueryKey").ToList();
 
+        var hasInvalidations = invalidates.Count > 0 || legacyInvalidates.Count > 0;
+        var queryClientParam = hasInvalidations ? "queryClient" : "_queryClient";
+
         AddHookHeader(lines, hook, camel);
         lines.Add($"  invalidateKeys: [{string.Join(", ", keyFns)}] as const,");
         lines.Add($"  invalidates: [{string.Join(", ", keyFns)}] as const,");
-        lines.Add($"  mutationOptions: (queryClient: QueryClient, args: Partial<{pascal}HookArgs> = {{}}) => ({{");
+        lines.Add($"  mutationOptions: ({queryClientParam}: QueryClient, args: Partial<{pascal}HookArgs> = {{}}) => ({{");
         lines.Add($"    ...{operation}Mutation(),");
         lines.Add($"    mutationFn: async (variables: {pascal}HookArgs) => {{");
         lines.Add("      try {");

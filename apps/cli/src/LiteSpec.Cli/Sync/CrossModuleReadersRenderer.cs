@@ -124,7 +124,8 @@ static class CrossModuleReadersRenderer
             reader.Summary.Length > 0 ? reader.Summary : reader.RecordId,
             ""));
         lines.Add(SyncNaming.ImplementsLine(reader.RecordId, "reader"));
-        lines.Add($"internal interface I{pascal}Reader");
+        var visibility = @namespace.Contains(".Contracts.", StringComparison.Ordinal) ? "public" : "internal";
+        lines.Add($"{visibility} interface I{pascal}Reader");
         lines.Add("{");
         lines.Add($"    /// <summary>Finds one {SyncNaming.EscapeXml(kebab)} read model by its key, or null when none carries it.</summary>");
         lines.Add("    /// <param name=\"id\">The read-model key.</param>");

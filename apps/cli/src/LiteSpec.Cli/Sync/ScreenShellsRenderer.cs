@@ -114,7 +114,7 @@ static class ScreenShellsRenderer
             }
 
             var fileName = ShellFileName(archetype);
-            var content = RenderShell(archetype, moneyPattern, momentPattern);
+            var content = RenderShell(archetype, moneyPattern, momentPattern, model.Config.UiPackage);
             files.Add(new SyncPlan.SyncedFile(Path.Combine(targetDir, fileName), content));
         }
     }
@@ -123,19 +123,206 @@ static class ScreenShellsRenderer
     /// <param name="archetype">The CRUD archetype: <c>list</c>, <c>detail</c>, <c>form</c>, or <c>settings</c>.</param>
     /// <param name="moneyPattern">The entry point money formatting pattern.</param>
     /// <param name="momentPattern">The entry point moment formatting pattern.</param>
+    /// <param name="uiPackage">Optional shared UI package declaration resolving external floorplan and primitive imports.</param>
     /// <returns>The rendered Svelte 5 component text with LF line endings.</returns>
     internal static string RenderShell(
         string archetype,
         string moneyPattern = DefaultMoneyPattern,
-        string momentPattern = DefaultMomentPattern) =>
-        archetype switch
+        string momentPattern = DefaultMomentPattern,
+        UiPackageConfig? uiPackage = null)
+    {
+        var imports = ShellImports.Resolve(uiPackage);
+        return archetype switch
         {
-            "list" => RenderListShell(moneyPattern, momentPattern),
-            "detail" => RenderDetailShell(moneyPattern, momentPattern),
-            "form" => RenderFormShell(moneyPattern, momentPattern),
-            "settings" => RenderSettingsShell(moneyPattern, momentPattern),
+            "list" => RenderListShell(moneyPattern, momentPattern, imports),
+            "detail" => RenderDetailShell(moneyPattern, momentPattern, imports),
+            "form" => RenderFormShell(moneyPattern, momentPattern, imports),
+            "settings" => RenderSettingsShell(moneyPattern, momentPattern, imports),
             _ => throw new ArgumentOutOfRangeException(nameof(archetype), archetype, "Unsupported shell archetype."),
         };
+    }
+
+    /// <summary>Resolved TypeScript module specifiers and export style for generated screen shells.</summary>
+    private sealed record ShellImports(
+        string Alert,
+        string Button,
+        string ListPage,
+        string DetailPage,
+        string FormPage,
+        string SettingsPage,
+        bool NamedFloorplans,
+        bool DetailAsEntityPage,
+        string TemplateHelpers,
+        string TableHelpers,
+        string Combobox,
+        string FormFields,
+        string CnUtils)
+    {
+        /// <summary>Default local starter imports under <c>#lib/components/</c>.</summary>
+        private static readonly ShellImports LocalDefaults = new(
+            "#lib/components/ui/alert/index.js",
+            "#lib/components/ui/button/index.js",
+            "#lib/components/blocks/ListPage.svelte",
+            "#lib/components/blocks/DetailPage.svelte",
+            "#lib/components/blocks/FormPage.svelte",
+            "#lib/components/blocks/SettingsPage.svelte",
+            NamedFloorplans: false,
+            DetailAsEntityPage: false,
+            "#lib/components/blocks/template-helpers.js",
+            "#lib/components/blocks/table-helpers.js",
+            "#lib/components/blocks/Combobox.svelte",
+            "#lib/components/blocks/FormFields.svelte",
+            "#lib/utils.js");
+
+        /// <summary>Resolves shell imports for an optional shared UI package declaration.</summary>
+        /// <param name="uiPackage">The configured <c>ui.package</c>, or null for local starter imports.</param>
+        /// <returns>The resolved import specifiers.</returns>
+        public static ShellImports Resolve(UiPackageConfig? uiPackage)
+        {
+            if (uiPackage is null || string.IsNullOrWhiteSpace(uiPackage.Name))
+            {
+                return LocalDefaults;
+            }
+
+            var pkg = uiPackage.Name.Trim();
+            var normalized = NormalizeExports(pkg, uiPackage.PublicExports);
+
+            bool HasExport(string subpath)
+            {
+                if (normalized.Contains(subpath))
+                {
+                    return true;
+                }
+
+                foreach (var entry in normalized)
+                {
+                    if (entry.EndsWith("/*", StringComparison.Ordinal)
+                        && subpath.StartsWith(entry[..^1], StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            var hasRoot = normalized.Contains("");
+            var hasFloorplans = HasExport("/floorplans");
+            var hasBlocksWildcard = HasExport("/blocks/ListPage.svelte");
+
+            string Floorplan(string localPath, string namedBlock) =>
+                hasFloorplans ? $"{pkg}/floorplans"
+                : HasExport($"/blocks/{namedBlock}") ? $"{pkg}/blocks/{namedBlock}"
+                : hasRoot ? pkg
+                : localPath;
+
+            var alert =
+                HasExport("/primitives/alert") ? $"{pkg}/primitives/alert"
+                : HasExport("/feedback") ? $"{pkg}/feedback"
+                : HasExport("/feedback/alert") ? $"{pkg}/feedback/alert"
+                : HasExport("/ui/alert") ? $"{pkg}/ui/alert"
+                : LocalDefaults.Alert;
+
+            var button =
+                HasExport("/primitives/button") ? $"{pkg}/primitives/button"
+                : HasExport("/ui/button") ? $"{pkg}/ui/button"
+                : HasExport("/primitives") ? $"{pkg}/primitives"
+                : hasRoot ? pkg
+                : LocalDefaults.Button;
+
+            var templateHelpers =
+                HasExport("/template-helpers") ? $"{pkg}/template-helpers"
+                : HasExport("/helpers") ? $"{pkg}/helpers"
+                : HasExport("/blocks/template-helpers.js") ? $"{pkg}/blocks/template-helpers.js"
+                : hasFloorplans ? $"{pkg}/floorplans"
+                : hasRoot ? pkg
+                : LocalDefaults.TemplateHelpers;
+
+            var tableHelpers =
+                HasExport("/table-helpers") ? $"{pkg}/table-helpers"
+                : HasExport("/helpers") ? $"{pkg}/helpers"
+                : HasExport("/data") ? $"{pkg}/data"
+                : HasExport("/blocks/table-helpers.js") ? $"{pkg}/blocks/table-helpers.js"
+                : hasFloorplans ? $"{pkg}/floorplans"
+                : hasRoot ? pkg
+                : LocalDefaults.TableHelpers;
+
+            var combobox =
+                HasExport("/fields") ? $"{pkg}/fields"
+                : HasExport("/inputs") ? $"{pkg}/inputs"
+                : HasExport("/blocks/Combobox.svelte") ? $"{pkg}/blocks/Combobox.svelte"
+                : hasFloorplans ? $"{pkg}/floorplans"
+                : hasRoot ? pkg
+                : LocalDefaults.Combobox;
+
+            var formFields =
+                HasExport("/fields") ? $"{pkg}/fields"
+                : HasExport("/inputs") ? $"{pkg}/inputs"
+                : HasExport("/blocks/FormFields.svelte") ? $"{pkg}/blocks/FormFields.svelte"
+                : hasFloorplans ? $"{pkg}/floorplans"
+                : hasRoot ? pkg
+                : LocalDefaults.FormFields;
+
+            var cnUtils =
+                HasExport("/utils") ? $"{pkg}/utils"
+                : hasRoot ? pkg
+                : LocalDefaults.CnUtils;
+
+            return new ShellImports(
+                alert,
+                button,
+                Floorplan(LocalDefaults.ListPage, "ListPage.svelte"),
+                Floorplan(LocalDefaults.DetailPage, "DetailPage.svelte"),
+                Floorplan(LocalDefaults.FormPage, "FormPage.svelte"),
+                Floorplan(LocalDefaults.SettingsPage, "SettingsPage.svelte"),
+                NamedFloorplans: hasFloorplans || (!hasBlocksWildcard && hasRoot),
+                DetailAsEntityPage: hasFloorplans || (!hasBlocksWildcard && hasRoot),
+                templateHelpers,
+                tableHelpers,
+                combobox,
+                formFields,
+                cnUtils);
+        }
+
+        /// <summary>Normalizes declared package export entries into leading-slash subpaths (or empty string for the root export).</summary>
+        /// <param name="pkg">The package name.</param>
+        /// <param name="publicExports">The declared <c>publicExports</c> list.</param>
+        /// <returns>The normalized export subpaths.</returns>
+        private static HashSet<string> NormalizeExports(string pkg, IReadOnlyList<string> publicExports)
+        {
+            var set = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var raw in publicExports)
+            {
+                var entry = raw.Trim();
+
+                if (entry.Length == 0)
+                {
+                    continue;
+                }
+
+                if (string.Equals(entry, ".", StringComparison.Ordinal)
+                    || string.Equals(entry, pkg, StringComparison.Ordinal))
+                {
+                    set.Add("");
+                }
+                else if (entry.StartsWith("./", StringComparison.Ordinal))
+                {
+                    set.Add(entry[1..]);
+                }
+                else if (entry.StartsWith(pkg + "/", StringComparison.Ordinal))
+                {
+                    set.Add(entry[pkg.Length..]);
+                }
+                else if (entry.StartsWith('/'))
+                {
+                    set.Add(entry);
+                }
+            }
+
+            return set;
+        }
+    }
 
     /// <summary>Resolves the generated shell filename for a CRUD archetype.</summary>
     /// <param name="archetype">The CRUD archetype.</param>
@@ -261,14 +448,18 @@ static class ScreenShellsRenderer
     /// <summary>Renders <c>ListScreenShell.generated.svelte</c> wrapping <c>ListPage</c> with all shared and list-specific props and snippets.</summary>
     /// <param name="moneyPattern">The entry point money pattern.</param>
     /// <param name="momentPattern">The entry point moment pattern.</param>
+    /// <param name="imports">The resolved module import specifiers.</param>
     /// <returns>The Svelte 5 file text.</returns>
-    private static string RenderListShell(string moneyPattern, string momentPattern)
+    private static string RenderListShell(string moneyPattern, string momentPattern, ShellImports imports)
     {
+        var listImportOpen = imports.NamedFloorplans
+            ? "\timport {\n\t\tListPage,"
+            : "\timport ListPage, {";
         var lines = new List<string>
         {
             $"<!-- {SyncNaming.HeaderText} -->",
             "<script lang=\"ts\" module>",
-            "\timport type { TemplateState } from '#lib/components/blocks/template-helpers.js';",
+            $"\timport type {{ TemplateState }} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
             "",
             "\texport interface TrailCrumb {",
             "\t\tlabel: string;",
@@ -312,21 +503,21 @@ static class ScreenShellsRenderer
             "</script>",
             "",
             "<script lang=\"ts\" generics=\"C extends ListContract = ListContract\">",
-            "\timport * as Alert from '#lib/components/ui/alert/index.js';",
-            "\timport { Button } from '#lib/components/ui/button/index.js';",
-            "\timport ListPage, {",
+            $"\timport * as Alert from '{SyncNaming.EscapeLiteral(imports.Alert)}';",
+            $"\timport {{ Button }} from '{SyncNaming.EscapeLiteral(imports.Button)}';",
+            listImportOpen,
             "\t\ttype ListContract,",
             "\t\ttype ListEntryFormats,",
             "\t\ttype ListPageLabelsFor,",
             "\t\ttype RowFor",
-            "\t} from '#lib/components/blocks/ListPage.svelte';",
-            "\timport type { DataTableColumn } from '#lib/components/blocks/table-helpers.js';",
+            $"\t}} from '{SyncNaming.EscapeLiteral(imports.ListPage)}';",
+            $"\timport type {{ DataTableColumn }} from '{SyncNaming.EscapeLiteral(imports.TableHelpers)}';",
             "\timport {",
             "\t\treadForcedState,",
             "\t\ttemplateStates,",
             "\t\ttype TemplateCommand",
-            "\t} from '#lib/components/blocks/template-helpers.js';",
-            "\timport { cn } from '#lib/utils.js';",
+            $"\t}} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
+            $"\timport {{ cn }} from '{SyncNaming.EscapeLiteral(imports.CnUtils)}';",
             "\timport type { Snippet } from 'svelte';",
             "",
             "\tconst defaultEntryFormats: ListEntryFormats = {",
@@ -537,14 +728,19 @@ static class ScreenShellsRenderer
     /// <summary>Renders <c>DetailScreenShell.generated.svelte</c> wrapping <c>DetailPage</c> with all shared and detail-specific props and snippets.</summary>
     /// <param name="moneyPattern">The entry point money pattern.</param>
     /// <param name="momentPattern">The entry point moment pattern.</param>
+    /// <param name="imports">The resolved module import specifiers.</param>
     /// <returns>The Svelte 5 file text.</returns>
-    private static string RenderDetailShell(string moneyPattern, string momentPattern)
+    private static string RenderDetailShell(string moneyPattern, string momentPattern, ShellImports imports)
     {
+        var detailComponent = imports.DetailAsEntityPage ? "EntityPage as DetailPage" : "DetailPage";
+        var detailImportOpen = imports.NamedFloorplans
+            ? $"\timport {{\n\t\t{detailComponent},"
+            : $"\timport {detailComponent}, {{";
         var lines = new List<string>
         {
             $"<!-- {SyncNaming.HeaderText} -->",
             "<script lang=\"ts\" module>",
-            "\timport type { TemplateState } from '#lib/components/blocks/template-helpers.js';",
+            $"\timport type {{ TemplateState }} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
             "",
             "\texport interface TrailCrumb {",
             "\t\tlabel: string;",
@@ -561,21 +757,21 @@ static class ScreenShellsRenderer
             "</script>",
             "",
             "<script lang=\"ts\">",
-            "\timport * as Alert from '#lib/components/ui/alert/index.js';",
-            "\timport { Button } from '#lib/components/ui/button/index.js';",
-            "\timport DetailPage, {",
+            $"\timport * as Alert from '{SyncNaming.EscapeLiteral(imports.Alert)}';",
+            $"\timport {{ Button }} from '{SyncNaming.EscapeLiteral(imports.Button)}';",
+            detailImportOpen,
             "\t\ttype DetailContract,",
             "\t\ttype DetailEntryFormats,",
             "\t\ttype DetailPageLabels,",
             "\t\ttype DetailRecord",
-            "\t} from '#lib/components/blocks/DetailPage.svelte';",
+            $"\t}} from '{SyncNaming.EscapeLiteral(imports.DetailPage)}';",
             "\timport {",
             "\t\treadForcedState,",
             "\t\ttemplateStates,",
             "\t\ttype FormRefusal,",
             "\t\ttype TemplateCommand",
-            "\t} from '#lib/components/blocks/template-helpers.js';",
-            "\timport { cn } from '#lib/utils.js';",
+            $"\t}} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
+            $"\timport {{ cn }} from '{SyncNaming.EscapeLiteral(imports.CnUtils)}';",
             "\timport type { Snippet } from 'svelte';",
             "",
             "\tconst defaultEntryFormats: DetailEntryFormats = {",
@@ -731,14 +927,18 @@ static class ScreenShellsRenderer
     /// <summary>Renders <c>FormScreenShell.generated.svelte</c> wrapping <c>FormPage</c> with all shared and form-specific props and snippets.</summary>
     /// <param name="moneyPattern">The entry point money pattern.</param>
     /// <param name="momentPattern">The entry point moment pattern.</param>
+    /// <param name="imports">The resolved module import specifiers.</param>
     /// <returns>The Svelte 5 file text.</returns>
-    private static string RenderFormShell(string moneyPattern, string momentPattern)
+    private static string RenderFormShell(string moneyPattern, string momentPattern, ShellImports imports)
     {
+        var formImportLine = imports.NamedFloorplans
+            ? $"\timport {{ FormPage, type FormContract, type FormPageLabels }} from '{SyncNaming.EscapeLiteral(imports.FormPage)}';"
+            : $"\timport FormPage, {{ type FormContract, type FormPageLabels }} from '{SyncNaming.EscapeLiteral(imports.FormPage)}';";
         var lines = new List<string>
         {
             $"<!-- {SyncNaming.HeaderText} -->",
             "<script lang=\"ts\" module>",
-            "\timport type { FormRefusal, FormValues, TemplateState } from '#lib/components/blocks/template-helpers.js';",
+            $"\timport type {{ FormRefusal, FormValues, TemplateState }} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
             "",
             "\texport interface TrailCrumb {",
             "\t\tlabel: string;",
@@ -769,17 +969,17 @@ static class ScreenShellsRenderer
             "</script>",
             "",
             "<script lang=\"ts\">",
-            "\timport * as Alert from '#lib/components/ui/alert/index.js';",
-            "\timport { Button } from '#lib/components/ui/button/index.js';",
-            "\timport type { ComboboxOption } from '#lib/components/blocks/Combobox.svelte';",
-            "\timport type { FormEntryFormats, FormFieldUpload } from '#lib/components/blocks/FormFields.svelte';",
-            "\timport FormPage, { type FormContract, type FormPageLabels } from '#lib/components/blocks/FormPage.svelte';",
+            $"\timport * as Alert from '{SyncNaming.EscapeLiteral(imports.Alert)}';",
+            $"\timport {{ Button }} from '{SyncNaming.EscapeLiteral(imports.Button)}';",
+            $"\timport type {{ ComboboxOption }} from '{SyncNaming.EscapeLiteral(imports.Combobox)}';",
+            $"\timport type {{ FormEntryFormats, FormFieldUpload }} from '{SyncNaming.EscapeLiteral(imports.FormFields)}';",
+            formImportLine,
             "\timport {",
             "\t\treadForcedState,",
             "\t\ttemplateStates,",
             "\t\ttype TemplateCommand",
-            "\t} from '#lib/components/blocks/template-helpers.js';",
-            "\timport { cn } from '#lib/utils.js';",
+            $"\t}} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
+            $"\timport {{ cn }} from '{SyncNaming.EscapeLiteral(imports.CnUtils)}';",
             "\timport type { Snippet } from 'svelte';",
             "",
             "\tconst defaultEntryFormats: FormEntryFormats = {",
@@ -985,14 +1185,18 @@ static class ScreenShellsRenderer
     /// <summary>Renders <c>SettingsScreenShell.generated.svelte</c> wrapping <c>SettingsPage</c> with all shared and settings-specific props and snippets.</summary>
     /// <param name="moneyPattern">The entry point money pattern.</param>
     /// <param name="momentPattern">The entry point moment pattern.</param>
+    /// <param name="imports">The resolved module import specifiers.</param>
     /// <returns>The Svelte 5 file text.</returns>
-    private static string RenderSettingsShell(string moneyPattern, string momentPattern)
+    private static string RenderSettingsShell(string moneyPattern, string momentPattern, ShellImports imports)
     {
+        var settingsImportOpen = imports.NamedFloorplans
+            ? "\timport {\n\t\tSettingsPage,"
+            : "\timport SettingsPage, {";
         var lines = new List<string>
         {
             $"<!-- {SyncNaming.HeaderText} -->",
             "<script lang=\"ts\" module>",
-            "\timport type { FormValues, TemplateState } from '#lib/components/blocks/template-helpers.js';",
+            $"\timport type {{ FormValues, TemplateState }} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
             "",
             "\texport interface TrailCrumb {",
             "\t\tlabel: string;",
@@ -1022,23 +1226,23 @@ static class ScreenShellsRenderer
             "</script>",
             "",
             "<script lang=\"ts\">",
-            "\timport * as Alert from '#lib/components/ui/alert/index.js';",
-            "\timport { Button } from '#lib/components/ui/button/index.js';",
-            "\timport type { FormEntryFormats } from '#lib/components/blocks/FormFields.svelte';",
-            "\timport SettingsPage, {",
+            $"\timport * as Alert from '{SyncNaming.EscapeLiteral(imports.Alert)}';",
+            $"\timport {{ Button }} from '{SyncNaming.EscapeLiteral(imports.Button)}';",
+            $"\timport type {{ FormEntryFormats }} from '{SyncNaming.EscapeLiteral(imports.FormFields)}';",
+            settingsImportOpen,
             "\t\ttype SectionBodyContext,",
             "\t\ttype SettingsContract,",
             "\t\ttype SettingsPageLabels,",
             "\t\ttype SettingsRefusal,",
             "\t\ttype SettingsSection",
-            "\t} from '#lib/components/blocks/SettingsPage.svelte';",
+            $"\t}} from '{SyncNaming.EscapeLiteral(imports.SettingsPage)}';",
             "\timport {",
             "\t\treadForcedState,",
             "\t\ttemplateStates,",
             "\t\ttype FormValue,",
             "\t\ttype TemplateCommand",
-            "\t} from '#lib/components/blocks/template-helpers.js';",
-            "\timport { cn } from '#lib/utils.js';",
+            $"\t}} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
+            $"\timport {{ cn }} from '{SyncNaming.EscapeLiteral(imports.CnUtils)}';",
             "\timport type { Snippet } from 'svelte';",
             "",
             "\tconst defaultEntryFormats: FormEntryFormats = {",

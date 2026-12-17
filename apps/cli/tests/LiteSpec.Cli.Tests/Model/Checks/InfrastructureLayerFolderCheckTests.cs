@@ -29,6 +29,7 @@ public sealed class InfrastructureLayerFolderCheckTests
         var readModels = Path.Combine(persistence, "ReadModelMappings", "ReimbursedExpenses");
         Directory.CreateDirectory(readModels);
         File.WriteAllText(Path.Combine(readModels, "ReimbursedExpenseReadModelConfiguration.cs"), "namespace Library.Spending.Infrastructure.Persistence.ReadModelMappings.ReimbursedExpenses;\n\npublic sealed class ReimbursedExpenseReadModelConfiguration\n{\n}\n");
+        File.WriteAllText(Path.Combine(readModels, "ReimbursedExpenseConfiguration.generated.cs"), "namespace Library.Spending.Infrastructure.Persistence.ReadModelMappings.ReimbursedExpenses;\n\ninternal sealed partial class ReimbursedExpenseConfiguration\n{\n}\n");
         var pipeline = ModuleFolder(temp.Path, "Spending", "Infrastructure", "Pipeline", "Http");
         Directory.CreateDirectory(pipeline);
         File.WriteAllText(Path.Combine(pipeline, "ReceiptHttpPiece.cs"), "namespace Library.Spending.Infrastructure.Pipeline.Http;\n\npublic sealed class ReceiptHttpPiece\n{\n}\n");

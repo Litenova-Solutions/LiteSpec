@@ -174,7 +174,7 @@ public sealed class ExternalSystemsSyncTests
         Assert.Contains("timeout.CancelAfter(TimeSpan.FromTicks(300000000));", text);
         Assert.Contains("BuildChargeRequest(request, ref message);", text);
         Assert.Contains("partial void BuildChargeRequest(TextGatewayChargeRequest request, ref HttpRequestMessage? message);", text);
-        Assert.Contains("Content = JsonContent.Create(new TextGatewayChargeWireRequest(request.Amount, request.DeduplicationKey), WebJsonOptions),", text);
+        Assert.Contains("Content = JsonContent.Create(new TextGatewayChargeWireRequest(request.Amount, request.DeduplicationKey), options: WebJsonOptions),", text);
         Assert.Contains("var wireResponse = await response.Content.ReadFromJsonAsync<TextGatewayChargeWireResponse>(WebJsonOptions, timeout.Token).ConfigureAwait(false);", text);
         Assert.Contains(": new TextGatewayChargeResponse(wireResponse.ReceiptId);", text);
         Assert.Contains("catch (OperationCanceledException exception)", text);

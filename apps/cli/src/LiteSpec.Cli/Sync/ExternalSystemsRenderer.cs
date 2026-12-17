@@ -727,7 +727,7 @@ static class ExternalSystemsRenderer
         lines.Add($"        Build{opPascal}Request(request, ref message);");
         lines.Add("        message ??= new HttpRequestMessage(HttpMethod.Post, options.BaseAddress)");
         lines.Add("        {");
-        lines.Add($"            Content = JsonContent.Create(new {pascal}{opPascal}WireRequest({MappingOf(operation.RequestFields, "request")}), WebJsonOptions),");
+        lines.Add($"            Content = JsonContent.Create(new {pascal}{opPascal}WireRequest({MappingOf(operation.RequestFields, "request")}), options: WebJsonOptions),");
         lines.Add("        };");
         lines.Add("        try");
         lines.Add("        {");

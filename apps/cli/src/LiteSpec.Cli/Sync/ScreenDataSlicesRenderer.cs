@@ -173,9 +173,15 @@ static class ScreenDataSlicesRenderer
                     files.Add(new SyncPlan.SyncedFile(
                         Path.Combine(sliceFolder, "prefetch.generated.ts"),
                         RenderPrefetch(contract, audience, queries, tanStackExports)));
-                    files.Add(new SyncPlan.SyncedFile(
-                        Path.Combine(RouteFolderOf(frontend, contract.Route), "+page.ts"),
-                        RenderLoader(model, contract, audience, queries, sliceFolder, RouteFolderOf(frontend, contract.Route), tanStackExports)));
+                    var routeFolder = RouteFolderOf(frontend, contract.Route);
+                    var loaderPath = Path.Combine(routeFolder, "+page.ts");
+
+                    if (!IsHandWrittenRouteLoader(loaderPath))
+                    {
+                        files.Add(new SyncPlan.SyncedFile(
+                            loaderPath,
+                            RenderLoader(model, contract, audience, queries, sliceFolder, routeFolder, tanStackExports)));
+                    }
                 }
             }
         }
@@ -1610,20 +1616,72 @@ static class ScreenDataSlicesRenderer
     private static string SliceFolderOf(ProjectModel model, SyncTarget target, string screenId) =>
         FolderOf(model.Config.Root, target.Path.Replace("{screen}", ScreenScaffoldRender.FolderOf(screenId), StringComparison.Ordinal));
 
-    /// <summary>The absolute route folder of one screen under the frontend routes root, with each route parameter segment in SvelteKit bracket spelling.</summary>
+    /// <summary>The absolute route folder of one screen under the frontend routes root, resolving an existing SvelteKit <c>(group)</c> owner when one holds <c>+page.svelte</c> for that route, with each route parameter segment in SvelteKit bracket spelling.</summary>
     /// <param name="frontend">The serving frontend.</param>
     /// <param name="route">The screen route.</param>
     /// <returns>The absolute route folder.</returns>
     private static string RouteFolderOf(FrontendConfig frontend, string route)
     {
-        var parts = new List<string> { frontend.Path, "src", "routes" };
+        var routesRoot = Path.GetFullPath(Path.Combine(frontend.Path, "src", "routes"));
+        var segments = route
+            .Split('/', StringSplitOptions.RemoveEmptyEntries)
+            .Select(segment => segment.Replace('{', '[').Replace('}', ']'))
+            .ToArray();
+        var defaultFolder = Path.GetFullPath(Path.Combine([routesRoot, .. segments]));
 
-        foreach (var segment in route.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        if (!File.Exists(Path.Combine(defaultFolder, "+page.svelte")) && Directory.Exists(routesRoot))
         {
-            parts.Add(segment.Replace('{', '[').Replace('}', ']'));
+            string[] immediateGroups;
+
+            try
+            {
+                immediateGroups = Directory.GetDirectories(routesRoot);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                immediateGroups = [];
+            }
+
+            foreach (var groupDir in immediateGroups.OrderBy(path => path, StringComparer.Ordinal))
+            {
+                var groupName = Path.GetFileName(groupDir);
+
+                if (groupName.Length <= 2 || !groupName.StartsWith('(') || !groupName.EndsWith(')'))
+                {
+                    continue;
+                }
+
+                var candidate = Path.GetFullPath(Path.Combine([groupDir, .. segments]));
+
+                if (File.Exists(Path.Combine(candidate, "+page.svelte")))
+                {
+                    return candidate;
+                }
+            }
         }
 
-        return Path.GetFullPath(Path.Combine([.. parts]));
+        return defaultFolder;
+    }
+
+    /// <summary>Whether an existing <c>+page.ts</c> on disk is hand-written rather than written by <c>litespec sync</c>.</summary>
+    /// <param name="loaderPath">The absolute <c>+page.ts</c> path.</param>
+    /// <returns>True when a hand-written loader exists at <paramref name="loaderPath" />.</returns>
+    private static bool IsHandWrittenRouteLoader(string loaderPath)
+    {
+        if (!File.Exists(loaderPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            var existing = File.ReadAllText(loaderPath);
+            return !existing.Contains(SyncNaming.HeaderText, StringComparison.Ordinal);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The absolute path of the generated use-case hooks file of one frontend: the workspace API client litespec folder when configured, else the frontend client litespec folder, else the API client src litespec folder, else the hooks target folder.</summary>

@@ -396,7 +396,7 @@ static class PersistenceRegistryRenderer
                 pascal,
                 readModelNamespace,
                 pascal + "Configuration",
-                moduleNamespace + ".Infrastructure.Persistence." + plural));
+                moduleNamespace + ".Infrastructure.Persistence.ReadModelMappings." + plural));
         }
 
         if (entities.Count == 0)

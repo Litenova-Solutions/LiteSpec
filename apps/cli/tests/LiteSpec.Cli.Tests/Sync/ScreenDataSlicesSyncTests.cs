@@ -590,6 +590,69 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.Contains("return { ...params };", loader);
     }
 
+    /// <summary>When an existing SvelteKit route group owns +page.svelte for a screen route, +page.ts emits inside that route group with adjusted relative imports.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ExistingRouteGroupOwnsPageSveltePlacesLoaderInsideGroup()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session");
+        WriteOpenApi(temp.Path);
+        var groupedRoute = Path.Combine(temp.Path, "apps", "web", "src", "routes", "(app)", "check-ins");
+        Directory.CreateDirectory(groupedRoute);
+        File.WriteAllText(Path.Combine(groupedRoute, "+page.svelte"), "<p>Check-ins</p>\n");
+
+        var (files, errors) = Collect(Model(temp.Path, ListQuery(), ReadQuery(), RecordCommand(), ListScreen()));
+
+        Assert.Empty(errors);
+        Assert.Equal(4, files.Count);
+        Assert.DoesNotContain(files, file => file.AbsolutePath.Replace('\\', '/').EndsWith("/routes/check-ins/+page.ts", StringComparison.Ordinal));
+        var loader = FileText(files, "/routes/(app)/check-ins/+page.ts");
+        Assert.Contains("from \"../../../lib/screens/check-ins/queries.generated.ts\";", loader);
+        Assert.Contains("export const load: PageLoad = async ({ parent, url, fetch }) => {", loader);
+    }
+
+    /// <summary>When a hand-written +page.ts already exists inside the owning SvelteKit route group, sync skips emitting +page.ts.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenRouteLoaderInsideGroupIsSkipped()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session");
+        WriteOpenApi(temp.Path);
+        var groupedRoute = Path.Combine(temp.Path, "apps", "web", "src", "routes", "(app)", "check-ins");
+        Directory.CreateDirectory(groupedRoute);
+        File.WriteAllText(Path.Combine(groupedRoute, "+page.svelte"), "<p>Check-ins</p>\n");
+        File.WriteAllText(Path.Combine(groupedRoute, "+page.ts"), "export const load = () => ({ custom: true });\n");
+
+        var (files, errors) = Collect(Model(temp.Path, ListQuery(), ReadQuery(), RecordCommand(), ListScreen()));
+
+        Assert.Empty(errors);
+        Assert.Equal(3, files.Count);
+        Assert.DoesNotContain(files, file => file.AbsolutePath.Replace('\\', '/').EndsWith("+page.ts", StringComparison.Ordinal));
+    }
+
+    /// <summary>When a sync-owned +page.ts already exists inside the owning SvelteKit route group, sync keeps updating it in place.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncOwnedRouteLoaderInsideGroupIsRegenerated()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session");
+        WriteOpenApi(temp.Path);
+        var groupedRoute = Path.Combine(temp.Path, "apps", "web", "src", "routes", "(app)", "check-ins");
+        Directory.CreateDirectory(groupedRoute);
+        File.WriteAllText(Path.Combine(groupedRoute, "+page.svelte"), "<p>Check-ins</p>\n");
+        File.WriteAllText(Path.Combine(groupedRoute, "+page.ts"), $"{SyncNaming.HeaderLine}\n// stale loader\n");
+
+        var (files, errors) = Collect(Model(temp.Path, ListQuery(), ReadQuery(), RecordCommand(), ListScreen()));
+
+        Assert.Empty(errors);
+        Assert.Equal(4, files.Count);
+        var loader = FileText(files, "/routes/(app)/check-ins/+page.ts");
+        Assert.Contains("from \"../../../lib/screens/check-ins/queries.generated.ts\";", loader);
+    }
+
     /// <summary>Collects the slice files of the model through the collect hook.</summary>
     /// <param name="model">The built project model.</param>
     /// <returns>The collected files and the sync errors.</returns>

@@ -206,6 +206,7 @@ public sealed class EfCoreConfigurationsSyncTests
             "Library.Lending");
 
         Assert.Contains("using System.Text.Json;", text);
+        Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.ReadModelMappings.LoanSummaries;", text);
         Assert.Contains("builder.HasKey(entity => entity.Id);", text);
         Assert.Contains("new ValueConverter<LoanSummaryKey, string>(", text);
         Assert.Contains("key => FormatKey(key),", text);
@@ -325,8 +326,9 @@ public sealed class EfCoreConfigurationsSyncTests
 
         var file = Assert.Single(plan.Files);
         Assert.EndsWith(
-            Path.Combine("Infrastructure", "Persistence", "LoanSummaries", "LoanSummaryConfiguration.generated.cs"),
+            Path.Combine("Infrastructure", "Persistence", "ReadModelMappings", "LoanSummaries", "LoanSummaryConfiguration.generated.cs"),
             file.AbsolutePath);
+        Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.ReadModelMappings.LoanSummaries;", file.Content);
         Assert.Contains("builder.HasKey(entity => entity.Id);", file.Content);
         Assert.Contains("new ValueConverter<LoanSummaryKey, string>(", file.Content);
         Assert.Contains("BranchId.From(Guid.Parse(parts[0])),", file.Content);
@@ -428,6 +430,10 @@ public sealed class EfCoreConfigurationsSyncTests
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
+        Assert.EndsWith(
+            Path.Combine("Infrastructure", "Persistence", "ReadModelMappings", "CopyOverviews", "CopyOverviewConfiguration.generated.cs"),
+            file.AbsolutePath);
+        Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.ReadModelMappings.CopyOverviews;", file.Content);
         Assert.DoesNotContain("MapHybridAggregate", file.Content, StringComparison.Ordinal);
         Assert.DoesNotContain("IgnoreUnmappedProperties", file.Content, StringComparison.Ordinal);
         Assert.Contains("builder.ToTable(\"copy_overviews\");", file.Content);

@@ -104,7 +104,9 @@ static class EfCoreConfigurationsRenderer
         var table = Naming.Snake(Naming.Plural(kebab));
         var root = @namespace.Split('.')[0];
         var usings = UsingsOf(configuration, root, projectModel, target);
-        var configurationNamespace = $"{@namespace}.Infrastructure.Persistence.{pluralNamespace}";
+        var configurationNamespace = configuration.IsStoredAggregate
+            ? $"{@namespace}.Infrastructure.Persistence.{pluralNamespace}"
+            : $"{@namespace}.Infrastructure.Persistence.ReadModelMappings.{pluralNamespace}";
         var entityTypeReference = EntityTypeReferenceOf(configuration, configurationNamespace);
         var lines = new List<string>
         {
@@ -906,6 +908,7 @@ static partial class SyncPlan
                 ResolveDotnetFolder(model.Config.Root, target, module),
                 "Infrastructure",
                 "Persistence",
+                "ReadModelMappings",
                 plural);
 
             files.Add(new SyncedFile(

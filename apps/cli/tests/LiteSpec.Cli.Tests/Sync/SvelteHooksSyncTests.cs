@@ -537,6 +537,29 @@ public sealed class SvelteHooksSyncTests
         Assert.Contains("const body = zRecordCheckInRequest.parse(variables.body);", segment);
     }
 
+    /// <summary>A composed command hook with empty invalidates emits _queryClient: QueryClient so TypeScript noUnusedParameters passes.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CommandWithEmptyInvalidatesEmitsUnderscoredQueryClientParam()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session");
+        WriteOpenApi(temp.Path);
+        var command = UseCase(
+            "use-case/health.record-check-in",
+            """
+            {"title": "Record Check-in", "kind": "command",
+             "http": {"method": "POST", "route": "/api/health/check-ins"},
+             "writes": ["aggregate/health.health-check"]}
+            """);
+        var model = Model(temp.Path, command);
+        var text = CollectFiles(model)[0].Content;
+        var segment = HookSegment(text, "recordCheckIn");
+
+        Assert.Contains("mutationOptions: (_queryClient: QueryClient, args: Partial<RecordCheckInHookArgs> = {}) => ({", segment);
+        Assert.Contains("await Promise.all([]);", segment);
+    }
+
     /// <summary>An audience outside the four transport profiles falls back to the session profile in the hook wrapper.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
