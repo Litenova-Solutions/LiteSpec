@@ -485,12 +485,12 @@ public sealed class SyncRendererTests
             "Library.Lending.WebApi.Loans.ReadLoan.Responses",
             "Library.{Module}", model);
 
-        Assert.Contains("public sealed partial record ReadLoanRoute(", route);
+        Assert.Contains("internal sealed partial record ReadLoanRoute(", route);
         Assert.Contains("[FromRoute] LoanId LoanId", route);
         Assert.Contains("/// <implements>use-case/lending.read-loan#route</implements>", route);
         Assert.Contains("using Microsoft.AspNetCore.Mvc;", route);
         Assert.DoesNotContain("[FromQuery", route);
-        Assert.Contains("public sealed partial record ReadLoanQueryString(", queryString);
+        Assert.Contains("internal sealed partial record ReadLoanQueryString(", queryString);
         Assert.Contains("[FromQuery(Name = \"status\")] string? Status", queryString);
         Assert.Contains("/// <implements>use-case/lending.read-loan#query-string</implements>", queryString);
         Assert.DoesNotContain("[FromRoute]", queryString);

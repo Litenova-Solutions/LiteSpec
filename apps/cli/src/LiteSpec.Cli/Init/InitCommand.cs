@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Skill;
+using LiteSpec.Cli.Sync;
 using LiteSpec.CommandLine;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -793,6 +794,16 @@ static class InitCommand
             if (skillExit != 0)
             {
                 return skillExit;
+            }
+        }
+
+        if (bootstrap)
+        {
+            var syncExit = SyncCommand.Run(["--root", root]);
+
+            if (syncExit != 0)
+            {
+                return syncExit;
             }
         }
 

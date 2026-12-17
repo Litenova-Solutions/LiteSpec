@@ -42,7 +42,7 @@ public sealed class WebApiTransportSyncTests
         Assert.Contains("#nullable enable", request.Content);
         Assert.Contains("using Microsoft.AspNetCore.Mvc;", request.Content);
         Assert.Contains("namespace Library.Lending.WebApi.Loans.ListLoans.Requests;", request.Content);
-        Assert.Contains("public sealed partial record ListLoansQueryString(", request.Content);
+        Assert.Contains("internal sealed partial record ListLoansQueryString(", request.Content);
         Assert.Contains("    [FromQuery(Name = \"status\")] string? Status);", request.Content);
         Assert.Contains("/// <implements>use-case/lending.list-loans#query-string</implements>", request.Content);
         Assert.DoesNotContain("\r", request.Content);
@@ -55,7 +55,7 @@ public sealed class WebApiTransportSyncTests
         Assert.Contains("namespace Library.Lending.WebApi.Loans.ListLoans.Responses;", response.Content);
         Assert.Contains("using System;", response.Content);
         Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", response.Content);
-        Assert.Contains("public sealed partial record ListLoansResponse(", response.Content);
+        Assert.Contains("internal sealed partial record ListLoansResponse(", response.Content);
         Assert.Contains("    LoanId LoanId,\n    DateOnly DueDate);", response.Content);
         Assert.Contains("/// <implements>use-case/lending.list-loans#response</implements>", response.Content);
 
@@ -468,9 +468,9 @@ public sealed class WebApiTransportSyncTests
             plan.Files,
             file => file.AbsolutePath.EndsWith("RegisterCopyRequest.generated.cs", StringComparison.Ordinal));
         Assert.Contains(
-            "public sealed partial record RegisterCopyRequest(\n    RegisterCopyRequestShelfLabel ShelfLabel);",
+            "internal sealed partial record RegisterCopyRequest(\n    RegisterCopyRequestShelfLabel ShelfLabel);",
             request.Content);
-        Assert.DoesNotContain("public sealed partial record RegisterCopyRequestShelfLabel(", request.Content);
+        Assert.DoesNotContain("internal sealed partial record RegisterCopyRequestShelfLabel(", request.Content);
 
         var requestPart = Assert.Single(
             plan.Files,
@@ -478,7 +478,7 @@ public sealed class WebApiTransportSyncTests
                 Path.Combine("RegisterCopy", "Requests", "RegisterCopyRequestShelfLabel.generated.cs"),
                 StringComparison.Ordinal));
         Assert.Contains("namespace Library.Lending.WebApi.Copies.RegisterCopy.Requests;", requestPart.Content);
-        Assert.Contains("public sealed partial record RegisterCopyRequestShelfLabel(\n    string Room,\n    int Aisle);", requestPart.Content);
+        Assert.Contains("internal sealed partial record RegisterCopyRequestShelfLabel(\n    string Room,\n    int Aisle);", requestPart.Content);
         Assert.Contains("/// <implements>use-case/lending.register-copy#request</implements>", requestPart.Content);
 
         var response = Assert.Single(
@@ -495,7 +495,7 @@ public sealed class WebApiTransportSyncTests
                 StringComparison.Ordinal));
         Assert.Contains("using Library.Kernel.Values;", responsePart.Content);
         Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", responsePart.Content);
-        Assert.Contains("public sealed partial record RegisterCopyResponseCopyRow(\n    CopyId CopyId,\n    Money Amount);", responsePart.Content);
+        Assert.Contains("internal sealed partial record RegisterCopyResponseCopyRow(\n    CopyId CopyId,\n    Money Amount);", responsePart.Content);
 
         var endpoint = Assert.Single(
             plan.Files,
@@ -579,7 +579,7 @@ public sealed class WebApiTransportSyncTests
             plan.Files,
             file => file.AbsolutePath.EndsWith("BorrowCopyResponseBorrowerRow.generated.cs", StringComparison.Ordinal));
         Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", part.Content);
-        Assert.Contains("public sealed partial record BorrowCopyResponseBorrowerRow(\n    ReaderId? ReaderId);", part.Content);
+        Assert.Contains("internal sealed partial record BorrowCopyResponseBorrowerRow(\n    ReaderId? ReaderId);", part.Content);
     }
 
     /// <summary>A route that already declares its identity parameter, and a duplicated identity input, render the pattern once in the contract and the generated endpoint.</summary>

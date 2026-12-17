@@ -13,9 +13,8 @@ export class SignInRequiredError extends Error {
  * @param error the value a generated SDK call threw.
  */
 export function problemStatus(error: unknown): number | undefined {
-  if (error === null || typeof error !== "object") {
+  if (error === null || typeof error !== "object" || !("status" in error)) {
     return undefined;
   }
-  const status = (error as { status?: unknown }).status;
-  return typeof status === "number" ? status : undefined;
+  return typeof error.status === "number" ? error.status : undefined;
 }

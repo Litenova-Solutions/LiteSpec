@@ -150,9 +150,12 @@ static class WideStack
             };
         }
 
-        foreach (var worker in workers)
+        using (ExecutionContext.SuppressFlow())
         {
-            worker.Start();
+            foreach (var worker in workers)
+            {
+                worker.Start();
+            }
         }
 
         return workers;
@@ -184,7 +187,10 @@ static class WideStack
     /// <param name="work">The work to run on a pool worker.</param>
     static void Enqueue(Action work)
     {
-        WorkQueue.Enqueue(work);
+        var context = ExecutionContext.Capture();
+        WorkQueue.Enqueue(context is null
+            ? work
+            : () => ExecutionContext.Run(context, static state => ((Action)state!)(), work));
         WorkSignal.Release();
     }
 

@@ -33,6 +33,20 @@ public sealed class FactoryBootstrapRoundTripTests
         AssertStarterIsClean(consumer.Path);
     }
 
+    /// <summary>A fresh starter named before Microsoft and System alphabetically needs no sync and passes the model check.</summary>
+    /// <param name="persistence">The persistence pairing to select, or null for Marten.</param>
+    /// <proves>litespec/core/designing#keep-generators-templates-and-analyzers-on-one-contract</proves>
+    [Theory(DisplayName = "a fresh starter named AcmeBooks needs no sync and passes the model check")]
+    [InlineData(null)]
+    [InlineData("efcore")]
+    public void EarlyAlphabetNameStarterNeedsNoSyncAndPassesTheModelCheck(string? persistence)
+    {
+        using var consumer = TestCli.Temp("factory-acmebooks-starter");
+        InitStarter(consumer.Path, persistence: persistence, name: "Acme Books");
+
+        AssertStarterIsClean(consumer.Path);
+    }
+
     /// <summary>The EF Core starter selects the EF Core pairing and carries its DbContext; the Marten starter carries neither.</summary>
     /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
     [Fact(DisplayName = "each starter carries the persistence pairing it selects")]
@@ -78,12 +92,13 @@ public sealed class FactoryBootstrapRoundTripTests
     /// <summary>Writes one bootstrap starter into the folder with the real release templates.</summary>
     /// <param name="root">The consumer folder the starter is written into.</param>
     /// <param name="persistence">The persistence pairing to select, or null for the Marten default.</param>
-    static void InitStarter(string root, string? persistence)
+    /// <param name="name">The project name.</param>
+    static void InitStarter(string root, string? persistence, string name = "Team Expenses")
     {
         var args = new List<string>
         {
             "init", "--preset", "dotnet-svelte", "--size", "small",
-            "--root", root, "--name", "Team Expenses",
+            "--root", root, "--name", name,
         };
 
         if (persistence is not null)

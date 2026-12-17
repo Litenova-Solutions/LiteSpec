@@ -860,7 +860,7 @@ static class WebApiTransportRenderer
         return usings;
     }
 
-    /// <summary>Renders one transport record as C#: the header, the usings its field types need, and one public sealed partial record with one positional parameter per field, its part records in their own files beside it.</summary>
+    /// <summary>Renders one transport record as C#: the header, the usings its field types need, and one sealed partial record (public when typed IDs sit in Contracts, internal otherwise) with one positional parameter per field, its part records in their own files beside it.</summary>
     /// <param name="useCase">The use case record the model implements.</param>
     /// <param name="typeName">The transport record name, such as ListLoansRequest.</param>
     /// <param name="namespace">The C# namespace of the synced file.</param>
@@ -910,14 +910,16 @@ static class WebApiTransportRenderer
 
         lines.Add(SyncNaming.ImplementsLine(useCase.Id, facet));
 
+        var visibility = string.Equals(typedIdSegment, "Contracts", StringComparison.Ordinal) ? "public" : "internal";
+
         if (fields.Count == 0)
         {
-            lines.Add($"public sealed partial record {typeName};");
+            lines.Add($"{visibility} sealed partial record {typeName};");
             return string.Join('\n', lines) + "\n";
         }
 
         var parameters = new HashSet<string>(StringComparer.Ordinal);
-        lines.Add($"public sealed partial record {typeName}(");
+        lines.Add($"{visibility} sealed partial record {typeName}(");
 
         for (var index = 0; index < fields.Count; index++)
         {
