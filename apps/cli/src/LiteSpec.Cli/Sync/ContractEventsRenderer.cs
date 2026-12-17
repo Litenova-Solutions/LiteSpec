@@ -160,13 +160,22 @@ static class ContractEventsRenderer
     /// <param name="contractEvent">The contract event being rendered.</param>
     /// <param name="namespace">The C# namespace of the synced record, for the module fallback.</param>
     /// <returns>The contract name, such as lending.loan-borrowed.module.</returns>
-    internal static string ContractNameOf(ContractEvent contractEvent, string @namespace)
-    {
-        Identifiers.TrySplit(contractEvent.RecordId, out _, out var home, out var name);
-        var module = home is { Length: > 0 } ? home : ModuleOfNamespace(@namespace);
-        var kebab = name.Length > 0 ? name : Naming.Kebab(contractEvent.TypeName);
+    internal static string ContractNameOf(ContractEvent contractEvent, string @namespace) =>
+        ContractNameOf(contractEvent.RecordId, contractEvent.TypeName, contractEvent.IsIntegrationEvent, @namespace);
 
-        return contractEvent.IsIntegrationEvent ? $"{module}.{kebab}" : $"{module}.{kebab}.module";
+    /// <summary>The stable message contract name of one contract event: its module and kebab-case name, with a module suffix on a module event.</summary>
+    /// <param name="recordId">The contract event identifier.</param>
+    /// <param name="typeName">The default contract event type name fallback.</param>
+    /// <param name="isIntegrationEvent">Whether the contract event is an integration event.</param>
+    /// <param name="namespace">The C# namespace of the synced record, for the module fallback.</param>
+    /// <returns>The contract name, such as lending.loan-borrowed.module.</returns>
+    internal static string ContractNameOf(string recordId, string typeName, bool isIntegrationEvent, string @namespace)
+    {
+        Identifiers.TrySplit(recordId, out _, out var home, out var name);
+        var module = home is { Length: > 0 } ? home : ModuleOfNamespace(@namespace);
+        var kebab = name.Length > 0 ? name : Naming.Kebab(typeName);
+
+        return isIntegrationEvent ? $"{module}.{kebab}" : $"{module}.{kebab}.module";
     }
 
     /// <summary>The module segment of a Contracts namespace: its second segment in kebab-case, or the first segment when it holds no second.</summary>
@@ -705,12 +714,15 @@ static partial class SyncPlan
             var separateContracts = HasSeparateContractsProject(moduleFolder);
             var contractsFolder = ResolveContractsFolder(moduleFolder);
             fields = ResolveCrossModuleContractFields(model, target, module, contractsFolder, fields);
+            var eventNamespace = moduleNamespace + ".Contracts." + plural + ".Events";
+            var contractName = ContractEventsRenderer.ContractNameOf(record.Id, typeName, isIntegrationEvent: false, eventNamespace);
             var folder = Path.Combine(
                 contractsFolder,
                 plural,
                 "Events");
 
-            if (File.Exists(Path.Combine(folder, $"{typeName}.cs")))
+            if (File.Exists(Path.Combine(folder, $"{typeName}.cs"))
+                || FindDeclaredMessageContract(model, moduleFolder, contractsFolder, contractName) is not null)
             {
                 continue;
             }
@@ -730,7 +742,7 @@ static partial class SyncPlan
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{typeName}.generated.cs"),
-                ContractEventsRenderer.RenderDotnet(contractEvent, moduleNamespace + ".Contracts." + plural + ".Events", model, target)));
+                ContractEventsRenderer.RenderDotnet(contractEvent, eventNamespace, model, target)));
         }
     }
 
@@ -788,12 +800,15 @@ static partial class SyncPlan
             var separateContracts = HasSeparateContractsProject(moduleFolder);
             var contractsFolder = ResolveContractsFolder(moduleFolder);
             fields = ResolveCrossModuleContractFields(model, target, module, contractsFolder, fields);
+            var eventNamespace = moduleNamespace + ".Contracts." + plural + ".Events";
+            var contractName = ContractEventsRenderer.ContractNameOf(record.Id, typeName, isIntegrationEvent: true, eventNamespace);
             var folder = Path.Combine(
                 contractsFolder,
                 plural,
                 "Events");
 
-            if (File.Exists(Path.Combine(folder, $"{typeName}.cs")))
+            if (File.Exists(Path.Combine(folder, $"{typeName}.cs"))
+                || FindDeclaredMessageContract(model, moduleFolder, contractsFolder, contractName) is not null)
             {
                 continue;
             }
@@ -813,7 +828,7 @@ static partial class SyncPlan
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{typeName}.generated.cs"),
-                ContractEventsRenderer.RenderDotnet(contractEvent, moduleNamespace + ".Contracts." + plural + ".Events", model, target)));
+                ContractEventsRenderer.RenderDotnet(contractEvent, eventNamespace, model, target)));
         }
     }
 

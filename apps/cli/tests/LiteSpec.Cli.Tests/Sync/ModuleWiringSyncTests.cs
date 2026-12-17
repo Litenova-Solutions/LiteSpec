@@ -1426,6 +1426,289 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains("ExpenseSubmittedModuleEvent.From(domainEvent)", translator);
     }
 
+    /// <summary>
+    ///     When hand-written contract events carry <c>[MessageContract]</c> under custom class names and namespaces,
+    ///     SyncPlan suppresses duplicate generation and OutboxWiringRenderer registers and translates using the
+    ///     hand-written types and compiles cleanly.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenMessageContractTypesSuppressDuplicatesAndCompileInOutboxWiring()
+    {
+        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: false);
+        var customContractsDir = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Claimwick.Spending",
+            "Contracts",
+            "Custom");
+        Directory.CreateDirectory(customContractsDir);
+
+        var handIntegrationSource = """
+            #nullable enable
+            #pragma warning disable CS1591
+            using System;
+            using Claimwick.Kernel.Messaging;
+            using Claimwick.Spending.Domain.Expenses.Events;
+            using LiteBus.Events.Abstractions;
+            using LiteBus.Messaging.Abstractions;
+
+            namespace Claimwick.Spending.Contracts.Custom;
+
+            [MessageContract("spending.expense-submitted", 2)]
+            public sealed record SubmittedExpenseNotice(string ExpenseId) : IEvent, IIntegrationEvent
+            {
+                public Guid MessageId { get; init; } = Guid.CreateVersion7();
+                public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;
+                public string PublishedName => "spending.expense-submitted";
+                internal static SubmittedExpenseNotice From(ExpenseSubmittedDomainEvent domainEvent) => new(domainEvent.ExpenseId);
+            }
+            """;
+
+        var handModuleSource = """
+            #nullable enable
+            #pragma warning disable CS1591
+            using Claimwick.Spending.Domain.Expenses.Events;
+            using LiteBus.Events.Abstractions;
+            using LiteBus.Messaging.Abstractions;
+
+            namespace Claimwick.Spending.Contracts.Custom;
+
+            [MessageContract("spending.expense-submitted.module", 1)]
+            public sealed record SubmittedExpenseInternalNotice(string ExpenseId, string SubmitterId) : IEvent
+            {
+                internal static SubmittedExpenseInternalNotice From(ExpenseSubmittedDomainEvent domainEvent) =>
+                    new(domainEvent.ExpenseId, domainEvent.SubmitterId);
+            }
+            """;
+
+        var handInboundSource = """
+            #nullable enable
+            #pragma warning disable CS1591
+            using System;
+            using Claimwick.Kernel.Messaging;
+            using LiteBus.Events.Abstractions;
+            using LiteBus.Messaging.Abstractions;
+
+            namespace Claimwick.Spending.Contracts.Custom;
+
+            [MessageContract("spending.webhook-received", 1)]
+            public sealed record AccountingWebhookArrived(string WebhookId) : IEvent, IIntegrationEvent
+            {
+                public Guid MessageId { get; init; } = Guid.CreateVersion7();
+                public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;
+                public string PublishedName => "spending.webhook-received";
+            }
+            """;
+
+        File.WriteAllText(Path.Combine(customContractsDir, "SubmittedExpenseNotice.cs"), handIntegrationSource);
+        File.WriteAllText(Path.Combine(customContractsDir, "SubmittedExpenseInternalNotice.cs"), handModuleSource);
+        File.WriteAllText(Path.Combine(customContractsDir, "AccountingWebhookArrived.cs"), handInboundSource);
+
+        var config = ConsumerRoot.Open(temp.Path, json: false, out _)!;
+        var model = ModelBuilder.Build(config);
+        Assert.DoesNotContain(model.Problems, p => p.Code == "record-invalid");
+
+        var plan = SyncPlan.Build(model);
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedIntegrationEvent.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedModuleEvent.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, f => f.AbsolutePath.EndsWith("WebhookReceivedIntegrationEvent.generated.cs", StringComparison.Ordinal));
+
+        var wiring = Assert.Single(plan.Files, f => f.AbsolutePath.EndsWith("SpendingOutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("using Claimwick.Spending.Contracts.Custom;", wiring);
+        Assert.Contains("outbox.Contracts.Register<SubmittedExpenseNotice>(\"spending.expense-submitted\", 2);", wiring);
+        Assert.Contains("events.Contracts.Register<SubmittedExpenseNotice>(\"spending.expense-submitted\", 2);", wiring);
+        Assert.Contains("outbox.Contracts.Register<SubmittedExpenseInternalNotice>(\"spending.expense-submitted.module\", 1);", wiring);
+        Assert.Contains("events.Contracts.Register<SubmittedExpenseInternalNotice>(\"spending.expense-submitted.module\", 1);", wiring);
+        Assert.Contains("outbox.Contracts.Register<AccountingWebhookArrived>(\"spending.webhook-received\", 1);", wiring);
+        Assert.Contains("events.Contracts.Register<AccountingWebhookArrived>(\"spending.webhook-received\", 1);", wiring);
+        Assert.Contains("\"Claimwick.Spending.Contracts.Custom.AccountingWebhookArrived\",", wiring);
+        Assert.DoesNotContain("ExpenseSubmittedIntegrationEvent", wiring);
+        Assert.DoesNotContain("ExpenseSubmittedModuleEvent", wiring);
+        Assert.DoesNotContain("WebhookReceivedIntegrationEvent", wiring);
+
+        var translator = Assert.Single(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedTranslator.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("using Claimwick.Spending.Contracts.Custom;", translator);
+        Assert.Contains("SubmittedExpenseNotice.From(domainEvent)", translator);
+        Assert.Contains("SubmittedExpenseInternalNotice.From(domainEvent)", translator);
+        Assert.DoesNotContain("ExpenseSubmittedIntegrationEvent", translator);
+        Assert.DoesNotContain("ExpenseSubmittedModuleEvent", translator);
+
+        var supportSource = """
+            #nullable enable
+            #pragma warning disable CS1591
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace LiteBus.Messaging.Abstractions
+            {
+                [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]
+                public sealed class MessageContractAttribute : Attribute
+                {
+                    public MessageContractAttribute(string name, int version = 1) { Name = name; Version = version; }
+                    public string Name { get; }
+                    public int Version { get; }
+                }
+
+                public sealed class DomainEventTranslationContext
+                {
+                    public string CorrelationId { get; init; } = string.Empty;
+                    public string CausationId { get; init; } = string.Empty;
+                    public string TenantId { get; init; } = string.Empty;
+                }
+
+                public interface IDomainEventTranslator<in TDomainEvent>
+                {
+                    ValueTask<IReadOnlyList<object>> TranslateAsync(TDomainEvent domainEvent, DomainEventTranslationContext context, CancellationToken cancellationToken = default);
+                }
+
+                public interface IContractWriter { void Register<TMessage>(string name, int version); }
+                public enum RetryBackoff { Fixed, Exponential, Schedule }
+                public sealed record RetryOptions { public int MaxAttempts { get; init; } public TimeSpan InitialDelay { get; init; } public TimeSpan MaxDelay { get; init; } public RetryBackoff Backoff { get; init; } public bool UseJitter { get; init; } }
+                public sealed class RefusalKind { private RefusalKind() { } public static RefusalKind NotFound { get; } = new(); public static RefusalKind Conflict { get; } = new(); public static RefusalKind Denied { get; } = new(); public static RefusalKind Invalid { get; } = new(); public static RefusalKind Unavailable { get; } = new(); }
+                public interface IRefusalWriter { IRefusalWriter Map(string code, RefusalKind kind, string title, bool retryable, string owner); }
+                public sealed record ContractRegistration(Type MessageType, string Name, int Version);
+                public sealed record CompositionHandlerEntry(Type MessageType, Type HandlerType, string Assembly, string Stage, string SubscriberName, string Delivery, int Priority, bool Indirect);
+                public interface ICompositionSectionSource { string SectionName { get; } object GetData(); }
+                public interface ICompositionModel { IReadOnlyList<ContractRegistration> Contracts { get; } IReadOnlyList<CompositionHandlerEntry> Handlers { get; } IReadOnlyList<ICompositionSectionSource> Sections { get; } }
+            }
+
+            namespace LiteBus.Runtime.Abstractions { public interface ILiteBusBuilder { } }
+            namespace LiteBus.Events.Abstractions { public interface IEvent { } public interface IEventHandler<in TEvent> { } }
+            namespace LiteBus.Commands.Abstractions { public interface ICommand<out TResult> { } }
+            namespace LiteBus.Extensions.AspNetCore { public interface IRefusalProblemCatalog { IRefusalProblemCatalog Replace(string code, int statusCode, string title, string contributor); } }
+            namespace LiteBus.Commands
+            {
+                using System.Reflection;
+                using LiteBus.Messaging.Abstractions;
+                public sealed class CommandModuleBuilder { public IContractWriter Contracts { get; } = new StubWriter(); public void RegisterFromAssembly(Assembly assembly) { } private sealed class StubWriter : IContractWriter { public void Register<TMessage>(string name, int version) { } } }
+                public static class ModuleRegistryExtensions { public static LiteBus.Runtime.Abstractions.ILiteBusBuilder AddCommands(this LiteBus.Runtime.Abstractions.ILiteBusBuilder b, Action<CommandModuleBuilder> configure) => b; }
+            }
+            namespace LiteBus.Queries
+            {
+                using System.Reflection;
+                public sealed class QueryModuleBuilder { public void RegisterFromAssembly(Assembly assembly) { } }
+                public static class ModuleRegistryExtensions { public static LiteBus.Runtime.Abstractions.ILiteBusBuilder AddQueries(this LiteBus.Runtime.Abstractions.ILiteBusBuilder b, Action<QueryModuleBuilder> configure) => b; }
+            }
+            namespace LiteBus.Events
+            {
+                using System.Reflection;
+                using LiteBus.Messaging.Abstractions;
+                public sealed class EventModuleBuilder { public IContractWriter Contracts { get; } = new StubWriter(); public void RegisterFromAssembly(Assembly assembly) { } private sealed class StubWriter : IContractWriter { public void Register<TMessage>(string name, int version) { } } }
+                public static class ModuleRegistryExtensions { public static LiteBus.Runtime.Abstractions.ILiteBusBuilder AddEvents(this LiteBus.Runtime.Abstractions.ILiteBusBuilder b, Action<EventModuleBuilder> configure) => b; }
+            }
+            namespace LiteBus.Messaging
+            {
+                using LiteBus.Messaging.Abstractions;
+                public sealed class MessageModuleBuilder { public IRefusalWriter Refusals { get; } = new StubRefusalWriter(); public MessageModuleBuilder ValidateComposition(Action<ICompositionModel> validate) => this; private sealed class StubRefusalWriter : IRefusalWriter { public IRefusalWriter Map(string code, RefusalKind kind, string title, bool retryable, string owner) => this; } }
+                public static class ModuleRegistryExtensions { public static LiteBus.Runtime.Abstractions.ILiteBusBuilder AddMessaging(this LiteBus.Runtime.Abstractions.ILiteBusBuilder b, Action<MessageModuleBuilder> configure) => b; }
+            }
+            namespace LiteBus.Outbox.Abstractions
+            {
+                using LiteBus.Messaging.Abstractions;
+                public sealed class OutboxReactionRetryOptions { public bool Enabled { get; set; } public int MaxAttempts { get; set; } public TimeSpan InitialDelay { get; set; } public TimeSpan MaxDelay { get; set; } public bool UseJitter { get; set; } }
+                public sealed record OutboxProcessorOptions { public RetryOptions Retry { get; init; } = new(); }
+                public sealed class OutboxModuleBuilder { public IContractWriter Contracts { get; } = new StubWriter(); public OutboxProcessorOptions ProcessorOptions { get; } = new(); public OutboxModuleBuilder HarvestDomainEvents<TAggregate>(Func<TAggregate, IEnumerable<object>> events, Action<TAggregate> clear) => this; public OutboxModuleBuilder IgnoreDomainEvent<TEvent>() => this; public OutboxModuleBuilder TranslateDomainEvent<TEvent, TTranslator>() => this; public OutboxModuleBuilder StageDomainEvent<TEvent>() => this; public OutboxModuleBuilder UseReactionRetry(Action<OutboxReactionRetryOptions> configure) => this; public OutboxModuleBuilder UseProcessorOptions(OutboxProcessorOptions options) => this; private sealed class StubWriter : IContractWriter { public void Register<TMessage>(string name, int version) { } } }
+            }
+            namespace LiteBus.Outbox { public static class ModuleRegistryExtensions { public static LiteBus.Runtime.Abstractions.ILiteBusBuilder AddOutbox(this LiteBus.Runtime.Abstractions.ILiteBusBuilder b, Action<LiteBus.Outbox.Abstractions.OutboxModuleBuilder> configure) => b; } }
+            namespace LiteBus.Commands.Recurring
+            {
+                public interface ISchedule { }
+                public sealed class RecurringCommandHostOptions { public bool Enabled { get; set; } public TimeSpan Interval { get; set; } public ISchedule? Schedule { get; set; } public bool RequireLease { get; set; } public string? LeaseName { get; set; } public TimeSpan ErrorBackoff { get; set; } }
+            }
+            namespace LiteBus.Commands.Recurring.Schedules.Cron
+            {
+                using LiteBus.Commands.Recurring;
+                public static class CronSchedules { public static ISchedule FromExpression(string expression, TimeZoneInfo zone) => new StubSchedule(); private sealed class StubSchedule : ISchedule { } }
+            }
+            namespace Claimwick.Kernel.Domain
+            {
+                public interface IDomainEvent { }
+                public abstract class AggregateRoot { public IReadOnlyCollection<IDomainEvent> StagedDomainEvents => Array.Empty<IDomainEvent>(); public IReadOnlyList<IDomainEvent> DrainDomainEvents() => Array.Empty<IDomainEvent>(); }
+            }
+            namespace Claimwick.Kernel.Messaging
+            {
+                public interface IIntegrationEvent { Guid MessageId { get; } DateTimeOffset OccurredAt { get; } string PublishedName { get; } }
+            }
+            namespace Claimwick.Spending.Domain.Expenses
+            {
+                public sealed class Expense : Claimwick.Kernel.Domain.AggregateRoot { }
+            }
+            namespace Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs
+            {
+                using LiteBus.Commands.Abstractions;
+                using LiteBus.Messaging.Abstractions;
+                [MessageContract("spending.submit-expense", 1)]
+                public sealed record SubmitExpenseCommand : ICommand<SubmitExpenseCommandResult>;
+                public sealed record SubmitExpenseCommandResult;
+            }
+            """;
+
+        var allSources = new List<string>
+        {
+            supportSource,
+            handIntegrationSource,
+            handModuleSource,
+            handInboundSource,
+        };
+        allSources.AddRange(plan.Files.Select(file => file.Content));
+
+        CompileProbe("ClaimwickCustomContractEventProbe", [.. allSources]);
+    }
+
+    /// <summary>
+    ///     When a hand-written contract event carrying <c>[MessageContract]</c> under a different class name
+    ///     lacks a static <c>From</c> factory, OutboxWiringRenderer skips generating the translator while still
+    ///     registering the hand-written contract event without referencing any suppressed type name.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenMessageContractWithoutFromFactorySkipsTranslatorAndRegistersCustomType()
+    {
+        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: true);
+        var customDir = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Claimwick.Spending",
+            "Contracts",
+            "Custom");
+        Directory.CreateDirectory(customDir);
+        File.WriteAllText(
+            Path.Combine(customDir, "SubmittedExpenseNotice.cs"),
+            """
+            using LiteBus.Events.Abstractions;
+            using LiteBus.Messaging.Abstractions;
+
+            namespace Claimwick.Spending.Contracts.Custom;
+
+            [MessageContract("spending.expense-submitted", 1)]
+            public sealed record SubmittedExpenseNotice(string ExpenseId) : IEvent;
+            """);
+
+        var config = ConsumerRoot.Open(temp.Path, json: false, out _)!;
+        var model = ModelBuilder.Build(config);
+        var target = model.Config.Sync.First(item => item.Kind == "outbox-wiring");
+        var files = new List<SyncPlan.SyncedFile>();
+        var errors = new List<string>();
+
+        OutboxWiringRenderer.Collect(model, target, files, errors);
+
+        Assert.Empty(errors);
+        Assert.DoesNotContain(files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedTranslator.generated.cs", StringComparison.Ordinal));
+        var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingOutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("outbox.Contracts.Register<SubmittedExpenseNotice>(\"spending.expense-submitted\", 1);", wiring);
+        Assert.DoesNotContain("ExpenseSubmittedIntegrationEvent", wiring);
+    }
+
     private static Assembly CompileProbe(string name, params string[] sources)
     {
         var parseOptions = CSharpParseOptions.Default.WithDocumentationMode(DocumentationMode.Diagnose);

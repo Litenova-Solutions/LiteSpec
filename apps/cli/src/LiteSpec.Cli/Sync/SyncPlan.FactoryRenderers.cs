@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Xml.Linq;
@@ -641,17 +642,25 @@ static partial class SyncPlan
     /// <summary>Per-model cache of scanned non-generated and generated type declarations keyed by module and contracts folder paths.</summary>
     private static readonly ConditionalWeakTable<ProjectModel, ConcurrentDictionary<string, ModuleTypeIndex>> ModuleTypeCache = new();
 
+    /// <summary>A hand-written <c>[MessageContract]</c> declaration discovered in non-generated C# source files.</summary>
+    /// <param name="TypeName">The simple C# type name declaring the attribute.</param>
+    /// <param name="Namespace">The enclosing C# namespace.</param>
+    /// <param name="Version">The declared contract version, defaulting to 1 when omitted.</param>
+    internal sealed record MessageContractDeclaration(string TypeName, string Namespace, int Version);
+
     /// <summary>Indexed top-level C# type declarations discovered across a module folder and its contracts folder.</summary>
     /// <param name="ExactDeclared">Exact type-name to namespace map for non-generated files.</param>
     /// <param name="InsensitiveDeclared">Case-insensitive type-name to actual name and namespace map for non-generated files.</param>
     /// <param name="ExactGenerated">Exact type-name to namespace map for <c>*.generated.cs</c> files.</param>
     /// <param name="InsensitiveGenerated">Case-insensitive type-name to actual name and namespace map for <c>*.generated.cs</c> files.</param>
+    /// <param name="MessageContracts">Case-insensitive contract-name to hand-written type declaration map for non-generated files.</param>
     /// <param name="HasCode">Whether either folder exists on disk or holds parsed source trees.</param>
     private sealed record ModuleTypeIndex(
         Dictionary<string, string> ExactDeclared,
         Dictionary<string, (string TypeName, string Namespace)> InsensitiveDeclared,
         Dictionary<string, string> ExactGenerated,
         Dictionary<string, (string TypeName, string Namespace)> InsensitiveGenerated,
+        Dictionary<string, MessageContractDeclaration> MessageContracts,
         bool HasCode);
 
     /// <summary>
@@ -783,6 +792,35 @@ static partial class SyncPlan
         return null;
     }
 
+    /// <summary>
+    ///     Finds a hand-written type in non-<c>*.generated.cs</c> files under
+    ///     <paramref name="contractsFolder" /> or <paramref name="moduleFolder" /> that
+    ///     declares <c>[MessageContract("<paramref name="contractName" />", ...)]</c>,
+    ///     matched case-insensitively and cached per <see cref="ProjectModel" />.
+    /// </summary>
+    /// <param name="model">The optional built project model whose source trees and cache are reused.</param>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="contractsFolder">The optional Contracts directory.</param>
+    /// <param name="contractName">The stable message contract name to locate.</param>
+    /// <returns>The declared type name, namespace, and version when found; otherwise null.</returns>
+    internal static MessageContractDeclaration? FindDeclaredMessageContract(
+        ProjectModel? model,
+        string moduleFolder,
+        string? contractsFolder,
+        string contractName)
+    {
+        if (string.IsNullOrWhiteSpace(contractName))
+        {
+            return null;
+        }
+
+        var index = GetModuleTypeIndex(model, moduleFolder, contractsFolder);
+
+        return index.MessageContracts.TryGetValue(contractName, out var declaration)
+            ? declaration
+            : null;
+    }
+
     /// <summary>Whether any <c>*.generated.cs</c> file on disk under <paramref name="moduleFolder" /> or <paramref name="contractsFolder" /> declares <paramref name="typeName" />.</summary>
     /// <param name="model">The optional built project model.</param>
     /// <param name="moduleFolder">The resolved module project directory.</param>
@@ -883,6 +921,7 @@ static partial class SyncPlan
         var insensitiveDeclared = new Dictionary<string, (string TypeName, string Namespace)>(StringComparer.OrdinalIgnoreCase);
         var exactGenerated = new Dictionary<string, string>(StringComparer.Ordinal);
         var insensitiveGenerated = new Dictionary<string, (string TypeName, string Namespace)>(StringComparer.OrdinalIgnoreCase);
+        var messageContracts = new Dictionary<string, MessageContractDeclaration>(StringComparer.OrdinalIgnoreCase);
 
         var roots = new List<string>();
         var seenRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -908,8 +947,8 @@ static partial class SyncPlan
             }
         }
 
-        AddRoot(moduleFolder);
         AddRoot(contractsFolder);
+        AddRoot(moduleFolder);
 
         var treeLookup = new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
 
@@ -968,6 +1007,11 @@ static partial class SyncPlan
                 {
                     exactDeclared.TryAdd(name, ns);
                     insensitiveDeclared.TryAdd(name, (name, ns));
+
+                    if (TryReadMessageContract(declaration, root, out var contractName, out var version))
+                    {
+                        messageContracts.TryAdd(contractName, new MessageContractDeclaration(name, ns, version));
+                    }
                 }
             }
         }
@@ -1044,7 +1088,264 @@ static partial class SyncPlan
             }
         }
 
-        return new ModuleTypeIndex(exactDeclared, insensitiveDeclared, exactGenerated, insensitiveGenerated, hasCode);
+        return new ModuleTypeIndex(exactDeclared, insensitiveDeclared, exactGenerated, insensitiveGenerated, messageContracts, hasCode);
+    }
+
+    /// <summary>Extracts a <c>[MessageContract(name, version)]</c> attribute applied to <paramref name="declaration" />.</summary>
+    /// <param name="declaration">The top-level type declaration syntax.</param>
+    /// <param name="root">The syntax tree root for resolving local constant references.</param>
+    /// <param name="contractName">The resolved contract name.</param>
+    /// <param name="version">The resolved contract version, defaulting to 1 when omitted.</param>
+    /// <returns>True when a valid <c>[MessageContract]</c> attribute with a non-empty contract name was found; otherwise false.</returns>
+    private static bool TryReadMessageContract(
+        TypeDeclarationSyntax declaration,
+        SyntaxNode root,
+        out string contractName,
+        out int version)
+    {
+        contractName = "";
+        version = 1;
+
+        foreach (var list in declaration.AttributeLists)
+        {
+            foreach (var attribute in list.Attributes)
+            {
+                if (!IsMessageContractAttribute(attribute.Name))
+                {
+                    continue;
+                }
+
+                var arguments = attribute.ArgumentList?.Arguments;
+
+                if (arguments is null || arguments.Value.Count == 0)
+                {
+                    continue;
+                }
+
+                ExpressionSyntax? nameExpr = null;
+                ExpressionSyntax? versionExpr = null;
+                var positional = 0;
+
+                foreach (var argument in arguments.Value)
+                {
+                    if (argument.NameEquals is not null)
+                    {
+                        continue;
+                    }
+
+                    if (argument.NameColon is { Name.Identifier.ValueText: var colonName })
+                    {
+                        if (string.Equals(colonName, "name", StringComparison.Ordinal))
+                        {
+                            nameExpr = argument.Expression;
+                        }
+                        else if (string.Equals(colonName, "version", StringComparison.Ordinal))
+                        {
+                            versionExpr = argument.Expression;
+                        }
+
+                        continue;
+                    }
+
+                    if (positional == 0)
+                    {
+                        nameExpr = argument.Expression;
+                    }
+                    else if (positional == 1)
+                    {
+                        versionExpr = argument.Expression;
+                    }
+
+                    positional++;
+                }
+
+                if (nameExpr is not null
+                    && TryEvaluateStringConstant(nameExpr, declaration, root, out var resolvedName)
+                    && !string.IsNullOrWhiteSpace(resolvedName))
+                {
+                    contractName = resolvedName;
+
+                    if (versionExpr is not null
+                        && TryEvaluateIntConstant(versionExpr, declaration, root, out var resolvedVersion))
+                    {
+                        version = resolvedVersion;
+                    }
+
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether <paramref name="name" /> refers to <c>MessageContract</c> or <c>MessageContractAttribute</c>.</summary>
+    /// <param name="name">The attribute name syntax.</param>
+    /// <returns>True when the simple attribute name matches <c>MessageContract</c>; otherwise false.</returns>
+    private static bool IsMessageContractAttribute(NameSyntax name)
+    {
+        var simple = name switch
+        {
+            SimpleNameSyntax simpleName => simpleName.Identifier.ValueText,
+            QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+            AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+            _ => "",
+        };
+
+        return string.Equals(simple, "MessageContract", StringComparison.Ordinal)
+            || string.Equals(simple, "MessageContractAttribute", StringComparison.Ordinal);
+    }
+
+    /// <summary>Evaluates a string literal, concatenation, or local <c>const string</c> reference in syntax.</summary>
+    /// <param name="expression">The attribute argument expression.</param>
+    /// <param name="declaration">The enclosing type declaration.</param>
+    /// <param name="root">The syntax tree root.</param>
+    /// <param name="value">The evaluated string value.</param>
+    /// <returns>True when the expression resolved to a constant string; otherwise false.</returns>
+    private static bool TryEvaluateStringConstant(
+        ExpressionSyntax expression,
+        TypeDeclarationSyntax declaration,
+        SyntaxNode root,
+        out string value)
+    {
+        switch (expression)
+        {
+            case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.StringLiteralExpression):
+                value = literal.Token.ValueText;
+                return true;
+
+            case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AddExpression):
+                if (TryEvaluateStringConstant(binary.Left, declaration, root, out var left)
+                    && TryEvaluateStringConstant(binary.Right, declaration, root, out var right))
+                {
+                    value = left + right;
+                    return true;
+                }
+
+                break;
+
+            case IdentifierNameSyntax identifier:
+                if (FindConstantInitializer(declaration, identifier.Identifier.ValueText) is { } localExpr)
+                {
+                    return TryEvaluateStringConstant(localExpr, declaration, root, out value);
+                }
+
+                break;
+
+            case MemberAccessExpressionSyntax memberAccess:
+                if (FindMemberConstantInitializer(root, memberAccess) is { } memberResult)
+                {
+                    return TryEvaluateStringConstant(memberResult.Initializer, memberResult.Owner, root, out value);
+                }
+
+                break;
+        }
+
+        value = "";
+        return false;
+    }
+
+    /// <summary>Evaluates an integer literal or local <c>const int</c> reference in syntax.</summary>
+    /// <param name="expression">The attribute argument expression.</param>
+    /// <param name="declaration">The enclosing type declaration.</param>
+    /// <param name="root">The syntax tree root.</param>
+    /// <param name="value">The evaluated integer value.</param>
+    /// <returns>True when the expression resolved to a constant integer; otherwise false.</returns>
+    private static bool TryEvaluateIntConstant(
+        ExpressionSyntax expression,
+        TypeDeclarationSyntax declaration,
+        SyntaxNode root,
+        out int value)
+    {
+        switch (expression)
+        {
+            case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.NumericLiteralExpression):
+                if (literal.Token.Value is int intVal)
+                {
+                    value = intVal;
+                    return true;
+                }
+
+                return int.TryParse(literal.Token.ValueText, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+
+            case IdentifierNameSyntax identifier:
+                if (FindConstantInitializer(declaration, identifier.Identifier.ValueText) is { } localExpr)
+                {
+                    return TryEvaluateIntConstant(localExpr, declaration, root, out value);
+                }
+
+                break;
+
+            case MemberAccessExpressionSyntax memberAccess:
+                if (FindMemberConstantInitializer(root, memberAccess) is { } memberResult)
+                {
+                    return TryEvaluateIntConstant(memberResult.Initializer, memberResult.Owner, root, out value);
+                }
+
+                break;
+        }
+
+        value = 0;
+        return false;
+    }
+
+    /// <summary>Finds the initializer expression of a <c>const</c> field named <paramref name="fieldName" /> inside <paramref name="declaration" />.</summary>
+    /// <param name="declaration">The type declaration to search.</param>
+    /// <param name="fieldName">The constant field identifier.</param>
+    /// <returns>The constant initializer expression when found; otherwise null.</returns>
+    private static ExpressionSyntax? FindConstantInitializer(TypeDeclarationSyntax declaration, string fieldName)
+    {
+        foreach (var field in declaration.Members.OfType<FieldDeclarationSyntax>())
+        {
+            if (!field.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.ConstKeyword)))
+            {
+                continue;
+            }
+
+            foreach (var variable in field.Declaration.Variables)
+            {
+                if (string.Equals(variable.Identifier.ValueText, fieldName, StringComparison.Ordinal))
+                {
+                    return variable.Initializer?.Value;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Finds the owning type and initializer of a <c>Type.ConstField</c> access within <paramref name="root" />.</summary>
+    /// <param name="root">The syntax tree root.</param>
+    /// <param name="memberAccess">The member access syntax expression.</param>
+    /// <returns>The owning type and initializer when resolved; otherwise null.</returns>
+    private static (TypeDeclarationSyntax Owner, ExpressionSyntax Initializer)? FindMemberConstantInitializer(
+        SyntaxNode root,
+        MemberAccessExpressionSyntax memberAccess)
+    {
+        var typeName = memberAccess.Expression switch
+        {
+            IdentifierNameSyntax id => id.Identifier.ValueText,
+            QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+            _ => "",
+        };
+
+        if (typeName.Length == 0)
+        {
+            return null;
+        }
+
+        var fieldName = memberAccess.Name.Identifier.ValueText;
+
+        foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (string.Equals(type.Identifier.ValueText, typeName, StringComparison.Ordinal)
+                && FindConstantInitializer(type, fieldName) is { } initializer)
+            {
+                return (type, initializer);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Normalizes a directory path key for type-index cache lookups.</summary>

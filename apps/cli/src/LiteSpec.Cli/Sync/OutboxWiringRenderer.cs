@@ -330,33 +330,33 @@ static class OutboxWiringRenderer
             var plural = Naming.PluralPascal(eventHome);
             var contractModuleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, contractTarget, contractModule);
             var contractContractsFolder = SyncPlan.ResolveContractsFolder(contractModuleFolder);
-            string contractTypeName;
+            string defaultTypeName;
             bool matchedAll;
             int fieldCount;
 
             if (isIntegration)
             {
-                contractTypeName = SyncNaming.ModulePascal(contractNameSegment) + "IntegrationEvent";
-                var fields = DomainEventsRenderer.FieldsOf(record.Objects(RecordFields.Fields), contractTypeName);
+                defaultTypeName = SyncNaming.ModulePascal(contractNameSegment) + "IntegrationEvent";
+                var fields = DomainEventsRenderer.FieldsOf(record.Objects(RecordFields.Fields), defaultTypeName);
                 fieldCount = fields.Count;
                 matchedAll = fields.Count > 0 && fields.All(field => domainFields.Any(domain => SameField(domain.Name, field.Name)));
             }
             else
             {
                 var suffixSegment = NameSegmentOf(domainEventType, eventHome);
-                contractTypeName = SyncNaming.ModulePascal(eventHome) + SyncNaming.ModulePascal(suffixSegment) + "ModuleEvent";
+                defaultTypeName = SyncNaming.ModulePascal(eventHome) + SyncNaming.ModulePascal(suffixSegment) + "ModuleEvent";
                 var listed = ContractModuleFieldNamesOf(record);
                 fieldCount = listed.Count;
                 matchedAll = listed.Count > 0 && listed.All(fieldName => domainFields.Any(domain => SameField(domain.Name, fieldName)));
             }
 
-            var contractNs = SyncPlan.FindDeclaredTypeNamespace(model, contractModuleFolder, contractContractsFolder, contractTypeName)
-                ?? $"{contractModuleNs}.Contracts.{plural}.Events";
-
-            var contractWireModule = contractHome is { Length: > 0 } ? contractHome : contractModule;
-            var wireContractName = isIntegration
-                ? $"{contractWireModule}.{contractNameSegment}"
-                : $"{contractWireModule}.{contractNameSegment}.module";
+            var defaultNamespace = $"{contractModuleNs}.Contracts.{plural}.Events";
+            var wireContractName = ContractEventsRenderer.ContractNameOf(record.Id, defaultTypeName, isIntegration, defaultNamespace);
+            var declaredContract = SyncPlan.FindDeclaredMessageContract(model, contractModuleFolder, contractContractsFolder, wireContractName);
+            var contractTypeName = declaredContract?.TypeName ?? defaultTypeName;
+            var contractNs = declaredContract?.Namespace
+                ?? SyncPlan.FindDeclaredTypeNamespace(model, contractModuleFolder, contractContractsFolder, defaultTypeName)
+                ?? defaultNamespace;
 
             if (!groupedTargets.TryGetValue(bareDomainId, out var group))
             {
@@ -422,7 +422,8 @@ static class OutboxWiringRenderer
                     var separateContracts = SyncPlan.HasSeparateContractsProject(contractModuleFolder)
                         || SyncPlan.HasSeparateContractsProject(model, entry.ContractModule);
                     var eventsFolder = SyncPlan.ResolveCaseInsensitivePath(contractContractsFolder, entry.Plural, "Events");
-                    var hasHandWrittenEventFile = File.Exists(Path.Combine(eventsFolder, $"{entry.Target.TypeName}.cs"));
+                    var hasHandWrittenEventFile = File.Exists(Path.Combine(eventsFolder, $"{entry.Target.TypeName}.cs"))
+                        || SyncPlan.FindDeclaredType(model, contractModuleFolder, contractContractsFolder, entry.Target.TypeName) is not null;
                     var isGeneratedWithFrom = hasContractEventsTarget && !separateContracts && !hasHandWrittenEventFile;
 
                     if (isGeneratedWithFrom)
@@ -822,20 +823,24 @@ static class OutboxWiringRenderer
 
             var moduleNs = SyncNaming.ResolveModule(contractTarget.Namespace, ownerModule);
             var plural = Naming.PluralPascal(aggregate ?? name);
-            var typeName = isIntegration
+            var defaultTypeName = isIntegration
                 ? SyncNaming.ModulePascal(name) + "IntegrationEvent"
                 : aggregate is not null && domainEventName is not null
                     ? SyncNaming.ModulePascal(aggregate) + SyncNaming.ModulePascal(domainEventName) + "ModuleEvent"
                     : SyncNaming.ModulePascal(name) + "ModuleEvent";
-            var eventNs = SyncPlan.FindDeclaredTypeNamespace(model, moduleFolder, contractsFolder, typeName)
-                ?? $"{moduleNs}.Contracts.{plural}.Events";
-            var wireModule = home is { Length: > 0 } ? home : ownerModule;
-            var contractName = isIntegration ? $"{wireModule}.{name}" : $"{wireModule}.{name}.module";
+            var defaultNamespace = $"{moduleNs}.Contracts.{plural}.Events";
+            var contractName = ContractEventsRenderer.ContractNameOf(record.Id, defaultTypeName, isIntegration, defaultNamespace);
+            var declaredContract = SyncPlan.FindDeclaredMessageContract(model, moduleFolder, contractsFolder, contractName);
+            var typeName = declaredContract?.TypeName ?? defaultTypeName;
+            var eventNs = declaredContract?.Namespace
+                ?? SyncPlan.FindDeclaredTypeNamespace(model, moduleFolder, contractsFolder, defaultTypeName)
+                ?? defaultNamespace;
+            var version = declaredContract?.Version ?? 1;
 
             contracts.Add(new ModuleWiringRenderer.ContractRegistrationEntry(
                 typeName,
                 contractName,
-                Version: 1,
+                Version: version,
                 Namespace: eventNs));
 
             if (isIntegration && string.Equals(record.Field(RecordFields.Direction), "receive", StringComparison.Ordinal))
@@ -860,8 +865,16 @@ static class OutboxWiringRenderer
                     && triggerName.Length > 0)
                 {
                     var triggerModule = trigger.Module ?? triggerHome ?? triggerName;
-                    var triggerNs = $"{SyncNaming.ResolveModule(contractTarget.Namespace, triggerModule)}.Contracts.{Naming.PluralPascal(triggerName)}.Events";
-                    var triggerType = SyncNaming.ModulePascal(triggerName) + "IntegrationEvent";
+                    var defaultTriggerNs = $"{SyncNaming.ResolveModule(contractTarget.Namespace, triggerModule)}.Contracts.{Naming.PluralPascal(triggerName)}.Events";
+                    var defaultTriggerType = SyncNaming.ModulePascal(triggerName) + "IntegrationEvent";
+                    var triggerContractName = ContractEventsRenderer.ContractNameOf(bare, defaultTriggerType, isIntegrationEvent: true, defaultTriggerNs);
+                    var triggerModuleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, contractTarget, triggerModule);
+                    var triggerContractsFolder = SyncPlan.ResolveContractsFolder(triggerModuleFolder);
+                    var declaredTrigger = SyncPlan.FindDeclaredMessageContract(model, triggerModuleFolder, triggerContractsFolder, triggerContractName);
+                    var triggerType = declaredTrigger?.TypeName ?? defaultTriggerType;
+                    var triggerNs = declaredTrigger?.Namespace
+                        ?? SyncPlan.FindDeclaredTypeNamespace(model, triggerModuleFolder, triggerContractsFolder, defaultTriggerType)
+                        ?? defaultTriggerNs;
                     inbound.Add($"{triggerNs}.{triggerType}");
                     inbound.Add(triggerType);
                 }
