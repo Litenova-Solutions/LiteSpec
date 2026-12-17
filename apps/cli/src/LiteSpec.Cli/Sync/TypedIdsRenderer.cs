@@ -155,11 +155,18 @@ static partial class SyncPlan
             var module = record.Module!;
             var plural = Naming.PluralPascal(name);
             var pascal = SyncNaming.ModulePascal(name);
-            var folder = Path.Combine(
-                ResolveDotnetFolder(model.Config.Root, target, module),
-                segment,
-                plural,
-                "Identifiers");
+            var moduleFolder = ResolveDotnetFolder(model.Config.Root, target, module);
+            var segmentRoot = placement == "contracts"
+                ? ResolveContractsFolder(moduleFolder)
+                : Path.Combine(moduleFolder, segment);
+            var folder = Path.Combine(segmentRoot, plural, "Identifiers");
+            var handFile = Path.Combine(folder, $"{pascal}Id.cs");
+
+            if (File.Exists(handFile)
+                && !File.ReadAllText(handFile).Contains("partial record struct " + pascal + "Id", StringComparison.Ordinal))
+            {
+                continue;
+            }
             var resolvedModule = SyncNaming.ResolveModule(target.Namespace, module);
 
             if (resolvedModule.EndsWith(".Contracts", StringComparison.Ordinal))

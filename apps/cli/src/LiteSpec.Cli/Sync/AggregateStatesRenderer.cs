@@ -382,11 +382,18 @@ static partial class SyncPlan
 
         foreach (var (subscribingModule, aggregate) in SubscribingAggregatesOf(model, statefulAggregates))
         {
+            var subscribingModuleFolder = ResolveDotnetFolder(model.Config.Root, target, subscribingModule);
+
+            if (string.Equals(model.Config.Size, "large", StringComparison.Ordinal)
+                && !HasSeparateContractsProject(subscribingModuleFolder))
+            {
+                continue;
+            }
+
             var plural = Naming.PluralPascal(aggregate.Name);
             var pascal = SyncNaming.ModulePascal(aggregate.Name);
             var contractFolder = Path.Combine(
-                ResolveDotnetFolder(model.Config.Root, target, subscribingModule),
-                "Contracts",
+                ResolveContractsFolder(subscribingModuleFolder),
                 plural,
                 "States");
             var contractNamespace =

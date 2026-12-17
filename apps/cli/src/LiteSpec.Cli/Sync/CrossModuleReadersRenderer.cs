@@ -398,7 +398,7 @@ static class CrossModuleReadersRenderer
             var className = (useEfCore ? "EfCore" : "Marten") + pascal + "Reader";
 
             files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(moduleFolder, "Contracts", plural, $"I{pascal}Reader.generated.cs"),
+                Path.Combine(SyncPlan.ResolveContractsFolder(moduleFolder), plural, $"I{pascal}Reader.generated.cs"),
                 RenderInterfaceDotnet(reader, contractsNamespace)));
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(moduleFolder, "Infrastructure", "Readers", plural, $"{className}.generated.cs"),

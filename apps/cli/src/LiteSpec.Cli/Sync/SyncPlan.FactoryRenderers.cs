@@ -211,6 +211,27 @@ static partial class SyncPlan
     internal static string TypedIdSegmentOf(string? placement) =>
         string.Equals(placement, "contracts", StringComparison.Ordinal) ? "Contracts" : "Domain";
 
+    /// <summary>Whether a module uses a separate sibling <c>{Module}.Contracts</c> project directory on disk.</summary>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <returns>True when the sibling <c>.Contracts</c> directory exists; otherwise false.</returns>
+    internal static bool HasSeparateContractsProject(string moduleFolder)
+    {
+        var trimmed = moduleFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return Directory.Exists(trimmed + ".Contracts");
+    }
+
+    /// <summary>Resolves the Contracts output root for a module: the sibling <c>{Module}.Contracts</c> project when it exists on disk, otherwise the <c>Contracts</c> subfolder inside the module.</summary>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <returns>The Contracts root directory path.</returns>
+    internal static string ResolveContractsFolder(string moduleFolder)
+    {
+        var trimmed = moduleFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var sibling = trimmed + ".Contracts";
+        return Directory.Exists(sibling)
+            ? sibling
+            : Path.Combine(moduleFolder, "Contracts");
+    }
+
     /// <summary>The configured namespace pattern of the <c>typed-ids</c> .NET target, or the fallback target's namespace.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="fallbackTarget">An optional fallback target.</param>

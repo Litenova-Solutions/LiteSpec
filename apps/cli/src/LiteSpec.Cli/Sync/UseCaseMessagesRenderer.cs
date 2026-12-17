@@ -829,10 +829,11 @@ static class UseCaseMessagesRenderer
             var inputsNamespace = homeNamespace + ".Inputs";
             var outputsNamespace = homeNamespace + ".Outputs";
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+            var contractsRoot = SyncPlan.ResolveContractsFolder(moduleFolder);
             var homeFolder = isPublic
                 ? segment is null
-                    ? Path.Combine(moduleFolder, "Contracts", "Module", stem)
-                    : Path.Combine(moduleFolder, "Contracts", segment, stem)
+                    ? Path.Combine(contractsRoot, "Module", stem)
+                    : Path.Combine(contractsRoot, segment, stem)
                 : segment is null
                     ? Path.Combine(moduleFolder, "Application", "UseCases", "Module", stem)
                     : Path.Combine(moduleFolder, "Application", "UseCases", segment, stem);
@@ -859,27 +860,27 @@ static class UseCaseMessagesRenderer
                         target.RecordStyle,
                         IdempotencyKeyTemplateOf(record),
                         typedIdSegment)));
-            }
 
-            AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, visibility, target.RecordStyle, typedIdSegment, files);
+                AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, visibility, target.RecordStyle, typedIdSegment, files);
 
-            if (kind == "command"
-                && isPublic
-                && !File.Exists(Path.Combine(inputsFolder, messageName + "Dispatch.cs")))
-            {
-                var (tenantIdType, tenantIdNamespace) = TenantIdSpecOf(model, target, inputFields, typedIdSegment);
-                files.Add(new SyncPlan.SyncedFile(
-                    Path.Combine(inputsFolder, messageName + "Dispatch.generated.cs"),
-                    RenderDispatchDotnet(
-                        messageName,
-                        inputFields,
-                        inputsNamespace,
-                        target.Namespace,
-                        target.RecordStyle,
-                        IsKeyedIdempotency(record),
-                        typedIdSegment,
-                        tenantIdType,
-                        tenantIdNamespace)));
+                if (kind == "command"
+                    && isPublic
+                    && !File.Exists(Path.Combine(inputsFolder, messageName + "Dispatch.cs")))
+                {
+                    var (tenantIdType, tenantIdNamespace) = TenantIdSpecOf(model, target, inputFields, typedIdSegment);
+                    files.Add(new SyncPlan.SyncedFile(
+                        Path.Combine(inputsFolder, messageName + "Dispatch.generated.cs"),
+                        RenderDispatchDotnet(
+                            messageName,
+                            inputFields,
+                            inputsNamespace,
+                            target.Namespace,
+                            target.RecordStyle,
+                            IsKeyedIdempotency(record),
+                            typedIdSegment,
+                            tenantIdType,
+                            tenantIdNamespace)));
+                }
             }
 
             var declaredFields = DeclaredResultFieldsOf(record, kind, resultName);
@@ -901,9 +902,9 @@ static class UseCaseMessagesRenderer
                         visibility,
                         target.RecordStyle,
                         typedIdSegment)));
-            }
 
-            AddPartFiles(record.Id, resultFields, resultName, outputsFolder, outputsNamespace, target.Namespace, isResult: true, visibility, target.RecordStyle, typedIdSegment, files);
+                AddPartFiles(record.Id, resultFields, resultName, outputsFolder, outputsNamespace, target.Namespace, isResult: true, visibility, target.RecordStyle, typedIdSegment, files);
+            }
         }
     }
 

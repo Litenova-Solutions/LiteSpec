@@ -405,6 +405,18 @@ static partial class SyncPlan
                 ? listed
                 : [];
             var plural = Naming.PluralPascal(aggregate ?? name);
+            var moduleFolder = ResolveDotnetFolder(model.Config.Root, target, module);
+            var separateContracts = HasSeparateContractsProject(moduleFolder);
+            var folder = Path.Combine(
+                ResolveContractsFolder(moduleFolder),
+                plural,
+                "Events");
+
+            if (File.Exists(Path.Combine(folder, $"{typeName}.cs")))
+            {
+                continue;
+            }
+
             var contractEvent = new ContractEventsRenderer.ContractEvent(
                 record.Id,
                 typeName,
@@ -413,15 +425,10 @@ static partial class SyncPlan
                 null,
                 null,
                 null,
-                translated.Count > 0 ? domainEventType : null,
-                translated.Count > 0 ? domainEventNamespace : null,
-                translated,
+                !separateContracts && translated.Count > 0 ? domainEventType : null,
+                !separateContracts && translated.Count > 0 ? domainEventNamespace : null,
+                separateContracts ? [] : translated,
                 IsIntegrationEvent: false);
-            var folder = Path.Combine(
-                ResolveDotnetFolder(model.Config.Root, target, module),
-                "Contracts",
-                plural,
-                "Events");
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{typeName}.generated.cs"),
@@ -479,6 +486,18 @@ static partial class SyncPlan
                 ? fields.Select(field => field.Name).ToList()
                 : [];
             var plural = Naming.PluralPascal(aggregate ?? name);
+            var moduleFolder = ResolveDotnetFolder(model.Config.Root, target, module);
+            var separateContracts = HasSeparateContractsProject(moduleFolder);
+            var folder = Path.Combine(
+                ResolveContractsFolder(moduleFolder),
+                plural,
+                "Events");
+
+            if (File.Exists(Path.Combine(folder, $"{typeName}.cs")))
+            {
+                continue;
+            }
+
             var contractEvent = new ContractEventsRenderer.ContractEvent(
                 record.Id,
                 typeName,
@@ -487,15 +506,10 @@ static partial class SyncPlan
                 record.Field(RecordFields.EventType),
                 record.Field(RecordFields.Source),
                 record.Field(RecordFields.Subject),
-                translated.Count > 0 ? domainEventType : null,
-                translated.Count > 0 ? domainEventNamespace : null,
-                translated,
+                !separateContracts && translated.Count > 0 ? domainEventType : null,
+                !separateContracts && translated.Count > 0 ? domainEventNamespace : null,
+                separateContracts ? [] : translated,
                 IsIntegrationEvent: true);
-            var folder = Path.Combine(
-                ResolveDotnetFolder(model.Config.Root, target, module),
-                "Contracts",
-                plural,
-                "Events");
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{typeName}.generated.cs"),

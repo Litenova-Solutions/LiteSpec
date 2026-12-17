@@ -398,6 +398,12 @@ static partial class SyncPlan
             var eventNamespace =
                 SyncNaming.ResolveModule(target.Namespace, module) + ".Domain." + plural + ".Events";
             var typeName = DomainEventsRenderer.TypeNameOf(aggregate, eventName);
+
+            if (File.Exists(Path.Combine(folder, $"{typeName}.cs")))
+            {
+                continue;
+            }
+
             var fields = DomainEventsRenderer.FieldsOf(record.Objects(RecordFields.Fields), typeName);
 
             files.Add(new SyncedFile(
