@@ -86,13 +86,16 @@ static class PersistenceRegistryRenderer
     /// <param name="registry">The module registry and its stored types.</param>
     /// <param name="namespace">The C# namespace of the synced file.</param>
     /// <param name="version">The LiteSpec release version the GeneratedCode attribute names.</param>
+    /// <param name="emitStoreJsonConfiguration">Whether to emit the executable <c>IStoreJsonConfiguration</c> class beside the registry; false when a hand-written <c>{Module}StoreConfiguration.cs</c> already owns it.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(Registry registry, string @namespace, string version)
+    public static string RenderDotnet(Registry registry, string @namespace, string version, bool emitStoreJsonConfiguration = true)
     {
-        var hasExecutables = registry.ClosedSets.Any(hierarchy => hierarchy.Cases.Count > 0)
-            || registry.StateHierarchies.Any(hierarchy => hierarchy.Cases.Count > 0);
+        var hasExecutables = emitStoreJsonConfiguration
+            && (registry.ClosedSets.Any(hierarchy => hierarchy.Cases.Count > 0)
+                || registry.StateHierarchies.Any(hierarchy => hierarchy.Cases.Count > 0));
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
+            "System.CodeDom.Compiler",
             "System.Collections.Generic",
             "System.Diagnostics.CodeAnalysis",
         };
@@ -102,6 +105,7 @@ static class PersistenceRegistryRenderer
             usings.Add("System");
             usings.Add("System.Text.Json");
             usings.Add(@namespace.Split('.')[0] + ".Platform.Persistence");
+            usings.Add(@namespace.Split('.')[0] + ".Platform.Persistence.Serialization");
 
             foreach (var hierarchy in registry.ClosedSets.Concat(registry.StateHierarchies))
             {
@@ -340,7 +344,8 @@ static class PersistenceRegistryRenderer
     /// <returns>The absolute file path and DbContext wiring, or null.</returns>
     private static (string AbsolutePath, DbContextWiring Wiring)? DbContextSpecOf(ProjectModel model, SyncTarget target)
     {
-        if (target.DbContext is not { Length: > 0 } configured)
+        if (target.DbContext is not { Length: > 0 } configured
+            || string.Equals(model.Config.Size, "large", StringComparison.Ordinal))
         {
             return null;
         }
@@ -494,6 +499,8 @@ static class PersistenceRegistryRenderer
             .OrderBy(record => record.Id, StringComparer.Ordinal)
             .ToList();
 
+        var typedIdSegment = SyncPlan.TypedIdSegmentOf(SyncPlan.TypedIdsPlacementOf(model, target));
+
         foreach (var group in aggregates
             .GroupBy(record => ModuleOf(record), StringComparer.Ordinal)
             .OrderBy(group => group.Key, StringComparer.Ordinal))
@@ -501,7 +508,7 @@ static class PersistenceRegistryRenderer
             var module = group.Key;
             var entries = group;
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
-            var registry = RegistryOf(module, entries, moduleNamespace);
+            var registry = RegistryOf(module, entries, moduleNamespace, typedIdSegment);
 
             if (registry.TypedIds.Count == 0
                 && registry.ValueWrappers.Count == 0
@@ -516,9 +523,11 @@ static class PersistenceRegistryRenderer
                 "Infrastructure",
                 "Persistence");
 
+            var emitStoreJson = !File.Exists(Path.Combine(folder, $"{registry.ModulePascal}StoreConfiguration.cs"));
+
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(folder, $"{registry.ModulePascal}PersistenceRegistry.generated.cs"),
-                RenderDotnet(registry, moduleNamespace + ".Infrastructure.Persistence", version)));
+                RenderDotnet(registry, moduleNamespace + ".Infrastructure.Persistence", version, emitStoreJson)));
         }
 
         if (DbContextSpecOf(model, target) is { } spec && !HasEfCoreConfigurationsDbContext(model, spec.AbsolutePath))
@@ -565,8 +574,9 @@ static class PersistenceRegistryRenderer
     /// <param name="module">The module name in kebab-case.</param>
     /// <param name="aggregates">The aggregate records of the module, in identifier order.</param>
     /// <param name="moduleNamespace">The namespace of the module.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
     /// <returns>The module registry.</returns>
-    private static Registry RegistryOf(string module, IEnumerable<Record> aggregates, string moduleNamespace)
+    private static Registry RegistryOf(string module, IEnumerable<Record> aggregates, string moduleNamespace, string typedIdSegment = "Domain")
     {
         var typedIds = new List<StoredType>();
         var wrappers = new List<StoredType>();
@@ -584,7 +594,7 @@ static class PersistenceRegistryRenderer
             var plural = Naming.PluralPascal(name);
             var domainNamespace = moduleNamespace + ".Domain." + plural;
 
-            typedIds.Add(new StoredType(pascal + "Id", domainNamespace + ".Identifiers"));
+            typedIds.Add(new StoredType(pascal + "Id", moduleNamespace + "." + typedIdSegment + "." + plural + ".Identifiers"));
 
             foreach (var part in record.Objects(RecordFields.Parts))
             {

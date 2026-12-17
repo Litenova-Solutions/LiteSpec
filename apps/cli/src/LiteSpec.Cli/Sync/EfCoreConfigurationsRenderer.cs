@@ -93,13 +93,15 @@ static class EfCoreConfigurationsRenderer
     /// </summary>
     /// <param name="configuration">The entity, its converters and its declared indexes.</param>
     /// <param name="namespace">The C# namespace of the module the configuration belongs to.</param>
+    /// <param name="projectModel">Optional project model resolving typed identifier Contracts placement.</param>
+    /// <param name="target">Optional sync target resolving typed identifier placement.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(EfCoreConfiguration configuration, string @namespace)
+    public static string RenderDotnet(EfCoreConfiguration configuration, string @namespace, ProjectModel? projectModel = null, SyncTarget? target = null)
     {
         var kebab = Naming.Kebab(configuration.EntityType);
         var table = Naming.Snake(Naming.Plural(kebab));
         var root = @namespace.Split('.')[0];
-        var usings = UsingsOf(configuration, root);
+        var usings = UsingsOf(configuration, root, projectModel, target);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -636,8 +638,10 @@ static class EfCoreConfigurationsRenderer
     /// <summary>The using namespaces one entity configuration needs, in sorted order: the framework namespaces its mappings write, the entity and identifier folders, the state folder of an aggregate, the Kernel Values of a Money property, the platform persistence folder of the hybrid mapping and the Money converter, and the globalization namespace of a tuple key converter that writes invariant text.</summary>
     /// <param name="configuration">The entity configuration being rendered.</param>
     /// <param name="root">The root segment of the module namespace, naming the Kernel and the Platform.</param>
+    /// <param name="projectModel">Optional project model resolving typed identifier Contracts placement.</param>
+    /// <param name="target">Optional sync target resolving typed identifier placement.</param>
     /// <returns>The using namespace names in sorted order.</returns>
-    private static List<string> UsingsOf(EfCoreConfiguration configuration, string root)
+    private static List<string> UsingsOf(EfCoreConfiguration configuration, string root, ProjectModel? projectModel = null, SyncTarget? target = null)
     {
         var hybrid = IsHybridAggregate(configuration);
         var tupleKeyed = !hybrid && IsTupleKeyed(configuration);
@@ -687,7 +691,9 @@ static class EfCoreConfigurationsRenderer
                 usings.Add("System.Globalization");
             }
 
-            usings.UnionWith(SyncPlan.FieldUsingsOf(configuration.KeyFields!, configuration.EntityNamespace));
+            usings.UnionWith(projectModel is not null && target is not null
+                ? SyncPlan.FieldUsingsOf(configuration.KeyFields!, configuration.EntityNamespace, projectModel, target)
+                : SyncPlan.FieldUsingsOf(configuration.KeyFields!, configuration.EntityNamespace));
         }
 
         usings.Add("System");
@@ -710,7 +716,9 @@ static class EfCoreConfigurationsRenderer
             usings.Add(root + ".Platform.Persistence");
         }
 
-        usings.UnionWith(SyncPlan.FieldUsingsOf(configuration.Properties, configuration.EntityNamespace));
+        usings.UnionWith(projectModel is not null && target is not null
+            ? SyncPlan.FieldUsingsOf(configuration.Properties, configuration.EntityNamespace, projectModel, target)
+            : SyncPlan.FieldUsingsOf(configuration.Properties, configuration.EntityNamespace));
 
         return [.. usings];
     }
@@ -784,7 +792,7 @@ static partial class SyncPlan
                 pascal,
                 entityNamespace,
                 pascal + "Id",
-                entityNamespace + ".Identifiers",
+                TypedIdNamespaceOf(model, target, module, name),
                 "Id",
                 hasState ? pascal + "State" : null,
                 true,
@@ -800,7 +808,7 @@ static partial class SyncPlan
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{pascal}Configuration.generated.cs"),
-                EfCoreConfigurationsRenderer.RenderDotnet(configuration, moduleNamespace)));
+                EfCoreConfigurationsRenderer.RenderDotnet(configuration, moduleNamespace, model, target)));
         }
 
         foreach (var record in model.Records
@@ -831,8 +839,7 @@ static partial class SyncPlan
             {
                 identifierType = SyncNaming.ModulePascal(keyName) + "Id";
                 var keyModule = keyHome is { Length: > 0 } ? keyHome : module;
-                identifierNamespace = moduleNamespace.Split('.')[0] + "." + SyncNaming.ModulePascal(keyModule)
-                    + ".Domain." + Naming.PluralPascal(keyName) + ".Identifiers";
+                identifierNamespace = TypedIdNamespaceOf(model, target, keyModule, keyName);
                 identityProperty = readModelFields.Where(field => string.Equals(field.CSharpType, identifierType, StringComparison.Ordinal))
                     .Select(field => SyncNaming.SanitizeConstName(field.Name))
                     .FirstOrDefault() ?? "Id";
@@ -882,7 +889,7 @@ static partial class SyncPlan
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{pascal}Configuration.generated.cs"),
-                EfCoreConfigurationsRenderer.RenderDotnet(configuration, moduleNamespace)));
+                EfCoreConfigurationsRenderer.RenderDotnet(configuration, moduleNamespace, model, target)));
         }
 
         if (target.DbContext is { Length: > 0 })

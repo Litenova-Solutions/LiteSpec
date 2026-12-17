@@ -55,8 +55,10 @@ static class ReadModelsRenderer
     /// </summary>
     /// <param name="model">The read model, its fields and its key.</param>
     /// <param name="namespace">The C# namespace of the synced record, including its ReadModels and plural folders.</param>
+    /// <param name="projectModel">Optional project model resolving typed identifier Contracts placement.</param>
+    /// <param name="target">Optional sync target resolving typed identifier placement.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(ReadModel model, string @namespace)
+    public static string RenderDotnet(ReadModel model, string @namespace, ProjectModel? projectModel = null, SyncTarget? target = null)
     {
         var pascal = SyncNaming.ModulePascal(model.Name);
         var lines = new List<string>
@@ -68,8 +70,12 @@ static class ReadModelsRenderer
         };
         var usings = new SortedSet<string>(StringComparer.Ordinal);
 
-        usings.UnionWith(SyncPlan.FieldUsingsOf(model.Fields, @namespace));
-        usings.UnionWith(SyncPlan.FieldUsingsOf(model.KeyFields, @namespace));
+        usings.UnionWith(projectModel is not null && target is not null
+            ? SyncPlan.FieldUsingsOf(model.Fields, @namespace, projectModel, target)
+            : SyncPlan.FieldUsingsOf(model.Fields, @namespace));
+        usings.UnionWith(projectModel is not null && target is not null
+            ? SyncPlan.FieldUsingsOf(model.KeyFields, @namespace, projectModel, target)
+            : SyncPlan.FieldUsingsOf(model.KeyFields, @namespace));
 
         if (model.KeyNamespace is { Length: > 0 })
         {
@@ -297,12 +303,16 @@ static class ReadModelsRenderer
     /// <param name="module">The kebab-case module the read model belongs to.</param>
     /// <param name="moduleNamespace">The resolved module namespace.</param>
     /// <param name="fields">The typed fields the read-model record declares.</param>
+    /// <param name="projectModel">Optional project model resolving typed identifier Contracts placement.</param>
+    /// <param name="target">Optional sync target resolving typed identifier placement.</param>
     /// <returns>The key type, its namespace, and the tuple key parts; each empty when the record names neither key shape.</returns>
     internal static (string? KeyType, string? KeyNamespace, List<DomainEventsRenderer.DomainEventField> KeyFields) KeyOf(
         Record record,
         string module,
         string moduleNamespace,
-        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields)
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        ProjectModel? projectModel = null,
+        SyncTarget? target = null)
     {
         string? keyType = null;
         string? keyNamespace = null;
@@ -316,8 +326,10 @@ static class ReadModelsRenderer
         {
             keyType = SyncNaming.ModulePascal(keyName) + "Id";
             var keyModule = keyHome is { Length: > 0 } ? keyHome : module;
-            keyNamespace = moduleNamespace.Split('.')[0] + "." + SyncNaming.ModulePascal(keyModule)
-                + ".Domain." + Naming.PluralPascal(keyName) + ".Identifiers";
+            keyNamespace = projectModel is not null && target is not null
+                ? SyncPlan.TypedIdNamespaceOf(projectModel, target, keyModule, keyName)
+                : moduleNamespace.Split('.')[0] + "." + SyncNaming.ModulePascal(keyModule)
+                    + ".Domain." + Naming.PluralPascal(keyName) + ".Identifiers";
         }
         else if (keyedBy is { Length: > 2 } && keyedBy.StartsWith('(') && keyedBy.EndsWith(')'))
         {
@@ -372,7 +384,7 @@ static partial class SyncPlan
             var plural = Naming.PluralPascal(name);
             var pascal = SyncNaming.ModulePascal(name);
             var fields = DomainEventsRenderer.FieldsOf(record.Objects(RecordFields.Fields), pascal);
-            var (keyType, keyNamespace, keyFields) = ReadModelsRenderer.KeyOf(record, module, moduleNamespace, fields);
+            var (keyType, keyNamespace, keyFields) = ReadModelsRenderer.KeyOf(record, module, moduleNamespace, fields, model, target);
             var usesEfCore = ReadModelsRenderer.UsesEfCore(model, target);
             var readModel = new ReadModelsRenderer.ReadModel(
                 record.Id,
@@ -391,7 +403,7 @@ static partial class SyncPlan
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{pascal}.generated.cs"),
-                ReadModelsRenderer.RenderDotnet(readModel, moduleNamespace + ".ReadModels." + plural)));
+                ReadModelsRenderer.RenderDotnet(readModel, moduleNamespace + ".ReadModels." + plural, model, target)));
         }
     }
 }

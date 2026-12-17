@@ -101,6 +101,7 @@ static class WebApiTransportRenderer
             var requestsFolder = Path.Combine(webFolder, "Requests");
             var responsesFolder = Path.Combine(webFolder, "Responses");
 
+            var typedIdSegment = SyncPlan.TypedIdSegmentOf(SyncPlan.TypedIdsPlacementOf(model, target));
             var requestFields = FieldsOf(HttpBoundInputs(record), stem + "Request", defaultRequired: false);
             var bodyless = MethodOf(record, kind) is "GET" or "DELETE";
 
@@ -113,10 +114,9 @@ static class WebApiTransportRenderer
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         Path.Combine(requestsFolder, stem + "Route.generated.cs"),
-                        RenderRouteDotnet(record, stem, webNamespace + ".Requests", target.Namespace)));
+                        RenderRouteDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment)));
+                    AddPartFiles(record, routeFields, stem + "Route", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "route", typedIdSegment);
                 }
-
-                AddPartFiles(record, routeFields, stem + "Route", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "route");
 
                 var queryFields = FieldsOf(HttpBoundInputs(record), stem + "QueryString", defaultRequired: false);
 
@@ -125,10 +125,9 @@ static class WebApiTransportRenderer
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         Path.Combine(requestsFolder, stem + "QueryString.generated.cs"),
-                        RenderQueryStringDotnet(record, stem, webNamespace + ".Requests", target.Namespace)));
+                        RenderQueryStringDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment)));
+                    AddPartFiles(record, queryFields, stem + "QueryString", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "query-string", typedIdSegment);
                 }
-
-                AddPartFiles(record, queryFields, stem + "QueryString", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "query-string");
             }
             else
             {
@@ -137,10 +136,9 @@ static class WebApiTransportRenderer
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         Path.Combine(requestsFolder, stem + "Request.generated.cs"),
-                        RenderRequestDotnet(record, stem, webNamespace + ".Requests", target.Namespace)));
+                        RenderRequestDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment)));
+                    AddPartFiles(record, requestFields, stem + "Request", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "request", typedIdSegment);
                 }
-
-                AddPartFiles(record, requestFields, stem + "Request", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "request");
             }
             var responseFields = FieldsOf(OutputNodes(record), stem + "Response", defaultRequired: true);
 
@@ -149,10 +147,9 @@ static class WebApiTransportRenderer
             {
                 files.Add(new SyncPlan.SyncedFile(
                     Path.Combine(responsesFolder, stem + "Response.generated.cs"),
-                    RenderResponseDotnet(record, stem, webNamespace + ".Responses", target.Namespace)));
+                    RenderResponseDotnet(record, stem, webNamespace + ".Responses", target.Namespace, typedIdSegment)));
+                AddPartFiles(record, responseFields, stem + "Response", responsesFolder, webNamespace + ".Responses", target.Namespace, files, "response", typedIdSegment);
             }
-
-            AddPartFiles(record, responseFields, stem + "Response", responsesFolder, webNamespace + ".Responses", target.Namespace, files, "response");
 
             if (!File.Exists(Path.Combine(webFolder, stem + "EndpointContract.cs")))
             {
@@ -187,8 +184,9 @@ static class WebApiTransportRenderer
     /// <param name="stem">The use case stem in PascalCase.</param>
     /// <param name="requestNamespace">The C# namespace of the Requests folder.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderRequestDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace)
+    public static string RenderRequestDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace, string typedIdSegment = "Domain")
     {
         var typeName = stem + "Request";
         var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
@@ -200,7 +198,8 @@ static class WebApiTransportRenderer
             targetNamespace,
             FieldsOf(HttpBoundInputs(useCase), typeName, defaultRequired: false),
             title + " over HTTP.",
-            "request");
+            "request",
+            typedIdSegment: typedIdSegment);
     }
 
     /// <summary>Renders the route model of one bodyless HTTP-reachable use case: its typed route identities, each bound with FromRoute, for the endpoint to bind with AsParameters.</summary>
@@ -208,8 +207,9 @@ static class WebApiTransportRenderer
     /// <param name="stem">The use case stem in PascalCase.</param>
     /// <param name="requestNamespace">The C# namespace of the Requests folder.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderRouteDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace)
+    public static string RenderRouteDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace, string typedIdSegment = "Domain")
     {
         var typeName = stem + "Route";
         var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
@@ -222,7 +222,8 @@ static class WebApiTransportRenderer
             FieldsOf(RouteInputs(useCase), typeName, defaultRequired: true),
             title + " route values over HTTP.",
             "route",
-            "route");
+            "route",
+            typedIdSegment);
     }
 
     /// <summary>Renders the query string model of one bodyless HTTP-reachable use case: its caller inputs that are not route identities, each bound with FromQuery under its camelCase name, for the endpoint to bind with AsParameters.</summary>
@@ -230,8 +231,9 @@ static class WebApiTransportRenderer
     /// <param name="stem">The use case stem in PascalCase.</param>
     /// <param name="requestNamespace">The C# namespace of the Requests folder.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderQueryStringDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace)
+    public static string RenderQueryStringDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace, string typedIdSegment = "Domain")
     {
         var typeName = stem + "QueryString";
         var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
@@ -244,7 +246,8 @@ static class WebApiTransportRenderer
             FieldsOf(HttpBoundInputs(useCase), typeName, defaultRequired: false),
             title + " query string over HTTP.",
             "query-string",
-            "query-string");
+            "query-string",
+            typedIdSegment);
     }
 
     /// <summary>Renders the response model of one HTTP-reachable use case from its outputs: the command output fields, or every query output group flattened in record order.</summary>
@@ -252,8 +255,9 @@ static class WebApiTransportRenderer
     /// <param name="stem">The use case stem in PascalCase.</param>
     /// <param name="responseNamespace">The C# namespace of the Responses folder.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderResponseDotnet(Record useCase, string stem, string responseNamespace, string targetNamespace)
+    public static string RenderResponseDotnet(Record useCase, string stem, string responseNamespace, string targetNamespace, string typedIdSegment = "Domain")
     {
         var typeName = stem + "Response";
         var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
@@ -265,7 +269,8 @@ static class WebApiTransportRenderer
             targetNamespace,
             FieldsOf(OutputNodes(useCase), typeName, defaultRequired: true),
             title + " answer over HTTP.",
-            "response");
+            "response",
+            typedIdSegment: typedIdSegment);
     }
 
     /// <summary>
@@ -465,7 +470,11 @@ static class WebApiTransportRenderer
             outputsNamespace,
         };
 
-        foreach (var usingName in IdentifierUsingsOf(inputs, webNamespace, targetNamespace))
+        var endpointTypedIdSegment = model is not null
+            ? SyncPlan.TypedIdSegmentOf(SyncPlan.TypedIdsPlacementOf(model, target))
+            : "Domain";
+
+        foreach (var usingName in IdentifierUsingsOf(inputs, webNamespace, targetNamespace, endpointTypedIdSegment))
         {
             usings.Add(usingName);
         }
@@ -770,8 +779,9 @@ static class WebApiTransportRenderer
     /// <param name="inputs">The input nodes as written.</param>
     /// <param name="webNamespace">The C# namespace of the WebApi use case folder.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
     /// <returns>The using namespace names.</returns>
-    private static SortedSet<string> IdentifierUsingsOf(IEnumerable<JsonElement> inputs, string webNamespace, string targetNamespace)
+    private static SortedSet<string> IdentifierUsingsOf(IEnumerable<JsonElement> inputs, string webNamespace, string targetNamespace, string typedIdSegment = "Domain")
     {
         var usings = new SortedSet<string>(StringComparer.Ordinal);
 
@@ -794,7 +804,7 @@ static class WebApiTransportRenderer
             var moduleNamespace = module.Length > 0
                 ? SyncNaming.ResolveModule(targetNamespace, module)
                 : ModuleNamespaceOf(webNamespace);
-            usings.Add(moduleNamespace + ".Domain." + Naming.PluralPascal(name) + ".Identifiers");
+            usings.Add(moduleNamespace + "." + typedIdSegment + "." + Naming.PluralPascal(name) + ".Identifiers");
         }
 
         return usings;
@@ -809,8 +819,9 @@ static class WebApiTransportRenderer
     /// <param name="summary">The record summary text.</param>
     /// <param name="facet">The facet the transport mark carries: request or response.</param>
     /// <param name="binding">The binding every field carries: route for FromRoute, query-string for FromQuery under its camelCase name, or null for a body or part record.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
     /// <returns>The file text with LF line endings.</returns>
-    private static string RenderRecordDotnet(Record useCase, string typeName, string @namespace, string targetNamespace, IReadOnlyList<TransportField> fields, string summary, string facet, string? binding = null)
+    private static string RenderRecordDotnet(Record useCase, string typeName, string @namespace, string targetNamespace, IReadOnlyList<TransportField> fields, string summary, string facet, string? binding = null, string typedIdSegment = "Domain")
     {
         var lines = new List<string>
         {
@@ -819,7 +830,7 @@ static class WebApiTransportRenderer
             "#nullable enable",
             "",
         };
-        var usings = UsingsOf(fields, @namespace, targetNamespace);
+        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment);
 
         if (binding is not null && !usings.Contains("Microsoft.AspNetCore.Mvc"))
         {
@@ -882,9 +893,10 @@ static class WebApiTransportRenderer
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="summary">The part record summary text.</param>
     /// <param name="facet">The facet the transport mark carries: request or response.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
     /// <returns>The file text with LF line endings.</returns>
-    internal static string RenderPartDotnet(Record useCase, string partTypeName, IReadOnlyList<TransportField> fields, string @namespace, string targetNamespace, string summary, string facet) =>
-        RenderRecordDotnet(useCase, partTypeName, @namespace, targetNamespace, fields, summary, facet);
+    internal static string RenderPartDotnet(Record useCase, string partTypeName, IReadOnlyList<TransportField> fields, string @namespace, string targetNamespace, string summary, string facet, string typedIdSegment = "Domain") =>
+        RenderRecordDotnet(useCase, partTypeName, @namespace, targetNamespace, fields, summary, facet, typedIdSegment: typedIdSegment);
 
     /// <summary>Adds one generated file per top-level part record the fields carry, in traversal order, skipping a part a hand-written file already defines.</summary>
     /// <param name="useCase">The use case record the parts implement.</param>
@@ -895,7 +907,8 @@ static class WebApiTransportRenderer
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="facet">The facet the transport marks carry: request or response.</param>
-    private static void AddPartFiles(Record useCase, IReadOnlyList<TransportField> fields, string ownerTypeName, string folder, string @namespace, string targetNamespace, List<SyncPlan.SyncedFile> files, string facet)
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
+    private static void AddPartFiles(Record useCase, IReadOnlyList<TransportField> fields, string ownerTypeName, string folder, string @namespace, string targetNamespace, List<SyncPlan.SyncedFile> files, string facet, string typedIdSegment = "Domain")
     {
         foreach (var part in PartsOf(fields, ownerTypeName))
         {
@@ -906,7 +919,7 @@ static class WebApiTransportRenderer
 
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(folder, part.TypeName + ".generated.cs"),
-                RenderPartDotnet(useCase, part.TypeName, part.Fields, @namespace, targetNamespace, part.Summary, facet)));
+                RenderPartDotnet(useCase, part.TypeName, part.Fields, @namespace, targetNamespace, part.Summary, facet, typedIdSegment)));
         }
     }
 
@@ -1882,8 +1895,9 @@ static class WebApiTransportRenderer
     /// <param name="fields">The typed fields the record declares.</param>
     /// <param name="namespace">The C# namespace of the synced record.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
     /// <returns>The using namespace names in sorted order.</returns>
-    private static List<string> UsingsOf(IReadOnlyList<TransportField> fields, string @namespace, string targetNamespace)
+    private static List<string> UsingsOf(IReadOnlyList<TransportField> fields, string @namespace, string targetNamespace, string typedIdSegment = "Domain")
     {
         var root = @namespace.Split('.')[0];
         var usings = new SortedSet<string>(StringComparer.Ordinal);
@@ -1920,7 +1934,7 @@ static class WebApiTransportRenderer
                     var moduleNamespace = module.Length > 0
                         ? SyncNaming.ResolveModule(targetNamespace, module)
                         : ModuleNamespaceOf(@namespace);
-                    usings.Add(moduleNamespace + ".Domain." + Naming.PluralPascal(name) + ".Identifiers");
+                    usings.Add(moduleNamespace + "." + typedIdSegment + "." + Naming.PluralPascal(name) + ".Identifiers");
                 }
             }
         }
