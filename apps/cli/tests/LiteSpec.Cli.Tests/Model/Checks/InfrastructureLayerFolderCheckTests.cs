@@ -25,6 +25,7 @@ public sealed class InfrastructureLayerFolderCheckTests
         Directory.CreateDirectory(settings);
         File.WriteAllText(Path.Combine(settings, "ReceiptThresholdSettings.cs"), "namespace Library.Spending.Infrastructure.Persistence.Settings;\n\npublic sealed record ReceiptThresholdSettings(decimal Limit);\n");
         File.WriteAllText(Path.Combine(persistence, "SpendingModelConfiguration.cs"), "namespace Library.Spending.Infrastructure.Persistence;\n\npublic sealed class SpendingModelConfiguration\n{\n}\n");
+        File.WriteAllText(Path.Combine(persistence, "SpendingPersistenceRegistry.generated.cs"), "namespace Library.Spending.Infrastructure.Persistence;\n\ninternal static class SpendingPersistenceRegistry\n{\n}\n");
         var readModels = Path.Combine(persistence, "ReadModelMappings", "ReimbursedExpenses");
         Directory.CreateDirectory(readModels);
         File.WriteAllText(Path.Combine(readModels, "ReimbursedExpenseReadModelConfiguration.cs"), "namespace Library.Spending.Infrastructure.Persistence.ReadModelMappings.ReimbursedExpenses;\n\npublic sealed class ReimbursedExpenseReadModelConfiguration\n{\n}\n");
@@ -111,6 +112,7 @@ public sealed class InfrastructureLayerFolderCheckTests
         Directory.CreateDirectory(persistence);
         File.WriteAllText(Path.Combine(persistence, "SpendingStoreConfiguration.cs"), "namespace Library.Spending.Infrastructure.Persistence;\n\npublic sealed class SpendingStoreConfiguration\n{\n}\n");
         File.WriteAllText(Path.Combine(persistence, "SpendingModelConfiguration.cs"), "namespace Library.Spending.Infrastructure.Persistence;\n\npublic sealed class SpendingModelConfiguration\n{\n}\n");
+        File.WriteAllText(Path.Combine(persistence, "SpendingPersistenceRegistry.generated.cs"), "namespace Library.Spending.Infrastructure.Persistence;\n\ninternal static class SpendingPersistenceRegistry\n{\n}\n");
         Directory.CreateDirectory(Path.Combine(persistence, "Expenses"));
         var readModel = Path.Combine(persistence, "ReadModelMappings", "ReimbursedExpenses");
         Directory.CreateDirectory(readModel);

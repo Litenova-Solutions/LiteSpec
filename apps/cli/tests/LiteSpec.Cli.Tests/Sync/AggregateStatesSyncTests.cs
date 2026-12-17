@@ -374,10 +374,10 @@ public sealed class AggregateStatesSyncTests
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
     }
 
-    /// <summary>Sync generates closed nested consumer-local contract state copies in subscribing modules via dependsOn, reads, and events, while skipping unrelated modules.</summary>
+    /// <summary>Sync emits aggregate states only in the aggregate's owning module and never emits foreign aggregate states in subscribing modules' Contracts folders.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncGeneratesConsumerLocalContractStateCopiesForSubscribingModules()
+    public void SyncEmitsAggregateStatesOnlyInOwningModule()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, """
@@ -436,45 +436,23 @@ public sealed class AggregateStatesSyncTests
 
         var stateFiles = plan.Files.Where(file => file.AbsolutePath.EndsWith("State.generated.cs", StringComparison.Ordinal)).ToList();
 
-        // Owning module (lending): 2 domain files (LoanState, CopyState)
-        // Reporting (dependsOn module/lending with no narrower filter): 2 contract copies (LoanState, CopyState)
-        // Billing (reads aggregate/lending.loan): 1 contract copy (LoanState only)
-        // Notices (subscribes to module-event/lending.loan-borrowed): 1 contract copy (LoanState only)
-        // Catalog (unrelated): 0 contract copies
-        Assert.Equal(6, stateFiles.Count);
-
-        var reportingLoan = Assert.Single(stateFiles, file =>
-            file.AbsolutePath.EndsWith(Path.Combine("Library.Reporting", "Contracts", "Loans", "States", "LoanState.generated.cs"), StringComparison.Ordinal));
-        Assert.Contains("namespace Library.Reporting.Contracts.Loans.States;", reportingLoan.Content);
-        Assert.Contains("public abstract partial record LoanState", reportingLoan.Content);
-        Assert.Contains("private LoanState() { }", reportingLoan.Content);
-        Assert.Contains("public sealed partial record Active : LoanState", reportingLoan.Content);
-        Assert.Contains("public sealed partial record Returned : LoanState", reportingLoan.Content);
-
+        // Only the owning module (lending) receives generated Domain state files (LoanState, CopyState).
+        // Subscribing modules (reporting, billing, notices) and unrelated modules (catalog) receive none.
+        Assert.Equal(2, stateFiles.Count);
         Assert.Contains(stateFiles, file =>
-            file.AbsolutePath.EndsWith(Path.Combine("Library.Reporting", "Contracts", "Copies", "States", "CopyState.generated.cs"), StringComparison.Ordinal));
-
-        var billingLoan = Assert.Single(stateFiles, file =>
-            file.AbsolutePath.EndsWith(Path.Combine("Library.Billing", "Contracts", "Loans", "States", "LoanState.generated.cs"), StringComparison.Ordinal));
-        Assert.Contains("namespace Library.Billing.Contracts.Loans.States;", billingLoan.Content);
-        Assert.DoesNotContain(stateFiles, file =>
-            file.AbsolutePath.Contains("Library.Billing", StringComparison.Ordinal)
-            && file.AbsolutePath.EndsWith("CopyState.generated.cs", StringComparison.Ordinal));
-
-        var noticesLoan = Assert.Single(stateFiles, file =>
-            file.AbsolutePath.EndsWith(Path.Combine("Library.Notices", "Contracts", "Loans", "States", "LoanState.generated.cs"), StringComparison.Ordinal));
-        Assert.Contains("namespace Library.Notices.Contracts.Loans.States;", noticesLoan.Content);
-        Assert.DoesNotContain(stateFiles, file =>
-            file.AbsolutePath.Contains("Library.Notices", StringComparison.Ordinal)
-            && file.AbsolutePath.EndsWith("CopyState.generated.cs", StringComparison.Ordinal));
-
+            file.AbsolutePath.EndsWith(Path.Combine("Library.Lending", "Domain", "Loans", "States", "LoanState.generated.cs"), StringComparison.Ordinal));
+        Assert.Contains(stateFiles, file =>
+            file.AbsolutePath.EndsWith(Path.Combine("Library.Lending", "Domain", "Copies", "States", "CopyState.generated.cs"), StringComparison.Ordinal));
+        Assert.DoesNotContain(stateFiles, file => file.AbsolutePath.Contains("Contracts", StringComparison.Ordinal));
+        Assert.DoesNotContain(stateFiles, file => file.AbsolutePath.Contains("Library.Reporting", StringComparison.Ordinal));
+        Assert.DoesNotContain(stateFiles, file => file.AbsolutePath.Contains("Library.Billing", StringComparison.Ordinal));
+        Assert.DoesNotContain(stateFiles, file => file.AbsolutePath.Contains("Library.Notices", StringComparison.Ordinal));
         Assert.DoesNotContain(stateFiles, file => file.AbsolutePath.Contains("Library.Catalog", StringComparison.Ordinal));
 
-        // Verify all generated Domain and Contracts state files compile together with zero warnings.
         CompileStates([.. stateFiles.Select(file => file.Content)]);
     }
 
-    /// <summary>A non-partial hand-written state record in Domain or Contracts suppresses generation rather than emitting a conflicting partial declaration.</summary>
+    /// <summary>A non-partial hand-written state record in Domain suppresses generation rather than emitting a conflicting partial declaration.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void NonPartialHandWrittenCollisionSuppressesGeneration()
@@ -493,12 +471,6 @@ public sealed class AggregateStatesSyncTests
         File.WriteAllText(
             Path.Combine(domainStates, "LoanState.cs"),
             "namespace Library.Lending.Domain.Loans.States;\npublic abstract record LoanState;\n");
-
-        var contractStates = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Reporting", "Contracts", "Loans", "States");
-        Directory.CreateDirectory(contractStates);
-        File.WriteAllText(
-            Path.Combine(contractStates, "LoanState.cs"),
-            "namespace Library.Reporting.Contracts.Loans.States;\npublic abstract record LoanState;\n");
 
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),

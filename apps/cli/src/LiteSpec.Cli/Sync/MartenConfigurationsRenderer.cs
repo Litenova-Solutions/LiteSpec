@@ -2,6 +2,9 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -109,8 +112,12 @@ static class MartenConfigurationsRenderer
     /// </summary>
     /// <param name="configurations">The store configurations of the module documents, in record order.</param>
     /// <param name="namespace">The C# namespace of the module the configuration belongs to.</param>
+    /// <param name="model">The built project model used to resolve Platform type namespaces, or null to use default namespaces.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderModuleStoreDotnet(IReadOnlyList<MartenConfiguration> configurations, string @namespace)
+    public static string RenderModuleStoreDotnet(
+        IReadOnlyList<MartenConfiguration> configurations,
+        string @namespace,
+        ProjectModel? model = null)
     {
         ArgumentNullException.ThrowIfNull(configurations);
 
@@ -123,10 +130,18 @@ static class MartenConfigurationsRenderer
         var module = ordered[0].Module;
         var modulePascal = SyncNaming.ModulePascal(module);
         var root = @namespace.Split('.')[0];
+        var defaultPersistence = root + ".Platform.Persistence";
+        var storeConfigurationNamespace = model is not null
+            ? PlatformTypeLocator.ResolveNamespace(model, "IStoreConfiguration", defaultPersistence)
+            : defaultPersistence;
+        var moduleStoreNamespace = model is not null
+            ? PlatformTypeLocator.ResolveNamespace(model, "IModuleDocumentStore", defaultPersistence)
+            : defaultPersistence;
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
             root + ".Kernel.Domain",
-            root + ".Platform.Persistence",
+            storeConfigurationNamespace,
+            moduleStoreNamespace,
             "Marten",
             "System",
         };
@@ -348,6 +363,59 @@ static class MartenConfigurationsRenderer
     private static string IndexFieldsOf(IReadOnlyList<string> fields) =>
         fields.Count == 1 ? fields[0] : "[" + string.Join(", ", fields) + "]";
 
+    /// <summary>Whether a hand-written non-generated type of one name stands non-partial in a folder, so generation of that type is suppressed.</summary>
+    /// <param name="folder">The folder scanned for hand-written store configurations.</param>
+    /// <param name="typeName">The store configuration type name.</param>
+    /// <returns>True when a non-partial hand-written type of that name exists; otherwise false.</returns>
+    internal static bool HasNonPartialType(string folder, string typeName)
+    {
+        if (!Directory.Exists(folder))
+        {
+            return false;
+        }
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*.cs", SearchOption.TopDirectoryOnly)
+                .OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot()
+                    .DescendantNodes()
+                    .OfType<TypeDeclarationSyntax>())
+                {
+                    if (declaration.Parent is not TypeDeclarationSyntax
+                        && string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal)
+                        && !declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        return false;
+    }
+
     /// <summary>The Marten sort order name an index order states: Desc for a descending order, Asc for an ascending order, or null when the order states neither.</summary>
     /// <param name="order">The index order text the record declares.</param>
     /// <returns>The sort order name, or null.</returns>
@@ -473,16 +541,23 @@ static partial class SyncPlan
             foreach (var group in entries.GroupBy(entry => entry.Module, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal))
             {
                 var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, group.Key);
+                var modulePascal = SyncNaming.ModulePascal(group.Key);
                 var folder = Path.Combine(
                     ResolveDotnetFolder(model.Config.Root, target, group.Key),
                     "Infrastructure",
                     "Persistence");
 
+                if (MartenConfigurationsRenderer.HasNonPartialType(folder, $"{modulePascal}StoreConfiguration"))
+                {
+                    continue;
+                }
+
                 files.Add(new SyncedFile(
-                    Path.Combine(folder, $"{SyncNaming.ModulePascal(group.Key)}StoreConfiguration.generated.cs"),
+                    Path.Combine(folder, $"{modulePascal}StoreConfiguration.generated.cs"),
                     MartenConfigurationsRenderer.RenderModuleStoreDotnet(
                         group.Select(entry => entry.Configuration).ToList(),
-                        moduleNamespace)));
+                        moduleNamespace,
+                        model)));
             }
 
             return;
@@ -496,6 +571,11 @@ static partial class SyncPlan
                 "Infrastructure",
                 "Persistence",
                 entry.Plural);
+
+            if (MartenConfigurationsRenderer.HasNonPartialType(folder, $"{entry.Pascal}StoreConfiguration"))
+            {
+                continue;
+            }
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{entry.Pascal}StoreConfiguration.generated.cs"),

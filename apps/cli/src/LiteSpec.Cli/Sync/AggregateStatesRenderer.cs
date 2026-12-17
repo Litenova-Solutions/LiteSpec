@@ -16,8 +16,7 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>Code</c> with the constant of its state. Closed nested hierarchies emit a private
 ///     parameterless constructor so external subclasses cannot break switch exhaustiveness,
 ///     payload-bearing state cases emit <c>TryFromCode</c>-only without constructing payload
-///     cases from codes alone, and subscribing modules receive consumer-local contract state
-///     copies in <c>Contracts/{Plural}/States/</c>.
+///     cases from codes alone.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class AggregateStatesRenderer
@@ -284,21 +283,10 @@ static class AggregateStatesRenderer
     }
 }
 
-/// <summary>The aggregate state part of the sync plan: collects one generated states file per aggregate record and consumer-local contract state copies in subscribing modules.</summary>
+/// <summary>The aggregate state part of the sync plan: collects one generated states file per aggregate record in its owning module.</summary>
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
-    /// <summary>One aggregate with states that owning and subscribing modules emit state hierarchies from.</summary>
-    /// <param name="Record">The aggregate record.</param>
-    /// <param name="Module">The owning module name in kebab-case.</param>
-    /// <param name="Name">The aggregate name in kebab-case.</param>
-    /// <param name="States">The declared states.</param>
-    private sealed record StatefulAggregate(
-        Record Record,
-        string Module,
-        string Name,
-        List<AggregateStatesRenderer.State> States);
-
     /// <summary>Hand-written state inspection facts for one target folder: collision, nested cases, existing constructors/factories, and payload-bearing cases.</summary>
     private sealed record HandWrittenStateFacts(
         bool Collides,
@@ -309,14 +297,12 @@ static partial class SyncPlan
         HashSet<string> PayloadCodes,
         Dictionary<string, string> NestedNamesByCode);
 
-    /// <summary>Collects generated aggregate state base files and consumer-local contract state copies when linked.</summary>
+    /// <summary>Collects generated aggregate state base files in each aggregate's owning module.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectAggregateStates(ProjectModel model, SyncTarget target, List<SyncedFile> files)
     {
-        var statefulAggregates = new List<StatefulAggregate>();
-
         foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is not null)
             .OrderBy(record => record.Id, StringComparer.Ordinal))
@@ -339,8 +325,6 @@ static partial class SyncPlan
             }
 
             var module = record.Module!;
-            statefulAggregates.Add(new StatefulAggregate(record, module, name, states));
-
             var plural = Naming.PluralPascal(name);
             var pascal = SyncNaming.ModulePascal(name);
             var folder = Path.Combine(
@@ -372,52 +356,6 @@ static partial class SyncPlan
                     includeTryFromCode: !handWritten.HasTryFromCode,
                     includePrivateConstructor: !handWritten.HasParameterlessConstructor)));
         }
-
-        if (statefulAggregates.Count == 0)
-        {
-            return;
-        }
-
-        var contractVisibility = target.Visibility is "public" or "internal" ? target.Visibility : "public";
-
-        foreach (var (subscribingModule, aggregate) in SubscribingAggregatesOf(model, statefulAggregates))
-        {
-            var subscribingModuleFolder = ResolveDotnetFolder(model.Config.Root, target, subscribingModule);
-
-            if (string.Equals(model.Config.Size, "large", StringComparison.Ordinal)
-                && !HasSeparateContractsProject(subscribingModuleFolder))
-            {
-                continue;
-            }
-
-            var plural = Naming.PluralPascal(aggregate.Name);
-            var pascal = SyncNaming.ModulePascal(aggregate.Name);
-            var contractFolder = Path.Combine(
-                ResolveContractsFolder(subscribingModuleFolder),
-                plural,
-                "States");
-            var contractNamespace =
-                ResolveModuleNamespaceBase(target.Namespace, subscribingModule) + ".Contracts." + plural + ".States";
-
-            var handWritten = InspectHandWrittenStates(contractFolder, pascal, aggregate.States);
-
-            if (handWritten.Collides)
-            {
-                continue;
-            }
-
-            files.Add(new SyncedFile(
-                Path.Combine(contractFolder, $"{pascal}State.generated.cs"),
-                AggregateStatesRenderer.RenderDotnet(
-                    aggregate.Name,
-                    ApplyNestedNames(aggregate.States, handWritten),
-                    contractNamespace,
-                    visibility: contractVisibility,
-                    nested: true,
-                    includeFromCode: !handWritten.HasFromCode,
-                    includeTryFromCode: !handWritten.HasTryFromCode,
-                    includePrivateConstructor: !handWritten.HasParameterlessConstructor)));
-        }
     }
 
     /// <summary>Applies hand-written payload and nested-name facts to the declared states.</summary>
@@ -438,22 +376,6 @@ static partial class SyncPlan
                     HasPayload = state.HasPayload || handWritten.PayloadCodes.Contains(code),
                     NestedName = nestedName ?? state.NestedName,
                 };
-            })
-            .ToList();
-
-    /// <summary>Applies only hand-written nested-name overrides for consumer-local contract state copies, keeping contract cases payload-free.</summary>
-    /// <param name="states">The aggregate's declared states.</param>
-    /// <param name="handWritten">The facts read from hand-written partial files in the consumer Contracts folder.</param>
-    /// <returns>The states with any hand-written nested case names preserved.</returns>
-    private static List<AggregateStatesRenderer.State> ApplyNestedNames(
-        IReadOnlyList<AggregateStatesRenderer.State> states,
-        HandWrittenStateFacts handWritten) =>
-        states
-            .Select(state =>
-            {
-                var code = Naming.Kebab(state.Name);
-                handWritten.NestedNamesByCode.TryGetValue(code, out var nestedName);
-                return nestedName is null ? state : state with { NestedName = nestedName };
             })
             .ToList();
 
@@ -478,425 +400,6 @@ static partial class SyncPlan
         }
 
         return resolved;
-    }
-
-    /// <summary>Finds all (subscribing module, stateful aggregate) pairs from cross-module aggregate references, event subscriptions, and module dependsOn declarations.</summary>
-    /// <param name="model">The built project model.</param>
-    /// <param name="statefulAggregates">All stateful aggregates owned by declared modules.</param>
-    /// <returns>Distinct pairs sorted by subscribing module then aggregate identifier.</returns>
-    private static List<(string SubscribingModule, StatefulAggregate Aggregate)> SubscribingAggregatesOf(
-        ProjectModel model,
-        IReadOnlyList<StatefulAggregate> statefulAggregates)
-    {
-        var aggregatesById = statefulAggregates.ToDictionary(agg => agg.Record.Id, StringComparer.Ordinal);
-        var aggregatesByModule = statefulAggregates
-            .GroupBy(agg => agg.Module, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
-
-        var eventToAggregates = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        var eventToModule = new Dictionary<string, string>(StringComparer.Ordinal);
-
-        foreach (var record in model.Records.Where(candidate => !candidate.Derived))
-        {
-            if (record.Type == RecordTypes.DomainEvent)
-            {
-                var module = record.Module;
-
-                if (module is { Length: > 0 }
-                    && Identifiers.TrySplit(record.Id, out _, out var aggHome, out _)
-                    && aggHome is { Length: > 0 }
-                    && aggregatesById.ContainsKey($"aggregate/{module}.{aggHome}"))
-                {
-                    AddToSet(eventToAggregates, record.Id, $"aggregate/{module}.{aggHome}");
-                }
-            }
-            else if (record.Type is RecordTypes.ModuleEvent or RecordTypes.IntegrationEvent)
-            {
-                var ownerMod = record.Module
-                    ?? (record.Type == RecordTypes.ModuleEvent && Identifiers.TrySplit(record.Id, out _, out var home, out _) ? home : null);
-
-                if (ownerMod is { Length: > 0 })
-                {
-                    eventToModule[record.Id] = ownerMod;
-                }
-
-                var translates = record.Field(RecordFields.Translates);
-
-                if (translates is { Length: > 0 })
-                {
-                    var bareTranslates = SyncNaming.StripFragment(translates);
-
-                    if (eventToAggregates.TryGetValue(bareTranslates, out var fromDomainEvent))
-                    {
-                        foreach (var aggId in fromDomainEvent)
-                        {
-                            AddToSet(eventToAggregates, record.Id, aggId);
-                        }
-                    }
-                    else if (Identifiers.TrySplit(bareTranslates, out var prefix, out var aggHome, out _)
-                        && prefix == RecordTypes.DomainEvent
-                        && aggHome is { Length: > 0 })
-                    {
-                        if (ownerMod is { Length: > 0 } && aggregatesById.ContainsKey($"aggregate/{ownerMod}.{aggHome}"))
-                        {
-                            AddToSet(eventToAggregates, record.Id, $"aggregate/{ownerMod}.{aggHome}");
-                        }
-                        else
-                        {
-                            var matches = statefulAggregates.Where(agg => string.Equals(agg.Name, aggHome, StringComparison.Ordinal)).ToList();
-
-                            if (matches.Count == 1)
-                            {
-                                AddToSet(eventToAggregates, record.Id, matches[0].Record.Id);
-                            }
-                        }
-                    }
-                }
-
-                foreach (var identified in CollectStringProperties(record.Raw, RecordFields.Identifies))
-                {
-                    var bareAgg = SyncNaming.StripFragment(identified);
-
-                    if (aggregatesById.ContainsKey(bareAgg))
-                    {
-                        AddToSet(eventToAggregates, record.Id, bareAgg);
-                    }
-                }
-
-                if (!eventToAggregates.ContainsKey(record.Id)
-                    && ownerMod is { Length: > 0 }
-                    && aggregatesByModule.TryGetValue(ownerMod, out var ownerAggs)
-                    && Identifiers.TrySplit(record.Id, out _, out _, out var eventName))
-                {
-                    var prefixMatches = ownerAggs
-                        .Where(agg => string.Equals(eventName, agg.Name, StringComparison.Ordinal)
-                            || eventName.StartsWith(agg.Name + "-", StringComparison.Ordinal))
-                        .ToList();
-
-                    if (prefixMatches.Count == 1)
-                    {
-                        AddToSet(eventToAggregates, record.Id, prefixMatches[0].Record.Id);
-                    }
-                }
-            }
-        }
-
-        var specificByConsumer = new Dictionary<string, Dictionary<string, HashSet<string>>>(StringComparer.Ordinal);
-        var dependsByConsumer = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-
-        foreach (var record in model.Records.Where(candidate => !candidate.Derived))
-        {
-            var consumerModule = ModuleOfRecord(record);
-
-            if (consumerModule is null)
-            {
-                continue;
-            }
-
-            if (record.Type == RecordTypes.Module)
-            {
-                foreach (var dep in record.Ids(RecordFields.DependsOn))
-                {
-                    var baseDep = Identifiers.BaseId(dep);
-
-                    if (Identifiers.TrySplit(baseDep, out var prefix, out _, out var targetModule)
-                        && prefix == RecordTypes.Module
-                        && targetModule.Length > 0
-                        && !string.Equals(targetModule, consumerModule, StringComparison.Ordinal))
-                    {
-                        AddToSet(dependsByConsumer, consumerModule, targetModule);
-                    }
-                }
-            }
-
-            var referencedAggregates = new HashSet<string>(StringComparer.Ordinal);
-            AddCandidateAggregates(referencedAggregates, record.Ids(RecordFields.Reads));
-            AddCandidateAggregates(referencedAggregates, record.Ids(RecordFields.Writes));
-
-            if (record.Field(RecordFields.KeyedBy) is { Length: > 0 } keyedBy)
-            {
-                AddCandidateAggregates(referencedAggregates, [keyedBy]);
-            }
-
-            if (record.Raw.ValueKind == JsonValueKind.Object
-                && record.Raw.TryGetProperty(RecordFields.TracksState, out var tracksState)
-                && tracksState.ValueKind == JsonValueKind.Object
-                && EntryText(tracksState, RecordFields.Aggregate) is { Length: > 0 } trackedAggregate)
-            {
-                AddCandidateAggregates(referencedAggregates, [trackedAggregate]);
-            }
-
-            AddCandidateAggregates(referencedAggregates, CollectStringProperties(record.Raw, RecordFields.Identifies));
-
-            foreach (var aggId in referencedAggregates)
-            {
-                if (aggregatesById.TryGetValue(aggId, out var agg)
-                    && !string.Equals(agg.Module, consumerModule, StringComparison.Ordinal))
-                {
-                    AddSpecific(specificByConsumer, consumerModule, agg.Module, agg.Record.Id);
-                }
-            }
-
-            var referencedEvents = new HashSet<string>(StringComparer.Ordinal);
-            CollectTriggerEvents(record.Raw, referencedEvents);
-            AddCandidateEvents(referencedEvents, record.Ids(RecordFields.RemovedBy));
-            AddCandidateEvents(referencedEvents, record.Ids(RecordFields.ErasedBy));
-            AddCandidateEvents(referencedEvents, CollectStringProperties(record.Raw, RecordFields.From));
-
-            foreach (var eventId in referencedEvents)
-            {
-                if (eventToAggregates.TryGetValue(eventId, out var mappedAggs))
-                {
-                    foreach (var aggId in mappedAggs)
-                    {
-                        if (aggregatesById.TryGetValue(aggId, out var agg)
-                            && !string.Equals(agg.Module, consumerModule, StringComparison.Ordinal))
-                        {
-                            AddSpecific(specificByConsumer, consumerModule, agg.Module, agg.Record.Id);
-                        }
-                    }
-                }
-                else if (eventToModule.TryGetValue(eventId, out var ownerMod)
-                    && !string.Equals(ownerMod, consumerModule, StringComparison.Ordinal))
-                {
-                    AddToSet(dependsByConsumer, consumerModule, ownerMod);
-                }
-                else if (Identifiers.TrySplit(eventId, out var prefix, out var home, out var eventName))
-                {
-                    if (prefix == RecordTypes.ModuleEvent
-                        && home is { Length: > 0 }
-                        && !string.Equals(home, consumerModule, StringComparison.Ordinal))
-                    {
-                        if (aggregatesByModule.TryGetValue(home, out var ownerAggs))
-                        {
-                            var prefixMatches = ownerAggs
-                                .Where(agg => string.Equals(eventName, agg.Name, StringComparison.Ordinal)
-                                    || eventName.StartsWith(agg.Name + "-", StringComparison.Ordinal))
-                                .ToList();
-
-                            if (prefixMatches.Count == 1)
-                            {
-                                AddSpecific(specificByConsumer, consumerModule, home, prefixMatches[0].Record.Id);
-                                continue;
-                            }
-                        }
-
-                        AddToSet(dependsByConsumer, consumerModule, home);
-                    }
-                    else if (prefix == RecordTypes.DomainEvent && home is { Length: > 0 })
-                    {
-                        var matches = statefulAggregates
-                            .Where(agg => string.Equals(agg.Name, home, StringComparison.Ordinal)
-                                && !string.Equals(agg.Module, consumerModule, StringComparison.Ordinal))
-                            .ToList();
-
-                        if (matches.Count == 1)
-                        {
-                            AddSpecific(specificByConsumer, consumerModule, matches[0].Module, matches[0].Record.Id);
-                        }
-                    }
-                }
-            }
-        }
-
-        var pairs = new HashSet<(string SubscribingModule, string AggregateId)>();
-
-        foreach (var (consumerModule, byOwner) in specificByConsumer)
-        {
-            foreach (var (_, aggIds) in byOwner)
-            {
-                foreach (var aggId in aggIds)
-                {
-                    pairs.Add((consumerModule, aggId));
-                }
-            }
-        }
-
-        foreach (var (consumerModule, ownerModules) in dependsByConsumer)
-        {
-            foreach (var ownerModule in ownerModules)
-            {
-                if (specificByConsumer.TryGetValue(consumerModule, out var byOwner)
-                    && byOwner.ContainsKey(ownerModule))
-                {
-                    continue;
-                }
-
-                if (aggregatesByModule.TryGetValue(ownerModule, out var ownerAggs))
-                {
-                    foreach (var agg in ownerAggs)
-                    {
-                        pairs.Add((consumerModule, agg.Record.Id));
-                    }
-                }
-            }
-        }
-
-        return pairs
-            .OrderBy(pair => pair.SubscribingModule, StringComparer.Ordinal)
-            .ThenBy(pair => pair.AggregateId, StringComparer.Ordinal)
-            .Select(pair => (pair.SubscribingModule, aggregatesById[pair.AggregateId]))
-            .ToList();
-
-        static void AddToSet(Dictionary<string, HashSet<string>> map, string key, string value)
-        {
-            if (!map.TryGetValue(key, out var set))
-            {
-                set = new HashSet<string>(StringComparer.Ordinal);
-                map[key] = set;
-            }
-
-            set.Add(value);
-        }
-
-        static void AddSpecific(
-            Dictionary<string, Dictionary<string, HashSet<string>>> map,
-            string consumerModule,
-            string ownerModule,
-            string aggregateId)
-        {
-            if (!map.TryGetValue(consumerModule, out var byOwner))
-            {
-                byOwner = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-                map[consumerModule] = byOwner;
-            }
-
-            AddToSet(byOwner, ownerModule, aggregateId);
-        }
-
-        static void AddCandidateAggregates(HashSet<string> target, IEnumerable<string> candidates)
-        {
-            foreach (var candidate in candidates)
-            {
-                var bare = SyncNaming.StripFragment(candidate);
-
-                if (bare.StartsWith("aggregate/", StringComparison.Ordinal))
-                {
-                    target.Add(bare);
-                }
-            }
-        }
-
-        static void AddCandidateEvents(HashSet<string> target, IEnumerable<string> candidates)
-        {
-            foreach (var candidate in candidates)
-            {
-                var bare = SyncNaming.StripFragment(candidate);
-
-                if (bare.StartsWith("domain-event/", StringComparison.Ordinal)
-                    || bare.StartsWith("module-event/", StringComparison.Ordinal)
-                    || bare.StartsWith("integration-event/", StringComparison.Ordinal))
-                {
-                    target.Add(bare);
-                }
-            }
-        }
-    }
-
-    /// <summary>Determines the owning module name of a record, falling back to its identifier when synthetic test records omit <c>Module</c>.</summary>
-    /// <param name="record">The record to inspect.</param>
-    /// <returns>The module name in kebab-case, or null when the record is product-wide.</returns>
-    private static string? ModuleOfRecord(Record record)
-    {
-        if (record.Module is { Length: > 0 } module)
-        {
-            return module;
-        }
-
-        if (record.Type == RecordTypes.Module
-            && Identifiers.TrySplit(record.Id, out _, out _, out var modName)
-            && modName.Length > 0)
-        {
-            return modName;
-        }
-
-        if (record.Type is RecordTypes.UseCase or RecordTypes.ReadModel or RecordTypes.Reaction or RecordTypes.Job or RecordTypes.ModuleEvent
-            && Identifiers.TrySplit(record.Id, out _, out var home, out _)
-            && home is { Length: > 0 })
-        {
-            return home;
-        }
-
-        return null;
-    }
-
-    /// <summary>Collects all string values of properties named <paramref name="propertyName"/> anywhere inside a JSON node.</summary>
-    /// <param name="node">The root JSON element to inspect.</param>
-    /// <param name="propertyName">The property name to collect.</param>
-    /// <returns>All matching non-empty string values in traversal order.</returns>
-    private static List<string> CollectStringProperties(JsonElement node, string propertyName)
-    {
-        var results = new List<string>();
-        Walk(node, propertyName, results);
-        return results;
-
-        static void Walk(JsonElement current, string targetProperty, List<string> output)
-        {
-            if (current.ValueKind == JsonValueKind.Object)
-            {
-                foreach (var property in current.EnumerateObject())
-                {
-                    if (property.NameEquals(targetProperty) && property.Value.ValueKind == JsonValueKind.String)
-                    {
-                        if (property.Value.GetString() is { Length: > 0 } text)
-                        {
-                            output.Add(text);
-                        }
-                    }
-                    else
-                    {
-                        Walk(property.Value, targetProperty, output);
-                    }
-                }
-            }
-            else if (current.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in current.EnumerateArray())
-                {
-                    Walk(item, targetProperty, output);
-                }
-            }
-        }
-    }
-
-    /// <summary>Collects event identifiers referenced by <c>triggeredBy</c> entries (strings or trigger objects).</summary>
-    /// <param name="raw">The record's JSON object.</param>
-    /// <param name="events">The destination set of bare event identifiers.</param>
-    private static void CollectTriggerEvents(JsonElement raw, HashSet<string> events)
-    {
-        if (raw.ValueKind != JsonValueKind.Object || !raw.TryGetProperty(RecordFields.TriggeredBy, out var triggeredBy))
-        {
-            return;
-        }
-
-        if (triggeredBy.ValueKind == JsonValueKind.String && triggeredBy.GetString() is { Length: > 0 } single)
-        {
-            events.Add(SyncNaming.StripFragment(single));
-            return;
-        }
-
-        if (triggeredBy.ValueKind != JsonValueKind.Array)
-        {
-            return;
-        }
-
-        foreach (var entry in triggeredBy.EnumerateArray())
-        {
-            if (entry.ValueKind == JsonValueKind.String && entry.GetString() is { Length: > 0 } text)
-            {
-                events.Add(SyncNaming.StripFragment(text));
-            }
-            else if (entry.ValueKind == JsonValueKind.Object)
-            {
-                foreach (var prop in new[] { RecordFields.Event, RecordFields.Translates })
-                {
-                    if (EntryText(entry, prop) is { Length: > 0 } target)
-                    {
-                        events.Add(SyncNaming.StripFragment(target));
-                    }
-                }
-            }
-        }
     }
 
     /// <summary>Inspects non-generated C# files in the States folder and its parent aggregate folder for non-partial collisions, nested cases, existing constructors/factories, and payload-bearing cases.</summary>

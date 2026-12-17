@@ -288,6 +288,15 @@ static class KindClosure
             return false;
         }
 
-        return !GeneratedCode.IsGeneratedFileName(file) && !GeneratedCode.HasGeneratedCodeAttribute(declared) && !GeneratedCode.IsMigration(declared);
+        if (!GeneratedCode.IsGeneratedFileName(file) && !GeneratedCode.HasGeneratedCodeAttribute(declared) && !GeneratedCode.IsMigration(declared))
+        {
+            return true;
+        }
+
+        return declared.Identifier.ValueText.EndsWith("SettingAccessor", StringComparison.Ordinal)
+            && !GeneratedCode.IsMigration(declared)
+            && MarksOf(declared).Any(mark =>
+                mark.ProvesImplementation
+                && mark.RecordId.StartsWith("setting/", StringComparison.Ordinal));
     }
 }

@@ -273,17 +273,22 @@ internal static partial class ClosedFolderChecks
         var storeSetup = moduleName + "StoreConfiguration.cs";
         var modelSetup = moduleName + "ModelConfiguration.cs";
         var dbContext = moduleName + "DbContext.cs";
+        var persistenceRegistry = moduleName + "PersistenceRegistry.generated.cs";
         var expectedSetup = $"'{storeSetup}' and '{modelSetup}'";
 
         foreach (var file in ChildFiles(persistence))
         {
             var fileName = Path.GetFileName(file);
+            var checkedName = fileName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                ? fileName[..^".generated.cs".Length] + ".cs"
+                : fileName;
 
             // A use case model or adapter file at the root is reported by the scan
             // below with its own remedy, so the root stays silent for those shapes.
-            if (string.Equals(fileName, storeSetup, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(fileName, modelSetup, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(fileName, dbContext, StringComparison.OrdinalIgnoreCase)
+            if (string.Equals(checkedName, storeSetup, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(checkedName, modelSetup, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(checkedName, dbContext, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fileName, persistenceRegistry, StringComparison.OrdinalIgnoreCase)
                 || IsProjectBuildFile(fileName)
                 || MessageUseCaseModelSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal))
                 || AdapterSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))

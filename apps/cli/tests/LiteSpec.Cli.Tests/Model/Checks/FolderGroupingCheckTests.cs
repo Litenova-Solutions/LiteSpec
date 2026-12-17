@@ -461,6 +461,27 @@ public sealed class FolderGroupingCheckTests
         Assert.Contains("belongs in 'Exceptions/'", finding.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>Generated exception files past twelve in Exceptions do not trigger folder-ungrouped.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void DomainExceptionsGeneratedFilesPastThirteenDoNotReportUngrouped()
+    {
+        using var temp = TestCli.Temp("grouping");
+        var model = GroupingModel(temp.Path);
+        var exceptions = ModuleFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions");
+        Directory.CreateDirectory(exceptions);
+
+        for (var index = 1; index <= 14; index++)
+        {
+            var name = $"LoanRule{index}DomainException";
+            WriteSource(
+                Path.Combine(exceptions, name + ".generated.cs"),
+                $"namespace Library.Lending.Domain.Loans.Exceptions;\n\ninternal sealed partial class {name} : DomainException\n{{\n}}\n");
+        }
+
+        Assert.Empty(Run(model));
+    }
+
     /// <summary>Domain Events Exception File Reports Drift.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]

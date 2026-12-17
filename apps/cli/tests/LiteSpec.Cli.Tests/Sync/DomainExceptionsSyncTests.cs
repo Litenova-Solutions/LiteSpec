@@ -258,6 +258,77 @@ public sealed class DomainExceptionsSyncTests
         Assert.Empty(plan.Files);
     }
 
+    /// <summary>A module-scoped rule identifier names its exception after the declaring aggregate root rather than the module name.</summary>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact]
+    public void CollectNamesExceptionAfterAggregateRootEvenWhenRuleIdUsesModuleHome()
+    {
+        using var temp = TestCli.Temp("sync-exceptions-aggregate-root");
+        WriteProject(temp.Path);
+        var aggregate = new Record
+        {
+            Type = "aggregate",
+            Id = "aggregate/lending.loan-request",
+            Title = "Loan request",
+            Module = "lending",
+            File = Path.Combine(temp.Path, "agg.yaml"),
+            Raw = System.Text.Json.JsonElement.Parse("{}"),
+        };
+        var model = Model(
+            temp.Path,
+            [
+                aggregate,
+                RuleRecord(temp.Path, "rule/lending.request-metadata-refused", """{"refusal": "refusal/lending.request-metadata-refused"}"""),
+            ],
+            [new RefusalEntry("lending", "lending.request-metadata-refused", "Request metadata is refused.", "refusals.yaml", "loan-requests")]);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.EndsWith(
+            Path.Combine("Lending", "Domain", "LoanRequests", "Exceptions", "LoanRequestRequestMetadataRefusedDomainException.generated.cs"),
+            file.AbsolutePath);
+        Assert.Contains("internal sealed partial class LoanRequestRequestMetadataRefusedDomainException : DomainException", file.Content);
+    }
+
+    /// <summary>A hand-written exception in the module carrying the refusal code or rule mark suppresses generation even under a custom file or concept folder.</summary>
+    /// <proves>litespec/packs/dotnet/domain#throw-only-refusal-codes-the-module-owns</proves>
+    [Fact]
+    public void CollectSuppressesWhenHandWrittenModuleExceptionCarriesRefusalCodeOrRuleMark()
+    {
+        using var temp = TestCli.Temp("sync-exceptions-suppress-code-mark");
+        WriteProject(temp.Path);
+        var conceptFolder = Path.Combine(temp.Path, "apps", "gen", "Lending", "Domain", "Loans", "Exceptions", "Lifecycle");
+        Directory.CreateDirectory(conceptFolder);
+        File.WriteAllText(
+            Path.Combine(conceptFolder, "LoanActiveCheckDomainException.cs"),
+            """
+            namespace Library.Lending.Domain.Loans.Exceptions;
+
+            /// <implements>rule/lending.loan-must-be-active</implements>
+            internal sealed class LoanActiveCheckDomainException : DomainException
+            {
+                public LoanActiveCheckDomainException()
+                    : base(LendingRefusalCodes.LoanNotActive, "The loan is already returned.")
+                {
+                }
+            }
+            """);
+        var model = Model(
+            temp.Path,
+            [
+                RuleRecord(temp.Path, "rule/lending.loan-must-be-active", """{"refusal": "refusal/lending.loan-not-active"}"""),
+                RuleRecord(temp.Path, "rule/lending.second-rule-same-code", """{"refusal": "refusal/lending.loan-not-active"}"""),
+            ],
+            [new RefusalEntry("lending", "lending.loan-not-active", "The loan is already returned.", "refusals.yaml", "loans")]);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.Empty(plan.Files);
+    }
+
     /// <summary>The plan writes no shell for a rule with no refusal, an unrecorded refusal, or a module-level refusal.</summary>
     /// <proves>litespec/packs/dotnet/domain#throw-only-refusal-codes-the-module-owns</proves>
     [Fact]

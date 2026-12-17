@@ -264,14 +264,19 @@ static class DispatchReader
     /// <param name="invocation">The dispatch invocation.</param>
     /// <returns>The constructed type an argument carries, or null when it carries none.</returns>
     public static string? ConstructionOf(ExpressionSyntax expression, InvocationExpressionSyntax invocation) =>
-        expression switch
+        Unwrap(expression) switch
         {
             ObjectCreationExpressionSyntax creation => DotnetNames.SimpleTypeName(creation.Type),
+            InvocationExpressionSyntax factoryCall => FactoryMessageTypeOf(factoryCall),
+            MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Command" } access =>
+                Unwrap(access.Expression) is IdentifierNameSyntax local
+                    ? LocalConstruction(invocation, local.Identifier.ValueText)
+                    : ConstructionOf(access.Expression, invocation),
             IdentifierNameSyntax variable => LocalConstruction(invocation, variable.Identifier.ValueText),
             _ => null,
         };
 
-    /// <summary>The type a local builds or declares before the call, for a message held in a local.</summary>
+    /// <summary>The type a local builds or declares before the call, for a message held in a local or tuple deconstruction.</summary>
     /// <param name="invocation">The dispatch invocation.</param>
     /// <param name="name">The local's name.</param>
     /// <returns>The type a local builds or declares before the call, or null when it names none.</returns>
@@ -286,22 +291,129 @@ static class DispatchReader
 
         foreach (var declarator in scope.DescendantNodes().OfType<VariableDeclaratorSyntax>())
         {
-            if (declarator.Identifier.ValueText == name
-                && declarator.Initializer?.Value is ObjectCreationExpressionSyntax creation)
+            if (declarator.Identifier.ValueText != name)
             {
-                return DotnetNames.SimpleTypeName(creation.Type);
+                continue;
+            }
+
+            if (declarator.Initializer?.Value is { } initializer
+                && FactoryOrCreationTypeOf(initializer) is { } created)
+            {
+                return created;
             }
 
             // A local declared with its message type names the message however it is built,
             // for example by a factory method on a posting.
-            if (declarator.Identifier.ValueText == name
-                && declarator.Parent is VariableDeclarationSyntax { Type: { IsVar: false } declaredType })
+            if (declarator.Parent is VariableDeclarationSyntax { Type: { IsVar: false } declaredType })
             {
                 return DotnetNames.SimpleTypeName(declaredType);
             }
         }
 
+        foreach (var assignment in scope.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+        {
+            if (!assignment.IsKind(SyntaxKind.SimpleAssignmentExpression))
+            {
+                continue;
+            }
+
+            if (assignment.Left is DeclarationExpressionSyntax { Designation: ParenthesizedVariableDesignationSyntax paren }
+                && paren.Variables.Count >= 1
+                && paren.Variables[0] is SingleVariableDesignationSyntax first
+                && first.Identifier.ValueText == name
+                && FactoryOrCreationTypeOf(assignment.Right) is { } tupleMessage)
+            {
+                return tupleMessage;
+            }
+
+            if (assignment.Left is TupleExpressionSyntax tuple && tuple.Arguments.Count >= 1)
+            {
+                var firstArg = tuple.Arguments[0].Expression;
+
+                if (firstArg is DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax single } decl
+                    && single.Identifier.ValueText == name)
+                {
+                    if (!decl.Type.IsVar)
+                    {
+                        return DotnetNames.SimpleTypeName(decl.Type);
+                    }
+
+                    if (FactoryOrCreationTypeOf(assignment.Right) is { } declTupleMessage)
+                    {
+                        return declTupleMessage;
+                    }
+                }
+                else if (firstArg is IdentifierNameSyntax plain
+                    && plain.Identifier.ValueText == name
+                    && FactoryOrCreationTypeOf(assignment.Right) is { } assignedTupleMessage)
+                {
+                    return assignedTupleMessage;
+                }
+            }
+
+            if (assignment.Left is IdentifierNameSyntax target
+                && target.Identifier.ValueText == name
+                && FactoryOrCreationTypeOf(assignment.Right) is { } assignedMessage)
+            {
+                return assignedMessage;
+            }
+        }
+
         return null;
+    }
+
+    /// <summary>The message type name built by an object creation, a <c>ForSystem</c>/<c>Create</c> dispatch factory call, or a <c>.Command</c> member access on one.</summary>
+    /// <param name="expression">The initializer or right-hand expression.</param>
+    /// <returns>The simple message type name, or null when the expression builds none.</returns>
+    private static string? FactoryOrCreationTypeOf(ExpressionSyntax expression)
+    {
+        var current = Unwrap(expression);
+
+        while (current is AwaitExpressionSyntax awaited)
+        {
+            current = Unwrap(awaited.Expression);
+        }
+
+        return current switch
+        {
+            ObjectCreationExpressionSyntax creation => DotnetNames.SimpleTypeName(creation.Type),
+            InvocationExpressionSyntax factoryCall => FactoryMessageTypeOf(factoryCall),
+            MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Command" } access =>
+                FactoryOrCreationTypeOf(access.Expression),
+            _ => null,
+        };
+    }
+
+    /// <summary>The message type name returned by a <c>{Message}.ForSystem</c>, <c>{Message}.Create</c>, or <c>{Message}Dispatch.ForSystem</c>/<c>.Create</c> call.</summary>
+    /// <param name="invocation">The factory invocation expression.</param>
+    /// <returns>The message type name, or null when the call is no recognized dispatch factory.</returns>
+    private static string? FactoryMessageTypeOf(InvocationExpressionSyntax invocation)
+    {
+        if (invocation.Expression is not MemberAccessExpressionSyntax member
+            || member.Name.Identifier.ValueText is not ("ForSystem" or "Create"))
+        {
+            return null;
+        }
+
+        var typeName = Unwrap(member.Expression) switch
+        {
+            IdentifierNameSyntax plain => plain.Identifier.ValueText,
+            MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+            GenericNameSyntax generic => generic.Identifier.ValueText,
+            QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+            _ => null,
+        };
+
+        if (typeName is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        const string dispatchSuffix = "Dispatch";
+
+        return typeName.EndsWith(dispatchSuffix, StringComparison.Ordinal) && typeName.Length > dispatchSuffix.Length
+            ? typeName[..^dispatchSuffix.Length]
+            : typeName;
     }
 
     /// <summary>

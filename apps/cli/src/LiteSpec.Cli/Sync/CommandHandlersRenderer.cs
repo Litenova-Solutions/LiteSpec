@@ -240,7 +240,7 @@ static class CommandHandlersRenderer
             }
 
             var actSignature = InspectAggregateAct(domainFolder, aggregatePascal, stem, creation, actInputs.Count);
-            var (clockType, clockField, clockExpression, clockUsing) = ClockOf(target, moduleNamespace, actInputs, actSignature.ClockParameterIndex >= 0);
+            var (clockType, clockField, clockExpression, clockUsing) = ClockOf(model, target, moduleNamespace, actInputs, actSignature.ClockParameterIndex >= 0);
             var actArguments = BuildActArguments(actInputs, actSignature.ClockParameterIndex, clockExpression);
             var variable = char.ToLowerInvariant(aggregatePascal[0]) + aggregatePascal[1..];
             var repositoryType = "I" + aggregatePascal + "Repository";
@@ -566,12 +566,14 @@ static class CommandHandlersRenderer
     }
 
     /// <summary>The clock injection one command needs: none when neither the act inputs nor the Domain act signature declare a timestamp argument, else the configured abstraction.</summary>
+    /// <param name="model">The built project model used to resolve Platform type namespaces.</param>
     /// <param name="target">The validated <c>command-handlers</c> sync target.</param>
     /// <param name="moduleNamespace">The resolved module namespace of the command.</param>
     /// <param name="actInputs">The inputs the act call passes, in record order.</param>
     /// <param name="domainHasClockParameter">Whether the Domain act or factory declares a clock parameter beyond <paramref name="actInputs" />.</param>
     /// <returns>The clock type, field, timestamp expression, and extra using; all null when no clock binds.</returns>
     private static (string? TypeName, string? FieldName, string? Expression, string? Using) ClockOf(
+        ProjectModel model,
         SyncTarget target,
         string moduleNamespace,
         IReadOnlyList<ScaffoldPlan.ScaffoldInput> actInputs,
@@ -587,7 +589,7 @@ static class CommandHandlersRenderer
         var usingName = target.ClockAbstraction switch
         {
             "execution-context" => "LiteBus.Messaging.Abstractions",
-            "handled-clock" => root + ".Platform.Messaging",
+            "handled-clock" => PlatformTypeLocator.ResolveNamespace(model, "IHandledClock", $"{root}.Platform.Messaging"),
             _ => null,
         };
 

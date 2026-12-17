@@ -386,7 +386,8 @@ internal static partial class ClosedFolderChecks
     private static void CheckUngrouped(ConsumerConfig config, string folder, List<string> children, string remedy, List<Finding> findings, string[]? extensions, List<string> files)
     {
         var count = files
-            .Count(file => extensions is null || extensions.Any(extension => file.EndsWith(extension, StringComparison.OrdinalIgnoreCase)));
+            .Count(file => !file.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                && (extensions is null || extensions.Any(extension => file.EndsWith(extension, StringComparison.OrdinalIgnoreCase))));
 
         if (count > UngroupedFileLimit)
         {

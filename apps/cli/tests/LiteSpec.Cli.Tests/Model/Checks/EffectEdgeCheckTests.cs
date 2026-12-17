@@ -1,8 +1,11 @@
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
@@ -881,6 +884,45 @@ public sealed class EffectEdgeCheckTests
             temp.Dispose();
             throw;
         }
+    }
+
+    /// <summary>DispatchReader recognizes commands created via ForSystem and Create tuple deconstructions and dispatch wrappers.</summary>
+    /// <param name="body">The handler method body under test.</param>
+    /// <proves>litespec/core/backend-application#dispatch-only-declared-effect-edges</proves>
+    [Theory]
+    [InlineData("var (command, settings) = PostEntryCommand.ForSystem(tenantId, key);\nawait _commandMediator.SendAsync(command, settings, cancellationToken);")]
+    [InlineData("var (command, settings) = PostEntryCommandDispatch.ForSystem(tenantId, key);\nawait _commandMediator.SendAsync(command, settings, cancellationToken);")]
+    [InlineData("(var command, var settings) = PostEntryCommandDispatch.Create(tenantId, key);\nawait _commandMediator.SendAsync(command, settings, cancellationToken);")]
+    [InlineData("var dispatch = PostEntryCommandDispatch.ForSystem(tenantId, key);\nawait _commandMediator.SendAsync(dispatch.Command, dispatch.Settings, cancellationToken);")]
+    public void DispatchReaderRecognizesForSystemAndCreateCommandTuples(string body)
+    {
+        var source = $$"""
+            namespace Library.Books.Application.Reactions.OnEntryApproved;
+
+            /// <implements>reaction/books.post-on-approved</implements>
+            internal sealed class PostOnApprovedHandler(ICommandMediator commandMediator)
+            {
+                private readonly ICommandMediator _commandMediator = commandMediator;
+
+                public async Task HandleAsync(Guid tenantId, string key, CancellationToken cancellationToken)
+                {
+                    {{body}}
+                }
+            }
+            """;
+
+        var tree = CSharpSyntaxTree.ParseText(source, path: "PostOnApprovedHandler.cs", cancellationToken: TestContext.Current.CancellationToken);
+        var declaration = tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<ClassDeclarationSyntax>().Single();
+        var dispatches = DispatchReader.DispatchesOf(
+            declaration,
+            tree,
+            "PostOnApprovedHandler.cs",
+            new Dictionary<string, List<CalledMethod>>(StringComparer.Ordinal),
+            new QualifiedKinds(new Dictionary<string, List<DeclaredType>>(StringComparer.Ordinal)));
+
+        var dispatch = Assert.Single(dispatches);
+        Assert.Equal("runs", dispatch.Verb);
+        Assert.Equal("PostEntryCommand", dispatch.Target);
     }
 
     static void WriteFile(string root, string relative, string text)

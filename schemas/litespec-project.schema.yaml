@@ -920,6 +920,9 @@ $defs:
         type: string
         pattern: '^/'
       body: {}
+  nonEmptyString:
+    type: string
+    minLength: 1
   projectPath:
     type: string
     minLength: 1

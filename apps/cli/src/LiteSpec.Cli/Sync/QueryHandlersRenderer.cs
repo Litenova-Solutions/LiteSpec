@@ -607,6 +607,20 @@ static class QueryHandlersRenderer
             .ToList();
         var extraUsings = SyncPlan.FieldUsingsOf(usedFields, moduleNamespace, model, target);
 
+        if (IsMarten(dialect) && filters.Any(filter => filter.IsState))
+        {
+            var root = appNamespace.Split('.')[0];
+            var documentSqlNamespace = PlatformTypeLocator.ResolveNamespace(
+                model,
+                "DocumentSql",
+                $"{root}.Platform.Persistence.Marten");
+
+            if (!extraUsings.Contains(documentSqlNamespace, StringComparer.Ordinal))
+            {
+                extraUsings.Add(documentSqlNamespace);
+            }
+        }
+
         spec = new QueryHandlerSpec(
             record.Id,
             record.Field(RecordFields.Summary) ?? record.Title,

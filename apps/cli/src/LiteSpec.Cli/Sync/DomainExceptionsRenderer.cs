@@ -2,6 +2,7 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -270,33 +271,113 @@ static class DomainExceptionsRenderer
         return word;
     }
 
-    /// <summary>Whether a hand-written non-generated exception class with the shell name already stands in the Exceptions folder, in the code the model read or in a file beside the generated shell.</summary>
-    /// <param name="model">The built project model holding the code read.</param>
-    /// <param name="exceptionsFolder">The Exceptions folder the generated shell belongs in.</param>
-    /// <param name="className">The exception class name.</param>
-    /// <returns>True when a hand-written exception of that name exists, so the shell writes no file beside it.</returns>
-    private static bool HasHandWrittenException(ProjectModel model, string exceptionsFolder, string className)
+    /// <summary>Hand-written domain exception facts indexed across one module folder.</summary>
+    /// <param name="ExceptionsByClass">Class declarations found in hand-written <c>*DomainException.cs</c> files with their file path.</param>
+    /// <param name="MarkedRules">Rule identifiers marked by hand-written <c>*DomainException.cs</c> files in the module.</param>
+    /// <param name="StringLiterals">Dotted string literals appearing in hand-written <c>*DomainException.cs</c> files in the module.</param>
+    /// <param name="MemberAccesses">Member access expressions (<c>Type.Member</c>) appearing in hand-written <c>*DomainException.cs</c> files in the module.</param>
+    private sealed record ModuleHandWrittenExceptions(
+        List<(string ClassName, string File)> ExceptionsByClass,
+        HashSet<string> MarkedRules,
+        HashSet<string> StringLiterals,
+        HashSet<string> MemberAccesses);
+
+    /// <summary>Resolves the singular aggregate root name in kebab-case from declared aggregate records or the aggregate folder name.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="aggregateFolder">The aggregate folder name from the refusal set.</param>
+    /// <returns>The singular aggregate root name in kebab-case.</returns>
+    private static string AggregateRootKebab(ProjectModel model, string module, string aggregateFolder)
     {
-        if (model.Code.DomainTypes.Any(type =>
-            string.Equals(type.Name, className, StringComparison.Ordinal)
-            && !Path.GetFileName(type.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-            && IsUnderFolder(type.File, exceptionsFolder)))
-        {
-            return true;
-        }
+        var fallback = SingularKebab(aggregateFolder);
 
-        if (!Directory.Exists(exceptionsFolder))
+        foreach (var record in model.Records)
         {
-            return false;
-        }
-
-        foreach (var file in Directory.GetFiles(exceptionsFolder, "*.cs"))
-        {
-            if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+            if (record.Type != RecordTypes.Aggregate || record.Derived)
             {
                 continue;
             }
 
+            if (record.Module is { Length: > 0 } recordModule
+                && !string.Equals(Naming.Kebab(recordModule), Naming.Kebab(module), StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!Identifiers.TrySplit(record.Id, out _, out _, out var name) || name.Length == 0)
+            {
+                continue;
+            }
+
+            var kebab = Naming.Kebab(name);
+
+            if (string.Equals(kebab, fallback, StringComparison.Ordinal)
+                || string.Equals(Naming.Plural(kebab), Naming.Kebab(aggregateFolder), StringComparison.Ordinal))
+            {
+                return kebab;
+            }
+        }
+
+        return fallback;
+    }
+
+    /// <summary>Indexes hand-written <c>*DomainException.cs</c> files across a module folder from both the loaded code model and disk.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="moduleFolder">The resolved module folder on disk.</param>
+    /// <returns>The indexed hand-written exceptions for the module.</returns>
+    private static ModuleHandWrittenExceptions IndexHandWrittenExceptions(ProjectModel model, string moduleFolder)
+    {
+        var byClass = new List<(string ClassName, string File)>();
+        var markedRules = new HashSet<string>(StringComparer.Ordinal);
+        var stringLiterals = new HashSet<string>(StringComparer.Ordinal);
+        var memberAccesses = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var type in model.Code.DomainTypes)
+        {
+            if (!Path.GetFileName(type.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                && IsUnderFolder(type.File, moduleFolder))
+            {
+                byClass.Add((type.Name, type.File));
+            }
+        }
+
+        foreach (var element in model.Code.Elements)
+        {
+            if (Path.GetFileName(element.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                || !IsUnderFolder(element.File, moduleFolder)
+                || (element.Kind != CodeKind.RuleException
+                    && !Path.GetFileName(element.File).EndsWith("DomainException.cs", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            foreach (var mark in element.Marks)
+            {
+                if (mark.Verb != MarkVerb.Follows && mark.RecordId.StartsWith("rule/", StringComparison.Ordinal))
+                {
+                    markedRules.Add(mark.RecordId);
+                }
+            }
+
+            if (element.RuntimeValue is { Length: > 0 } code)
+            {
+                stringLiterals.Add(code);
+            }
+        }
+
+        foreach (var literal in model.Code.Literals)
+        {
+            if (literal.Declares
+                && !Path.GetFileName(literal.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                && Path.GetFileName(literal.File).EndsWith("DomainException.cs", StringComparison.OrdinalIgnoreCase)
+                && IsUnderFolder(literal.File, moduleFolder))
+            {
+                stringLiterals.Add(literal.Value);
+            }
+        }
+
+        foreach (var file in EnumerateHandWrittenDomainExceptions(moduleFolder))
+        {
             string text;
 
             try
@@ -308,7 +389,136 @@ static class DomainExceptionsRenderer
                 continue;
             }
 
-            if (text.Contains("class " + className, StringComparison.Ordinal))
+            var root = CSharpSyntaxTree.ParseText(text, path: file).GetRoot();
+
+            foreach (var declaration in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+            {
+                byClass.Add((declaration.Identifier.ValueText, file));
+
+                foreach (var mark in MarkReader.Read(declaration))
+                {
+                    if (mark.Verb != MarkVerb.Follows && mark.RecordId.StartsWith("rule/", StringComparison.Ordinal))
+                    {
+                        markedRules.Add(mark.RecordId);
+                    }
+                }
+            }
+
+            foreach (var literal in root.DescendantNodes().OfType<LiteralExpressionSyntax>())
+            {
+                if (literal.IsKind(SyntaxKind.StringLiteralExpression)
+                    && literal.Token.Value is string value
+                    && value.Contains('.', StringComparison.Ordinal))
+                {
+                    stringLiterals.Add(value);
+                }
+            }
+
+            foreach (var member in root.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
+            {
+                var qualified = member.ToString();
+
+                if (qualified.Contains('.', StringComparison.Ordinal))
+                {
+                    memberAccesses.Add(qualified);
+                }
+            }
+        }
+
+        return new ModuleHandWrittenExceptions(byClass, markedRules, stringLiterals, memberAccesses);
+    }
+
+    /// <summary>Enumerates non-generated <c>*DomainException.cs</c> files under a module folder, skipping build and tool directories.</summary>
+    /// <param name="moduleFolder">The module folder root.</param>
+    /// <returns>The matching hand-written exception file paths.</returns>
+    private static IEnumerable<string> EnumerateHandWrittenDomainExceptions(string moduleFolder)
+    {
+        if (moduleFolder.Length == 0 || !Directory.Exists(moduleFolder))
+        {
+            yield break;
+        }
+
+        var pending = new Stack<string>();
+        pending.Push(moduleFolder);
+
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            string[] subdirectories;
+
+            try
+            {
+                subdirectories = Directory.GetDirectories(current);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var directory in subdirectories)
+            {
+                var name = Path.GetFileName(directory);
+
+                if (name is "bin" or "obj" or ".git" or ".litespec" or "node_modules")
+                {
+                    continue;
+                }
+
+                pending.Push(directory);
+            }
+
+            string[] files;
+
+            try
+            {
+                files = Directory.GetFiles(current, "*DomainException.cs");
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var file in files)
+            {
+                if (!Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    yield return file;
+                }
+            }
+        }
+    }
+
+    /// <summary>Whether a hand-written non-generated exception class in the module already claims the shell's class name in Exceptions, its refusal code, or its rule mark.</summary>
+    /// <param name="handWritten">The indexed hand-written exceptions for the module.</param>
+    /// <param name="exceptionsFolder">The Exceptions folder the generated shell belongs in.</param>
+    /// <param name="shell">The shell candidate to render.</param>
+    /// <returns>True when a hand-written exception already exists for the shell, so no duplicate file is written.</returns>
+    private static bool HasHandWrittenException(
+        ModuleHandWrittenExceptions handWritten,
+        string exceptionsFolder,
+        DomainExceptionShell shell)
+    {
+        if (handWritten.ExceptionsByClass.Any(entry =>
+            string.Equals(entry.ClassName, shell.ClassName, StringComparison.Ordinal)
+            && IsUnderFolder(entry.File, exceptionsFolder)))
+        {
+            return true;
+        }
+
+        if (handWritten.MarkedRules.Contains(shell.RuleId) || handWritten.StringLiterals.Contains(shell.Code))
+        {
+            return true;
+        }
+
+        if (!shell.BaseTakesMessageOnly
+            && shell.RefusalCodesClass is { Length: > 0 } codesClass
+            && shell.RefusalCodeConst is { Length: > 0 } codeConst)
+        {
+            var expectedRef = $"{codesClass}.{codeConst}";
+
+            if (handWritten.MemberAccesses.Any(access =>
+                string.Equals(access, expectedRef, StringComparison.Ordinal)
+                || access.EndsWith("." + expectedRef, StringComparison.Ordinal)))
             {
                 return true;
             }
@@ -382,10 +592,7 @@ static class DomainExceptionsRenderer
                 continue;
             }
 
-            var singular = SingularKebab(aggregate);
-            var root = Identifiers.TrySplit(record.Id, out _, out var home, out _) && home is { Length: > 0 }
-                ? home
-                : singular;
+            var singular = AggregateRootKebab(model, entry.Module, aggregate);
             var refusalName = code.Contains('.', StringComparison.Ordinal)
                 ? code[(code.IndexOf('.', StringComparison.Ordinal) + 1)..]
                 : code;
@@ -407,7 +614,7 @@ static class DomainExceptionsRenderer
                 record.Id,
                 code,
                 entry.Meaning,
-                NameOf(root, refusalName),
+                NameOf(singular, refusalName),
                 codesClass,
                 codeConst,
                 target.ExceptionConstructor,
@@ -417,20 +624,30 @@ static class DomainExceptionsRenderer
                 baseCapabilities.BaseTakesMessageOnly)));
         }
 
+        var moduleCache = new Dictionary<string, ModuleHandWrittenExceptions>(StringComparer.Ordinal);
+
         foreach (var (module, plural, shell) in shells
             .OrderBy(candidate => candidate.Module, StringComparer.Ordinal)
             .ThenBy(candidate => candidate.Plural, StringComparer.Ordinal)
             .ThenBy(candidate => candidate.Shell.ClassName, StringComparer.Ordinal))
         {
+            var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+
+            if (!moduleCache.TryGetValue(moduleFolder, out var handWritten))
+            {
+                handWritten = IndexHandWrittenExceptions(model, moduleFolder);
+                moduleCache[moduleFolder] = handWritten;
+            }
+
             var folder = Path.Combine(
-                SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module),
+                moduleFolder,
                 "Domain",
                 plural,
                 "Exceptions");
             var @namespace = SyncNaming.ResolveModule(target.Namespace, module)
                 + ".Domain." + plural + ".Exceptions";
 
-            if (HasHandWrittenException(model, folder, shell.ClassName))
+            if (HasHandWrittenException(handWritten, folder, shell))
             {
                 continue;
             }

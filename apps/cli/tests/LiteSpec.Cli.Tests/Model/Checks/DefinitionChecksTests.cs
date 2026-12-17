@@ -378,6 +378,43 @@ public sealed class DefinitionChecksTests
         Assert.Empty(Run(model));
     }
 
+    /// <summary>A generated authorization definition for self(permission/...) with a recent sign-in window passes DefinitionChecks cleanly.</summary>
+    /// <proves>litespec/packs/dotnet/application#bind-the-pipeline-to-the-pinned-litebus-apis</proves>
+    [Fact]
+    public void GeneratedSelfPermissionWithRecentSignInWindowPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "self(permission/lending.borrow-copy)", "tenant": "own", "recentSignInWindow": "setting/security.recent-sign-in-window"}}""");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.generated.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.generated.cs", "IAuthorizationDefinition<BorrowCopyCommand>", "AuthorizationDeclaration.Authorized(AccessPolicies.RecentSignInSelf(\"lending.borrow-copy\"))");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A generated audit definition for an audited query with no target input passes DefinitionChecks cleanly.</summary>
+    /// <proves>litespec/packs/dotnet/application#bind-the-pipeline-to-the-pinned-litebus-apis</proves>
+    [Fact]
+    public void GeneratedAuditQueryWithoutTargetPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "ExportLoanLedgerCsv");
+        Directory.CreateDirectory(folder);
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record(RecordTypes.UseCase, "use-case/lending.export-loan-ledger-csv", Path.Combine(temp.Path, ".litespec", "export.yaml"), """{"kind": "query", "access": {"grant": "permission/export-ledger", "tenant": "own"}, "audit": {"level": "required", "category": "bulk-export", "targetKind": "loan"}}"""));
+        model.Code.Handlers.Add(new CodeHandler(
+            "use-case/lending.export-loan-ledger-csv", "lending", "export-loan-ledger-csv", "ExportLoanLedgerCsv", "query",
+            Path.Combine(folder, "ExportLoanLedgerCsvQueryHandler.generated.cs"),
+            "ExportLoanLedgerCsvQueryHandler",
+            MessageType: "ExportLoanLedgerCsvQuery"));
+        WriteDefinition(folder, "ExportLoanLedgerCsvQueryTenancyDefinition.generated.cs", "ITenancyDefinition<ExportLoanLedgerCsvQuery>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "ExportLoanLedgerCsvQueryAuthorizationDefinition.generated.cs", "IAuthorizationDefinition<ExportLoanLedgerCsvQuery>", "AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"export-ledger\"))");
+        WriteDefinition(folder, "ExportLoanLedgerCsvQueryAuditDefinition.generated.cs", "IAuditDefinition<ExportLoanLedgerCsvQuery>", "AuditDeclaration.Audited(\"use-case/lending.export-loan-ledger-csv\", \"bulk-export\", \"loan\")");
+
+        Assert.Empty(Run(model));
+    }
+
     /// <summary>Runs the definition check and keeps its findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The definition findings.</returns>
@@ -427,6 +464,10 @@ public sealed class DefinitionChecksTests
     static void WriteDefinition(string folder, string file, string baseType, string declaration)
     {
         var className = Path.GetFileNameWithoutExtension(file);
+        if (className.EndsWith(".generated", StringComparison.Ordinal))
+        {
+            className = className[..^".generated".Length];
+        }
         string property;
         string declarationType;
 

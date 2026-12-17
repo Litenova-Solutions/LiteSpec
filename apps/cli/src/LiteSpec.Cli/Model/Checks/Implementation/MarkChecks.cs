@@ -3,11 +3,15 @@ using LiteSpec.Cli.Model.Checks.RecordShape.Schema;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Dotnet;
+using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Screens;
 using LiteSpec.Cli.Rules;
 using LiteSpec.Model;
 using LiteSpec.Standards;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using static LiteSpec.Cli.Model.Checks.FindingText;
 using static LiteSpec.Cli.Model.Checks.RecordEntries;
 
@@ -102,6 +106,32 @@ internal static class MarkChecks
             }
         }
 
+        var markedByType = new Dictionary<(CodeKind Kind, string Key), List<MarkedElement>>();
+
+        foreach (var candidate in model.Code.Elements)
+        {
+            if (candidate.Member is not null)
+            {
+                continue;
+            }
+
+            if (!candidate.Marks.Any(mark => MarkRules.TakesVerb(candidate.Kind, mark.Verb))
+                && !IsGenericRefusalFollowing(candidate, genericRefusals))
+            {
+                continue;
+            }
+
+            var key = (candidate.Kind, candidate.QualifiedName ?? candidate.Class);
+
+            if (!markedByType.TryGetValue(key, out var list))
+            {
+                list = [];
+                markedByType[key] = list;
+            }
+
+            list.Add(candidate);
+        }
+
         foreach (var element in model.Code.Elements)
         {
             if (unrecorded.Covers(element))
@@ -126,9 +156,110 @@ internal static class MarkChecks
                     continue;
                 }
 
+                if (HasMarkedPartialCompanion(model, element, markedByType))
+                {
+                    continue;
+                }
+
                 findings.Add(new Finding("mark-missing", $"{KindName(element.Kind)} '{DisplayName(element)}' carries no mark.", element.File, element.Line, null));
             }
         }
+    }
+
+    /// <summary>
+    ///     Whether an unmarked type element is a <c>partial</c> declaration that has another <c>partial</c>
+    ///     companion of the same class and namespace in the scanned code that already carries a mark.
+    /// </summary>
+    /// <param name="model">The loaded project model holding source trees and elements.</param>
+    /// <param name="element">The unmarked type element under check.</param>
+    /// <param name="markedByType">Marked type elements indexed by kind and qualified (or simple) name.</param>
+    /// <returns>True when a marked partial companion exists for the same type.</returns>
+    private static bool HasMarkedPartialCompanion(
+        ProjectModel model,
+        MarkedElement element,
+        Dictionary<(CodeKind Kind, string Key), List<MarkedElement>> markedByType)
+    {
+        if (element.Member is not null)
+        {
+            return false;
+        }
+
+        var key = (element.Kind, element.QualifiedName ?? element.Class);
+
+        if (!markedByType.TryGetValue(key, out var companions))
+        {
+            return false;
+        }
+
+        if (!IsPartialDeclaration(model, element))
+        {
+            return false;
+        }
+
+        foreach (var companion in companions)
+        {
+            if (string.Equals(companion.File, element.File, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (element.QualifiedName is null
+                && !string.Equals(Path.GetDirectoryName(companion.File), Path.GetDirectoryName(element.File), StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (IsPartialDeclaration(model, companion))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether the scanned type element is declared with the <c>partial</c> modifier in its source file.</summary>
+    /// <param name="model">The loaded project model holding cached syntax trees.</param>
+    /// <param name="element">The type element to inspect.</param>
+    /// <returns>True when a matching <c>partial</c> type declaration exists in the element's source tree.</returns>
+    private static bool IsPartialDeclaration(ProjectModel model, MarkedElement element)
+    {
+        SyntaxTree? tree = null;
+
+        if (model.SourceTrees.TryGetValue(element.File, out var cached))
+        {
+            tree = cached;
+        }
+        else if (File.Exists(element.File))
+        {
+            tree = Placement.ClosedFolderChecks.TreeOf(model, element.File);
+        }
+
+        if (tree is null)
+        {
+            return false;
+        }
+
+        foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (!string.Equals(declaration.Identifier.ValueText, element.Class, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (element.QualifiedName is { Length: > 0 } qualified
+                && !string.Equals(DotnetNames.QualifiedNameOf(declaration), qualified, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

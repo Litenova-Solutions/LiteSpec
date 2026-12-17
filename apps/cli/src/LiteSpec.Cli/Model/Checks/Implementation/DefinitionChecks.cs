@@ -312,7 +312,11 @@ internal static class DefinitionChecks
         var selectorViaHelper = (withTarget is not null && InvocationName(withTarget) != "WithTargetFrom")
             || (withTargets is not null && InvocationName(withTargets) != "WithTargetsFrom");
 
-        if (withTarget is null && withTargets is null && !HandlerAddsTarget(model, handler))
+        var isQuery = string.Equals(handler.Kind, "query", StringComparison.Ordinal)
+            || string.Equals(record.Field(RecordFields.Kind), "query", StringComparison.Ordinal);
+        var requiresTarget = !isQuery || AuditHasDeclaredTarget(record);
+
+        if (requiresTarget && withTarget is null && withTargets is null && !HandlerAddsTarget(model, handler))
         {
             findings.Add(new Finding(
                 "definition-drift",
@@ -551,6 +555,14 @@ internal static class DefinitionChecks
             _ => string.Empty,
         };
     }
+
+    /// <summary>Whether the use case record states a non-null audit target in its audit block.</summary>
+    /// <param name="record">The use case record holding audit.</param>
+    /// <returns>True when the record states an audit target; otherwise false.</returns>
+    private static bool AuditHasDeclaredTarget(Record record) =>
+        TryAuditObjectOf(record, out var audit)
+        && audit.TryGetProperty(RecordFields.Target, out var target)
+        && target.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
 
     /// <summary>The audit object the use case record states, or false when it states none.</summary>
     /// <param name="record">The use case record.</param>
@@ -1489,7 +1501,9 @@ internal static class DefinitionChecks
     /// <param name="node">The syntax node to read.</param>
     /// <returns>True when the node names the self policy; otherwise false.</returns>
     private static bool IsSelfPolicy(SyntaxNode node) =>
-        NamesOf(node).Any(name => name == "Self" || name.StartsWith("Self", StringComparison.Ordinal))
+        NamesOf(node).Any(name => name == "Self"
+            || name.StartsWith("Self", StringComparison.Ordinal)
+            || name.EndsWith("Self", StringComparison.Ordinal))
         || CombinedStringsOf(node).StartsWith("self", StringComparison.OrdinalIgnoreCase)
         || StringsOf(node).Any(value => value.StartsWith("self:", StringComparison.OrdinalIgnoreCase) || value.StartsWith("self/", StringComparison.OrdinalIgnoreCase));
 
