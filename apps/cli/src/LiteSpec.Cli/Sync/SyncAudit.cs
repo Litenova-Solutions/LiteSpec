@@ -1,7 +1,11 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Standards;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -255,9 +259,10 @@ static class SyncAudit
             .OrderBy(path => path, StringComparer.Ordinal)
             .ToList();
         var generatedPaths = adoptable
-            .Select(pair => pair.GeneratedPath)
+            .Select(pair => Path.GetFullPath(pair.GeneratedPath))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+        var generatedSet = new HashSet<string>(generatedPaths, StringComparer.OrdinalIgnoreCase);
 
         if (dryRun)
         {
@@ -286,10 +291,13 @@ static class SyncAudit
             }
         }
 
-        var final = SyncPlan.Build(model, options with { AuditSink = null, BypassSuppression = false });
+        var deletedSet = suppressors
+            .Select(Path.GetFullPath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var final = SyncPlan.Build(model, options with { AuditSink = null, BypassSuppression = false, DeletedPaths = deletedSet });
         var written = new List<string>();
         foreach (var file in final.Files
-            .Where(file => generatedPaths.Contains(file.AbsolutePath, StringComparer.OrdinalIgnoreCase))
+            .Where(file => generatedSet.Contains(Path.GetFullPath(file.AbsolutePath)))
             .OrderBy(file => file.AbsolutePath, StringComparer.Ordinal))
         {
             try
@@ -732,49 +740,41 @@ static class SyncAudit
         return dot > 0 ? name[..dot] : name;
     }
 
-    /// <summary>Whether a hand-written file declares the named type.</summary>
+    /// <summary>Whether a hand-written file actually declares the named type.</summary>
     /// <param name="absolutePath">The hand-written file path.</param>
     /// <param name="typeName">The generated type name.</param>
-    /// <returns>True when the file text contains the type name as a whole word.</returns>
+    /// <returns>True when the file declares a matching type, function, or exported constant.</returns>
     static bool DeclaresType(string absolutePath, string typeName)
     {
+        if (string.IsNullOrWhiteSpace(typeName))
+        {
+            return false;
+        }
+
         try
         {
-            return ContainsWord(File.ReadAllText(absolutePath), typeName);
+            var text = File.ReadAllText(absolutePath);
+
+            if (string.Equals(Path.GetExtension(absolutePath), ".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                var root = CSharpSyntaxTree.ParseText(text, path: absolutePath).GetRoot();
+                return root.DescendantNodes()
+                        .OfType<BaseTypeDeclarationSyntax>()
+                        .Any(declaration => string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal))
+                    || root.DescendantNodes()
+                        .OfType<DelegateDeclarationSyntax>()
+                        .Any(declaration => string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal));
+            }
+
+            return Regex.IsMatch(
+                text,
+                $@"\bexport\s+(?:default\s+)?(?:abstract\s+)?(?:declare\s+)?(?:type|interface|class|function|const)\s+{Regex.Escape(typeName)}\b",
+                RegexOptions.CultureInvariant);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return false;
         }
-    }
-
-    /// <summary>Whether text contains a whole word.</summary>
-    /// <param name="text">The text to search.</param>
-    /// <param name="word">The word to find.</param>
-    /// <returns>True when the word stands alone in the text.</returns>
-    static bool ContainsWord(string text, string word)
-    {
-        var at = 0;
-        while (at <= text.Length - word.Length)
-        {
-            var found = text.IndexOf(word, at, StringComparison.Ordinal);
-            if (found < 0)
-            {
-                return false;
-            }
-
-            var beforeOk = found == 0 || !char.IsLetterOrDigit(text[found - 1]) && text[found - 1] != '_';
-            var after = found + word.Length;
-            var afterOk = after == text.Length || !char.IsLetterOrDigit(text[after]) && text[after] != '_';
-            if (beforeOk && afterOk)
-            {
-                return true;
-            }
-
-            at = found + 1;
-        }
-
-        return word.Length == 0;
     }
 
     /// <summary>
@@ -795,6 +795,16 @@ static class SyncAudit
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return false;
+        }
+
+        if (string.Equals(Path.GetExtension(absolutePath), ".cs", StringComparison.OrdinalIgnoreCase))
+        {
+            var root = CSharpSyntaxTree.ParseText(text, path: absolutePath).GetRoot();
+            return root.DescendantNodes()
+                .OfType<TypeDeclarationSyntax>()
+                .Any(declaration =>
+                    declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
+                    && string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal));
         }
 
         var words = WordsOf(text);

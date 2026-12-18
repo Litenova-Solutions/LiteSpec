@@ -294,6 +294,201 @@ public sealed class FixCommandTests
         Assert.Contains("awaits", Assert.Single(skipped));
     }
 
+    /// <summary>Non-validator files (event decisions, refusal codes, and classes without ICommandValidator/IQueryValidator) are left untouched.</summary>
+    [Fact]
+    public void SplitValidatorsLeavesNonValidatorFilesUntouched()
+    {
+        const string eventDecisions = """
+            namespace Library.Borrowing;
+
+            internal static class BorrowingEventDecisions
+            {
+                public static string Decide(string kind) => kind;
+            }
+            """;
+        const string refusalCodes = """
+            namespace Library.Borrowing;
+
+            internal static class BorrowingRefusalCodes
+            {
+                public const string Closed = "borrowing.closed";
+            }
+            """;
+        const string helperValidator = """
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Borrowing;
+
+            internal sealed class HelperValidator
+            {
+                public Task<Validity> ValidateAsync(string value, CancellationToken cancellationToken = default) =>
+                    Task.FromResult(Validity.Invalid(new ValidationFailure(value)));
+            }
+            """;
+
+        using var temp = TestCli.Temp("fix-split-non-validators");
+        WriteProject(temp.Path);
+        var decisionsPath = WriteCs(temp.Path, "src/App/BorrowingEventDecisions.cs", eventDecisions);
+        var refusalsPath = WriteCs(temp.Path, "src/App/BorrowingRefusalCodes.cs", refusalCodes);
+        var helperPath = WriteCs(temp.Path, "src/App/HelperValidator.cs", helperValidator);
+
+        var result = TestCli.Run("fix", "--split-validators", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("0 file(s) changed", result.Stdout);
+        Assert.Equal(eventDecisions, File.ReadAllText(decisionsPath));
+        Assert.Equal(refusalCodes, File.ReadAllText(refusalsPath));
+        Assert.Equal(helperValidator, File.ReadAllText(helperPath));
+    }
+
+    /// <summary>An inline Validity.Invalid return adds the failure to failures before returning, renames custom parameter names to match ValidateAdditional, and compiles cleanly.</summary>
+    [Fact]
+    public void SplitValidatorsPreservesInlineInvalidFailuresAndCompilesCleanly()
+    {
+        const string source = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Borrowing;
+
+            internal sealed class BorrowCopyCommand
+            {
+                public string? BorrowerName { get; init; }
+            }
+
+            internal sealed class BorrowCopyCommandValidator : ICommandValidator<BorrowCopyCommand>
+            {
+                private readonly ILoanWindow _window;
+
+                internal BorrowCopyCommandValidator(ILoanWindow window) => _window = window;
+
+                public Task<Validity> ValidateAsync(BorrowCopyCommand command, CancellationToken cancellationToken = default)
+                {
+                    ArgumentNullException.ThrowIfNull(command);
+                    var errors = new List<ValidationFailure>();
+
+                    if (string.IsNullOrWhiteSpace(command.BorrowerName))
+                    {
+                        errors.Add(new ValidationFailure("required"));
+                    }
+
+                    if (!_window.IsOpen(command))
+                        return Task.FromResult(Validity.Invalid(new ValidationFailure("closed")));
+
+                    return Task.FromResult(errors.Count == 0 ? Validity.Valid : Validity.Invalid(errors));
+                }
+            }
+
+            internal interface ILoanWindow
+            {
+                bool IsOpen(BorrowCopyCommand message);
+            }
+            """;
+
+        var skipped = new List<string>();
+        var rewritten = SplitValidatorsRewriter.Rewrite(source, skipped);
+
+        Assert.Empty(skipped);
+        Assert.DoesNotContain("ValidateAsync", rewritten);
+        Assert.Contains("partial void ValidateAdditional(BorrowCopyCommand message, List<ValidationFailure> failures)", rewritten);
+        Assert.Contains("if (!_window.IsOpen(message))", rewritten);
+        Assert.Contains("failures.Add(new ValidationFailure(\"closed\"));", rewritten);
+        Assert.Contains("return;", rewritten);
+        AssertCompiles(ValidatorContracts, rewritten, GeneratedValidator);
+    }
+
+    /// <summary>Validators whose ValidateAsync control flow cannot be converted safely are skipped untouched instead of emitting broken C#.</summary>
+    [Fact]
+    public void SplitValidatorsSkipsUnsafeControlFlowUntouched()
+    {
+        const string earlyValidBeforeStructural = """
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Borrowing;
+
+            internal sealed class BorrowCopyCommand
+            {
+                public string? BorrowerName { get; init; }
+            }
+
+            internal sealed class BorrowCopyCommandValidator : ICommandValidator<BorrowCopyCommand>
+            {
+                private readonly ILoanWindow _window;
+
+                internal BorrowCopyCommandValidator(ILoanWindow window) => _window = window;
+
+                public Task<Validity> ValidateAsync(BorrowCopyCommand message, CancellationToken cancellationToken = default)
+                {
+                    if (_window.IsOpen(message))
+                    {
+                        return Task.FromResult(Validity.Valid);
+                    }
+
+                    var failures = new List<ValidationFailure>();
+
+                    if (string.IsNullOrWhiteSpace(message.BorrowerName))
+                    {
+                        failures.Add(new ValidationFailure("required"));
+                    }
+
+                    return Task.FromResult(failures.Count == 0 ? Validity.Valid : Validity.Invalid(failures));
+                }
+            }
+
+            internal interface ILoanWindow
+            {
+                bool IsOpen(BorrowCopyCommand message);
+            }
+            """;
+        var skippedEarly = new List<string>();
+        Assert.Equal(earlyValidBeforeStructural, SplitValidatorsRewriter.Rewrite(earlyValidBeforeStructural, skippedEarly));
+        Assert.Single(skippedEarly);
+
+        const string unknownInvalidArg = """
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Borrowing;
+
+            internal sealed class BorrowCopyCommand
+            {
+                public string? BorrowerName { get; init; }
+            }
+
+            internal sealed class BorrowCopyCommandValidator : ICommandValidator<BorrowCopyCommand>
+            {
+                private readonly ILoanWindow _window;
+
+                internal BorrowCopyCommandValidator(ILoanWindow window) => _window = window;
+
+                public Task<Validity> ValidateAsync(BorrowCopyCommand message, CancellationToken cancellationToken = default)
+                {
+                    if (!_window.IsOpen(message))
+                    {
+                        return Task.FromResult(Validity.Invalid(_window.BuildFailures()));
+                    }
+
+                    return Task.FromResult(Validity.Valid);
+                }
+            }
+
+            internal interface ILoanWindow
+            {
+                bool IsOpen(BorrowCopyCommand message);
+                List<ValidationFailure> BuildFailures();
+            }
+            """;
+        var skippedArg = new List<string>();
+        Assert.Equal(unknownInvalidArg, SplitValidatorsRewriter.Rewrite(unknownInvalidArg, skippedArg));
+        Assert.Single(skippedArg);
+    }
+
     /// <summary>Standard CRUD methods with standard bodies are deleted while a custom query method stays verbatim, and the result compiles.</summary>
     [Fact]
     public void PartializeRepositoriesRemovesStandardCrudAndKeepsCustomQueries()

@@ -944,7 +944,7 @@ static class ScreenShellsRenderer
             "\t\t...commands,",
             "\t\t...(typeof exportable === 'object' && exportable !== null && exportable.onExport",
             "\t\t\t? [{ id: 'export', label: exportable.label ?? 'Export', onclick: exportable.onExport }]",
-            "\t\t\t: [])",
+            "\t\t\t: []),",
             "\t\t...(controllers === undefined",
             "\t\t\t? []",
             "\t\t\t: Object.entries(controllers).flatMap(([commandId, ctrl]) =>",

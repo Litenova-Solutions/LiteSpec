@@ -69,6 +69,87 @@ static class ScenarioHarnessRenderer
         return text;
     }
 
+    /// <summary>
+    ///     Determines whether <c>TemplateCloneWebApplicationFactory</c> should be emitted for a
+    ///     <c>scenario-harness</c> target: reads the nearest <c>.csproj</c> walking up from
+    ///     <paramref name="targetFolder"/> to <paramref name="rootFolder"/> for a
+    ///     <c>Microsoft.AspNetCore.Mvc.Testing</c> reference, or falls back to WebApi/HTTP
+    ///     path/namespace indicators when no project file exists on disk.
+    /// </summary>
+    /// <param name="rootFolder">The consumer repository root.</param>
+    /// <param name="targetFolder">The resolved target folder for the generated harness.</param>
+    /// <param name="harnessNamespace">The resolved target C# namespace.</param>
+    /// <returns>True when <c>TemplateCloneWebApplicationFactory</c> should be emitted; otherwise false.</returns>
+    public static bool ShouldEmitWebApplicationFactory(string rootFolder, string targetFolder, string harnessNamespace)
+    {
+        var root = Path.GetFullPath(rootFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var current = Path.GetFullPath(targetFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        while (!string.IsNullOrEmpty(current))
+        {
+            if (Directory.Exists(current))
+            {
+                try
+                {
+                    var projects = Directory.GetFiles(current, "*.csproj");
+
+                    if (projects.Length > 0)
+                    {
+                        return projects.Any(project =>
+                        {
+                            try
+                            {
+                                return File.ReadAllText(project).Contains("Microsoft.AspNetCore.Mvc.Testing", StringComparison.OrdinalIgnoreCase);
+                            }
+                            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                            {
+                                return false;
+                            }
+                        });
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // Continue walking up if a folder cannot be enumerated.
+                }
+            }
+
+            if (string.Equals(current, root, StringComparison.OrdinalIgnoreCase))
+            {
+                break;
+            }
+
+            var parent = Directory.GetParent(current)?.FullName;
+
+            if (parent is null || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+            {
+                break;
+            }
+
+            current = parent;
+        }
+
+        var relative = Path.GetRelativePath(root, Path.GetFullPath(targetFolder)).Replace('\\', '/');
+        return HasWebApiToken(relative) || HasWebApiToken(harnessNamespace);
+    }
+
+    /// <summary>Whether a relative path or namespace contains a WebApi or HTTP test project token.</summary>
+    /// <param name="value">The path or namespace string.</param>
+    /// <returns>True when a segment token matches <c>WebApi</c> or <c>Http</c>.</returns>
+    private static bool HasWebApiToken(string value)
+    {
+        foreach (var token in value.Split(['/', '\\', '.', '-', '_'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (string.Equals(token, "WebApi", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "Http", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The fixed template-clone web application factory text appended inside the harness namespace.</summary>
     private const string WebApplicationFactoryTemplate = """
 

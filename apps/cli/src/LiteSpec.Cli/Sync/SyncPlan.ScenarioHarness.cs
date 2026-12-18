@@ -15,10 +15,14 @@ static partial class SyncPlan
     {
         var folder = Combine(model.Config.Root, SyncNaming.ResolveModule(target.Path, ""));
         var harnessNamespace = SyncNaming.ResolveModule(target.Namespace, "");
+        var useWebApplicationFactory = ScenarioHarnessRenderer.ShouldEmitWebApplicationFactory(
+            model.Config.Root,
+            folder,
+            harnessNamespace);
 
         files.Add(new SyncedFile(
             Path.Combine(folder, "ScenarioHarness.generated.cs"),
-            ScenarioHarnessRenderer.RenderDotnet(harnessNamespace, target.AssertionScope)));
+            ScenarioHarnessRenderer.RenderDotnet(harnessNamespace, target.AssertionScope, useWebApplicationFactory)));
     }
 }
 #pragma warning restore SA1649

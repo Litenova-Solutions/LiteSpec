@@ -1037,6 +1037,133 @@ public sealed class EfCoreRepositoriesSyncTests
         Assert.Contains("public async Task<Copy?> FindByIdAsync(CopyId id, CancellationToken cancellationToken = default)", copy.Content);
     }
 
+    /// <summary>When typed-ids declares placement: contracts, EF Core repositories import Contracts.{Aggregates}.Identifiers instead of Domain.{Aggregates}.Identifiers.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void TypedIdsPlacementContractsImportsContractsIdentifiersNamespace()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: typed-ids
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              placement: contracts
+            - kind: efcore-repositories
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+        DeclareEfCore(temp.Path);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var copy = Assert.Single(EfCoreFiles(model));
+
+        Assert.Contains("using Library.Lending.Contracts.Copies.Identifiers;", copy.Content);
+        Assert.DoesNotContain("using Library.Lending.Domain.Copies.Identifiers;", copy.Content);
+    }
+
+    /// <summary>Typed-id tenant style resolves the actual tenant typed identifier and namespace from tenancy.tenant and typed-ids instead of falling back to undefined TenantId.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void TypedIdTenantStyleResolvesTenantTypeFromTenancyAndTypedIds()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            tenancy:
+              tenant: workspace
+            sync:
+            - kind: typed-ids
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              placement: contracts
+            - kind: efcore-repositories
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              persistenceDialect: hybrid-sqlite
+              tenantParamStyle: typed-id
+            """);
+        DeclareEfCore(temp.Path);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/tenancy.workspace", "tenancy"),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var copy = Assert.Single(EfCoreFiles(model), file => file.AbsolutePath.EndsWith("EfCoreCopyRepository.generated.cs", StringComparison.Ordinal));
+
+        Assert.Contains("using Library.Tenancy.Contracts.Workspaces.Identifiers;", copy.Content);
+        Assert.Contains("using Library.Lending.Contracts.Copies.Identifiers;", copy.Content);
+        Assert.Contains("public async Task<Copy> GetByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default)", copy.Content);
+        Assert.Contains("public async Task<Copy?> FindByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default)", copy.Content);
+        Assert.Contains("public async Task<int> EraseWorkspaceAsync(WorkspaceId workspaceId, CancellationToken cancellationToken = default)", copy.Content);
+        Assert.DoesNotContain("TenantId", copy.Content);
+    }
+
+    /// <summary>Target notFoundException overrides the default aggregate exception name and imports its resolved namespace instead of Domain.{Aggregates}.Exceptions.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ConfiguredNotFoundExceptionOverridesDefaultAndImportsItsNamespace()
+    {
+        using var qualifiedTemp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(qualifiedTemp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: efcore-repositories
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              notFoundException: Library.Kernel.Domain.EntityNotFoundDomainException
+            """);
+        DeclareEfCore(qualifiedTemp.Path);
+        var qualifiedModel = TestModel.Model(
+            ConsumerConfig.Load(qualifiedTemp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var qualifiedCopy = Assert.Single(EfCoreFiles(qualifiedModel));
+
+        Assert.Contains("using Library.Kernel.Domain;", qualifiedCopy.Content);
+        Assert.DoesNotContain("using Library.Lending.Domain.Copies.Exceptions;", qualifiedCopy.Content);
+        Assert.Contains("return copy ?? throw new EntityNotFoundDomainException();", qualifiedCopy.Content);
+        Assert.DoesNotContain("CopyNotFoundDomainException", qualifiedCopy.Content);
+
+        using var unqualifiedTemp = ModelFixture.Prepare("small");
+        var kernelException = Path.Combine(unqualifiedTemp.Path, "apps", "api", "src", "Library.Kernel", "Domain", "RecordNotFoundDomainException.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(kernelException)!);
+        File.WriteAllText(
+            kernelException,
+            "namespace Library.Kernel.Domain;\n\npublic sealed class RecordNotFoundDomainException : System.Exception { }\n");
+        File.AppendAllText(
+            Path.Combine(unqualifiedTemp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: efcore-repositories
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              notFoundException: RecordNotFoundDomainException
+            """);
+        DeclareEfCore(unqualifiedTemp.Path);
+        var unqualifiedModel = TestModel.Model(
+            ConsumerConfig.Load(unqualifiedTemp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var unqualifiedCopy = Assert.Single(EfCoreFiles(unqualifiedModel));
+
+        Assert.Contains("using Library.Kernel.Domain;", unqualifiedCopy.Content);
+        Assert.DoesNotContain("using Library.Lending.Domain.Copies.Exceptions;", unqualifiedCopy.Content);
+        Assert.Contains("return copy ?? throw new RecordNotFoundDomainException();", unqualifiedCopy.Content);
+    }
+
     /// <summary>The repository files of one sync plan, in plan order.</summary>
     /// <param name="model">The built project model the plan renders from.</param>
     /// <returns>The EF Core repository files the plan renders.</returns>

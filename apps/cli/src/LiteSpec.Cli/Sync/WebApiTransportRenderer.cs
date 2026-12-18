@@ -1568,32 +1568,147 @@ static class WebApiTransportRenderer
         }
 
         var pattern = route.Trim();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var placeholders = RoutePlaceholdersOf(pattern);
+        var usedPlaceholders = new HashSet<int>();
 
         foreach (var routeInput in RouteInputs(useCase))
         {
             if (TextOf(routeInput, RecordFields.Name) is not { Length: > 0 } name
-                || !seen.Add(name))
+                || !seen.Add(Naming.Camel(name)))
             {
                 continue;
             }
 
-            if (pattern.Contains("{" + name + ":guid}", StringComparison.Ordinal))
+            var matchIndex = FindPlaceholderIndex(placeholders, usedPlaceholders, name);
+
+            if (matchIndex >= 0)
             {
+                usedPlaceholders.Add(matchIndex);
+                var placeholder = placeholders[matchIndex];
+
+                if (!placeholder.HasConstraint && !placeholder.IsOptional && !placeholder.HasDefault && !placeholder.IsCatchAll)
+                {
+                    var replacement = "{" + placeholder.Name + ":guid}";
+                    pattern = pattern[..placeholder.Start] + replacement + pattern[placeholder.End..];
+                    placeholders = RoutePlaceholdersOf(pattern);
+                }
+
                 continue;
             }
 
-            if (pattern.Contains("{" + name + "}", StringComparison.Ordinal))
-            {
-                pattern = pattern.Replace("{" + name + "}", "{" + name + ":guid}", StringComparison.Ordinal);
-            }
-            else if (!pattern.Contains("{" + name + ":", StringComparison.Ordinal))
-            {
-                pattern += "/{" + name + ":guid}";
-            }
+            pattern = pattern.TrimEnd('/') + "/{" + name + ":guid}";
+            placeholders = RoutePlaceholdersOf(pattern);
         }
 
         return pattern;
+    }
+
+    /// <summary>One parsed route parameter placeholder inside a template string.</summary>
+    /// <param name="Start">The inclusive opening brace index.</param>
+    /// <param name="End">The exclusive closing brace index.</param>
+    /// <param name="Name">The parameter name without catch-all, constraint, optionality, or default markers.</param>
+    /// <param name="HasConstraint">Whether the placeholder declares a route constraint after <c>:</c>.</param>
+    /// <param name="IsOptional">Whether the placeholder carries a trailing <c>?</c>.</param>
+    /// <param name="HasDefault">Whether the placeholder carries a default value after <c>=</c>.</param>
+    /// <param name="IsCatchAll">Whether the placeholder opens with <c>*</c>.</param>
+    private readonly record struct RoutePlaceholder(
+        int Start,
+        int End,
+        string Name,
+        bool HasConstraint,
+        bool IsOptional,
+        bool HasDefault,
+        bool IsCatchAll);
+
+    /// <summary>Parses every <c>{...}</c> placeholder span from <paramref name="pattern"/> in left-to-right order.</summary>
+    /// <param name="pattern">The route template text.</param>
+    /// <returns>The parsed placeholder spans.</returns>
+    private static List<RoutePlaceholder> RoutePlaceholdersOf(string pattern)
+    {
+        var result = new List<RoutePlaceholder>();
+        var index = 0;
+
+        while (index < pattern.Length)
+        {
+            if (pattern[index] != '{')
+            {
+                index++;
+                continue;
+            }
+
+            var end = pattern.IndexOf('}', index + 1);
+
+            if (end < 0)
+            {
+                break;
+            }
+
+            var token = pattern[(index + 1)..end];
+            var isCatchAll = token.StartsWith('*');
+            var clean = isCatchAll ? token.TrimStart('*') : token;
+            var hasConstraint = clean.Contains(':', StringComparison.Ordinal);
+            var hasDefault = clean.Contains('=', StringComparison.Ordinal);
+            var isOptional = clean.EndsWith('?');
+            var splitAt = clean.IndexOfAny([':', '=', '?']);
+            var paramName = (splitAt >= 0 ? clean[..splitAt] : clean).Trim();
+
+            if (paramName.Length > 0)
+            {
+                result.Add(new RoutePlaceholder(index, end + 1, paramName, hasConstraint, isOptional, hasDefault, isCatchAll));
+            }
+
+            index = end + 1;
+        }
+
+        return result;
+    }
+
+    /// <summary>Finds the placeholder index matching <paramref name="inputName"/>, preferring exact/normalized name matches before Id-suffix equivalence.</summary>
+    /// <param name="placeholders">The parsed route placeholders.</param>
+    /// <param name="used">The placeholder indices already claimed by earlier route inputs.</param>
+    /// <param name="inputName">The route input name from the record.</param>
+    /// <returns>The matching placeholder index, or <c>-1</c> when none matches.</returns>
+    private static int FindPlaceholderIndex(
+        IReadOnlyList<RoutePlaceholder> placeholders,
+        HashSet<int> used,
+        string inputName)
+    {
+        var camelInput = Naming.Camel(inputName);
+
+        for (var index = 0; index < placeholders.Count; index++)
+        {
+            if (used.Contains(index))
+            {
+                continue;
+            }
+
+            var placeholderName = placeholders[index].Name;
+
+            if (string.Equals(placeholderName, inputName, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Naming.Camel(placeholderName), camelInput, StringComparison.OrdinalIgnoreCase))
+            {
+                return index;
+            }
+        }
+
+        for (var index = 0; index < placeholders.Count; index++)
+        {
+            if (used.Contains(index))
+            {
+                continue;
+            }
+
+            var camelPlaceholder = Naming.Camel(placeholders[index].Name);
+
+            if (string.Equals(camelPlaceholder + "Id", camelInput, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(camelInput + "Id", camelPlaceholder, StringComparison.OrdinalIgnoreCase))
+            {
+                return index;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>The HTTP status the endpoint returns on success: 204 when the use case declares no outputs, 201 for a creation command that answers on POST, and 200 otherwise.</summary>

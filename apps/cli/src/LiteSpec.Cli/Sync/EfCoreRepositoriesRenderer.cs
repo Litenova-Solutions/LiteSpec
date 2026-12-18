@@ -46,7 +46,10 @@ static class EfCoreRepositoriesRenderer
     /// <param name="TenantUsings">Optional extra using namespaces the tenant identifier types need.</param>
     /// <param name="EraseReturnType">Optional erase return shape: <c>int</c> (default) or <c>tuple</c>.</param>
     /// <param name="EraseParamType">Optional erase workspace parameter type, simple or qualified; defaults to the first tenant type for typed-id style and <c>Guid</c> otherwise.</param>
-    public sealed record EfCoreRepository(string AggregateId, string Aggregate, bool DeclaresDeletion, string NotFoundException, string DbContextType, string? DbContextNamespace, EfCoreDialect Dialect = EfCoreDialect.Relational, IReadOnlySet<string>? SuppressedMethods = null, string? ClassPrefix = null, string? TenantParamStyle = null, IReadOnlyList<string>? TenantParamTypes = null, IReadOnlyList<string>? TenantUsings = null, string? EraseReturnType = null, string? EraseParamType = null);
+    /// <param name="TypedIdNamespace">Optional namespace holding the aggregate typed identifier; defaults to <c>{ModuleNamespace}.Domain.{Aggregates}.Identifiers</c>.</param>
+    /// <param name="NotFoundNamespace">Optional namespace holding the not-found refusal exception; defaults to <c>{ModuleNamespace}.Domain.{Aggregates}.Exceptions</c>.</param>
+    /// <param name="RepositoryInterfaceNamespace">Optional namespace holding <c>I{Aggregate}Repository</c> when it lives outside <c>Domain.{Aggregates}</c>.</param>
+    public sealed record EfCoreRepository(string AggregateId, string Aggregate, bool DeclaresDeletion, string NotFoundException, string DbContextType, string? DbContextNamespace, EfCoreDialect Dialect = EfCoreDialect.Relational, IReadOnlySet<string>? SuppressedMethods = null, string? ClassPrefix = null, string? TenantParamStyle = null, IReadOnlyList<string>? TenantParamTypes = null, IReadOnlyList<string>? TenantUsings = null, string? EraseReturnType = null, string? EraseParamType = null, string? TypedIdNamespace = null, string? NotFoundNamespace = null, string? RepositoryInterfaceNamespace = null);
 
     /// <summary>
     ///     Renders one aggregate's standard EF Core repository as C#: an internal sealed partial
@@ -63,6 +66,8 @@ static class EfCoreRepositoriesRenderer
         var variable = char.ToLowerInvariant(pascal[0]) + pascal[1..];
         var domain = @namespace + ".Domain." + Naming.PluralPascal(repository.Aggregate);
         var repositoryNamespace = @namespace + ".Infrastructure.Persistence." + Naming.PluralPascal(repository.Aggregate);
+        var typedIdNamespace = repository.TypedIdNamespace ?? (domain + ".Identifiers");
+        var notFoundNamespace = repository.NotFoundNamespace ?? (domain + ".Exceptions");
         var hybrid = repository.Dialect == EfCoreDialect.HybridSqlite;
         var classPrefix = repository.ClassPrefix ?? "EfCore";
         var className = classPrefix + pascal + "Repository";
@@ -78,56 +83,46 @@ static class EfCoreRepositoriesRenderer
             "System.Threading",
             "System.Threading.Tasks",
             domain,
-            domain + ".Exceptions",
-            domain + ".Identifiers",
         };
+
+        void AddUsing(string? candidate)
+        {
+            if (candidate is { Length: > 0 }
+                && !string.Equals(candidate, repositoryNamespace, StringComparison.Ordinal)
+                && !repositoryNamespace.StartsWith(candidate + ".", StringComparison.Ordinal)
+                && !usings.Contains(candidate, StringComparer.Ordinal))
+            {
+                usings.Add(candidate);
+            }
+        }
+
+        AddUsing(notFoundNamespace);
+        AddUsing(typedIdNamespace);
+        AddUsing(repository.RepositoryInterfaceNamespace);
 
         // A DbContext of an enclosing namespace resolves without a using directive; any
         // other namespace is imported so the injected type name stays unqualified.
-        if (repository.DbContextNamespace is { Length: > 0 } contextNamespace
-            && !string.Equals(contextNamespace, repositoryNamespace, StringComparison.Ordinal)
-            && !repositoryNamespace.StartsWith(contextNamespace + ".", StringComparison.Ordinal))
-        {
-            usings.Add(contextNamespace);
-        }
+        AddUsing(repository.DbContextNamespace);
 
         // The hybrid reads and stages call the platform hybrid helpers of the product
         // DbContext, which live in the platform persistence namespace of the product root.
-        if (hybrid && !usings.Contains(@namespace.Split('.')[0] + ".Platform.Persistence"))
+        if (hybrid)
         {
-            usings.Add(@namespace.Split('.')[0] + ".Platform.Persistence");
+            AddUsing(@namespace.Split('.')[0] + ".Platform.Persistence");
         }
 
         foreach (var tenantType in tenantTypes)
         {
-            if (tenantType.Namespace is { Length: > 0 } tenantNamespace
-                && !string.Equals(tenantNamespace, repositoryNamespace, StringComparison.Ordinal)
-                && !repositoryNamespace.StartsWith(tenantNamespace + ".", StringComparison.Ordinal)
-                && !usings.Contains(tenantNamespace))
-            {
-                usings.Add(tenantNamespace);
-            }
+            AddUsing(tenantType.Namespace);
         }
 
-        if (eraseParam.Namespace is { Length: > 0 } eraseNamespace
-            && !string.Equals(eraseNamespace, repositoryNamespace, StringComparison.Ordinal)
-            && !repositoryNamespace.StartsWith(eraseNamespace + ".", StringComparison.Ordinal)
-            && !usings.Contains(eraseNamespace))
-        {
-            usings.Add(eraseNamespace);
-        }
+        AddUsing(eraseParam.Namespace);
 
         if (repository.TenantUsings is not null)
         {
             foreach (var tenantUsing in repository.TenantUsings)
             {
-                if (tenantUsing is { Length: > 0 }
-                    && !string.Equals(tenantUsing, repositoryNamespace, StringComparison.Ordinal)
-                    && !repositoryNamespace.StartsWith(tenantUsing + ".", StringComparison.Ordinal)
-                    && !usings.Contains(tenantUsing))
-                {
-                    usings.Add(tenantUsing);
-                }
+                AddUsing(tenantUsing);
             }
         }
 
@@ -480,14 +475,17 @@ static class EfCoreRepositoriesRenderer
 
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var (dbContextType, dbContextNamespace) = DbContextOf(target, module, moduleNamespace);
+            var typedIdNamespace = SyncPlan.TypedIdNamespaceOf(model, target, module, name);
+            var (notFoundException, notFoundNamespace) = ResolveNotFoundException(model, target, record, name, moduleFolder, moduleNamespace);
+            var repositoryInterfaceNamespace = SyncPlan.FindDeclaredTypeNamespace(model, moduleFolder, SyncPlan.ResolveContractsFolder(moduleFolder), "I" + pascal + "Repository");
             var (tenantTypes, eraseType, tenantUsings) = typedTenant
-                ? TenantFactsOf(moduleFolder, pascal)
+                ? TenantFactsOf(model, target, moduleFolder, module, pascal)
                 : (null, null, null);
 
             files.Add(new SyncPlan.SyncedFile(
                 targetFile,
                 RenderDotnet(
-                    new EfCoreRepository(record.Id, name, DeclaresDeletion(model, record), NotFoundExceptionName(model, record, name), dbContextType, dbContextNamespace, dialect, bypass || handMethods.Count == 0 ? null : handMethods, ClassPrefix: target.ClassPrefix, TenantParamStyle: target.TenantParamStyle, TenantParamTypes: tenantTypes, TenantUsings: tenantUsings, EraseReturnType: target.EraseReturnType, EraseParamType: eraseType),
+                    new EfCoreRepository(record.Id, name, DeclaresDeletion(model, record), notFoundException, dbContextType, dbContextNamespace, dialect, bypass || handMethods.Count == 0 ? null : handMethods, ClassPrefix: target.ClassPrefix, TenantParamStyle: target.TenantParamStyle, TenantParamTypes: tenantTypes, TenantUsings: tenantUsings, EraseReturnType: target.EraseReturnType, EraseParamType: eraseType, TypedIdNamespace: typedIdNamespace, NotFoundNamespace: notFoundNamespace, RepositoryInterfaceNamespace: repositoryInterfaceNamespace),
                     moduleNamespace)));
         }
     }
@@ -519,28 +517,41 @@ static class EfCoreRepositoriesRenderer
         Path.GetRelativePath(model.Config.Root, path).Replace('\\', '/');
 
     /// <summary>
-    ///     The tenant identifier types the repository interface declares for typed-id style: the first
-    ///     parameter types of its tenant-scoped load and find overloads, qualified with the namespace a
-    ///     same-named type declares under Domain or Ports when the interface writes the simple name, plus
-    ///     the erase parameter type and the interface file's using namespaces.
+    ///     The tenant identifier types the repository interface declares for typed-id style,
+    ///     qualified with their declared namespace or resolved from the project's tenancy term and
+    ///     <c>typed-ids</c> target when the interface declares none yet.
     /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The active sync target.</param>
     /// <param name="moduleFolder">The resolved folder of the aggregate's module.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
     /// <param name="pascal">The aggregate name in PascalCase.</param>
     /// <returns>The qualified tenant type names, the erase parameter type, and the using namespaces.</returns>
-    private static (List<string>? Types, string? EraseType, List<string>? Usings) TenantFactsOf(string moduleFolder, string pascal)
+    private static (List<string>? Types, string? EraseType, List<string>? Usings) TenantFactsOf(
+        ProjectModel model,
+        SyncTarget target,
+        string moduleFolder,
+        string module,
+        string pascal)
     {
         var types = new List<string>();
         var seenTypes = new HashSet<string>(StringComparer.Ordinal);
         var usings = new SortedSet<string>(StringComparer.Ordinal);
         string? eraseType = null;
         var expectedInterface = "I" + pascal + "Repository";
+        var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
         var roots = new[]
         {
             SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Domain"),
             SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Ports"),
-        };
+            SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application"),
+            contractsFolder,
+        }
+        .Where(path => path.Length > 0)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
 
-        var declaredNamespaces = DeclaredTypeNamespaces(roots);
+        var declaredNamespaces = DeclaredTypeNamespaces(model, roots);
 
         string Qualify(string typeText)
         {
@@ -549,9 +560,17 @@ static class EfCoreRepositoriesRenderer
                 return typeText;
             }
 
-            return declaredNamespaces.TryGetValue(typeText, out var found) && found is { Length: > 0 }
-                ? found + "." + typeText
-                : typeText;
+            if (declaredNamespaces.TryGetValue(typeText, out var found) && found is { Length: > 0 })
+            {
+                return found + "." + typeText;
+            }
+
+            if (ResolveTypedIdTypeNamespaceFromRecords(model, target, typeText, module) is { Length: > 0 } recordNs)
+            {
+                return recordNs + "." + typeText;
+            }
+
+            return typeText;
         }
 
         foreach (var file in EnumerateCSharpFiles(roots))
@@ -617,32 +636,82 @@ static class EfCoreRepositoriesRenderer
             }
         }
 
+        if (types.Count == 0 && model.Config.TenancyTenantTerm is { Length: > 0 } tenantTerm)
+        {
+            var tenantTypeName = SyncNaming.ModulePascal(tenantTerm) + "Id";
+            var qualified = Qualify(tenantTypeName);
+
+            if (!qualified.Contains('.', StringComparison.Ordinal))
+            {
+                var located = PlatformTypeLocator.ResolveNamespace(model, tenantTypeName, "__unresolved__");
+
+                if (!string.Equals(located, "__unresolved__", StringComparison.Ordinal))
+                {
+                    qualified = located + "." + tenantTypeName;
+                }
+            }
+
+            types.Add(qualified);
+        }
+
         return (
             types.Count > 0 ? types : null,
             eraseType,
             usings.Count > 0 ? [.. usings] : null);
     }
 
-    /// <summary>The namespace each type name declares under the given roots, first declaration in path order wins.</summary>
+    /// <summary>Resolves the typed-ID namespace for <paramref name="typeName"/> from aggregate or actor records in the model.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The active sync target.</param>
+    /// <param name="typeName">The typed identifier type name, such as <c>WorkspaceId</c>.</param>
+    /// <param name="fallbackModule">The current module name when an actor record names none.</param>
+    /// <returns>The resolved identifier namespace, or null when no matching record exists.</returns>
+    private static string? ResolveTypedIdTypeNamespaceFromRecords(
+        ProjectModel model,
+        SyncTarget target,
+        string typeName,
+        string fallbackModule)
+    {
+        if (!typeName.EndsWith("Id", StringComparison.Ordinal) || typeName.Length <= 2)
+        {
+            return null;
+        }
+
+        foreach (var record in model.Records
+            .Where(candidate => !candidate.Derived && candidate.Type == RecordTypes.Aggregate && candidate.Module is { Length: > 0 })
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+        {
+            if (Identifiers.TrySplit(record.Id, out _, out _, out var aggName)
+                && string.Equals(SyncNaming.ModulePascal(aggName) + "Id", typeName, StringComparison.Ordinal))
+            {
+                return SyncPlan.TypedIdNamespaceOf(model, target, record.Module!, aggName);
+            }
+        }
+
+        foreach (var record in model.Records
+            .Where(candidate => !candidate.Derived && candidate.Type == RecordTypes.Actor)
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+        {
+            if (Identifiers.TrySplit(record.Id, out _, out var actorModule, out var actorName)
+                && string.Equals(SyncNaming.ModulePascal(actorName) + "Id", typeName, StringComparison.Ordinal))
+            {
+                return SyncPlan.TypedIdNamespaceOf(model, target, actorModule ?? fallbackModule, actorName);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The namespace each type name declares under the given roots and loaded model trees, first declaration in path order wins.</summary>
+    /// <param name="model">The built project model.</param>
     /// <param name="roots">The folders to scan.</param>
     /// <returns>The simple type name to namespace map.</returns>
-    private static Dictionary<string, string?> DeclaredTypeNamespaces(IReadOnlyList<string> roots)
+    private static Dictionary<string, string?> DeclaredTypeNamespaces(ProjectModel model, IReadOnlyList<string> roots)
     {
         var map = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var file in EnumerateCSharpFiles(roots))
+        void IndexTree(SyntaxNode root)
         {
-            SyntaxNode root;
-
-            try
-            {
-                root = CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot();
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
             foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
                 if (declaration.Parent is TypeDeclarationSyntax)
@@ -657,6 +726,31 @@ static class EfCoreRepositoriesRenderer
                     .Where(part => part.Length > 0)
                     .ToList();
                 map.TryAdd(declaration.Identifier.ValueText, parts.Count > 0 ? string.Join('.', parts) : null);
+            }
+        }
+
+        foreach (var file in EnumerateCSharpFiles(roots))
+        {
+            try
+            {
+                IndexTree(CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot());
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+        }
+
+        foreach (var (_, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            IndexTree(tree.GetRoot());
+        }
+
+        foreach (var type in model.Code.DomainTypes)
+        {
+            if (type.Namespace is { Length: > 0 })
+            {
+                map.TryAdd(type.Name, type.Namespace);
             }
         }
 
@@ -777,6 +871,7 @@ static class EfCoreRepositoriesRenderer
                 string.Equals(implementation.Interface, "I" + pascal + "Repository", StringComparison.Ordinal)
                 && !string.Equals(implementation.Class, generatedName, StringComparison.Ordinal)
                 && !Path.GetFileName(implementation.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                && !SyncPlan.IsDeletedPath(implementation.File)
                 && IsUnderFolder(implementation.File, moduleFolder))
             ?.File;
 
@@ -931,6 +1026,44 @@ static class EfCoreRepositoriesRenderer
             : root + Path.DirectorySeparatorChar;
 
         return Path.GetFullPath(file).StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Resolves the not-found exception type name and namespace, honoring <c>target.NotFoundException</c> when configured.</summary>
+    /// <param name="model">The built project model holding refusal sets and source trees.</param>
+    /// <param name="target">The active <c>efcore-repositories</c> sync target.</param>
+    /// <param name="aggregate">The aggregate record.</param>
+    /// <param name="name">The aggregate name in kebab-case.</param>
+    /// <param name="moduleFolder">The resolved module folder on disk.</param>
+    /// <param name="moduleNamespace">The resolved module C# namespace.</param>
+    /// <returns>The simple exception type name and its resolved namespace.</returns>
+    private static (string TypeName, string NamespaceName) ResolveNotFoundException(
+        ProjectModel model,
+        SyncTarget target,
+        Record aggregate,
+        string name,
+        string moduleFolder,
+        string moduleNamespace)
+    {
+        var fallbackNamespace = moduleNamespace + ".Domain." + Naming.PluralPascal(name) + ".Exceptions";
+        var configured = target.NotFoundException?.Trim() ?? "";
+
+        if (configured.Length > 0)
+        {
+            var lastDot = configured.LastIndexOf('.');
+
+            if (lastDot > 0 && lastDot < configured.Length - 1)
+            {
+                return (configured[(lastDot + 1)..], configured[..lastDot]);
+            }
+
+            var declared = SyncPlan.FindDeclaredTypeNamespace(model, moduleFolder, SyncPlan.ResolveContractsFolder(moduleFolder), configured)
+                ?? PlatformTypeLocator.ResolveNamespace(model, configured, fallbackNamespace);
+            return (configured, declared);
+        }
+
+        var defaultName = NotFoundExceptionName(model, aggregate, name);
+        var defaultDeclared = SyncPlan.FindDeclaredTypeNamespace(model, moduleFolder, contractsFolder: null, defaultName, ignoreCase: true);
+        return (defaultName, string.IsNullOrWhiteSpace(defaultDeclared) ? fallbackNamespace : defaultDeclared);
     }
 
     /// <summary>

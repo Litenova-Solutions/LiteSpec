@@ -565,7 +565,9 @@ static class DomainExceptionsRenderer
         foreach (var type in model.Code.DomainTypes)
         {
             if (!Path.GetFileName(type.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-                && IsUnderFolder(type.File, moduleFolder))
+                && IsUnderFolder(type.File, moduleFolder)
+                && File.Exists(type.File)
+                && !SyncPlan.IsDeletedPath(type.File))
             {
                 byClass.Add((type.Name, type.File));
             }
@@ -575,6 +577,8 @@ static class DomainExceptionsRenderer
         {
             if (Path.GetFileName(element.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
                 || !IsUnderFolder(element.File, moduleFolder)
+                || !File.Exists(element.File)
+                || SyncPlan.IsDeletedPath(element.File)
                 || (element.Kind != CodeKind.RuleException
                     && !Path.GetFileName(element.File).EndsWith("DomainException.cs", StringComparison.OrdinalIgnoreCase)))
             {
@@ -600,7 +604,9 @@ static class DomainExceptionsRenderer
             if (literal.Declares
                 && !Path.GetFileName(literal.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
                 && Path.GetFileName(literal.File).EndsWith("DomainException.cs", StringComparison.OrdinalIgnoreCase)
-                && IsUnderFolder(literal.File, moduleFolder))
+                && IsUnderFolder(literal.File, moduleFolder)
+                && File.Exists(literal.File)
+                && !SyncPlan.IsDeletedPath(literal.File))
             {
                 stringLiterals.Add(literal.Value);
             }
@@ -933,6 +939,11 @@ static class DomainExceptionsRenderer
             .ThenBy(candidate => candidate.Plural, StringComparer.Ordinal)
             .ThenBy(candidate => candidate.Shell.ClassName, StringComparer.Ordinal))
         {
+            if (!SyncPlan.MatchesModuleFilter(module) || !SyncPlan.MatchesRecordFilter(shell.RuleId))
+            {
+                continue;
+            }
+
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
 
             if (!moduleCache.TryGetValue(moduleFolder, out var handWritten))

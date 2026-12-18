@@ -733,7 +733,8 @@ static class MartenRepositoriesRenderer
 
         foreach (var implementation in model.Code.RepositoryImplementations.Where(implementation =>
             !Path.GetFileName(implementation.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-            && IsUnderFolder(implementation.File, moduleFolder)))
+            && IsUnderFolder(implementation.File, moduleFolder)
+            && !SyncPlan.IsDeletedPath(implementation.File)))
         {
             candidateFiles.Add(Path.GetFullPath(implementation.File));
         }
@@ -745,6 +746,11 @@ static class MartenRepositoriesRenderer
             var normalized = Path.IsPathFullyQualified(file)
                 ? Path.GetFullPath(file)
                 : file.Replace('/', Path.DirectorySeparatorChar);
+            if (SyncPlan.IsDeletedPath(normalized))
+            {
+                continue;
+            }
+
             treeLookup.TryAdd(normalized, tree);
 
             if (!Path.GetFileName(normalized).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
@@ -828,7 +834,8 @@ static class MartenRepositoriesRenderer
         foreach (var implementation in model.Code.RepositoryImplementations.Where(implementation =>
             targetInterfaces.Contains(implementation.Interface)
             && !Path.GetFileName(implementation.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-            && IsUnderFolder(implementation.File, moduleFolder)))
+            && IsUnderFolder(implementation.File, moduleFolder)
+            && !SyncPlan.IsDeletedPath(implementation.File)))
         {
             if (!string.Equals(implementation.Class, generatedName, StringComparison.OrdinalIgnoreCase))
             {
@@ -902,6 +909,11 @@ static class MartenRepositoriesRenderer
             var normalized = Path.IsPathFullyQualified(file)
                 ? Path.GetFullPath(file)
                 : file.Replace('/', Path.DirectorySeparatorChar);
+            if (SyncPlan.IsDeletedPath(normalized))
+            {
+                continue;
+            }
+
             treeLookup.TryAdd(normalized, tree);
         }
 

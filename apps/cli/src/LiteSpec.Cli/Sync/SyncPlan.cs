@@ -61,12 +61,22 @@ static partial class SyncPlan
     /// <param name="FilterRecord">Optional record identifier filter.</param>
     /// <param name="BypassSuppression">When true, renderers emit files even when hand-written suppressors exist.</param>
     /// <param name="AuditSink">Optional sink collecting per-record generated/suppressed/refused entries.</param>
+    /// <param name="DeletedPaths">Optional set of full file paths deleted during an adoption pass so in-memory code indices ignore them.</param>
     public sealed record SyncBuildOptions(
         string? FilterKind = null,
         string? FilterModule = null,
         string? FilterRecord = null,
         bool BypassSuppression = false,
-        List<SyncAuditEntry>? AuditSink = null);
+        List<SyncAuditEntry>? AuditSink = null,
+        IReadOnlySet<string>? DeletedPaths = null);
+
+    /// <summary>Whether <paramref name="filePath"/> was deleted in the active adoption pass.</summary>
+    /// <param name="filePath">The candidate source file path.</param>
+    /// <returns>True when the path belongs to <see cref="SyncBuildOptions.DeletedPaths"/>.</returns>
+    internal static bool IsDeletedPath(string? filePath) =>
+        filePath is { Length: > 0 }
+        && CurrentOptions.DeletedPaths is { Count: > 0 } deleted
+        && deleted.Contains(Path.GetFullPath(filePath));
 
     /// <summary>One audit entry reported by <c>litespec sync --audit</c>.</summary>
     /// <param name="Kind">The sync target kind.</param>

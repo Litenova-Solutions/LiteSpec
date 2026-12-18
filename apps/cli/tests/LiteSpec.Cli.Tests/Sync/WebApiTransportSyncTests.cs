@@ -1454,4 +1454,41 @@ public sealed class WebApiTransportSyncTests
         Assert.DoesNotContain(suppressedPlan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
         Assert.Contains(suppressedPlan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpointContract.generated.cs", StringComparison.Ordinal));
     }
+
+    /// <summary>Route placeholders already present with different casing, kebab/camel spelling, optional markers, or Id-suffix equivalence are never appended a second time.</summary>
+    /// <param name="declaredRoute">The route declared in the use case http block.</param>
+    /// <param name="inputName">The route input name declared in inputs[].</param>
+    /// <param name="expectedPattern">The expected rendered endpoint route pattern.</param>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Theory]
+    [InlineData("/api/lending/branches/{branch}/copies", "branch", "/api/lending/branches/{branch:guid}/copies")]
+    [InlineData("/api/lending/branches/{branch:guid}/copies", "branch", "/api/lending/branches/{branch:guid}/copies")]
+    [InlineData("/api/lending/branches/{Branch}/copies", "branch", "/api/lending/branches/{Branch:guid}/copies")]
+    [InlineData("/api/lending/branches/{branchId}/copies", "branch-id", "/api/lending/branches/{branchId:guid}/copies")]
+    [InlineData("/api/lending/branches/{branch}/copies", "branchId", "/api/lending/branches/{branch:guid}/copies")]
+    [InlineData("/api/lending/branches/{branchId:guid}/copies", "branch", "/api/lending/branches/{branchId:guid}/copies")]
+    [InlineData("/api/lending/branches/{branch?}/copies", "branch", "/api/lending/branches/{branch?}/copies")]
+    public void RoutePatternDoesNotAppendDuplicateParameterAcrossVariants(string declaredRoute, string inputName, string expectedPattern)
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendWebApiTarget(temp.Path);
+        DeleteHandWrittenEndpoint(temp.Path, "Copies", "RetireCopy");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            CopyAggregateRecord(temp.Path),
+            TestModel.Record(
+                "use-case",
+                "use-case/lending.retire-copy",
+                CopyUseCaseFile(temp.Path, "retire-copy"),
+                $$"""{"title": "Retire Copy", "kind": "command", "http": {"method": "DELETE", "route": "{{declaredRoute}}"}, "inputs": [{"name": "{{inputName}}", "meaning": "The branch.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": []}"""));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var contract = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("RetireCopyEndpointContract.generated.cs", StringComparison.Ordinal));
+        Assert.Contains($"public const string Pattern = \"{expectedPattern}\";", contract.Content);
+
+        var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("RetireCopyEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains($"group.MapDelete(\"{expectedPattern}\", HandleAsync)", endpoint.Content);
+    }
 }

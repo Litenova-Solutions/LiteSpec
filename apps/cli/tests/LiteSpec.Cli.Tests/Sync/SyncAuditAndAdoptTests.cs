@@ -293,4 +293,81 @@ public sealed class SyncAuditAndAdoptTests
         Assert.Contains("+changed\n", diff);
         Assert.Equal("", SyncAudit.UnifiedDiff("same\n", "same\n", "a/file.cs", "b/file.cs"));
     }
+
+    /// <summary>A file that merely references a generated type name without declaring it is never flagged as a suppressor or deleted by adoption.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void AdoptDoesNotFlagFileThatMerelyReferencesGeneratedType()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendMessagesTarget(temp.Path);
+        File.Delete(HandCommand(temp.Path));
+
+        var handlerPath = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending",
+            "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyHandlerReference.cs");
+        const string handlerSource = """
+            namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;
+
+            internal sealed class BorrowCopyHandlerReference
+            {
+                public static string Describe(Inputs.BorrowCopyCommand command) => command.ToString();
+            }
+            """;
+        File.WriteAllText(handlerPath, handlerSource);
+
+        var audit = TestCli.Run(
+            "sync", "--root", temp.Path, "--audit",
+            "--kind", "use-case-messages", "--module", "lending", "--record", "use-case/lending.borrow-copy");
+        Assert.Equal(0, audit.Status);
+        Assert.DoesNotContain("BorrowCopyHandlerReference.cs", audit.Stdout);
+
+        var adopt = TestCli.Run(
+            "sync", "--root", temp.Path, "--adopt",
+            "--kind", "use-case-messages", "--module", "lending", "--record", "use-case/lending.borrow-copy");
+        Assert.Equal(0, adopt.Status);
+        Assert.True(File.Exists(handlerPath), "referencing file must never be deleted");
+        Assert.Equal(handlerSource, File.ReadAllText(handlerPath));
+    }
+
+    /// <summary><c>--adopt --kind domain-exceptions</c> deletes hand-written domain exception suppressors and writes their <c>.generated.cs</c> replacements, without touching referencing files.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void AdoptDomainExceptionsDeletesSuppressorsAndWritesGeneratedFiles()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            "\nsync:\n- kind: domain-exceptions\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{Module}\n  namespace: Library.{Module}\n\n");
+
+        var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        var suppressor = Path.Combine(moduleFolder, "Domain", "Loans", "Exceptions", "LoanCopyNotAvailableDomainException.cs");
+        var generated = Path.Combine(moduleFolder, "Domain", "Loans", "Exceptions", "LoanCopyNotAvailableDomainException.generated.cs");
+        Assert.True(File.Exists(suppressor), "fixture ships hand-written suppressor");
+
+        var referencingHandler = Path.Combine(moduleFolder, "Application", "UseCases", "Loans", "BorrowCopy", "ThrowsCopyUnavailable.cs");
+        const string handlerCode = """
+            using Library.Lending.Domain.Loans.Exceptions;
+
+            namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;
+
+            internal static class ThrowsCopyUnavailable
+            {
+                public static Exception Create() => new LoanCopyNotAvailableDomainException();
+            }
+            """;
+        File.WriteAllText(referencingHandler, handlerCode);
+
+        var result = TestCli.Run(
+            "sync", "--root", temp.Path, "--adopt",
+            "--kind", "domain-exceptions", "--module", "lending");
+
+        Assert.Equal(0, result.Status);
+        Assert.False(File.Exists(suppressor), "suppressor must be deleted");
+        Assert.True(File.Exists(generated), $"generated replacement must be written; stdout={result.Stdout}; stderr={result.Stderr}");
+        Assert.Contains("internal sealed partial class LoanCopyNotAvailableDomainException : DomainException", File.ReadAllText(generated));
+        Assert.Contains("written: apps/api/src/Modules/Library.Lending/Domain/Loans/Exceptions/LoanCopyNotAvailableDomainException.generated.cs", result.Stdout);
+        Assert.True(File.Exists(referencingHandler), "referencing file must survive adoption");
+        Assert.Equal(handlerCode, File.ReadAllText(referencingHandler));
+    }
 }

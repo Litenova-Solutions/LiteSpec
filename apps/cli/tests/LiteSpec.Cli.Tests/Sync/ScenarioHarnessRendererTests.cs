@@ -936,5 +936,79 @@ public sealed class ScenarioHarnessRendererTests
               namespace: {{@namespace}}
             {{(assertionScope ? "  assertionScope: true" : "")}}
             """);
+
+    /// <summary>A scenario-harness target in a test project whose csproj references Microsoft.AspNetCore.Mvc.Testing emits TemplateCloneWebApplicationFactory.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void SyncPlanEmitsWebApplicationFactoryWhenCsprojReferencesMvcTesting()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var projectDir = Path.Combine(temp.Path, "apps", "api", "tests", "Library.WebApi.Tests");
+        Directory.CreateDirectory(projectDir);
+        File.WriteAllText(
+            Path.Combine(projectDir, "Library.WebApi.Tests.csproj"),
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup>
+                <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="9.0.0" />
+              </ItemGroup>
+            </Project>
+            """);
+        AppendScenarioHarnessTarget(temp.Path, "dotnet", "apps/api/tests/Library.WebApi.Tests/Support", "Library.WebApi.Tests.Support");
+        var model = TestModel.Model(TestModel.Config(temp.Path));
+
+        var plan = SyncPlan.Build(model);
+        var file = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith("ScenarioHarness.generated.cs", StringComparison.Ordinal));
+
+        Assert.Contains("using Microsoft.AspNetCore.Mvc.Testing;", file.Content);
+        Assert.Contains("public abstract class TemplateCloneWebApplicationFactory<TEntryPoint>", file.Content);
+        Assert.Contains("public sealed class DeterministicOutboxTestHarness : IOutboxTestHarness", file.Content);
+    }
+
+    /// <summary>A scenario-harness target in a non-WebApi test project without Microsoft.AspNetCore.Mvc.Testing omits TemplateCloneWebApplicationFactory and compiles with zero errors.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void SyncPlanOmitsWebApplicationFactoryWhenCsprojLacksMvcTesting()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var projectDir = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests");
+        Directory.CreateDirectory(projectDir);
+        File.WriteAllText(
+            Path.Combine(projectDir, "Library.Application.Tests.csproj"),
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup>
+                <PackageReference Include="xunit.v3" Version="3.0.0" />
+              </ItemGroup>
+            </Project>
+            """);
+        AppendScenarioHarnessTarget(temp.Path, "dotnet", "apps/api/tests/Library.Application.Tests/Support", "Library.Application.Tests.Support");
+        var model = TestModel.Model(TestModel.Config(temp.Path));
+
+        var plan = SyncPlan.Build(model);
+        var file = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith("ScenarioHarness.generated.cs", StringComparison.Ordinal));
+
+        Assert.DoesNotContain("Microsoft.AspNetCore.Mvc.Testing", file.Content);
+        Assert.DoesNotContain("TemplateCloneWebApplicationFactory", file.Content);
+        Assert.DoesNotContain("WebApplicationFactory", file.Content);
+        Assert.Contains("public sealed class DeterministicOutboxTestHarness : IOutboxTestHarness", file.Content);
+
+        var trusted = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
+        var references = trusted.Split(Path.PathSeparator)
+            .Where(path => path.EndsWith(".dll", StringComparison.Ordinal))
+            .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
+            .ToList();
+        var tree = CSharpSyntaxTree.ParseText(file.Content, cancellationToken: TestContext.Current.CancellationToken);
+        var compilation = CSharpCompilation.Create(
+            "ScenarioHarnessNoMvcTestingProbe",
+            [tree],
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var errors = compilation.GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(diagnostic => diagnostic.ToString())
+            .ToList();
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+    }
 }
 

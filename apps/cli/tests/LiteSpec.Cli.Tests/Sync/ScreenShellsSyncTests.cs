@@ -786,4 +786,77 @@ public sealed class ScreenShellsSyncTests
               meaning: The loan is returned.
             """);
     }
+
+    /// <summary>ListScreenShell separates exportable and controller spreads with a comma, and all generated shells parse cleanly under Svelte 5.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Generated screen shells have valid Svelte 5 and TypeScript syntax")]
+    public void GeneratedShellsHaveValidSvelteSyntax()
+    {
+        var list = ScreenShellsRenderer.RenderShell("list");
+        Assert.Contains("\t\t\t: []),\n\t\t...(controllers === undefined", list);
+
+        var repoRoot = FindRepoRoot();
+        var svelteCompiler = Path.Combine(repoRoot, "apps", "registry", "node_modules", "svelte", "compiler", "index.js");
+
+        if (!File.Exists(svelteCompiler))
+        {
+            return;
+        }
+
+        using var temp = TestCli.Temp("svelte-shell-syntax");
+
+        foreach (var archetype in new[] { "list", "detail", "form", "settings" })
+        {
+            var file = Path.Combine(temp.Path, ScreenShellsRenderer.ShellFileName(archetype));
+            File.WriteAllText(file, ScreenShellsRenderer.RenderShell(archetype));
+        }
+
+        var scriptPath = Path.Combine(temp.Path, "check.mjs");
+        File.WriteAllText(
+            scriptPath,
+            $$"""
+            import fs from 'node:fs';
+            import path from 'node:path';
+            import { createRequire } from 'node:module';
+
+            const require = createRequire(import.meta.url);
+            const svelte = require({{System.Text.Json.JsonSerializer.Serialize(svelteCompiler)}});
+            const dir = {{System.Text.Json.JsonSerializer.Serialize(temp.Path)}};
+
+            for (const name of ['ListScreenShell.generated.svelte', 'DetailScreenShell.generated.svelte', 'FormScreenShell.generated.svelte', 'SettingsScreenShell.generated.svelte']) {
+              const source = fs.readFileSync(path.join(dir, name), 'utf8');
+              svelte.parse(source, { modern: true });
+            }
+            """);
+
+        var psi = new System.Diagnostics.ProcessStartInfo("node", scriptPath)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        using var process = System.Diagnostics.Process.Start(psi)!;
+        var stdout = process.StandardOutput.ReadToEnd();
+        var stderr = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+
+        Assert.True(process.ExitCode == 0, $"Svelte parse failed (exit {process.ExitCode}): {stderr} {stdout}");
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = AppContext.BaseDirectory;
+
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir, "litespec.manifest.yaml")))
+            {
+                return dir;
+            }
+
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+
+        return Directory.GetCurrentDirectory();
+    }
 }
