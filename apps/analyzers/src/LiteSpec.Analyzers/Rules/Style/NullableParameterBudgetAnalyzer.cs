@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
@@ -57,6 +58,14 @@ public sealed class NullableParameterBudgetAnalyzer : LayerAnalyzer
         }
 
         if (CodeMap.IsWireType(method.DeclaringSyntaxReferences[0].SyntaxTree.FilePath))
+        {
+            return;
+        }
+
+        if (method.IsStatic
+            && method.Name.Equals("ForSystem", StringComparison.Ordinal)
+            && (method.ContainingType.Name.EndsWith("Command", StringComparison.Ordinal)
+                || method.ContainingType.Name.EndsWith("CommandDispatch", StringComparison.Ordinal)))
         {
             return;
         }

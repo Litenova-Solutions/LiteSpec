@@ -490,6 +490,11 @@ static partial class SyncPlan
         foreach (var group in aggregates.GroupBy(record => record.Module!, StringComparer.Ordinal)
             .OrderBy(group => group.Key, StringComparer.Ordinal))
         {
+            if (!MatchesModuleFilter(group.Key))
+            {
+                continue;
+            }
+
             var matrices = new List<AggregateTransitionsRenderer.Matrix>();
 
             foreach (var record in group)

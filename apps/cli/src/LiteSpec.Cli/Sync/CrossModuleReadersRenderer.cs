@@ -361,6 +361,11 @@ static class CrossModuleReadersRenderer
             }
 
             var module = record.Module ?? home ?? name;
+
+            if (!SyncPlan.MatchesModuleFilter(module))
+            {
+                continue;
+            }
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var plural = Naming.PluralPascal(name);
             var pascal = SyncNaming.ModulePascal(name);

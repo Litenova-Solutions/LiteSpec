@@ -749,8 +749,8 @@ sealed class ConsumerConfig
                     StringAt(target, "floorplanImport"),
                     StringAt(target, "mcpCallType"),
                     StringAt(target, "mcpResultStyle"),
-                    OptionalBool(target, "connectionContextFields") ?? false));
-            }
+                    OptionalBool(target, "connectionContextFields") ?? false,
+                    StringAt(target, "tenantFilterMode")));            }
         }
 
         return found;

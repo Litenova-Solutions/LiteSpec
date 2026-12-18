@@ -1156,7 +1156,10 @@ static partial class SyncPlan
     static partial void CollectScenarioTests(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors)
     {
         var specs = model.Records
-            .Where(record => record.Type == RecordTypes.Scenario && !record.Derived && record.Module is { Length: > 0 })
+            .Where(record => record.Type == RecordTypes.Scenario
+                && !record.Derived
+                && record.Module is { Length: > 0 }
+                && MatchesModuleFilter(record.Module!))
             .Select(record => (Module: record.Module!, Spec: SpecOf(model, record, errors)))
             .Where(entry => entry.Spec.Probe is not null || entry.Spec.Examples.Count > 0 || entry.Spec.CompetesWithId.Length > 0)
             .OrderBy(entry => entry.Module, StringComparer.Ordinal)

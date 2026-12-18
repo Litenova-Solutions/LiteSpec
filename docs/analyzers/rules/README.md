@@ -1,10 +1,10 @@
 # Overview
 
-When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 120 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
+When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 132 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
 
 ## Domain Rules
 
-Rules `LS1001` to `LS1026` check Domain modeling. `LS1014` runs in every production layer, `LS1020` runs in Domain and Application, `LS1026` runs in every production layer, and the rest run in Domain only.
+Rules `LS1001` to `LS1027` check Domain modeling. `LS1014` runs in every production layer, `LS1020` runs in Domain and Application, `LS1026` runs in every production layer, and the rest run in Domain only.
 
 - [LS1001: Domain References an Outer-Layer Concern](ls1001.md): reports a Domain use of an outer-layer namespace.
 - [LS1002: Domain Declares an Enum](ls1002.md): reports any enum declared in Domain.
@@ -32,10 +32,11 @@ Rules `LS1001` to `LS1026` check Domain modeling. `LS1014` runs in every product
 - [LS1024: Domain Exception Lacks DomainException Suffix](ls1024.md): reports an exception under `Domain/{Plural}/Exceptions/` that does not end in `DomainException`.
 - [LS1025: Closed Set Record Lacks Code or Code Factory](ls1025.md): reports an abstract closed-set record with no string `Code` property or no `FromCode` or `TryFromCode` factory.
 - [LS1026: Shared Kernel Contract Redeclared Outside Kernel](ls1026.md): reports a shared Kernel contract named `AggregateRoot`, `Entity`, `IDomainEvent`, `DomainException`, or `Money` declared outside the Kernel assembly and outside a `Kernel` folder.
+- [LS1027: Aggregate Declares a Dummy Overload](ls1027.md): reports a public aggregate root method that only forwards by casting or wrapping an argument or takes an Application type.
 
 ## Outer-Layer Rules
 
-Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2069` run across layers, as each page states.
+Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2077` run across layers, as each page states.
 
 - [LS2001: Implementation Type Is Not Internal Sealed](ls2001.md): reports an implementation type visible outside its assembly or open to extension.
 - [LS2003: WebApi Uses an MVC Controller](ls2003.md): reports a class derived from `ControllerBase` or carrying `ApiController`.
@@ -103,10 +104,18 @@ Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2069` run across layers
 - [LS2067: Commit Called Outside the Single Platform Post Handler](ls2067.md): reports a `SaveChanges` call on a session, context, or unit of work outside the single Platform commit post-handler.
 - [LS2068: Raw HttpClient Construction or Registration Without Resilience](ls2068.md): reports raw `HttpClient` construction in production code, and an `AddHttpClient` registration in a port adapter folder or Platform without an explicit timeout and a resilience handler.
 - [LS2069: Seed Type Compiles Without DEBUG](ls2069.md): reports a type carrying a `seeds` mark in a build that does not define `DEBUG`.
+- [LS2070: Marten Load or Delete Uses Wrong Identifier Type](ls2070.md): reports a Marten load, delete, or existence check passing the wrong identifier type.
+- [LS2071: Tenantless System Identity Dispatched to Tenant-Required Message](ls2071.md): reports a nested mediation call passing `ExecutionIdentity.System` without `TenantId` to a tenant-required message.
+- [LS2072: Raw Cross-Module Command Construction](ls2072.md): reports constructing another module's command directly with `new` outside the owning module and generated dispatch factories.
+- [LS2073: Handler Injects a Dependency Bag](ls2073.md): reports a handler or job injecting an Application dependency or a bag bundling multiple repositories, sessions, or ports.
+- [LS2074: Handler Exceeds Its Size Budget](ls2074.md): reports a command or query handler exceeding its statement, complexity, executable line, or private-helper budget.
+- [LS2075: Handler Builds a Large Inline Mapping](ls2075.md): reports a handler constructing a ten-or-more-member or three-level-nested object inline instead of in `{UseCase}Mappings`.
+- [LS2076: Imperative Leak in Application](ls2076.md): reports service-provider resolution, literal GUID parsing, direct `TimeZoneInfo` or `RandomNumberGenerator` reads, `permission/` literals outside `*Permissions`, or `InvalidOperationException` throws in Application.
+- [LS2077: Command Handler Uses a Read Context or List Query Pages in Memory](ls2077.md): reports a command handler taking `IReadDbContext` or `IQuerySession`, or a list query paging in memory after `LoadListAsync` or `ToListAsync`.
 
 ## Naming and Style Rules
 
-Rules `LS3001` to `LS3008` run in every production layer.
+Rules `LS3001` to `LS3009` run in every production layer (`LS3009` runs in Application).
 
 - [LS3001: Asynchronous Method Name Lacks Async](ls3001.md): reports an async method whose name does not end in `Async`.
 - [LS3002: CancellationToken Is Not the Last Parameter](ls3002.md): reports a cancellation token that is misplaced or misnamed.
@@ -116,6 +125,7 @@ Rules `LS3001` to `LS3008` run in every production layer.
 - [LS3006: Member or Record Exceeds Parameter Budget](ls3006.md): reports a method or record past its parameter budget.
 - [LS3007: Member Exceeds Nullable Parameter Budget](ls3007.md): reports a member past its nullable parameter budget.
 - [LS3008: Member Declares Boolean Trap Parameters](ls3008.md): reports a member declaring more than one boolean parameter.
+- [LS3009: Message Part Record Declares Behavior or Injected Services](ls3009.md): reports a type under Application `Inputs/` or `Outputs/` that declares non-trivial methods or injects services.
 
 ## Test Rules
 
@@ -134,7 +144,7 @@ Rules `LS4001` to `LS4010` run in test projects only, and only in a project that
 
 ## Traceability Rules
 
-Rules `LS5003` to `LS5006`, `LS5009`, and `LS5011` to `LS5015` run across layers, as each page states.
+Rules `LS5003` to `LS5006`, `LS5009`, and `LS5011` to `LS5017` run across layers, as each page states.
 
 - [LS5003: Code Element Carries the Wrong Number of Marks](ls5003.md): reports an element whose mark count differs from what its kind takes.
 - [LS5004: Mark Uses the Undeclared Style](ls5004.md): reports a mark in the style the project did not declare.
@@ -146,3 +156,5 @@ Rules `LS5003` to `LS5006`, `LS5009`, and `LS5011` to `LS5015` run across layers
 - [LS5013: Base Declares a Non-Virtual Code](ls5013.md): reports a marked exception inheriting a non-virtual `Code`.
 - [LS5014: Development Shortcut Compiled Without DEBUG](ls5014.md): reports a development shortcut compiled into a build without `DEBUG`, or tagged with no reason.
 - [LS5015: Code File Inside Claimed Root Resolves to No Layer](ls5015.md): reports a non-generated C# file inside a claimed source or test root that resolves to no architecture layer.
+- [LS5016: Mark Uses Invalid or Missing Facet](ls5016.md): reports a supporting artifact mark with a missing or invalid facet, or a primary mark with a facet.
+- [LS5017: Application Type Has No Recognized Role](ls5017.md): reports a top-level class or struct in a claimed Application folder outside exempt folders without a recognized role suffix.

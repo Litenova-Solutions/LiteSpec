@@ -17,7 +17,7 @@ static class SyncCommand
 {
     /// <summary>The usage text for the sync command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec sync [--root <consumer>] [--check] [--clients] [--audit [--kind <kind>] [--module <module>] [--record <id>] [--format text|json]] [--diff-suppressed --kind <kind> --module <module> [--record <id>]] [--adopt --kind <kind> --module <module> [--record <id>] [--dry-run]] [--help]
+        Usage: litespec sync [--root <consumer>] [--check] [--clients] [--audit [--kind <kind>] [--module <module>] [--record <id>] [--format text|json]] [--diff-suppressed --kind <kind> --module <module> [--record <id>]] [--adopt --kind <kind> [--module <module>] [--record <id>] [--dry-run] [--skip-refused]] [--help]
 
         Writes the pure data the records determine: the refusal codes, permission ids,
         domain event decisions, closed value sets and module wiring each module already
@@ -34,23 +34,26 @@ static class SyncCommand
         With --adopt it deletes each verified hand-written suppressor file in scope and
         writes its generated replacement, prints each deleted and written file, preserves
         partial companion files, and refuses before changing anything when a slice in
-        scope is shape-refused. --dry-run with --adopt prints the exact files adoption
-        would delete and write without changing them.
+        scope is shape-refused. Without --module, --adopt covers every module. --dry-run
+        with --adopt prints the exact files adoption would delete and write without
+        changing them. --skip-refused with --adopt skips shape-refused slices, reports
+        each skipped slice, and adopts the remaining suppressed files.
 
           --root      The consumer repository to read. Defaults to the working directory.
           --check     Write nothing; list each file that would change and exit 1 when any would.
           --clients   Run each configured OpenAPI export and client regeneration step.
           --audit     Write nothing; print the generated, suppressed, shape-refused and unconfigured files in scope.
           --diff-suppressed  Write nothing; print the unified diff of each suppressed file in scope. Needs --kind and --module.
-          --adopt     Delete each verified suppressor in scope and write its generated replacement. Needs --kind and --module.
+          --adopt     Delete each verified suppressor in scope and write its generated replacement. Needs --kind; --module is optional.
           --kind      The sync target kind the audit, diff or adopt scope names.
           --module    The module the audit, diff or adopt scope names.
           --record    The record identifier the audit, diff or adopt scope names.
           --format    With --audit, print the audit entries as text or as json.
           --dry-run   With --adopt, print the files adoption would change without changing them.
+          --skip-refused  With --adopt, skip shape-refused slices and adopt the remaining suppressed files.
           --help      Print this text and exit.
 
-        Exit codes: 0 the files are written, --check found every file current, or the audit, diff or adopt completed, 1 a file would change with --check, the records cannot be read, a file cannot be written, a sync target is invalid (the valid targets are still written), adoption refuses a shape-refused or unconfigured slice, or a client step fails (the sync files are still written), 2 the options are invalid or the project file is missing.
+        Exit codes: 0 the files are written, --check found every file current, or the audit, diff or adopt completed, 1 a file would change with --check, the records cannot be read, a file cannot be written, a sync target is invalid (the valid targets are still written), adoption refuses an unconfigured slice or a shape-refused slice without --skip-refused, or a client step fails (the sync files are still written), 2 the options are invalid or the project file is missing.
         """;
 
     /// <summary>Runs the sync command.</summary>
@@ -66,7 +69,7 @@ static class SyncCommand
 
         var parsed = CliArgs.Parse(
             args,
-            ["--check", "--clients", "--audit", "--diff-suppressed", "--adopt", "--dry-run"],
+            ["--check", "--clients", "--audit", "--diff-suppressed", "--adopt", "--dry-run", "--skip-refused"],
             ["--root", "--kind", "--module", "--record", "--format"],
             maxPositionals: 0);
 
@@ -123,6 +126,14 @@ static class SyncCommand
                 json: false);
         }
 
+        if (parsed.Has("--skip-refused") && !parsed.Has("--adopt"))
+        {
+            return CommandFailure.UsageError(
+                "--skip-refused only applies with --adopt.",
+                Usage,
+                json: false);
+        }
+
         var kind = parsed.Value("--kind");
         var module = parsed.Value("--module");
         var record = parsed.Value("--record");
@@ -151,10 +162,10 @@ static class SyncCommand
                 json: false);
         }
 
-        if (parsed.Has("--adopt") && (string.IsNullOrWhiteSpace(kind) || string.IsNullOrWhiteSpace(module)))
+        if (parsed.Has("--adopt") && string.IsNullOrWhiteSpace(kind))
         {
             return CommandFailure.UsageError(
-                "--adopt needs --kind and --module.",
+                "--adopt needs --kind.",
                 Usage,
                 json: false);
         }
@@ -166,7 +177,10 @@ static class SyncCommand
             return openExit;
         }
 
-        var model = ModelBuilder.Build(config);
+        var model = ModelBuilder.Build(
+            config,
+            onlyModule: string.IsNullOrWhiteSpace(module) ? null : module,
+            forSync: true);
 
         // A synced file must never be quietly short: when a record file
         // does not parse, sync writes nothing and names each invalid file instead.
@@ -205,7 +219,22 @@ static class SyncCommand
                 return RunDiffSuppressed(model, options);
             }
 
-            return RunAdopt(model, options, parsed.Has("--dry-run"));
+            if (kind is not null && kind.Contains(',', StringComparison.Ordinal))
+            {
+                var multiExit = 0;
+                foreach (var singleKind in kind.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    var singleExit = RunAdopt(model, options with { FilterKind = singleKind }, parsed.Has("--dry-run"), parsed.Has("--skip-refused"));
+                    if (singleExit != 0)
+                    {
+                        multiExit = singleExit;
+                    }
+                }
+
+                return multiExit;
+            }
+
+            return RunAdopt(model, options, parsed.Has("--dry-run"), parsed.Has("--skip-refused"));
         }
 
         var plan = SyncPlan.Build(model);
@@ -353,18 +382,24 @@ static class SyncCommand
         return 0;
     }
 
-    /// <summary>Runs <c>litespec sync --adopt</c>: prints each preserved companion, deleted suppressor and written replacement, or the refusal.</summary>
+    /// <summary>Runs <c>litespec sync --adopt</c>: prints each preserved companion, skipped refused slice, deleted suppressor and written replacement, or the refusal.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="options">The scoped sync build options.</param>
     /// <param name="dryRun">Whether to list the files without changing them.</param>
+    /// <param name="skipRefused">Whether to skip shape-refused slices and adopt the remaining suppressed files.</param>
     /// <returns>Exit code 0 when adoption completed, 1 when adoption refused.</returns>
-    private static int RunAdopt(ProjectModel model, SyncPlan.SyncBuildOptions options, bool dryRun)
+    private static int RunAdopt(ProjectModel model, SyncPlan.SyncBuildOptions options, bool dryRun, bool skipRefused)
     {
-        var result = SyncAudit.Adopt(model, options, dryRun);
+        var result = SyncAudit.Adopt(model, options, dryRun, skipRefused);
 
         foreach (var path in result.Preserved)
         {
             CliHost.Out.WriteLine($"preserved: {path}");
+        }
+
+        foreach (var skipped in result.Skipped)
+        {
+            CliHost.Out.WriteLine(skipped);
         }
 
         if (result.Refusals.Count > 0)

@@ -107,6 +107,11 @@ static class ProcessDispatchRenderer
                 continue;
             }
 
+            if (!SyncPlan.MatchesModuleFilter(module))
+            {
+                continue;
+            }
+
             if (!TryBuildSpec(model, target, process, module, processName, out var spec, errors) || spec is null)
             {
                 continue;

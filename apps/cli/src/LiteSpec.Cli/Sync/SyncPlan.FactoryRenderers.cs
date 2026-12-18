@@ -183,6 +183,15 @@ static partial class SyncPlan
             if (SyncNaming.TrySplitAggregateIdentifies(field.Identifies, out var home, out var name)
                 && HoldsFieldType(field.CSharpType, SyncNaming.ModulePascal(name) + "Id"))
             {
+                var idType = SyncNaming.ModulePascal(name) + "Id";
+
+                if (model is not null
+                    && PlatformTypeLocator.ResolveKernelTypeNamespace(model, idType) is { Length: > 0 } kernelNamespace)
+                {
+                    usings.Add(kernelNamespace);
+                    continue;
+                }
+
                 if (home is null && model is not null)
                 {
                     var bare = SyncNaming.StripFragment(field.Identifies!);
@@ -390,6 +399,13 @@ static partial class SyncPlan
     /// <returns>The identifier namespace.</returns>
     internal static string TypedIdNamespaceOf(ProjectModel model, SyncTarget currentTarget, string module, string aggregateName)
     {
+        var idType = SyncNaming.ModulePascal(aggregateName) + "Id";
+
+        if (PlatformTypeLocator.ResolveKernelTypeNamespace(model, idType) is { Length: > 0 } kernelNamespace)
+        {
+            return kernelNamespace;
+        }
+
         var pattern = TypedIdsNamespacePatternOf(model, currentTarget);
         var root = pattern.Length > 0 ? pattern.Split('.')[0] : currentTarget.Namespace.Split('.')[0];
         var ownerNamespace = ResolveTypedIdModuleNamespace(root, module, pattern);

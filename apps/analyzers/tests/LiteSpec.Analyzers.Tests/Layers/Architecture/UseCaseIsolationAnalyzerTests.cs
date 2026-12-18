@@ -100,4 +100,50 @@ public sealed class UseCaseIsolationAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2019 accepts two use cases referencing shared context types under Application/Contexts and concept subfolders.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 accepts two use cases referencing shared Application Contexts")]
+    public Task AcceptsTwoUseCasesReferencingSharedApplicationContexts() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Claimwick.Modules/Organizations/Application/Contexts/OrganizationContext.cs", """
+                    namespace Claimwick.Organizations.Application.Contexts;
+
+                    internal sealed record OrganizationContext(string Name);
+                    """),
+                ("Claimwick.Modules/Organizations/Application/Contexts/Teams/TeamMembershipContext.cs", """
+                    namespace Claimwick.Organizations.Application.Contexts.Teams;
+
+                    internal sealed record TeamMembershipContext(string Role);
+                    """),
+                ("Claimwick.Modules/Organizations/Application/UseCases/Teams/CreateTeam/CreateTeamHandler.cs", """
+                    using Claimwick.Organizations.Application.Contexts;
+                    using Claimwick.Organizations.Application.Contexts.Teams;
+
+                    namespace Claimwick.Organizations.Application.UseCases.Teams.CreateTeam;
+
+                    internal sealed class CreateTeamHandler
+                    {
+                        internal void Handle(OrganizationContext organization, TeamMembershipContext membership)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Modules/Organizations/Application/UseCases/Teams/RenameTeam/RenameTeamHandler.cs", """
+                    using Claimwick.Organizations.Application.Contexts;
+                    using Claimwick.Organizations.Application.Contexts.Teams;
+
+                    namespace Claimwick.Organizations.Application.UseCases.Teams.RenameTeam;
+
+                    internal sealed class RenameTeamHandler
+                    {
+                        internal void Handle(OrganizationContext organization, TeamMembershipContext membership)
+                        {
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Modules");
 }

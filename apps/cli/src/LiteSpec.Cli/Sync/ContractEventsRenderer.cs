@@ -713,6 +713,11 @@ static partial class SyncPlan
             }
 
             var module = record.Module ?? home ?? name;
+
+            if (!MatchesModuleFilter(module))
+            {
+                continue;
+            }
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var translates = record.Field(RecordFields.Translates);
             DomainEventsRenderer.DomainEventField[] domainFields = [];
@@ -833,6 +838,11 @@ static partial class SyncPlan
             }
 
             var module = record.Module ?? domainEvent?.Module ?? home ?? name;
+
+            if (!MatchesModuleFilter(module))
+            {
+                continue;
+            }
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
 
             if (domainEvent is not null && aggregate is not null && eventName is not null)

@@ -1,0 +1,1753 @@
+using System.Text.Json;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.CompletionStages;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Scaffold;
+using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace LiteSpec.Cli.Sync;
+
+/// <summary>
+///     Renders inbound message parsers and parsed payload records the use case records
+///     determine: one <c>internal sealed partial record {UseCase}Parsed</c> and one
+///     <c>internal sealed partial class {UseCase}Parser</c> implementing
+///     <c>ICommandParser&lt;{Message}, {UseCase}Parsed&gt;</c> or
+///     <c>IQueryParser&lt;{Message}, {UseCase}Parsed&gt;</c> under
+///     <c>Application/UseCases/{Aggregates}/{Stem}/</c> or
+///     <c>Application/UseCases/Module/{Stem}/</c> whenever inputs carry closed-set codes,
+///     typed identifiers, dates, months, decimals, or <c>shape</c> references.
+/// </summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+static class ParsersRenderer
+{
+    /// <summary>One declared input field resolved for parsing into <c>{UseCase}Parsed</c>.</summary>
+    /// <param name="Name">The YAML input name.</param>
+    /// <param name="PropertyName">The PascalCase C# property name.</param>
+    /// <param name="YamlType">The LiteSpec field type.</param>
+    /// <param name="SourceType">The C# type on the inbound message.</param>
+    /// <param name="TargetType">The strongly typed C# type on <c>{UseCase}Parsed</c>.</param>
+    /// <param name="Required">Whether the input is required.</param>
+    /// <param name="Identifies">The optional <c>identifies</c> target.</param>
+    /// <param name="Choices">The declared choice values, if any.</param>
+    /// <param name="Shape">The optional <c>shape</c> identifier.</param>
+    /// <param name="Sign">The optional <c>sign</c> constraint (<c>positive</c>, <c>non-negative</c>).</param>
+    /// <param name="NeedsParsing">Whether this field triggers parser generation.</param>
+    /// <param name="IsMonth">Whether this field parses a <c>yyyy-MM</c> month value.</param>
+    /// <param name="ClosedSetType">Optional closed-set hierarchy type name when <c>fromCodeHierarchy</c> applies.</param>
+    /// <param name="ClosedSetNamespace">Optional namespace declaring <paramref name="ClosedSetType"/>.</param>
+    internal sealed record ParserField(
+        string Name,
+        string PropertyName,
+        string YamlType,
+        string SourceType,
+        string TargetType,
+        bool Required,
+        string? Identifies,
+        IReadOnlyList<string> Choices,
+        string? Shape,
+        string? Sign,
+        bool NeedsParsing,
+        bool IsMonth = false,
+        string? ClosedSetType = null,
+        string? ClosedSetNamespace = null);
+
+    /// <summary>Resolved parser generation specification for one command or query use case.</summary>
+    /// <param name="UseCaseId">The use case record identifier.</param>
+    /// <param name="Title">The use case title.</param>
+    /// <param name="Kind">The use case kind: <c>command</c> or <c>query</c>.</param>
+    /// <param name="MessageName">The inbound message type name.</param>
+    /// <param name="ParsedTypeName">The parsed payload record type name (<c>{UseCase}Parsed</c>).</param>
+    /// <param name="ParserClassName">The parser class name (<c>{UseCase}Parser</c>).</param>
+    /// <param name="AppNamespace">The Application use-case namespace.</param>
+    /// <param name="InputsNamespace">The namespace declaring the inbound message and its input part records.</param>
+    /// <param name="Fields">The non-derived input fields in declaration order.</param>
+    /// <param name="ExtraUsings">Additional namespaces needed by typed identifiers, closed sets, or kernel values.</param>
+    public sealed record ParserSpec(
+        string UseCaseId,
+        string Title,
+        string Kind,
+        string MessageName,
+        string ParsedTypeName,
+        string ParserClassName,
+        string AppNamespace,
+        string InputsNamespace,
+        IReadOnlyList<ParserField> Fields,
+        IReadOnlyList<string> ExtraUsings);
+
+    /// <summary>Inspection findings for hand-written parser files in one use-case folder.</summary>
+    /// <param name="OverridesAll">Whether a non-partial or overriding hand-written parser replaces the generated parser.</param>
+    /// <param name="HasAdditionalHook">Whether a partial companion implements <c>ParseAdditional</c>.</param>
+    /// <param name="ParsedSuppressed">Whether a hand-written non-partial type declares <c>{UseCase}Parsed</c>.</param>
+    /// <param name="SuppressorPath">The path of the suppressing parser file, or null.</param>
+    /// <param name="SuppressionTrigger">The audit suppression trigger, or null.</param>
+    /// <param name="ParsedSuppressorPath">The path of the file suppressing <c>{UseCase}Parsed</c>, or null.</param>
+    private sealed record FolderInspection(
+        bool OverridesAll,
+        bool HasAdditionalHook,
+        bool ParsedSuppressed,
+        string? SuppressorPath,
+        string? SuppressionTrigger,
+        string? ParsedSuppressorPath);
+
+    /// <summary>
+    ///     Collects generated <c>{UseCase}Parsed.generated.cs</c> and <c>{UseCase}Parser.generated.cs</c>
+    ///     files for every command or query use case whose inputs declare closed-set codes,
+    ///     typed IDs, dates/months/decimals, or <c>shape</c> references, respecting hand-written
+    ///     non-partial suppressors, <see cref="SyncPlan.SyncBuildOptions.BypassSuppression"/>, and
+    ///     <see cref="SyncPlan.SyncBuildOptions.DeletedPaths"/>.
+    /// </summary>
+    /// <param name="model">The built project model holding the use case records.</param>
+    /// <param name="target">The validated <c>parsers</c> sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The error list to append sync-time contract errors to.</param>
+    internal static void Collect(
+        ProjectModel model,
+        SyncTarget target,
+        List<SyncPlan.SyncedFile> files,
+        List<string> errors)
+    {
+        _ = errors;
+
+        foreach (var record in model.Records
+            .Where(candidate => candidate.Type == RecordTypes.UseCase && !candidate.Derived)
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+        {
+            var kind = record.Field(RecordFields.Kind);
+
+            if (kind is not ("command" or "query"))
+            {
+                continue;
+            }
+
+            if (!Identifiers.TrySplit(record.Id, out _, out var module, out var useCaseName)
+                || module is null
+                || useCaseName.Length == 0)
+            {
+                continue;
+            }
+
+            if (!SyncPlan.MatchesModuleFilter(module) || !SyncPlan.MatchesRecordFilter(record.Id))
+            {
+                continue;
+            }
+
+            var stem = Naming.Pascal(useCaseName);
+            var messageName = UseCaseMessagesRenderer.MessageNameOf(stem, kind);
+            var parsedTypeName = stem + "Parsed";
+            var parserClassName = stem + "Parser";
+            var segment = AggregateSegmentOf(model, record);
+            var layerSegment = segment ?? "Module";
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            var appNamespace = $"{moduleNamespace}.Application.UseCases.{layerSegment}.{stem}";
+            var (inputsNamespace, _) = SyncPlan.MessageNamespacesOf(model, target, record, module, segment, stem);
+            var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+            var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+            var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", layerSegment, stem);
+
+            var declaredMessage = SyncPlan.FindDeclaredType(model, moduleFolder, contractsFolder, messageName, ignoreCase: true);
+
+            if (declaredMessage is not null)
+            {
+                messageName = declaredMessage.Value.TypeName;
+                inputsNamespace = declaredMessage.Value.Namespace;
+            }
+
+            if (!SyncPlan.UseCaseMessageExists(model, record, module, moduleFolder, contractsFolder, messageName, includeGeneratedOnDisk: true))
+            {
+                continue;
+            }
+
+            var inspection = InspectHandWrittenParser(useCaseFolder, parserClassName, parsedTypeName, messageName);
+            var sourceTypes = ReadHandWrittenMessageProperties(moduleFolder, contractsFolder, messageName);
+            var fields = ReadParserFields(model, target, module, record, messageName, sourceTypes);
+            var hasShapeRefs = record.Ids("usesShapes").Count > 0;
+            var needsParser = fields.Count > 0
+                && (fields.Any(field => field.NeedsParsing) || hasShapeRefs || inspection.HasAdditionalHook);
+
+            if (!needsParser && !inspection.HasAdditionalHook)
+            {
+                continue;
+            }
+
+            if (inspection.OverridesAll && !SyncPlan.CurrentOptions.BypassSuppression)
+            {
+                RecordAudit(
+                    model,
+                    target.Kind,
+                    module,
+                    record.Id,
+                    Path.Combine(useCaseFolder, $"{parserClassName}.generated.cs"),
+                    "suppressed",
+                    inspection.SuppressorPath ?? Path.Combine(useCaseFolder, $"{parserClassName}.cs"),
+                    inspection.SuppressionTrigger ?? "non-partial-type",
+                    $"Hand-written {parserClassName} suppresses the generated parser.");
+                continue;
+            }
+
+            var extraUsings = CollectExtraUsings(model, target, module, fields);
+            var spec = new ParserSpec(
+                record.Id,
+                record.Title,
+                kind,
+                messageName,
+                parsedTypeName,
+                parserClassName,
+                appNamespace,
+                inputsNamespace,
+                fields,
+                extraUsings);
+
+            var parsedPath = Path.Combine(useCaseFolder, $"{parsedTypeName}.generated.cs");
+
+            if (!inspection.ParsedSuppressed || SyncPlan.CurrentOptions.BypassSuppression)
+            {
+                files.Add(new SyncPlan.SyncedFile(parsedPath, RenderParsedDotnet(spec)));
+            }
+            else
+            {
+                RecordAudit(
+                    model,
+                    target.Kind,
+                    module,
+                    record.Id,
+                    parsedPath,
+                    "suppressed",
+                    inspection.ParsedSuppressorPath ?? Path.Combine(useCaseFolder, $"{parsedTypeName}.cs"),
+                    "non-partial-type",
+                    $"Hand-written {parsedTypeName} suppresses the generated parsed payload.");
+            }
+
+            var parserPath = Path.Combine(useCaseFolder, $"{parserClassName}.generated.cs");
+            files.Add(new SyncPlan.SyncedFile(parserPath, RenderParserDotnet(spec)));
+        }
+    }
+
+    /// <summary>Renders the strongly typed <c>{UseCase}Parsed</c> partial record as C#.</summary>
+    /// <param name="spec">The resolved parser specification.</param>
+    /// <returns>The rendered C# file text with LF line endings.</returns>
+    public static string RenderParsedDotnet(ParserSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+
+        foreach (var field in spec.Fields)
+        {
+            AddTypeUsings(usings, field.TargetType, spec.InputsNamespace);
+
+            if (field.ClosedSetNamespace is { Length: > 0 } closedSetNs)
+            {
+                usings.Add(closedSetNs);
+            }
+        }
+
+        foreach (var extraUsing in spec.ExtraUsings)
+        {
+            usings.Add(extraUsing);
+        }
+
+        usings.Remove(spec.AppNamespace);
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {spec.AppNamespace};");
+        lines.Add("");
+
+        var title = spec.Title.Length > 0 ? spec.Title : spec.UseCaseId;
+        lines.AddRange(SyncNaming.XmlDocLines($"The parsed, strongly typed inputs of {title}.", ""));
+
+        foreach (var field in spec.Fields)
+        {
+            lines.Add($"/// <param name=\"{SyncNaming.EscapeXml(field.PropertyName)}\">The parsed {SyncNaming.EscapeXml(LabelOf(field.Name))} value.</param>");
+        }
+
+        if (spec.Fields.Count == 0)
+        {
+            lines.Add($"internal sealed partial record {spec.ParsedTypeName};");
+        }
+        else if (spec.Fields.Count == 1)
+        {
+            var only = spec.Fields[0];
+            lines.Add($"internal sealed partial record {spec.ParsedTypeName}({only.TargetType} {only.PropertyName});");
+        }
+        else
+        {
+            lines.Add($"internal sealed partial record {spec.ParsedTypeName}(");
+
+            for (var index = 0; index < spec.Fields.Count; index++)
+            {
+                var field = spec.Fields[index];
+                var suffix = index + 1 < spec.Fields.Count ? "," : ");";
+                lines.Add($"    {field.TargetType} {field.PropertyName}{suffix}");
+            }
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Renders the <c>{UseCase}Parser</c> partial class implementing <c>ICommandParser</c> or <c>IQueryParser</c> as C#.</summary>
+    /// <param name="spec">The resolved parser specification.</param>
+    /// <returns>The rendered C# file text with LF line endings.</returns>
+    public static string RenderParserDotnet(ParserSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+
+        var contractInterface = spec.Kind == "command"
+            ? $"ICommandParser<{spec.MessageName}, {spec.ParsedTypeName}>"
+            : $"IQueryParser<{spec.MessageName}, {spec.ParsedTypeName}>";
+        var contractUsing = spec.Kind == "command"
+            ? "LiteBus.Commands.Abstractions"
+            : "LiteBus.Queries.Abstractions";
+
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            contractUsing,
+            "LiteBus.Messaging.Abstractions",
+            "System",
+            "System.Collections.Generic",
+            "System.Threading",
+            "System.Threading.Tasks",
+            spec.InputsNamespace,
+        };
+
+        foreach (var extraUsing in spec.ExtraUsings)
+        {
+            usings.Add(extraUsing);
+        }
+
+        foreach (var field in spec.Fields)
+        {
+            if (field.ClosedSetNamespace is { Length: > 0 } closedSetNs)
+            {
+                usings.Add(closedSetNs);
+            }
+        }
+
+        var staticMembers = new List<string>();
+        var bodyLines = new List<string>();
+        var ctorArgs = new List<string>(spec.Fields.Count);
+        var state = new EmitState();
+
+        foreach (var field in spec.Fields)
+        {
+            var argExpr = EmitFieldParse(field, staticMembers, bodyLines, state, usings);
+            ctorArgs.Add(argExpr);
+        }
+
+        usings.Remove(spec.AppNamespace);
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {spec.AppNamespace};");
+        lines.Add("");
+        var title = spec.Title.Length > 0 ? spec.Title : spec.UseCaseId;
+        lines.AddRange(SyncNaming.XmlDocLines($"Parses and converts raw inputs of {title} before Domain runs.", ""));
+        lines.Add(SyncNaming.ImplementsLine(spec.UseCaseId, "parser"));
+        lines.Add($"internal sealed partial class {spec.ParserClassName} : {contractInterface}");
+        lines.Add("{");
+
+        if (staticMembers.Count > 0)
+        {
+            lines.AddRange(staticMembers);
+            lines.Add("");
+        }
+
+        lines.Add("    /// <inheritdoc />");
+        lines.Add($"    public Task<ParseResult<{spec.ParsedTypeName}>> ParseAsync({spec.MessageName} message, CancellationToken cancellationToken = default)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(message);");
+        lines.Add("        cancellationToken.ThrowIfCancellationRequested();");
+        lines.Add("        var failures = new List<ValidationFailure>();");
+
+        if (bodyLines.Count > 0)
+        {
+            lines.Add("");
+            lines.AddRange(bodyLines);
+        }
+
+        lines.Add("");
+        lines.Add("        if (failures.Count > 0)");
+        lines.Add("        {");
+        lines.Add($"            return Task.FromResult<ParseResult<{spec.ParsedTypeName}>>(ParseResult.Invalid<{spec.ParsedTypeName}>(failures));");
+        lines.Add("        }");
+        lines.Add("");
+
+        if (ctorArgs.Count == 0)
+        {
+            lines.Add($"        var parsed = new {spec.ParsedTypeName}();");
+        }
+        else if (ctorArgs.Count == 1)
+        {
+            lines.Add($"        var parsed = new {spec.ParsedTypeName}({ctorArgs[0]});");
+        }
+        else
+        {
+            lines.Add($"        var parsed = new {spec.ParsedTypeName}(");
+
+            for (var index = 0; index < ctorArgs.Count; index++)
+            {
+                var suffix = index + 1 < ctorArgs.Count ? "," : ");";
+                lines.Add($"            {ctorArgs[index]}{suffix}");
+            }
+        }
+
+        lines.Add("        ParseAdditional(message, ref parsed, failures);");
+        lines.Add("");
+        lines.Add("        if (failures.Count > 0)");
+        lines.Add("        {");
+        lines.Add($"            return Task.FromResult<ParseResult<{spec.ParsedTypeName}>>(ParseResult.Invalid<{spec.ParsedTypeName}>(failures));");
+        lines.Add("        }");
+        lines.Add("");
+        lines.Add($"        return Task.FromResult<ParseResult<{spec.ParsedTypeName}>>(ParseResult.Valid(parsed));");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <summary>Allows a hand-written partial companion to parse or refine additional inputs.</summary>");
+        lines.Add("    /// <param name=\"message\">The inbound message being parsed.</param>");
+        lines.Add("    /// <param name=\"parsed\">The parsed payload to refine.</param>");
+        lines.Add("    /// <param name=\"failures\">The failure list to append to.</param>");
+        lines.Add($"    partial void ParseAdditional({spec.MessageName} message, ref {spec.ParsedTypeName} parsed, List<ValidationFailure> failures);");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Emits parsing statements for one input field and returns the expression bound into <c>{UseCase}Parsed</c>.</summary>
+    /// <param name="field">The parser field descriptor.</param>
+    /// <param name="staticMembers">Class-level static choice sets.</param>
+    /// <param name="bodyLines">The <c>ParseAsync</c> body lines.</param>
+    /// <param name="state">Local variable and static member naming state.</param>
+    /// <param name="usings">The collected using namespaces.</param>
+    /// <returns>The C# expression passing the parsed value to <c>{UseCase}Parsed</c>.</returns>
+    private static string EmitFieldParse(
+        ParserField field,
+        List<string> staticMembers,
+        List<string> bodyLines,
+        EmitState state,
+        SortedSet<string> usings)
+    {
+        var expr = $"message.{field.PropertyName}";
+        var nameofExpr = $"nameof(message.{field.PropertyName})";
+        var label = LabelOf(field.Name);
+        var sourceBase = StripNullable(field.SourceType);
+        var targetBase = StripNullable(field.TargetType);
+
+        // 1. Closed-set hierarchy with TryFromCode
+        if (field.ClosedSetType is { Length: > 0 } closedSetType)
+        {
+            if (string.Equals(sourceBase, closedSetType, StringComparison.Ordinal))
+            {
+                if (field.Required)
+                {
+                    AppendLineGap(bodyLines);
+                    bodyLines.Add($"        if ({expr} is null)");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            failures.Add(new ValidationFailure(\"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+                    bodyLines.Add("        }");
+                }
+
+                return field.Required ? $"{expr}!" : expr;
+            }
+
+            var parsedVar = state.NextLocal(field.PropertyName);
+            var tempVar = state.NextLocal("parsed" + field.PropertyName);
+            AppendLineGap(bodyLines);
+
+            if (field.Required)
+            {
+                bodyLines.Add($"        {closedSetType} {parsedVar} = default!;");
+                bodyLines.Add($"        if (string.IsNullOrWhiteSpace({expr}))");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            failures.Add(new ValidationFailure(\"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+                bodyLines.Add("        }");
+                bodyLines.Add($"        else if ({closedSetType}.TryFromCode({expr}, out var {tempVar}) && {tempVar} is not null)");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            {parsedVar} = {tempVar};");
+                bodyLines.Add("        }");
+                bodyLines.Add("        else");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} value is not an allowed choice.\", {nameofExpr}, \"invalid-choice\"));");
+                bodyLines.Add("        }");
+                return parsedVar;
+            }
+
+            bodyLines.Add($"        {closedSetType}? {parsedVar} = null;");
+            bodyLines.Add($"        if (!string.IsNullOrWhiteSpace({expr}))");
+            bodyLines.Add("        {");
+            bodyLines.Add($"            if ({closedSetType}.TryFromCode({expr}, out var {tempVar}) && {tempVar} is not null)");
+            bodyLines.Add("            {");
+            bodyLines.Add($"                {parsedVar} = {tempVar};");
+            bodyLines.Add("            }");
+            bodyLines.Add("            else");
+            bodyLines.Add("            {");
+            bodyLines.Add($"                failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} value is not an allowed choice.\", {nameofExpr}, \"invalid-choice\"));");
+            bodyLines.Add("            }");
+            bodyLines.Add("        }");
+            return parsedVar;
+        }
+
+        // 2. Typed identifier parsing (from string, Guid, or already-typed struct)
+        if (field.YamlType == "id" && !string.Equals(targetBase, "Guid", StringComparison.Ordinal))
+        {
+            if (string.Equals(sourceBase, "string", StringComparison.Ordinal))
+            {
+                var parsedVar = state.NextLocal(field.PropertyName);
+                var tempVar = state.NextLocal("parsed" + field.PropertyName);
+                AppendLineGap(bodyLines);
+
+                if (field.Required)
+                {
+                    bodyLines.Add($"        {targetBase} {parsedVar} = default;");
+                    bodyLines.Add($"        if (string.IsNullOrWhiteSpace({expr}))");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            failures.Add(new ValidationFailure(\"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+                    bodyLines.Add("        }");
+                    bodyLines.Add($"        else if ({targetBase}.TryParse({expr}, null, out var {tempVar}))");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            {parsedVar} = {tempVar};");
+                    bodyLines.Add("        }");
+                    bodyLines.Add("        else");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} is not a valid identifier.\", {nameofExpr}, \"invalid-id\"));");
+                    bodyLines.Add("        }");
+                    return parsedVar;
+                }
+
+                bodyLines.Add($"        {targetBase}? {parsedVar} = null;");
+                bodyLines.Add($"        if (!string.IsNullOrWhiteSpace({expr}))");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            if ({targetBase}.TryParse({expr}, null, out var {tempVar}))");
+                bodyLines.Add("            {");
+                bodyLines.Add($"                {parsedVar} = {tempVar};");
+                bodyLines.Add("            }");
+                bodyLines.Add("            else");
+                bodyLines.Add("            {");
+                bodyLines.Add($"                failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} is not a valid identifier.\", {nameofExpr}, \"invalid-id\"));");
+                bodyLines.Add("            }");
+                bodyLines.Add("        }");
+                return parsedVar;
+            }
+
+            if (string.Equals(sourceBase, "Guid", StringComparison.Ordinal))
+            {
+                var parsedVar = state.NextLocal(field.PropertyName);
+                var rawVar = state.NextLocal("raw" + field.PropertyName);
+                AppendLineGap(bodyLines);
+
+                if (field.Required)
+                {
+                    var accessExpr = IsNullableSource(field.SourceType) ? $"{rawVar}" : expr;
+                    bodyLines.Add($"        {targetBase} {parsedVar} = default;");
+                    if (IsNullableSource(field.SourceType))
+                    {
+                        bodyLines.Add($"        if ({expr} is not {{ }} {rawVar} || {rawVar} == Guid.Empty)");
+                    }
+                    else
+                    {
+                        bodyLines.Add($"        if ({expr} == Guid.Empty)");
+                    }
+
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            failures.Add(new ValidationFailure(\"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+                    bodyLines.Add("        }");
+                    bodyLines.Add("        else");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            {parsedVar} = {targetBase}.From({accessExpr});");
+                    bodyLines.Add("        }");
+                    return parsedVar;
+                }
+
+                bodyLines.Add($"        {targetBase}? {parsedVar} = null;");
+                if (IsNullableSource(field.SourceType))
+                {
+                    bodyLines.Add($"        if ({expr} is {{ }} {rawVar})");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            if ({rawVar} == Guid.Empty)");
+                    bodyLines.Add("            {");
+                    bodyLines.Add($"                failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} identifier cannot be empty.\", {nameofExpr}, \"invalid-id\"));");
+                    bodyLines.Add("            }");
+                    bodyLines.Add("            else");
+                    bodyLines.Add("            {");
+                    bodyLines.Add($"                {parsedVar} = {targetBase}.From({rawVar});");
+                    bodyLines.Add("            }");
+                    bodyLines.Add("        }");
+                }
+                else
+                {
+                    bodyLines.Add($"        if ({expr} != Guid.Empty)");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            {parsedVar} = {targetBase}.From({expr});");
+                    bodyLines.Add("        }");
+                }
+
+                return parsedVar;
+            }
+
+            // Source is already the typed ID struct
+            if (field.Required)
+            {
+                AppendLineGap(bodyLines);
+                if (IsNullableSource(field.SourceType))
+                {
+                    var reqVar = state.NextLocal(field.PropertyName);
+                    bodyLines.Add($"        {targetBase} {reqVar} = default;");
+                    bodyLines.Add($"        if ({expr} is not {{ }} {state.NextLocal("raw" + field.PropertyName)} || {expr} == default)");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            failures.Add(new ValidationFailure(\"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+                    bodyLines.Add("        }");
+                    bodyLines.Add("        else");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            {reqVar} = {expr}.Value;");
+                    bodyLines.Add("        }");
+                    return reqVar;
+                }
+
+                bodyLines.Add($"        if ({expr} == default)");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            failures.Add(new ValidationFailure(\"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+                bodyLines.Add("        }");
+                return expr;
+            }
+
+            if (IsNullableSource(field.SourceType))
+            {
+                var optVar = state.NextLocal("raw" + field.PropertyName);
+                AppendLineGap(bodyLines);
+                bodyLines.Add($"        if ({expr} is {{ }} {optVar} && {optVar} == default)");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} identifier cannot be empty.\", {nameofExpr}, \"invalid-id\"));");
+                bodyLines.Add("        }");
+                return expr;
+            }
+
+            return $"{expr} == default ? null : {expr}";
+        }
+
+        // 3. Inline closed-set choices
+        if (field.YamlType == "choice" || field.Choices.Count > 0)
+        {
+            if (field.Choices.Count > 0)
+            {
+                var setName = state.NextStatic("Allowed" + field.PropertyName + "Choices");
+                var literals = string.Join(", ", field.Choices.Select(choice => $"\"{SyncNaming.EscapeLiteral(choice)}\""));
+                staticMembers.Add($"    /// <summary>The allowed choice values for {SyncNaming.EscapeXml(label)}.</summary>");
+                staticMembers.Add($"    private static readonly HashSet<string> {setName} = new(StringComparer.Ordinal) {{ {literals} }};");
+                AppendLineGap(bodyLines);
+
+                if (field.Required)
+                {
+                    bodyLines.Add($"        if (string.IsNullOrWhiteSpace({expr}))");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            failures.Add(new ValidationFailure(\"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+                    bodyLines.Add("        }");
+                    bodyLines.Add($"        else if (!{setName}.Contains({expr}))");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} value is not an allowed choice.\", {nameofExpr}, \"invalid-choice\"));");
+                    bodyLines.Add("        }");
+                    return IsNullableSource(field.SourceType) ? $"{expr}!" : expr;
+                }
+
+                bodyLines.Add($"        if ({expr} is not null && !{setName}.Contains({expr}))");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} value is not an allowed choice.\", {nameofExpr}, \"invalid-choice\"));");
+                bodyLines.Add("        }");
+                return expr;
+            }
+
+            if (field.Required)
+            {
+                AppendLineGap(bodyLines);
+                bodyLines.Add($"        if (string.IsNullOrWhiteSpace({expr}))");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            failures.Add(new ValidationFailure(\"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+                bodyLines.Add("        }");
+                return IsNullableSource(field.SourceType) ? $"{expr}!" : expr;
+            }
+
+            return expr;
+        }
+
+        // 4. Month strings (yyyy-MM) -> DateOnly
+        if (field.IsMonth)
+        {
+            usings.Add("System.Globalization");
+            var parsedVar = state.NextLocal(field.PropertyName);
+            var tempVar = state.NextLocal("parsed" + field.PropertyName);
+            AppendLineGap(bodyLines);
+
+            if (field.Required)
+            {
+                bodyLines.Add($"        DateOnly {parsedVar} = default;");
+                bodyLines.Add($"        if (string.IsNullOrWhiteSpace({expr}))");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            failures.Add(new ValidationFailure(\"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+                bodyLines.Add("        }");
+                bodyLines.Add($"        else if (DateOnly.TryParseExact({expr}, \"yyyy-MM\", CultureInfo.InvariantCulture, DateTimeStyles.None, out var {tempVar}))");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            {parsedVar} = {tempVar};");
+                bodyLines.Add("        }");
+                bodyLines.Add("        else");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} must use yyyy-MM format.\", {nameofExpr}, \"invalid-month\"));");
+                bodyLines.Add("        }");
+                return parsedVar;
+            }
+
+            bodyLines.Add($"        DateOnly? {parsedVar} = null;");
+            bodyLines.Add($"        if (!string.IsNullOrWhiteSpace({expr}))");
+            bodyLines.Add("        {");
+            bodyLines.Add($"            if (DateOnly.TryParseExact({expr}, \"yyyy-MM\", CultureInfo.InvariantCulture, DateTimeStyles.None, out var {tempVar}))");
+            bodyLines.Add("            {");
+            bodyLines.Add($"                {parsedVar} = {tempVar};");
+            bodyLines.Add("            }");
+            bodyLines.Add("            else");
+            bodyLines.Add("            {");
+            bodyLines.Add($"                failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} must use yyyy-MM format.\", {nameofExpr}, \"invalid-month\"));");
+            bodyLines.Add("            }");
+            bodyLines.Add("        }");
+            return parsedVar;
+        }
+
+        // 5. DateOnly / DateTimeOffset / decimal (from string or already-typed)
+        if (field.YamlType is "date" or "date-time" or "decimal")
+        {
+            return EmitTemporalOrDecimalParse(field, expr, nameofExpr, label, sourceBase, targetBase, bodyLines, state, usings);
+        }
+
+        // 6. Shape-referenced text or plain pass-through
+        if (field.Required && string.Equals(sourceBase, "string", StringComparison.Ordinal))
+        {
+            AppendLineGap(bodyLines);
+            bodyLines.Add($"        if (string.IsNullOrWhiteSpace({expr}))");
+            bodyLines.Add("        {");
+            bodyLines.Add($"            failures.Add(new ValidationFailure(\"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+            bodyLines.Add("        }");
+            return IsNullableSource(field.SourceType) ? $"{expr}!" : expr;
+        }
+
+        return expr;
+    }
+
+    /// <summary>Emits parsing or range validation for <c>date</c>, <c>date-time</c>, and <c>decimal</c> inputs.</summary>
+    /// <param name="field">The parser field specification.</param>
+    /// <param name="expr">The source expression reading the raw input value.</param>
+    /// <param name="nameofExpr">The <c>nameof(...)</c> expression for failure reporting.</param>
+    /// <param name="label">The human-readable input label.</param>
+    /// <param name="sourceBase">The stripped source C# type name.</param>
+    /// <param name="targetBase">The stripped target C# type name.</param>
+    /// <param name="bodyLines">The method body lines list to append to.</param>
+    /// <param name="state">The per-parser variable naming state.</param>
+    /// <param name="usings">The collected using directives set.</param>
+    /// <returns>The expression producing the parsed value.</returns>
+    private static string EmitTemporalOrDecimalParse(
+        ParserField field,
+        string expr,
+        string nameofExpr,
+        string label,
+        string sourceBase,
+        string targetBase,
+        List<string> bodyLines,
+        EmitState state,
+        SortedSet<string> usings)
+    {
+        if (string.Equals(sourceBase, "string", StringComparison.Ordinal))
+        {
+            usings.Add("System.Globalization");
+            var parsedVar = state.NextLocal(field.PropertyName);
+            var tempVar = state.NextLocal("parsed" + field.PropertyName);
+            var (tryParseExpr, errorCode, errorMessage) = field.YamlType switch
+            {
+                "date" => (
+                    $"DateOnly.TryParse({expr}, CultureInfo.InvariantCulture, DateTimeStyles.None, out var {tempVar})",
+                    "invalid-date",
+                    $"The {SyncNaming.EscapeLiteral(label)} is not a valid date."),
+                "date-time" => (
+                    $"DateTimeOffset.TryParse({expr}, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var {tempVar})",
+                    "invalid-datetime",
+                    $"The {SyncNaming.EscapeLiteral(label)} is not a valid timestamp."),
+                _ => (
+                    $"decimal.TryParse({expr}, NumberStyles.Number, CultureInfo.InvariantCulture, out var {tempVar})",
+                    "invalid-decimal",
+                    $"The {SyncNaming.EscapeLiteral(label)} is not a valid decimal number."),
+            };
+
+            AppendLineGap(bodyLines);
+
+            if (field.Required)
+            {
+                bodyLines.Add($"        {targetBase} {parsedVar} = default;");
+                bodyLines.Add($"        if (string.IsNullOrWhiteSpace({expr}))");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            failures.Add(new ValidationFailure(\"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+                bodyLines.Add("        }");
+                bodyLines.Add($"        else if ({tryParseExpr})");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            {parsedVar} = {tempVar};");
+                EmitSignCheck(field, parsedVar, nameofExpr, label, bodyLines, "            ");
+                bodyLines.Add("        }");
+                bodyLines.Add("        else");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            failures.Add(new ValidationFailure(\"{errorMessage}\", {nameofExpr}, \"{errorCode}\"));");
+                bodyLines.Add("        }");
+                return parsedVar;
+            }
+
+            bodyLines.Add($"        {targetBase}? {parsedVar} = null;");
+            bodyLines.Add($"        if (!string.IsNullOrWhiteSpace({expr}))");
+            bodyLines.Add("        {");
+            bodyLines.Add($"            if ({tryParseExpr})");
+            bodyLines.Add("            {");
+            bodyLines.Add($"                {parsedVar} = {tempVar};");
+            EmitSignCheck(field, tempVar, nameofExpr, label, bodyLines, "                ");
+            bodyLines.Add("            }");
+            bodyLines.Add("            else");
+            bodyLines.Add("            {");
+            bodyLines.Add($"                failures.Add(new ValidationFailure(\"{errorMessage}\", {nameofExpr}, \"{errorCode}\"));");
+            bodyLines.Add("            }");
+            bodyLines.Add("        }");
+            return parsedVar;
+        }
+
+        // Source is already DateOnly / DateTimeOffset / decimal
+        if (field.YamlType is "date" or "date-time" && field.Required)
+        {
+            AppendLineGap(bodyLines);
+            if (IsNullableSource(field.SourceType))
+            {
+                var reqVar = state.NextLocal(field.PropertyName);
+                var rawVar = state.NextLocal("raw" + field.PropertyName);
+                bodyLines.Add($"        {targetBase} {reqVar} = default;");
+                bodyLines.Add($"        if ({expr} is not {{ }} {rawVar} || {rawVar} == default)");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            failures.Add(new ValidationFailure(\"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+                bodyLines.Add("        }");
+                bodyLines.Add("        else");
+                bodyLines.Add("        {");
+                bodyLines.Add($"            {reqVar} = {rawVar};");
+                bodyLines.Add("        }");
+                return reqVar;
+            }
+
+            bodyLines.Add($"        if ({expr} == default)");
+            bodyLines.Add("        {");
+            bodyLines.Add($"            failures.Add(new ValidationFailure(\"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+            bodyLines.Add("        }");
+            return expr;
+        }
+
+        if (field.YamlType == "decimal")
+        {
+            if (IsNullableSource(field.SourceType))
+            {
+                var decVar = state.NextLocal("raw" + field.PropertyName);
+                if (field.Required)
+                {
+                    var reqVar = state.NextLocal(field.PropertyName);
+                    AppendLineGap(bodyLines);
+                    bodyLines.Add($"        decimal {reqVar} = default;");
+                    bodyLines.Add($"        if ({expr} is not {{ }} {decVar})");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            failures.Add(new ValidationFailure(\"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
+                    bodyLines.Add("        }");
+                    bodyLines.Add("        else");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            {reqVar} = {decVar};");
+                    EmitSignCheck(field, reqVar, nameofExpr, label, bodyLines, "            ");
+                    bodyLines.Add("        }");
+                    return reqVar;
+                }
+
+                if (field.Sign is "positive" or "non-negative")
+                {
+                    AppendLineGap(bodyLines);
+                    bodyLines.Add($"        if ({expr} is {{ }} {decVar})");
+                    bodyLines.Add("        {");
+                    EmitSignCheck(field, decVar, nameofExpr, label, bodyLines, "            ");
+                    bodyLines.Add("        }");
+                }
+
+                return expr;
+            }
+
+            if (field.Sign is "positive" or "non-negative")
+            {
+                AppendLineGap(bodyLines);
+                EmitSignCheck(field, expr, nameofExpr, label, bodyLines, "        ");
+            }
+        }
+
+        return expr;
+    }
+
+    /// <summary>Emits sign bounds checks for decimal inputs declaring <c>sign: positive</c> or <c>non-negative</c>.</summary>
+    /// <param name="field">The parser field specification.</param>
+    /// <param name="valueExpr">The expression holding the numeric value.</param>
+    /// <param name="nameofExpr">The <c>nameof(...)</c> expression for failure reporting.</param>
+    /// <param name="label">The human-readable input label.</param>
+    /// <param name="bodyLines">The method body lines list to append to.</param>
+    /// <param name="indent">The indentation prefix for emitted lines.</param>
+    private static void EmitSignCheck(
+        ParserField field,
+        string valueExpr,
+        string nameofExpr,
+        string label,
+        List<string> bodyLines,
+        string indent)
+    {
+        if (field.Sign == "positive")
+        {
+            bodyLines.Add($"{indent}if ({valueExpr} <= 0m)");
+            bodyLines.Add($"{indent}{{");
+            bodyLines.Add($"{indent}    failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} must be positive.\", {nameofExpr}, \"out-of-range\"));");
+            bodyLines.Add($"{indent}}}");
+        }
+        else if (field.Sign == "non-negative")
+        {
+            bodyLines.Add($"{indent}if ({valueExpr} < 0m)");
+            bodyLines.Add($"{indent}{{");
+            bodyLines.Add($"{indent}    failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} cannot be negative.\", {nameofExpr}, \"out-of-range\"));");
+            bodyLines.Add($"{indent}}}");
+        }
+    }
+
+    /// <summary>Reads all non-derived inputs of a use case record and resolves source/target parser field types.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="fallbackModule">The module name resolved for the use case.</param>
+    /// <param name="record">The use case record.</param>
+    /// <param name="messageName">The inbound message type name.</param>
+    /// <param name="handWrittenProps">Optional property type map read from a hand-written message file.</param>
+    /// <returns>The ordered list of resolved parser fields.</returns>
+    private static List<ParserField> ReadParserFields(
+        ProjectModel model,
+        SyncTarget target,
+        string fallbackModule,
+        Record record,
+        string messageName,
+        Dictionary<string, string>? handWrittenProps)
+    {
+        var fields = new List<ParserField>();
+        var takenProps = new HashSet<string>(StringComparer.Ordinal);
+        var takenNested = new HashSet<string>(StringComparer.Ordinal);
+        var closedSetsTarget = model.Config.Sync.FirstOrDefault(item =>
+            item.Kind == "closed-sets" && item.Stack == "dotnet" && item.FromCodeHierarchy);
+
+        foreach (var node in record.Objects(RecordFields.Inputs))
+        {
+            var name = TextOf(node, RecordFields.Name);
+
+            if (!SyncPlan.IsTopLevelFieldName(name)
+                || string.Equals(TextOf(node, RecordFields.Origin), "derived", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var propName = SyncNaming.UniqueName(ScaffoldNaming.PropertyName(name), takenProps);
+            var yamlType = TextOf(node, RecordFields.Type) ?? "text";
+            var required = node.ValueKind == JsonValueKind.Object
+                && node.TryGetProperty(RecordFields.Required, out var flag)
+                && flag.ValueKind == JsonValueKind.True;
+            var opaque = IsHeldOpaque(node);
+            var identifies = opaque ? null : TextOf(node, RecordFields.Identifies);
+            var choices = SyncPlan.EntryStrings(node, RecordFields.Choices);
+            var shape = TextOf(node, "shape");
+            var sign = TextOf(node, "sign");
+
+            var defaultType = ResolveMessageInputType(node, yamlType, name, messageName, required, identifies, takenNested);
+            var sourceType = handWrittenProps is not null && handWrittenProps.TryGetValue(propName, out var declaredType)
+                ? declaredType
+                : defaultType;
+
+            var isTypedId = yamlType == "id"
+                && !opaque
+                && !string.Equals(ScaffoldNaming.IdType(identifies), "Guid", StringComparison.Ordinal);
+            var isMonth = yamlType == "text"
+                && (IsMonthReference(name) || IsMonthReference(shape));
+            var (closedSetType, closedSetNs) = ResolveClosedSetHierarchy(model, closedSetsTarget, fallbackModule, yamlType, name, shape);
+
+            string targetType;
+            if (closedSetType is not null)
+            {
+                targetType = required ? closedSetType : closedSetType + "?";
+            }
+            else if (isTypedId)
+            {
+                var idName = ScaffoldNaming.IdType(identifies);
+                targetType = required ? idName : idName + "?";
+            }
+            else if (isMonth)
+            {
+                targetType = required ? "DateOnly" : "DateOnly?";
+            }
+            else if (yamlType is "date" or "date-time" or "decimal")
+            {
+                targetType = ScaffoldNaming.FieldType(yamlType, required);
+            }
+            else
+            {
+                targetType = sourceType;
+            }
+
+            var needsParsing = isTypedId
+                || yamlType == "choice"
+                || choices.Count > 0
+                || yamlType is "date" or "date-time" or "decimal"
+                || shape is { Length: > 0 }
+                || isMonth
+                || closedSetType is not null;
+
+            fields.Add(new ParserField(
+                name,
+                propName,
+                yamlType,
+                sourceType,
+                targetType,
+                required,
+                identifies,
+                choices,
+                shape,
+                sign,
+                needsParsing,
+                isMonth,
+                closedSetType,
+                closedSetNs));
+        }
+
+        return fields;
+    }
+
+    /// <summary>Resolves a matching closed-set hierarchy type when <c>closed-sets</c> enables <c>fromCodeHierarchy</c>.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="closedSetsTarget">The <c>closed-sets</c> sync target when configured with hierarchy emission, or null.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="yamlType">The input field YAML type.</param>
+    /// <param name="fieldName">The input field YAML name.</param>
+    /// <param name="shape">The optional referenced shape identifier.</param>
+    /// <returns>The closed-set hierarchy type name and namespace when matched, or nulls.</returns>
+    private static (string? TypeName, string? Namespace) ResolveClosedSetHierarchy(
+        ProjectModel model,
+        SyncTarget? closedSetsTarget,
+        string module,
+        string yamlType,
+        string fieldName,
+        string? shape)
+    {
+        if (closedSetsTarget is null || (yamlType != "choice" && string.IsNullOrWhiteSpace(shape)))
+        {
+            return (null, null);
+        }
+
+        var candidateStem = shape is { Length: > 0 }
+            ? Naming.UseCaseStem(SyncNaming.StripFragment(shape))
+            : Naming.Kebab(fieldName);
+
+        foreach (var candidate in model.Records.Where(r => !r.Derived && r.Module is not null))
+        {
+            if (candidate.Type is not (RecordTypes.RuleTable or RecordTypes.Setting))
+            {
+                continue;
+            }
+
+            if (!string.Equals(candidate.Module, module, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!Identifiers.TrySplit(candidate.Id, out _, out _, out var recName)
+                || !string.Equals(recName, candidateStem, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var typeName = SyncNaming.ConstName(recName);
+
+            if (candidate.Strings(RecordFields.Choices).Count > 0)
+            {
+                var ns = SyncNaming.ResolveModule(closedSetsTarget.Namespace, candidate.Module!);
+                return (typeName, ns);
+            }
+
+            if (candidate.Type == RecordTypes.Setting && HasSettingChoices(candidate))
+            {
+                if (PlatformTypeLocator.ResolveAnyTypeNamespace(model, typeName) is { Length: > 0 } declaredNs)
+                {
+                    return (typeName, declaredNs);
+                }
+
+                var closedSetsFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, closedSetsTarget, candidate.Module!);
+
+                if (SyncPlan.FindDeclaredType(model, closedSetsFolder, null, typeName, ignoreCase: false) is { } declaredInTarget)
+                {
+                    return (declaredInTarget.TypeName, declaredInTarget.Namespace);
+                }
+
+                return (null, null);
+            }
+        }
+
+        return (null, null);
+    }
+
+    /// <summary>Whether a setting record declares <c>value.choices</c>.</summary>
+    /// <param name="setting">The candidate setting record.</param>
+    /// <returns>True when the setting defines one or more choices; otherwise false.</returns>
+    private static bool HasSettingChoices(Record setting) =>
+        setting.Raw.ValueKind == JsonValueKind.Object
+        && setting.Raw.TryGetProperty(RecordFields.Value, out var valueNode)
+        && valueNode.ValueKind == JsonValueKind.Object
+        && SyncPlan.EntryStrings(valueNode, RecordFields.Choices).Count > 0;
+
+    /// <summary>Whether a field name or shape identifier denotes a calendar month value.</summary>
+    /// <param name="value">The field name or shape reference.</param>
+    /// <returns>True when the identifier represents a calendar month; otherwise false.</returns>
+    private static bool IsMonthReference(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        var clean = Naming.UseCaseStem(SyncNaming.StripFragment(value));
+        return clean.EndsWith("month", StringComparison.OrdinalIgnoreCase)
+            || clean.Contains("-month", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(clean, "year-month", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Resolves the default C# property type matching <see cref="UseCaseMessagesRenderer"/> for an input node.</summary>
+    /// <param name="node">The YAML input object element.</param>
+    /// <param name="yamlType">The YAML input type.</param>
+    /// <param name="name">The YAML input name.</param>
+    /// <param name="ownerTypeName">The owning message type name.</param>
+    /// <param name="required">Whether the input is required.</param>
+    /// <param name="identifies">The optional <c>identifies</c> target.</param>
+    /// <param name="takenNested">The set of already allocated nested part type names.</param>
+    /// <returns>The resolved C# property type string.</returns>
+    private static string ResolveMessageInputType(
+        JsonElement node,
+        string yamlType,
+        string name,
+        string ownerTypeName,
+        bool required,
+        string? identifies,
+        HashSet<string> takenNested)
+    {
+        if (yamlType == "object")
+        {
+            var nestedName = SyncNaming.UniqueName(ownerTypeName + ScaffoldNaming.PropertyName(name), takenNested);
+            return required ? nestedName : nestedName + "?";
+        }
+
+        if (yamlType == "list"
+            && node.ValueKind == JsonValueKind.Object
+            && node.TryGetProperty(RecordFields.Items, out var itemNode)
+            && itemNode.ValueKind == JsonValueKind.Object)
+        {
+            if (itemNode.TryGetProperty(RecordFields.Fields, out var rowFields)
+                && rowFields.ValueKind == JsonValueKind.Array)
+            {
+                var nestedName = SyncNaming.UniqueName(ownerTypeName + RowNameOf(name), takenNested);
+                return ScaffoldNaming.FieldType("list", required, nestedName);
+            }
+
+            var itemType = TextOf(itemNode, RecordFields.Type);
+            var scalarItemType = itemType == "id"
+                ? (IsHeldOpaque(itemNode) ? "Guid" : ScaffoldNaming.FieldType(itemType, required: true))
+                : itemType is { Length: > 0 }
+                    ? ScaffoldNaming.FieldType(itemType, required: true)
+                    : "string";
+            return ScaffoldNaming.FieldType("list", required, scalarItemType);
+        }
+
+        if (yamlType == "id")
+        {
+            var idType = IsHeldOpaque(node) ? "Guid" : ScaffoldNaming.IdType(identifies);
+            return required ? idType : idType + "?";
+        }
+
+        return ScaffoldNaming.FieldType(yamlType, required);
+    }
+
+    /// <summary>Whether a field node declares <c>held: opaque</c>, keeping its identifier as a raw <see cref="Guid" />.</summary>
+    /// <param name="node">The field node as written.</param>
+    /// <returns>True when the node states <c>held: opaque</c>.</returns>
+    private static bool IsHeldOpaque(JsonElement node) =>
+        string.Equals(TextOf(node, "held"), "opaque", StringComparison.Ordinal);
+
+    /// <summary>Collects typed identifier, kernel value, and collection usings needed by <c>{UseCase}Parsed</c> and <c>{UseCase}Parser</c>.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="currentTarget">The active <c>parsers</c> sync target.</param>
+    /// <param name="fallbackModule">The module name resolved for the use case.</param>
+    /// <param name="fields">The resolved parser fields.</param>
+    /// <returns>A sorted list of additional using namespaces.</returns>
+    private static List<string> CollectExtraUsings(
+        ProjectModel model,
+        SyncTarget currentTarget,
+        string fallbackModule,
+        IReadOnlyList<ParserField> fields)
+    {
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+        var placement = SyncPlan.TypedIdsPlacementOf(model, currentTarget);
+        var pattern = SyncPlan.TypedIdsNamespacePatternOf(model, currentTarget);
+        var root = pattern.Length > 0 ? pattern.Split('.')[0] : currentTarget.Namespace.Split('.')[0];
+        var segment = SyncPlan.TypedIdSegmentOf(placement);
+
+        foreach (var field in fields)
+        {
+            if (field.YamlType == "id" && !string.Equals(ScaffoldNaming.IdType(field.Identifies), "Guid", StringComparison.Ordinal))
+            {
+                var idType = ScaffoldNaming.IdType(field.Identifies);
+
+                if (PlatformTypeLocator.ResolveKernelTypeNamespace(model, idType) is { Length: > 0 } kernelNamespace)
+                {
+                    usings.Add(kernelNamespace);
+                }
+                else if (SyncNaming.TrySplitAggregateIdentifies(field.Identifies, out var home, out var aggregateName))
+                {
+                    if (home is null)
+                    {
+                        var bare = SyncNaming.StripFragment(field.Identifies!);
+                        home = model.Records
+                            .FirstOrDefault(r => r.Type == RecordTypes.Aggregate && string.Equals(r.Id, bare, StringComparison.Ordinal))
+                            ?.Module ?? fallbackModule;
+                    }
+
+                    var ownerNamespace = pattern.Length > 0 && SyncNaming.HasModulePlaceholder(pattern)
+                        ? TrimLayerSuffix(SyncNaming.ResolveModule(pattern, home))
+                        : root + "." + SyncNaming.ModulePascal(home);
+
+                    usings.Add($"{ownerNamespace}.{segment}.{SyncNaming.PluralPascal(aggregateName)}.Identifiers");
+                }
+                else if (field.Identifies is { Length: > 0 } actorId && actorId.StartsWith("actor/", StringComparison.Ordinal))
+                {
+                    var actorName = Naming.UseCaseStem(SyncNaming.StripFragment(actorId));
+                    if (actorName.Length > 0)
+                    {
+                        var ownerNamespace = pattern.Length > 0 && SyncNaming.HasModulePlaceholder(pattern)
+                            ? TrimLayerSuffix(SyncNaming.ResolveModule(pattern, fallbackModule))
+                            : root + "." + SyncNaming.ModulePascal(fallbackModule);
+                        usings.Add($"{ownerNamespace}.{segment}.{Naming.PluralPascal(actorName)}.Identifiers");
+                    }
+                }
+            }
+
+            if (HoldsType(field.TargetType, "Money") || HoldsType(field.SourceType, "Money"))
+            {
+                usings.Add(root + ".Kernel.Values");
+            }
+
+            AddKernelTypeUsings(model, usings, field.TargetType);
+            AddKernelTypeUsings(model, usings, field.SourceType);
+        }
+
+        return [.. usings];
+    }
+
+    /// <summary>Reads declared property/parameter C# types when a hand-written message file exists on disk.</summary>
+    /// <param name="moduleFolder">The module root folder on disk.</param>
+    /// <param name="contractsFolder">The optional sibling Contracts folder on disk.</param>
+    /// <param name="messageName">The message class/record name to locate.</param>
+    /// <returns>A map of property name to declared C# type, or null if no hand-written message was found.</returns>
+    private static Dictionary<string, string>? ReadHandWrittenMessageProperties(
+        string moduleFolder,
+        string? contractsFolder,
+        string messageName)
+    {
+        var roots = new List<string>();
+        if (Directory.Exists(moduleFolder))
+        {
+            roots.Add(moduleFolder);
+        }
+
+        if (contractsFolder is { Length: > 0 } && Directory.Exists(contractsFolder)
+            && !string.Equals(moduleFolder, contractsFolder, StringComparison.OrdinalIgnoreCase))
+        {
+            roots.Add(contractsFolder);
+        }
+
+        foreach (var root in roots)
+        {
+            IEnumerable<string> files;
+            try
+            {
+                files = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+                    .OrderBy(path => path, StringComparer.Ordinal);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var file in files)
+            {
+                if (file.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || SyncPlan.IsDeletedPath(file))
+                {
+                    continue;
+                }
+
+                string text;
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                var syntax = CSharpSyntaxTree.ParseText(text).GetRoot();
+                foreach (var declaration in syntax.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (!string.Equals(declaration.Identifier.ValueText, messageName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var props = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+                    if (declaration.ParameterList is not null)
+                    {
+                        foreach (var parameter in declaration.ParameterList.Parameters)
+                        {
+                            if (parameter.Type is not null)
+                            {
+                                props[Naming.Pascal(parameter.Identifier.ValueText)] = parameter.Type.ToString();
+                            }
+                        }
+                    }
+
+                    foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                    {
+                        props[property.Identifier.ValueText] = property.Type.ToString();
+                    }
+
+                    return props;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Inspects non-generated C# files in a use-case folder for hand-written parsers or companions.</summary>
+    /// <param name="useCaseFolder">The absolute use-case folder path.</param>
+    /// <param name="parserClassName">The expected generated parser class name.</param>
+    /// <param name="parsedTypeName">The expected generated parsed payload record name.</param>
+    /// <param name="messageName">The inbound message type name.</param>
+    /// <returns>The inspection summary describing any suppressor or companion extension hook.</returns>
+    private static FolderInspection InspectHandWrittenParser(
+        string useCaseFolder,
+        string parserClassName,
+        string parsedTypeName,
+        string messageName)
+    {
+        if (!Directory.Exists(useCaseFolder))
+        {
+            return new FolderInspection(false, false, false, null, null, null);
+        }
+
+        var overridesAll = false;
+        var hasAdditional = false;
+        var parsedSuppressed = false;
+        string? suppressorPath = null;
+        string? suppressionTrigger = null;
+        string? parsedSuppressorPath = null;
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(useCaseFolder, "*.cs", SearchOption.AllDirectories)
+                .OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || SyncPlan.IsDeletedPath(file))
+                {
+                    continue;
+                }
+
+                string text;
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+
+                foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (type.Parent is TypeDeclarationSyntax)
+                    {
+                        continue;
+                    }
+
+                    var isPartial = type.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
+                    var typeName = type.Identifier.ValueText;
+
+                    if (string.Equals(typeName, parsedTypeName, StringComparison.OrdinalIgnoreCase) && !isPartial)
+                    {
+                        parsedSuppressed = true;
+                        parsedSuppressorPath ??= file;
+                    }
+
+                    var isExpectedParserName = string.Equals(typeName, parserClassName, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(typeName, messageName + "Parser", StringComparison.OrdinalIgnoreCase);
+
+                    if (type.BaseList is not null)
+                    {
+                        foreach (var baseType in type.BaseList.Types)
+                        {
+                            if (ImplementsParserFor(baseType.Type, messageName) && !isExpectedParserName)
+                            {
+                                overridesAll = true;
+                                suppressorPath ??= file;
+                                suppressionTrigger ??= "interface-impl";
+                            }
+                        }
+                    }
+
+                    if (!isExpectedParserName)
+                    {
+                        continue;
+                    }
+
+                    if (!isPartial)
+                    {
+                        overridesAll = true;
+                        suppressorPath ??= file;
+                        suppressionTrigger ??= "non-partial-type";
+                    }
+
+                    foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
+                    {
+                        if (string.Equals(method.Identifier.ValueText, "ParseAsync", StringComparison.Ordinal))
+                        {
+                            overridesAll = true;
+                            suppressorPath ??= file;
+                            suppressionTrigger ??= "method-decl";
+                        }
+                        else if (string.Equals(method.Identifier.ValueText, "ParseAdditional", StringComparison.Ordinal))
+                        {
+                            hasAdditional = true;
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return new FolderInspection(overridesAll, hasAdditional, parsedSuppressed, suppressorPath, suppressionTrigger, parsedSuppressorPath);
+        }
+
+        return new FolderInspection(overridesAll, hasAdditional, parsedSuppressed, suppressorPath, suppressionTrigger, parsedSuppressorPath);
+    }
+
+    /// <summary>Whether <paramref name="type"/> names <c>ICommandParser</c>, <c>IQueryParser</c>, or <c>IMessageParser</c> matching <paramref name="messageName"/>.</summary>
+    /// <param name="type">The base type syntax node.</param>
+    /// <param name="messageName">The inbound message type name.</param>
+    /// <returns>True when the base type implements a matching LiteBus parser interface; otherwise false.</returns>
+    private static bool ImplementsParserFor(TypeSyntax type, string messageName)
+    {
+        var generic = type switch
+        {
+            GenericNameSyntax direct => direct,
+            QualifiedNameSyntax qualified => qualified.Right as GenericNameSyntax,
+            _ => null,
+        };
+
+        if (generic is null
+            || generic.Identifier.ValueText is not ("ICommandParser" or "IQueryParser" or "IMessageParser")
+            || generic.TypeArgumentList.Arguments.Count < 1)
+        {
+            return false;
+        }
+
+        if (generic.TypeArgumentList.Arguments.Count == 1)
+        {
+            return true;
+        }
+
+        var arg = generic.TypeArgumentList.Arguments[0] switch
+        {
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+            QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+            _ => generic.TypeArgumentList.Arguments[0].ToString(),
+        };
+
+        return string.Equals(arg, messageName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Records one audit entry when the active sync build carries an audit sink.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="recordId">The source record identifier.</param>
+    /// <param name="absoluteTargetPath">The absolute generated file path.</param>
+    /// <param name="status">The audit status string.</param>
+    /// <param name="absoluteSuppressorPath">The optional absolute path of the suppressing hand-written file.</param>
+    /// <param name="trigger">The optional suppression trigger identifier.</param>
+    /// <param name="reason">The optional human-readable reason.</param>
+    private static void RecordAudit(
+        ProjectModel model,
+        string kind,
+        string module,
+        string recordId,
+        string absoluteTargetPath,
+        string status,
+        string? absoluteSuppressorPath,
+        string? trigger,
+        string? reason = null)
+    {
+        if (SyncPlan.CurrentOptions.AuditSink is null)
+        {
+            return;
+        }
+
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+            kind,
+            module,
+            recordId,
+            Path.GetRelativePath(model.Config.Root, absoluteTargetPath).Replace('\\', '/'),
+            status,
+            absoluteSuppressorPath is null
+                ? null
+                : Path.GetRelativePath(model.Config.Root, absoluteSuppressorPath).Replace('\\', '/'),
+            trigger,
+            reason));
+    }
+
+    /// <summary>Adds the Kernel namespace of every Kernel-hosted typed identifier named by one C# type text, stripping a trailing nullable marker from each simple type name before resolving it.</summary>
+    /// <param name="model">The built project model holding the Kernel sources.</param>
+    /// <param name="usings">The collected using namespaces to extend.</param>
+    /// <param name="typeText">The C# type text whose simple type tokens are resolved.</param>
+    private static void AddKernelTypeUsings(ProjectModel model, SortedSet<string> usings, string typeText)
+    {
+        foreach (var token in typeText.Split(['<', '>', '[', ']', ' ', '.', '?', ','], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var baseType = StripNullable(token);
+
+            if (baseType.Length == 0 || !baseType.EndsWith("Id", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (PlatformTypeLocator.ResolveKernelTypeNamespace(model, baseType) is { Length: > 0 } kernelNamespace)
+            {
+                usings.Add(kernelNamespace);
+            }
+        }
+    }
+
+    /// <summary>Adds standard framework and collection usings required by a target C# type.</summary>
+    /// <param name="usings">The using directive set to populate.</param>
+    /// <param name="typeText">The resolved C# type string.</param>
+    /// <param name="inputsNamespace">The module's inputs/contracts namespace.</param>
+    private static void AddTypeUsings(SortedSet<string> usings, string typeText, string inputsNamespace)
+    {
+        if (HoldsType(typeText, "Guid")
+            || HoldsType(typeText, "DateOnly")
+            || HoldsType(typeText, "DateTimeOffset")
+            || HoldsType(typeText, "TimeSpan"))
+        {
+            usings.Add("System");
+        }
+
+        if (typeText.Contains("IReadOnlyList<", StringComparison.Ordinal))
+        {
+            usings.Add("System.Collections.Generic");
+        }
+
+        if (!IsBuiltInOrFrameworkType(StripNullable(typeText)))
+        {
+            usings.Add(inputsNamespace);
+        }
+    }
+
+    /// <summary>Whether a simple C# type name is a primitive or <c>System</c> type that does not live in <c>Inputs</c>.</summary>
+    /// <param name="simpleType">The non-nullable C# type name.</param>
+    /// <returns>True when the type is built-in or an <c>Id</c>/<c>Money</c>/<c>IReadOnlyList</c>; otherwise false.</returns>
+    private static bool IsBuiltInOrFrameworkType(string simpleType) =>
+        simpleType is "string" or "int" or "long" or "decimal" or "bool" or "double" or "float"
+            or "byte[]" or "Guid" or "DateOnly" or "DateTimeOffset" or "TimeSpan" or "Money"
+            || simpleType.StartsWith("IReadOnlyList<", StringComparison.Ordinal)
+            || simpleType.EndsWith("Id", StringComparison.Ordinal);
+
+    /// <summary>Whether a rendered C# type contains the given simple identifier.</summary>
+    /// <param name="typeText">The full C# type expression.</param>
+    /// <param name="simpleName">The simple identifier to search for.</param>
+    /// <returns>True when <paramref name="simpleName"/> appears as a token in <paramref name="typeText"/>; otherwise false.</returns>
+    private static bool HoldsType(string typeText, string simpleName)
+    {
+        foreach (var part in typeText.Split(['<', '>', '[', ']', ' ', '.', '?'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == simpleName)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Strips a trailing nullable annotation from a C# type string.</summary>
+    /// <param name="typeName">The C# type string.</param>
+    /// <returns>The type string without any trailing <c>?</c>.</returns>
+    private static string StripNullable(string typeName) =>
+        typeName.EndsWith('?') ? typeName[..^1] : typeName;
+
+    /// <summary>Whether a C# type string carries a trailing nullable annotation.</summary>
+    /// <param name="typeName">The C# type string.</param>
+    /// <returns>True when <paramref name="typeName"/> ends with <c>?</c>; otherwise false.</returns>
+    private static bool IsNullableSource(string typeName) =>
+        typeName.EndsWith('?');
+
+    /// <summary>Trims <c>.Contracts</c> or <c>.Domain</c> from a resolved module namespace pattern.</summary>
+    /// <param name="resolved">The resolved namespace string.</param>
+    /// <returns>The namespace without a trailing <c>.Contracts</c> or <c>.Domain</c> suffix.</returns>
+    private static string TrimLayerSuffix(string resolved)
+    {
+        if (resolved.EndsWith(".Contracts", StringComparison.Ordinal))
+        {
+            return resolved[..^".Contracts".Length];
+        }
+
+        if (resolved.EndsWith(".Domain", StringComparison.Ordinal))
+        {
+            return resolved[..^".Domain".Length];
+        }
+
+        return resolved;
+    }
+
+    /// <summary>The plural aggregate folder segment of a use case, or null for a module-level use case.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="record">The use case record.</param>
+    /// <returns>The PascalCase plural aggregate folder segment, or null.</returns>
+    private static string? AggregateSegmentOf(ProjectModel model, Record record)
+    {
+        var aggregate = UseCaseQueries.AggregateOf(model, record);
+
+        return aggregate is not null
+            && Identifiers.TrySplit(aggregate.Id, out _, out _, out var holder)
+            && holder.Length > 0
+                ? Naming.PluralPascal(holder)
+                : null;
+    }
+
+    /// <summary>Human-readable lowercase label for a field name.</summary>
+    /// <param name="name">The input field name.</param>
+    /// <returns>The lowercase space-separated label.</returns>
+    private static string LabelOf(string name) => Naming.Kebab(name).Replace('-', ' ');
+
+    /// <summary>The row part name of a list field, matching <see cref="UseCaseMessagesRenderer"/>.</summary>
+    /// <param name="fieldName">The list field name.</param>
+    /// <returns>The row record name suffix.</returns>
+    private static string RowNameOf(string fieldName) =>
+        ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(fieldName)) + "Row";
+
+    /// <summary>Reads an optional string property or returns null.</summary>
+    /// <param name="node">The JSON element to inspect.</param>
+    /// <param name="name">The property name to read.</param>
+    /// <returns>The string value if present, or null.</returns>
+    private static string? TextOf(JsonElement node, string name) =>
+        node.ValueKind == JsonValueKind.Object
+        && node.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    /// <summary>Appends a blank separator line between top-level checks when body lines already exist.</summary>
+    /// <param name="lines">The body lines list.</param>
+    private static void AppendLineGap(List<string> lines)
+    {
+        if (lines.Count > 0)
+        {
+            lines.Add("");
+        }
+    }
+
+    /// <summary>Per-parser local variable and static field naming state.</summary>
+    private sealed class EmitState
+    {
+        /// <summary>Allocated local variable names in <c>ParseAsync</c>.</summary>
+        private readonly HashSet<string> _locals = new(StringComparer.Ordinal)
+        {
+            "message", "cancellationToken", "failures", "parsed",
+        };
+
+        /// <summary>Allocated private static field names on the parser class.</summary>
+        private readonly HashSet<string> _statics = new(StringComparer.Ordinal);
+
+        /// <summary>Returns a unique camelCase local variable name within <c>ParseAsync</c>.</summary>
+        /// <param name="hint">The preferred local identifier hint.</param>
+        /// <returns>A valid unique local variable name.</returns>
+        public string NextLocal(string hint)
+        {
+            var camel = SyncNaming.Camel(SyncNaming.Kebab(hint));
+
+            if (camel.Length == 0 || char.IsDigit(camel[0]))
+            {
+                camel = "v" + camel;
+            }
+
+            if (camel is "default" or "object" or "string" or "event" or "params" or "in" or "out" or "ref")
+            {
+                camel += "Value";
+            }
+
+            return SyncNaming.UniqueName(camel, _locals);
+        }
+
+        /// <summary>Returns a unique PascalCase static field name within the parser class.</summary>
+        /// <param name="hint">The preferred static field name hint.</param>
+        /// <returns>A unique static field name.</returns>
+        public string NextStatic(string hint) => SyncNaming.UniqueName(hint, _statics);
+    }
+}
+
+/// <summary>The inbound message parsers part of the sync plan.</summary>
+#pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
+static partial class SyncPlan
+{
+    /// <summary>Collects generated message parser and parsed payload files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectParsers(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors) =>
+        ParsersRenderer.Collect(model, target, files, errors);
+}
+#pragma warning restore SA1402

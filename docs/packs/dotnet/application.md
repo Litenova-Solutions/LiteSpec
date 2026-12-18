@@ -42,7 +42,9 @@ A query handler projects through the configured read context, applying filter, s
 
 ### Inputs, Outputs, and Definitions Inside Use Case Folders
 
-An Application use-case folder holds the message, the result, the handler, the validator when the message has structural rules, the optional parser and mapping, and the pipeline definition classes in `Definitions/`. An optional `{Message}Parser` with its `Parsed{UseCase}` shape turns raw primitives into Domain values beside the handler, and an optional `{UseCase}Mappings` class holds non-trivial outbound result projections. Flat message and result sub-types beside the handler, nested DTO records inside messages and results, and invented flat helpers are not allowed: every part lives in `Inputs/` or `Outputs/`.
+An Application use-case folder holds the message, the result, the handler, the validator when the message has structural rules, the optional parser and mapping, and the pipeline definition classes in `Definitions/`. Shared read-only context loaders live in `Application/Contexts/{Context}ContextLoader.cs` (`IMessageContextLoader<TMessage, TContext>`), keeping repeated multi-aggregate loading out of handlers and forbidding repository-bag interfaces.
+
+An optional `{Message}Parser` with its `Parsed{UseCase}` shape turns raw primitives into Domain values beside the handler, and an optional `{UseCase}Mappings` class holds pure inbound command-to-domain-input mapping and outbound result projections. Flat message and result sub-types beside the handler, nested DTO records inside messages and results, behavior or services inside `Inputs/` or `Outputs/` records (`LS3009`), unrecognized Application types (`LS5017`), and invented flat helpers are not allowed: every part lives in `Inputs/` or `Outputs/`.
 
 Complex sub-types of the message and the parsed shape live in an `Inputs/` subfolder with one top-level type per file and namespaces ending in `.Inputs`, and complex sub-types of the result live in an `Outputs/` subfolder with one top-level type per file and namespaces ending in `.Outputs`, each subfolder created only when it holds a part. Each holds files only until past 10 files, when one level of concept subfolders groups them further.
 
@@ -52,7 +54,7 @@ In Claimwick, the list-expenses result item lives as one file in the use-case `O
 
 ### Parse Raw Input Beside the Handler
 
-A message that carries raw primitives the handler must not parse itself carries an optional parser beside the message: `ICommandParser<TCommand, TParsed>` for a command and `IQueryParser<TQuery, TParsed>` for a query, each checked as an `IMessageParser<TMessage, TParsed>` implementation. The parser turns the raw input into the `Parsed{UseCase}` shape, with complex sub-types in `Inputs/`, and the handler takes the parsed shape through `IParsedMessage<TParsed>` instead of parsing the raw message itself. The parser is strictly pure and structural: zero repositories, read contexts, mediators, rulebooks, or ports, and no invariant decisions. A message that needs no parsing carries no parser.
+A message that carries raw primitives the handler must not parse itself carries an optional parser beside the message: `ICommandParser<TCommand, TParsed>` for a command and `IQueryParser<TQuery, TParsed>` for a query, each checked as an `IMessageParser<TMessage, TParsed>` implementation. The parser completely owns raw primitive conversion into the `Parsed{UseCase}` shape (with complex sub-types in `Inputs/`), and the handler reads `IParsedMessage<TParsed>` without re-parsing raw text. The parser is strictly pure and structural: zero repositories, read contexts, mediators, rulebooks, or ports, and no invariant decisions. A message that needs no parsing carries no parser.
 
 ```csharp
 internal sealed class ListExpensesQueryParser
@@ -65,9 +67,9 @@ internal sealed class ListExpensesQueryParser
 
 In Claimwick, the list-expenses parser turns the raw page token and filter text into the pagination cursor and filter values, and the handler pages the store with the parsed cursor without touching the raw text.
 
-### Map Non-Trivial Results Beside the Handler
+### Map Inputs and Results Beside the Handler
 
-An outbound result projection that runs past a few lines lives in an optional `{UseCase}Mappings` class beside the handler instead of in the handler body or in the message pipeline. The mapping is strictly pure and synchronous: zero task returns, zero repository, session, or mediator parameters, zero rulebook calls, and zero Domain refusal throws. Simple one-line result constructions stay inline in `HandleAsync`.
+Pure inbound command-to-domain-input mapping and non-trivial outbound result projection live in an optional `{UseCase}Mappings` class beside the handler instead of in the handler body or in the message pipeline. The mapping is strictly pure and synchronous: zero task returns, zero repository, session, or mediator parameters, zero rulebook calls, zero Domain refusal throws, zero file rendering (such as XML, CSV, or JS generation), and zero filtering or aggregation. Simple one-line input or result constructions stay inline in `HandleAsync`.
 
 ```csharp
 internal static class ListExpensesMappings
@@ -122,7 +124,7 @@ Modules/Claimwick.Reporting/
 
 Two-tier placement decides the home. A view with one owning module lives in that module's `ReadModels/` folder, fed by its own domain events or by upstream Contracts events. A view with no single domain owner, such as a workspace dashboard, an accountant overview, a global search, or an executive report spanning modules, lives in a dedicated read-only module with `ReadModels/`, `Application/`, `Infrastructure/`, and `WebApi/` and no `Domain/`, subscribing only to published facts and referenced by no other module.
 
-Layer references stay strict: `ReadModels/` references the Kernel, Contracts identifiers, its own module `Domain/` events and closed-set value types, and the projection abstractions, and never `Application/`, `Ports/`, `Infrastructure/`, `WebApi/`, `Mcp/`, repositories, the read context, or mediators. `Domain/` never references `ReadModels/`. `Application/` reads `ReadModels/` directly through the read context, or through the optional reader interface (`cross-module-readers` emits `I{Model}Reader` in Contracts and its Marten or EF Core implementation in `Infrastructure/Readers/`) instead of raw `mt_doc_*` SQL lookups. The `read-model-projectors` sync target generates partial `IEventHandler<TEvent>` handlers applying `from`, `accumulate` (`latest`, `sum`, `count`), `erasedBy`, and `removedBy`.
+Layer references stay strict: `ReadModels/` references the Kernel, Contracts identifiers, its own module `Domain/` events and closed-set value types, and the projection abstractions, and never `Application/`, `Ports/`, `Infrastructure/`, `WebApi/`, `Mcp/`, repositories, the read context, or mediators. `Domain/` never references `ReadModels/`. `Application/` reads `ReadModels/` directly through the read context, or through the optional reader interface (`cross-module-readers` emits `I{Model}Reader` in Contracts and its Marten or EF Core implementation in `Infrastructure/Readers/`) instead of raw `mt_doc_*` SQL lookups. The `read-model-projectors` sync target generates partial `IEventHandler<TEvent>` handlers and `IEnrichedProjection` enrichers applying `from`, `accumulate` (`latest`, `sum`, `count`), `erasedBy`, and `removedBy`.
 
 ### Choose the Cheapest Current Read
 
@@ -177,7 +179,7 @@ A handler whose effect the caller reads when the command returns, such as a read
 
 ### Jobs That Resume
 
-A scheduled or one-off job runs as one hosted operation carrying one mark naming its job record. It sits in its own `Application/Jobs/{Job}/` folder with its `{Job}Job.cs`, `{Job}Schedule.cs`, and optional `{Job}Selection.cs`. It registers on the declared WebApi or Worker execution host and honors its record selection, batch size, lease, and cursor, so a restart resumes where the last run stopped instead of reprocessing or skipping items. It sends its one command once per selected item, and records its evidence where the record states.
+A scheduled or one-off job runs as one hosted operation carrying one mark naming its job record. It sits in its own `Application/Jobs/{Job}/` folder with its `{Job}Job.cs`, `{Job}Schedule.cs`, and optional `{Job}Selection.cs` (implementing `IRecurringCommandBatchSource<TCommand>` when dispatching recurring command batches). It registers on the declared WebApi or Worker execution host and honors its record selection, batch size, lease, and cursor, so a restart resumes where the last run stopped instead of reprocessing or skipping items. It sends its one command once per selected item, and records its evidence where the record states.
 
 ```csharp
 /// <implements>job/spending.erase-expired-personal-data</implements>
@@ -272,6 +274,38 @@ A use case whose record declares `consistency: atomic` over several aggregates i
 
 **Checked by:** `dotnet build` reports `LS2012` for a handler that throws a forbidden refusal or takes the authorization guard, `LS2013` for an audit call that reads the message, `LS2014` for a find followed by a create, `LS2015` for a store inside a loop, `LS2021` for a handler holding a command or event mediator, `LS2065` for a handler calling more than one act on one loaded root or branching on the root state, and `LS2067` for a commit called outside the single Platform post-handler.
 
+### Load Shared Handler Context via PreStage Context Loaders
+
+**ID:** `litespec/packs/dotnet/application#load-shared-handler-context-via-prestage-context-loaders`
+
+**Strength:** required
+
+**Applies to:** artifact: command-handler, query-handler
+
+**Statement:** Shared multi-aggregate context loaded for a .NET handler MUST implement `IMessageContextLoader<TMessage, TContext>` in `Application/Contexts/{Context}ContextLoader.cs`, execute read-only in `PreStage.ContextLoad` strictly after holds and parsing, inject into handlers via `IMessageContext<TContext>`, and use zero repository-bag interfaces.
+
+**Rationale:** Repeating multi-aggregate read calls across handlers duplicates orchestration, while bundling repositories or sessions into a repository-bag interface hides constructor dependencies and breaks stage ordering. Registering `IMessageContextLoader<TMessage, TContext>` in `PreStage.ContextLoad` strictly after holds and parsing keeps reads consistent and read-only, while `IMessageContext<TContext>` hands the loaded snapshot directly to the handler.
+
+**Example:** Claimwick places shared approval context loading in `Application/Contexts/ExpenseApprovalContextLoader.cs` implementing `IMessageContextLoader<ApproveExpenseCommand, ExpenseApprovalContext>`, and the handler reads `IMessageContext<ExpenseApprovalContext>` after the hold and parser run.
+
+**Checked by:** `dotnet build` reports `LS2073` for a handler injecting an Application dependency bag, `LS2046` for an asynchronous read inside a loop, and `LS5017` for an unrecognized Application type outside recognized roles and folders.
+
+### Enforce Handler Budgets, Read Boundaries, and Sync Parity
+
+**ID:** `litespec/packs/dotnet/application#enforce-handler-budgets-read-boundaries-and-sync-parity`
+
+**Strength:** required
+
+**Applies to:** artifact: command-handler, query-handler
+
+**Statement:** A .NET handler MUST respect constructor and size budgets, query only through tenant-filtered read contexts without repositories or in-memory paging, keep command handlers free of `IReadDbContext` and `IQuerySession`, avoid `IServiceProvider` service locators and Application `DomainException` throws, and match declared `writes` and sync targets.
+
+**Rationale:** Handlers that bypass constructor budgets, pull in read contexts on the write path, locate services at run time, or page lists in memory move business rules and query boundaries out of Domain and persistence. Enforcing these limits at build and model-check time keeps handlers thin, prevents undeclared mutations, and keeps generated and hand-written handlers synchronized.
+
+**Example:** The Claimwick list-expenses query handler projects directly through `IReadDbContext` with a tenant filter and store-level paging, while the submit-expense command handler uses its repository without `IReadDbContext` or `IServiceProvider`.
+
+**Checked by:** `dotnet build` reports `LS2011` for a query handler taking a repository, `LS2043` for exceeding the constructor dependency budget, `LS2063` for a tenant-scoped query omitting a tenant filter, `LS2074` for exceeding the handler size budget, `LS2076` for an Application service locator or imperative leak, and `LS2077` for a command handler using a read context or a list query paging in memory; `litespec model check` reports `write-undeclared`, `handler-size-limit` (level S), and `helper-duplicate` (level S), and `litespec model review` reports `sync-suppressed` (level R).
+
 ### Call Shared Logic Instead of Copying It
 
 **ID:** `litespec/packs/dotnet/application#call-shared-logic-instead-of-copying-it`
@@ -342,15 +376,17 @@ public sealed record ExpenseReimbursedModuleEvent(ExpenseId ExpenseId, EmployeeI
 
 **Statement:** An Application MUST compose its command pipeline through the selected persistence provider's pinned LiteBus APIs for commit, authorization, audit, idempotency, fault classification, delivery, event staging, immediate dispatch, and the timestamp.
 
-**Rationale:** One pinned binding per provider and position keeps every project pipeline identical. A Marten project commits through `commands.UseMartenUnitOfWork()`, registered at `HandlerPriorities.UnitOfWork`, so the pipeline commits once. An EF Core project commits the scoped `DbContext` through the manifest-pinned EF Core storage APIs and uses the same declaration classes. Authorization emits 1-argument `AuthorizationDeclaration.Authorized(string)` matching LiteBus `8.2.0` through `AccessPolicies` (`Permission`, `RecentSignIn`, `SelfPermission`, `RecentSignInSelf`, `When` for `access.condition`, `SystemOr` for `runsAs: system`, `AnyPermission`, and `InTenant`), reading `accessPoliciesNamespace` (default `<Root>.Platform.Access`). The project answers `AuthorizeAsync(policy, message, cancellationToken)` for the declared policy.
+**Rationale:** One pinned binding per provider and position keeps every project pipeline identical. A Marten project commits through `commands.UseMartenUnitOfWork()`, registered at `HandlerPriorities.UnitOfWork`, so the pipeline commits once. An EF Core project commits the scoped `DbContext` through the manifest-pinned EF Core storage APIs and uses the same declaration classes. Authorization emits 1-argument `AuthorizationDeclaration.Authorized(string)` matching LiteBus `8.3.0` through `AccessPolicies` (`Permission`, `RecentSignIn`, `SelfPermission`, `RecentSignInSelf`, `When` for `access.condition`, `SystemOr` for `runsAs: system`, `AnyPermission`, and `InTenant`), reading `accessPoliciesNamespace` (default `<Root>.Platform.Access`). The project answers `AuthorizeAsync(policy, message, cancellationToken)` for the declared policy.
 
-Audit runs through `AuditDeclaration.Audited(...).WithTargetFrom<TCommand>(...).WithReasonFrom<TCommand>(...)` in the message `{Message}AuditDefinition` from `LiteBus.Messaging.Abstractions.Auditing`, with `IAuditDefinition<T>` and `IAuditTargetDefinition<T>` kept separate so a hand-written target never suppresses `IAuditDefinition<T>`. A Marten project runs the chain through `AddAuditing(auditing => auditing.UseMartenStore().UseHashChain(chain => ...))`, writing its records in the Marten session of the business unit of work. A SQLite project uses the pinned SQLite audit store and its append-only triggers. In both providers, a captured success record commits or rolls back with the change.
+Context loaders run via `IMessageContextLoader<TMessage, TContext>` registered at `PreStage.ContextLoad` strictly after holds and parsing, exposing `IMessageContext<TContext>` to handlers while staying strictly read-only. Enriched read-model projections implement `IEnrichedProjection`, and recurring job batch selection uses `IRecurringCommandBatchSource<TCommand>`.
+
+Audit runs through `AuditDeclaration.Audited(...).WithTargetFrom<TCommand>(...).WithReasonFrom<TCommand>(...)` or `AuditedDeclaration.WithTargetFromResult<TMessage, TResult>(...)` in the message `{Message}AuditDefinition` from `LiteBus.Messaging.Abstractions.Auditing`, with `IAuditDefinition<T>` and `IAuditTargetDefinition<T>` kept separate so a hand-written target never suppresses `IAuditDefinition<T>`. A Marten project runs the chain through `AddAuditing(auditing => auditing.UseMartenStore().UseHashChain(chain => ...))`, writing its records in the Marten session of the business unit of work. A SQLite project uses the pinned SQLite audit store and its append-only triggers. In both providers, a captured success record commits or rolls back with the change.
 
 `StoreAs<TDocument, TMapper>()` names the stored document and its `IAuditRecordMapper<TDocument>`, with `SegmentBy`, `SignCheckpointsWith`, `CheckpointWhen`, `PublishCheckpointsTo`, and `VerifyAgainst` filling the remaining positions, and the Marten store registers its `IAuditCanonicalizer<TDocument>` as a replaceable default.
 
 Idempotency runs through `{Message}IdempotencyDefinition`, declaring mode `key` via `IdempotencyDeclaration.KeyedBy<T>(...)` with `{ ReplayResult = true }` for `replay: returns-first-result`, or `IdempotencyDeclaration.Exempt(rationale)` for `state` or `none`. A keyed message declares `idempotency.releaseWhen` (a list of result boolean properties) to emit `.ReleaseClaimWhen<TResult>(...)`, and a handler may call `IExecutionContext.ReleaseIdempotencyClaim()`.
 
-The system identity for a nested run is `ExecutionIdentity.System with { TenantId = ... }`. The pinned LiteBus floor is `8.2.0` or later, and `dotnet build` reports `LB1032` for a lowered declaration and `LS2071` for a tenantless system identity dispatching a tenant-required message. Fault classification maps each provider's constraint and concurrency faults to its refusal: a Marten project uses `UseFaultRefusalClassifierInstance(new PostgreSqlConstraintRefusalClassifier(map))`, and an EF Core project registers the classifier for its `DbUpdateException` and provider exception. Delivery runs through `outbox.EnablePerHandlerDelivery()`, reaching each handler separately.
+The system identity for a nested run is `ExecutionIdentity.System with { TenantId = ... }`. The pinned LiteBus floor is `8.3.0` or later, and `dotnet build` reports `LB1032` through `LB1035` for lowered, malformed, or out-of-stage declarations (including `PreStage.ContextLoad` and result audit selectors) and `LS2071` for a tenantless system identity dispatching a tenant-required message. Fault classification maps each provider's constraint and concurrency faults to its refusal: a Marten project uses `UseFaultRefusalClassifierInstance(new PostgreSqlConstraintRefusalClassifier(map))`, and an EF Core project registers the classifier for its `DbUpdateException` and provider exception. Delivery runs through `outbox.EnablePerHandlerDelivery()`, reaching each handler separately.
 
 Event staging runs through `outbox.StageCollectedEvents()`, draining the facts `IDomainEventCollector` holds into the same commit as the aggregate change. Harvesting moves the raised domain events into that collector: `outbox.HarvestDomainEvents(...)` on the outbox builder names the aggregate root base, and the Marten harvester registers on the storage builder through `postgres.UseDataSource(dataSource).UseMartenTransactionalOutbox().HarvestDomainEvents()`. An EF Core project uses the pinned EF Core or SQLite outbox storage and harvests the same collector inside its unit of work. Each domain event type takes one decision: `TranslateDomainEvent<TEvent>(...)` stages the module and integration events it translates, `IgnoreDomainEvent<TEvent>()` drops it, and `RequireDomainEventDecision()` fails staging before the commit when a harvested event has no decision. Each translation builds its module event by its static `From` method from the domain event alone.
 
@@ -424,7 +460,7 @@ Application/UseCases/Expenses/ReimburseExpense/Definitions/ReimburseExpenseComma
 
 The result item declares namespace `Claimwick.Spending.Application.UseCases.Expenses.ListExpenses.Outputs`, and each definition declares the matching `.Definitions` namespace.
 
-**Reviewed for:** Does every use-case folder hold its top-level message with its message sub-types in `Inputs/`, its top-level result with its result sub-types in `Outputs/`, and its pipeline definitions in `Definitions/`, with one top-level type per file, no nested DTO records, and an actor-only root? Look at each use-case folder and its namespaces.
+**Checked by:** `dotnet build` reports `LS3009` for a message part record under `Inputs/` or `Outputs/` that declares behavior or injects services, and `LS5017` for a type in Application without a recognized role suffix or exempt folder.
 
 ### Declare Each Pipeline Position Beside Its Message
 
@@ -464,7 +500,7 @@ internal sealed class RenameBookCommandIdempotencyDefinition : IIdempotencyDefin
 
 **Example:** The Claimwick close-period command carries `ClosePeriodCommandHoldDefinition` with an exclusive hold over the spending period, so two closes of the same period serialize instead of interleaving.
 
-**Checked by:** `litespec model check` reports `definition-missing` for a command declaring `consistency.guards` with no matching `{Message}HoldDefinition` in its use-case `Definitions/` folder.
+**Checked by:** `litespec model check` reports `definition-missing` for a command declaring `consistency.guards` with no matching `{Message}HoldDefinition` in its use-case `Definitions/` folder, and `hold-key-drift` for a hold key that drifts from the declared hold specification.
 
 ### Inject the Execution Context Instead of Reading Ambient State
 
@@ -514,11 +550,11 @@ public ApproveExpenseCommandHandler(IExpenseRepository expenseRepository, IExecu
 
 **Applies to:** artifact: command-handler, query-handler
 
-**Statement:** A use case that parses raw primitives into Domain values SHOULD carry a `{Message}Parser` beside its handler implementing `ICommandParser<TCommand, TParsed>` or `IQueryParser<TQuery, TParsed>` with the parsed shape in `Parsed{UseCase}`, keeping the parser free of repositories, read contexts, mediators, rulebooks, and ports, with no invariant decisions.
+**Statement:** A use case that parses raw primitives into Domain values SHOULD carry a `{Message}Parser` beside its handler implementing `ICommandParser<TCommand, TParsed>` or `IQueryParser<TQuery, TParsed>` with the parsed shape in `Parsed{UseCase}`, owning all raw primitive conversion so the handler reads `IParsedMessage<TParsed>` without re-parsing raw text, and keeping the parser free of repositories, read contexts, mediators, rulebooks, and ports, with no invariant decisions.
 
 **Deviation:** Omit a parser when a message carries only typed values or primitives that need no conversion.
 
-**Rationale:** Raw strings, page tokens, and filter text are structural concerns: parsing them beside the message keeps the handler reading values instead of text. A parser that reads a store or calls a port judges state the record left to Domain, and a parsing rule copied per caller drifts the way a copied domain rule does.
+**Rationale:** Raw strings, page tokens, and filter text are structural concerns: owning their conversion completely in `ICommandParser<TCommand, TParsed>` or `IQueryParser<TQuery, TParsed>` keeps handlers reading typed `IParsedMessage<TParsed>` values instead of re-parsing raw text. A parser that reads a store or calls a port judges state the record left to Domain, and a parsing rule copied per caller drifts the way a copied domain rule does.
 
 **Example:** The Claimwick list-expenses query carries `ListExpensesQueryParser` turning the raw page token and filter text into the parsed cursor and filter values, and the handler pages the store with the parsed cursor:
 
@@ -533,7 +569,7 @@ internal sealed class ListExpensesQueryParser
 
 **Checked by:** `dotnet build` reports `LS2050` for a parser that names a repository, read context, mediator, rulebook, or port.
 
-### Project Non-Trivial Results with a Pure Use Case Mapping
+### Map Inbound Inputs and Outbound Results with a Pure Use Case Mapping
 
 **ID:** `litespec/packs/dotnet/application#project-non-trivial-results-with-a-pure-use-case-mapping`
 
@@ -541,15 +577,15 @@ internal sealed class ListExpensesQueryParser
 
 **Applies to:** artifact: command-handler, query-handler
 
-**Statement:** A use case with a non-trivial outbound result projection SHOULD carry a `{UseCase}Mappings` class beside its handler that turns loaded state into the result, keeping outbound mapping out of the handler body and out of the message pipeline, with the mapping free of task returns, store, session, and mediator parameters, and Domain refusal throws.
+**Statement:** A use case with non-trivial inbound command-to-domain-input mapping or outbound result projection SHOULD carry a `{UseCase}Mappings` class beside its handler, staying strictly synchronous with zero task returns, zero repository, session, or mediator parameters, zero Domain refusal throws, zero file rendering (such as XML, CSV, or JS generation), and zero filtering or aggregation, while keeping simple one-line constructions inline in the handler.
 
-**Deviation:** Keep simple one-line result constructions inline in the handler.
+**Deviation:** Keep simple one-line input or result constructions inline in the handler.
 
-**Rationale:** A long projection inside the handler buries the load, call, and stage steps under formatting code that changes for presentation reasons. A pure mapping beside the handler keeps the projection with the use case it serves and the handler at its steps, while the pipeline stays free of result shaping.
+**Rationale:** Long mapping blocks inside the handler bury load, call, and stage steps under shape translation. Keeping `{UseCase}Mappings` strictly synchronous, pure, and free of throws, rendering, filtering, or aggregation keeps presentation and format work behind ports and Domain rules inside Domain.
 
-**Example:** The Claimwick list-expenses query carries `ListExpensesMappings` turning each stored row into its result item, and the handler returns the mapped rows without formatting them itself.
+**Example:** The Claimwick list-expenses query carries `ListExpensesMappings` turning each stored row into its result item, and the submit-expense command carries `SubmitExpenseMappings` turning inbound line inputs into Domain value inputs, leaving handlers at their three steps.
 
-**Checked by:** `dotnet build` reports `LS2049` for a `{UseCase}Mappings` class that declares a task return, takes a repository, session, or mediator parameter, or throws a Domain exception.
+**Checked by:** `dotnet build` reports `LS2049` for a `{UseCase}Mappings` class that declares a task return, takes a repository, session, or mediator parameter, renders formats, filters or aggregates collections, or throws a Domain exception, and `LS2075` for a handler building a large inline mapping.
 
 ### Stage Aggregates Through Single-Capability Repository Verbs
 

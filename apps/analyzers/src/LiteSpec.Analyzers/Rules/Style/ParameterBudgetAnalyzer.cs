@@ -78,6 +78,14 @@ public sealed class ParameterBudgetAnalyzer : LayerAnalyzer
             return;
         }
 
+        if (method.IsStatic
+            && method.Name.Equals("ForSystem", StringComparison.Ordinal)
+            && (method.ContainingType.Name.EndsWith("Command", StringComparison.Ordinal)
+                || method.ContainingType.Name.EndsWith("CommandDispatch", StringComparison.Ordinal)))
+        {
+            return;
+        }
+
         if (method.MethodKind == MethodKind.Constructor &&
             method.DeclaringSyntaxReferences[0].GetSyntax() is RecordDeclarationSyntax)
         {
@@ -123,6 +131,12 @@ public sealed class ParameterBudgetAnalyzer : LayerAnalyzer
         }
 
         if (CodeMap.IsWireType(context.Node.SyntaxTree.FilePath))
+        {
+            return;
+        }
+
+        if (record.Identifier.ValueText.Equals("NotificationEnvelope", StringComparison.Ordinal)
+            && CodeMap.IsPlatformFile(context.Node.SyntaxTree.FilePath, context.Compilation.AssemblyName ?? string.Empty))
         {
             return;
         }

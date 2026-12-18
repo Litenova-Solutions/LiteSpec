@@ -113,6 +113,47 @@ static class QueryHandlersRenderer
         bool IsTenant,
         string? FromCodeType = null);
 
+    /// <summary>The resolved context-backed query handler specification for a query whose data is loaded in <c>PreStage.ContextLoad</c>.</summary>
+    /// <param name="RecordId">The use-case identifier the handler implements.</param>
+    /// <param name="Summary">The handler summary text.</param>
+    /// <param name="MessageName">The query message type name.</param>
+    /// <param name="ResultName">The query result type name.</param>
+    /// <param name="HandlerName">The handler class name.</param>
+    /// <param name="AppNamespace">The Application use-case namespace of the handler.</param>
+    /// <param name="InputsNamespace">The namespace holding the query message type.</param>
+    /// <param name="OutputsNamespace">The namespace holding the query result type.</param>
+    /// <param name="ContextType">The message context simple type name.</param>
+    /// <param name="ContextNamespace">The namespace declaring the message context type.</param>
+    /// <param name="ResultExpression">The expression producing the query result.</param>
+    /// <param name="ResultIsAsync">Whether <paramref name="ResultExpression" /> returns a task to await.</param>
+    /// <param name="HasBeforeQueryHook">Whether a partial companion defines <c>BeforeQueryAsync</c>.</param>
+    /// <param name="ParsedType">The optional parsed message type injected as <c>IParsedMessage&lt;T&gt;</c>.</param>
+    /// <param name="ParsedNamespace">The namespace declaring <paramref name="ParsedType" />.</param>
+    /// <param name="MappingsNamespace">The namespace declaring the mappings companion, when external to <paramref name="AppNamespace" />.</param>
+    /// <param name="ClockType">The optional injected clock type name.</param>
+    /// <param name="ClockField">The optional injected clock field name.</param>
+    /// <param name="ClockUsing">The optional namespace for <paramref name="ClockType" />.</param>
+    public sealed record ContextQueryHandlerSpec(
+        string RecordId,
+        string Summary,
+        string MessageName,
+        string ResultName,
+        string HandlerName,
+        string AppNamespace,
+        string InputsNamespace,
+        string OutputsNamespace,
+        string ContextType,
+        string ContextNamespace,
+        string ResultExpression,
+        bool ResultIsAsync,
+        bool HasBeforeQueryHook,
+        string? ParsedType = null,
+        string? ParsedNamespace = null,
+        string? MappingsNamespace = null,
+        string? ClockType = null,
+        string? ClockField = null,
+        string? ClockUsing = null);
+
     /// <summary>The resolved query handler specification for one query use case.</summary>
     /// <param name="RecordId">The use-case identifier the handler implements.</param>
     /// <param name="Summary">The handler summary text: the record summary, or its title when it states none.</param>
@@ -261,25 +302,10 @@ static class QueryHandlersRenderer
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
             var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", layerSegment, stem);
-            var inspection = InspectUseCaseFolder(useCaseFolder, handlerName, messageName);
+            var modulePascal = SyncNaming.ModulePascal(module);
+            var inspection = InspectUseCaseFolder(useCaseFolder, handlerName, messageName, modulePascal);
             var targetPath = Path.Combine(useCaseFolder, handlerName + ".generated.cs");
             var targetRelative = RelativePathOf(model.Config.Root, targetPath);
-
-            if (inspection.HasParser)
-            {
-                var parserError = $"Query '{record.Id}' is parser-backed: a hand-written IParsedMessage parser stands in its use-case folder, so no query handler is generated.";
-                SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
-                    "query-handlers",
-                    module,
-                    record.Id,
-                    targetRelative,
-                    "shape-refused",
-                    null,
-                    "shape-gate",
-                    parserError));
-                errors.Add(parserError);
-                continue;
-            }
 
             if (inspection.Suppressed && !SyncPlan.CurrentOptions.BypassSuppression)
             {
@@ -305,6 +331,65 @@ static class QueryHandlersRenderer
             {
                 resultName = declaredResult.TypeName;
                 outputsNamespace = declaredResult.Namespace;
+            }
+
+            if (inspection.PreservationReason is { Length: > 0 } preserveReason)
+            {
+                SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                    "query-handlers",
+                    module,
+                    record.Id,
+                    targetRelative,
+                    "shape-refused",
+                    inspection.SuppressorPath is { } preserveSuppressor ? RelativePathOf(model.Config.Root, preserveSuppressor) : null,
+                    "shape-gate",
+                    preserveReason));
+                shapeWarnings.Add(preserveReason);
+                continue;
+            }
+
+            if (TryBuildContextQuerySpec(
+                    model,
+                    target,
+                    record,
+                    moduleFolder,
+                    contractsFolder,
+                    useCaseFolder,
+                    layerSegment,
+                    stem,
+                    moduleNamespace,
+                    messageName,
+                    resultName,
+                    handlerName,
+                    appNamespace,
+                    inputsNamespace,
+                    outputsNamespace,
+                    inspection,
+                    out var contextSpec))
+            {
+                files.Add(new SyncPlan.SyncedFile(targetPath, RenderContextDotnet(contextSpec!)));
+                SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                    "query-handlers",
+                    module,
+                    record.Id,
+                    targetRelative,
+                    "generated"));
+                continue;
+            }
+
+            if (inspection.PreservesNonContextReason is { Length: > 0 } nonContextReason)
+            {
+                SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                    "query-handlers",
+                    module,
+                    record.Id,
+                    targetRelative,
+                    "shape-refused",
+                    inspection.SuppressorPath is { } nonCtxSuppressor ? RelativePathOf(model.Config.Root, nonCtxSuppressor) : null,
+                    "shape-gate",
+                    nonContextReason));
+                shapeWarnings.Add(nonContextReason);
+                continue;
             }
 
             if (!TryBuildSpec(
@@ -376,6 +461,17 @@ static class QueryHandlersRenderer
     /// <returns>True for an EF Core dialect; otherwise false.</returns>
     private static bool IsEfCore(string dialect) => dialect is "relational" or "hybrid-sqlite";
 
+    /// <summary>Whether a C# type name is a primitive scalar used for value-object unwrapping.</summary>
+    /// <param name="type">The C# type name.</param>
+    /// <returns>True for a primitive scalar; otherwise false.</returns>
+    private static bool IsPrimitiveScalar(string type)
+    {
+        var trimmed = type.TrimEnd('?').Trim();
+        return trimmed is "bool" or "byte" or "sbyte" or "short" or "ushort" or "int" or "uint"
+            or "long" or "ulong" or "float" or "double" or "decimal" or "char" or "string"
+            or "Guid" or "DateTime" or "DateOnly" or "TimeOnly" or "DateTimeOffset" or "TimeSpan";
+    }
+
     /// <summary>Whether the dialect reads through Marten: marten-standard or marten-module-store.</summary>
     /// <param name="dialect">The resolved persistence dialect.</param>
     /// <returns>True for a Marten dialect; otherwise false.</returns>
@@ -437,9 +533,9 @@ static class QueryHandlersRenderer
 
         var groups = IncludeGroupsOf(record);
 
-        if (groups.Count is < 1 or > 3)
+        if (groups.Count < 1)
         {
-            error = $"Query '{record.Id}' declares {groups.Count} include groups; query-handlers supports one to three include groups from a single aggregate or read-model source.";
+            error = $"Query '{record.Id}' declares {groups.Count} include groups; query-handlers supports at least one include group from a single aggregate or read-model source.";
             return false;
         }
 
@@ -529,7 +625,9 @@ static class QueryHandlersRenderer
 
         if (source.Type == RecordTypes.Aggregate)
         {
-            members = MembersOfAggregate(source, sourcePascal);
+            var sourceModuleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, sourceModule);
+            var sourceDomainFolder = SyncPlan.ResolveCaseInsensitivePath(sourceModuleFolder, "Domain", Naming.PluralPascal(sourceName));
+            members = MembersOfAggregate(source, sourcePascal, sourceDomainFolder);
             sourceType = sourcePascal;
             sourceNamespace = sourceModuleNamespace + ".Domain." + Naming.PluralPascal(sourceName);
             expectedIdentityId = source.Id;
@@ -582,13 +680,28 @@ static class QueryHandlersRenderer
         var pagingInputs = new HashSet<InputInfo>(
             new[] { limitInput, cursorInput, offsetInput }.Where(input => input is not null).Select(input => input!));
 
-        if (IsEfCore(dialect) && accessTenant is "own" or "cross" && tenantInput is null)
+        var ambientTenantMode = string.Equals(target.TenantFilterMode, "ambient-context", StringComparison.Ordinal);
+        var hasTenantScopedParentIdentifyingInput = inputs.Any(input =>
+            input.Type == "id"
+            && input.Identifies is { Length: > 0 } identifies
+            && model.ById.TryGetValue(identifies, out var identifiedAggregate)
+            && identifiedAggregate.Type == RecordTypes.Aggregate
+            && string.Equals(
+                LiteSpec.Cli.Model.Checks.Behavior.ErasureParticipantChecks.DataScopeOf(identifiedAggregate),
+                "tenant",
+                StringComparison.Ordinal));
+
+        if (IsEfCore(dialect)
+            && accessTenant is "own" or "cross"
+            && tenantInput is null
+            && !(ambientTenantMode || hasTenantScopedParentIdentifyingInput))
         {
             error = $"Query '{record.Id}' declares access tenant '{accessTenant}' on an EF Core dialect but names no tenant filter input; query-handlers refuses to guess a tenant column.";
             return false;
         }
 
         InputInfo? identifyingInput = null;
+        SourceMember keyMember = identityMember;
 
         if (shape == "read-by-id")
         {
@@ -608,6 +721,40 @@ static class QueryHandlersRenderer
                 identifying = [tenantInput];
             }
 
+            if (identifying.Count == 0)
+            {
+                var keyCandidates = inputs
+                    .Where(input => input.Type is not ("list" or "object" or "file")
+                        && !ReferenceEquals(input, tenantInput)
+                        && !pagingInputs.Contains(input))
+                    .Select(input => new { Input = input, Member = MemberNamed(members, input.Name) })
+                    .Where(candidate => candidate.Member is not null)
+                    .ToList();
+
+                if (keyCandidates.Count == 1)
+                {
+                    identifying = [keyCandidates[0].Input];
+                    keyMember = keyCandidates[0].Member!;
+                }
+            }
+
+            if (identifying.Count == 0)
+            {
+                var declaredQueryProperties = DeclaredQueryPropertiesOf(model, target, module, record, messageName);
+                if (declaredQueryProperties.Count > 0)
+                {
+                    var derivedIdentifying = InputInfosOf(record, declaredQueryProperties)
+                        .Where(input => SyncPlan.EntryText(input.Node, RecordFields.Origin) == "derived"
+                            && input.Type == "id"
+                            && string.Equals(input.Identifies, expectedIdentityId, StringComparison.Ordinal))
+                        .ToList();
+                    if (derivedIdentifying.Count == 1)
+                    {
+                        identifying = derivedIdentifying;
+                    }
+                }
+            }
+
             if (identifying.Count != 1)
             {
                 isWarning = true;
@@ -616,6 +763,10 @@ static class QueryHandlersRenderer
             }
 
             identifyingInput = identifying[0];
+            if (!string.Equals(identifyingInput.Identifies, expectedIdentityId, StringComparison.Ordinal))
+            {
+                identityMember = keyMember;
+            }
         }
 
         var filters = new List<FilterMap>();
@@ -625,6 +776,21 @@ static class QueryHandlersRenderer
             var isTenant = ReferenceEquals(input, tenantInput);
 
             if (ReferenceEquals(input, identifyingInput) || (!isTenant && pagingInputs.Contains(input)))
+            {
+                continue;
+            }
+
+            var inputOrigin = SyncPlan.EntryText(input.Node, RecordFields.Origin);
+            var inputRole = SyncPlan.EntryText(input.Node, RecordFields.Role);
+
+            if (isTenant && ambientTenantMode && MemberNamed(members, input.Name) is null)
+            {
+                continue;
+            }
+
+            if (inputOrigin is "claim" or "verified-claim"
+                && inputRole is "actor" or "scope"
+                && MemberNamed(members, input.Name) is null)
             {
                 continue;
             }
@@ -672,13 +838,17 @@ static class QueryHandlersRenderer
         }
         else
         {
-            if (allGroupFields.Count != 1 || SyncPlan.EntryText(allGroupFields[0], RecordFields.Type) != "list")
+            var listFields = allGroupFields
+                .Where(field => SyncPlan.EntryText(field, RecordFields.Type) == "list")
+                .ToList();
+
+            if (listFields.Count != 1)
             {
                 error = $"Query '{record.Id}' ListPaged output group must hold exactly one row-list field.";
                 return false;
             }
 
-            var listField = allGroupFields[0];
+            var listField = listFields[0];
             var listFieldName = SyncPlan.EntryText(listField, RecordFields.Name);
             var rowFields = RowFieldNodesOf(listField);
 
@@ -1029,23 +1199,143 @@ static class QueryHandlersRenderer
     /// <param name="HasParser">Whether any hand-written type implements IParsedMessage.</param>
     /// <param name="SuppressorPath">The absolute path of the first hand-written file suppressing generation, or null when none does.</param>
     /// <param name="SuppressorTrigger">The suppression trigger of that file, or null when none suppresses.</param>
-    private sealed record Inspection(bool Suppressed, bool HasBeforeQueryHook, bool HasParser, string? SuppressorPath = null, string? SuppressorTrigger = null);
+    /// <param name="ParserParsedType">The parsed query type produced by the parser, or null when no parser exists.</param>
+    /// <param name="ParserNamespace">The namespace declaring the parsed query type, or null.</param>
+    /// <param name="PreservationReason">The reason a hand-written handler must be preserved during adoption, or null.</param>
+    /// <param name="PreservesNonContextReason">The reason a non-context query handler must be preserved during adoption, or null.</param>
+    private sealed record Inspection(
+        bool Suppressed,
+        bool HasBeforeQueryHook,
+        bool HasParser,
+        string? SuppressorPath = null,
+        string? SuppressorTrigger = null,
+        string? ParserParsedType = null,
+        string? ParserNamespace = null,
+        string? PreservationReason = null,
+        string? PreservesNonContextReason = null);
 
-    /// <summary>The caller inputs of one query record, in record order: derived inputs left out, as the message renderer leaves them out.</summary>
+    /// <summary>The caller inputs of one query record, in record order: derived inputs left out unless declared on the on-disk query message record.</summary>
     /// <param name="record">The query use-case record.</param>
+    /// <param name="declaredQueryProperties">Optional PascalCase properties declared on the C# query message type.</param>
     /// <returns>The input facts with resolved property names.</returns>
-    private static List<InputInfo> InputInfosOf(Record record) =>
-        record.Objects(RecordFields.Inputs)
-            .Where(node => SyncPlan.EntryText(node, RecordFields.Origin) != "derived")
-            .Select(node => new InputInfo(
+    private static List<InputInfo> InputInfosOf(Record record, HashSet<string>? declaredQueryProperties = null)
+    {
+        var list = new List<InputInfo>();
+        foreach (var node in record.Objects(RecordFields.Inputs))
+        {
+            var rawName = SyncPlan.EntryText(node, RecordFields.Name);
+            if (!SyncPlan.IsTopLevelFieldName(rawName))
+            {
+                continue;
+            }
+
+            var prop = ScaffoldNaming.PropertyName(rawName);
+            var type = SyncPlan.EntryText(node, RecordFields.Type);
+            var origin = SyncPlan.EntryText(node, RecordFields.Origin);
+
+            if (string.Equals(origin, "derived", StringComparison.Ordinal))
+            {
+                if (declaredQueryProperties is null)
+                {
+                    continue;
+                }
+
+                if (declaredQueryProperties.Contains(prop))
+                {
+                    // Keep exact property name declared on the query record.
+                }
+                else if (type == "id" && declaredQueryProperties.Contains(prop + "Id"))
+                {
+                    prop += "Id";
+                }
+                else
+                {
+                    continue;
+                }
+            }
+
+            list.Add(new InputInfo(
                 node,
-                SyncPlan.EntryText(node, RecordFields.Name),
-                ScaffoldNaming.PropertyName(SyncPlan.EntryText(node, RecordFields.Name)),
-                SyncPlan.EntryText(node, RecordFields.Type),
+                rawName,
+                prop,
+                type,
                 SyncPlan.EntryText(node, RecordFields.Identifies) is { Length: > 0 } identifies ? identifies : null,
-                SyncPlan.EntryFlag(node, RecordFields.Required)))
-            .Where(input => SyncPlan.IsTopLevelFieldName(input.Name))
-            .ToList();
+                SyncPlan.EntryFlag(node, RecordFields.Required)));
+        }
+
+        return list;
+    }
+
+    /// <summary>Reads the PascalCase property and primary-constructor parameter names declared on the C# query message type when present on disk.</summary>
+    /// <param name="model">The loaded project model.</param>
+    /// <param name="target">The sync target.</param>
+    /// <param name="module">The kebab-case module name.</param>
+    /// <param name="record">The query use-case record.</param>
+    /// <param name="messageName">The query message type name.</param>
+    /// <returns>The declared PascalCase property names.</returns>
+    private static HashSet<string> DeclaredQueryPropertiesOf(ProjectModel model, SyncTarget target, string module, Record record, string messageName)
+    {
+        var props = new HashSet<string>(StringComparer.Ordinal);
+        if (!Identifiers.TrySplit(record.Id, out _, out _, out var useCaseName) || useCaseName.Length == 0)
+        {
+            return props;
+        }
+
+        var stem = Naming.Pascal(useCaseName);
+        var aggregate = UseCaseQueries.AggregateOf(model, record);
+        var layerSegment = aggregate is not null
+            && Identifiers.TrySplit(aggregate.Id, out _, out _, out var aggName)
+            && aggName.Length > 0
+                ? Naming.PluralPascal(aggName)
+                : "Module";
+        var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+        var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+        var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", layerSegment, stem);
+        string[] folders =
+        [
+            Path.Combine(useCaseFolder, "Inputs"),
+            SyncPlan.ResolveCaseInsensitivePath(contractsFolder, layerSegment, stem, "Inputs"),
+            SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Contracts", layerSegment, stem, "Inputs"),
+        ];
+
+        foreach (var folder in folders.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            foreach (var entry in QueryCSharpEntriesOf(folder, includeGenerated: true))
+            {
+                if (SyncPlan.IsDeletedPath(entry.FilePath))
+                {
+                    continue;
+                }
+
+                foreach (var declaration in entry.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (declaration.Parent is TypeDeclarationSyntax
+                        || !string.Equals(declaration.Identifier.ValueText, messageName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (declaration.ParameterList is not null)
+                    {
+                        foreach (var p in declaration.ParameterList.Parameters)
+                        {
+                            props.Add(Naming.Pascal(p.Identifier.ValueText));
+                        }
+                    }
+
+                    foreach (var p in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                    {
+                        if (p.ExplicitInterfaceSpecifier is null)
+                        {
+                            props.Add(p.Identifier.ValueText);
+                        }
+                    }
+                }
+            }
+        }
+
+        return props;
+    }
 
     /// <summary>The object value of one field of a record, or null when the field is absent or holds no object.</summary>
     /// <param name="raw">The record raw fields.</param>
@@ -1161,9 +1451,12 @@ static class QueryHandlersRenderer
     /// <summary>The members of one aggregate source: its identity first, then its data and part fields in record order with unique property names, then its state hierarchy when it declares states.</summary>
     /// <param name="record">The aggregate record.</param>
     /// <param name="pascal">The PascalCase aggregate type name.</param>
+    /// <param name="domainFolder">The Domain folder containing the aggregate C# declaration, or null.</param>
     /// <returns>The source members in mapping order.</returns>
-    private static List<SourceMember> MembersOfAggregate(Record record, string pascal)
+    private static List<SourceMember> MembersOfAggregate(Record record, string pascal, string? domainFolder = null)
     {
+        var hasStates = record.Objects(RecordFields.States).Any(entry => SyncPlan.EntryText(entry, RecordFields.Name).Length > 0);
+        var csharpTypes = DeclaredDomainPropertyTypes(pascal, domainFolder);
         var members = new List<SourceMember>
         {
             new("id", "Id", pascal + "Id", record.Id, null, IsIdentity: true),
@@ -1179,16 +1472,74 @@ static class QueryHandlersRenderer
                 continue;
             }
 
+            if (hasStates && string.Equals(member.Property, "State", StringComparison.Ordinal))
+            {
+                members.Add(new SourceMember("state", "State", pascal + "State", null, null, IsState: true));
+                continue;
+            }
+
+            if (SyncPlan.EntryText(node, RecordFields.Type).Length == 0
+                && csharpTypes.TryGetValue(member.Property, out var declaredCSharpType)
+                && declaredCSharpType.Length > 0)
+            {
+                member = member with { CSharpType = declaredCSharpType };
+            }
+
             members.Add(member);
         }
 
-        if (record.Objects(RecordFields.States).Any(entry => SyncPlan.EntryText(entry, RecordFields.Name).Length > 0)
-            && taken.Add("State"))
+        if (hasStates && taken.Add("State"))
         {
             members.Add(new SourceMember("state", "State", pascal + "State", null, null, IsState: true));
         }
 
         return members;
+    }
+
+    /// <summary>Reads the declared C# property types of one Domain aggregate type when its folder exists on disk.</summary>
+    /// <param name="pascal">The PascalCase aggregate type name.</param>
+    /// <param name="domainFolder">The Domain folder containing the aggregate C# declaration, or null.</param>
+    /// <returns>The normalized C# property type text keyed by property name.</returns>
+    private static Dictionary<string, string> DeclaredDomainPropertyTypes(string pascal, string? domainFolder)
+    {
+        var types = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(domainFolder) || !Directory.Exists(domainFolder))
+        {
+            return types;
+        }
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(domainFolder, "*.cs", SearchOption.AllDirectories))
+            {
+                if (SyncPlan.IsDeletedPath(file))
+                {
+                    continue;
+                }
+
+                var root = CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot();
+                foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (!string.Equals(declaration.Identifier.ValueText, pascal, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    foreach (var prop in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                    {
+                        var propType = prop.Type.ToString().Trim().TrimEnd('?');
+                        var dot = propType.LastIndexOf('.');
+                        types.TryAdd(prop.Identifier.ValueText, dot >= 0 ? propType[(dot + 1)..] : propType);
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return types;
+        }
+
+        return types;
     }
 
     /// <summary>The members of one read-model source: its declared fields in record order, with the keyed aggregate identity marked or synthesized as <c>Id</c> first.</summary>
@@ -1447,12 +1798,22 @@ static class QueryHandlersRenderer
                 return false;
             }
 
+            var identityRef = members.FirstOrDefault(candidate => candidate.IsIdentity);
             var childMember = flattenChildMembers is null ? null : MemberNamed(flattenChildMembers, name);
             var member = childMember
                 ?? MemberNamed(members, name)
+                ?? ((string.Equals(Naming.Kebab(name), "state-code", StringComparison.Ordinal)
+                        || string.Equals(ScaffoldNaming.PropertyName(name), "StateCode", StringComparison.Ordinal))
+                    ? members.FirstOrDefault(candidate => candidate.IsState)
+                    : null)
                 ?? (string.Equals(Naming.Kebab(name), "id", StringComparison.Ordinal)
-                    ? members.FirstOrDefault(candidate => candidate.IsIdentity)
-                    : null);
+                    ? identityRef
+                    : null)
+                ?? (type == "id"
+                    && identityRef?.Identifies is { Length: > 0 } sourceIdRef
+                    && string.Equals(SyncPlan.EntryText(node, RecordFields.Identifies), sourceIdRef, StringComparison.Ordinal)
+                        ? identityRef
+                        : null);
             var accessRoot = childMember is not null ? "child" : "candidate";
 
             if (member is null)
@@ -1530,12 +1891,23 @@ static class QueryHandlersRenderer
 
             var computed = DomainEventsRenderer.FieldTypeOf(node);
             var suffix = "";
+            var required = OutputRequiredOf(node);
 
-            if ((member.IsState || member.ClosedSetType is not null) && computed == "string")
+            if ((member.IsState || member.ClosedSetType is not null) && (computed == "string" || computed == "string?"))
             {
-                suffix = ".Code";
+                var nullable = !required || computed.Contains('?') || member.CSharpType.TrimEnd().EndsWith('?', StringComparison.Ordinal);
+                suffix = nullable ? "?.Code" : ".Code";
             }
-            else if (!string.Equals(computed, member.CSharpType, StringComparison.Ordinal))
+            else if (string.Equals(computed, member.CSharpType, StringComparison.Ordinal))
+            {
+                suffix = "";
+            }
+            else if (IsPrimitiveScalar(computed) && !IsPrimitiveScalar(member.CSharpType))
+            {
+                var nullable = !required || computed.Contains('?') || member.CSharpType.TrimEnd().EndsWith('?', StringComparison.Ordinal);
+                suffix = nullable ? "?.Value" : ".Value";
+            }
+            else
             {
                 error = $"Query '{record.Id}' field '{name}' of type '{computed}' does not match source member '{member.Property}' of type '{member.CSharpType}'.";
                 return false;
@@ -1684,25 +2056,47 @@ static class QueryHandlersRenderer
     /// <param name="useCaseFolder">The Application use-case folder of the query.</param>
     /// <param name="handlerName">The handler class name.</param>
     /// <param name="messageName">The query message type name.</param>
+    /// <param name="modulePascal">The PascalCase module name used to recognize module-scoped query session ports.</param>
     /// <returns>The inspection outcome.</returns>
-    private static Inspection InspectUseCaseFolder(string useCaseFolder, string handlerName, string messageName)
+    private static Inspection InspectUseCaseFolder(string useCaseFolder, string handlerName, string messageName, string modulePascal = "")
     {
         var suppressed = false;
         var hasBeforeQuery = false;
         var hasParser = false;
         string? suppressorPath = null;
         string? suppressorTrigger = null;
+        string? parserParsedType = null;
+        string? parserNamespace = null;
+        string? preservationReason = null;
+        string? preservesNonContextReason = null;
 
         if (!Directory.Exists(useCaseFolder))
         {
             return new Inspection(false, false, false);
         }
 
+        var allowedDeps = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "IReadDbContext",
+            "IQuerySession",
+            "IMessageContext",
+            "IParsedMessage",
+            "IHandledClock",
+            "IClock",
+            "TimeProvider",
+            "IExecutionContext",
+        };
+        if (modulePascal.Length > 0)
+        {
+            allowedDeps.Add("I" + modulePascal + "QuerySession");
+        }
+
         try
         {
             foreach (var file in Directory.EnumerateFiles(useCaseFolder, "*.cs", SearchOption.AllDirectories))
             {
-                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || SyncPlan.IsDeletedPath(file))
                 {
                     continue;
                 }
@@ -1718,7 +2112,10 @@ static class QueryHandlersRenderer
                     continue;
                 }
 
-                foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+                var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+                var fileNamespace = root.DescendantNodes().OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString();
+
+                foreach (var declaration in root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
                 {
                     if (declaration.Parent is TypeDeclarationSyntax)
                     {
@@ -1728,8 +2125,9 @@ static class QueryHandlersRenderer
                     var isPartial = declaration is TypeDeclarationSyntax typeDeclaration
                         && typeDeclaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
                     var typeName = declaration.Identifier.ValueText;
+                    var isThisHandler = string.Equals(typeName, handlerName, StringComparison.OrdinalIgnoreCase);
 
-                    if (!isPartial && string.Equals(typeName, handlerName, StringComparison.OrdinalIgnoreCase))
+                    if (!isPartial && isThisHandler)
                     {
                         suppressed = true;
                         suppressorPath ??= file;
@@ -1737,7 +2135,7 @@ static class QueryHandlersRenderer
                     }
 
                     if (isPartial
-                        && string.Equals(typeName, handlerName, StringComparison.OrdinalIgnoreCase)
+                        && isThisHandler
                         && declaration is TypeDeclarationSyntax handlerType)
                     {
                         if (HasMethod(handlerType, "HandleAsync"))
@@ -1753,29 +2151,49 @@ static class QueryHandlersRenderer
                         }
                     }
 
-                    if (declaration.BaseList is null)
+                    if (declaration.BaseList is not null)
                     {
-                        continue;
+                        foreach (var baseType in declaration.BaseList.Types)
+                        {
+                            var simpleName = SimpleNameOf(baseType.Type);
+
+                            if (simpleName is "IParsedMessage" or "IQueryParser" or "IMessageParser")
+                            {
+                                var unwrappedBase = baseType.Type is QualifiedNameSyntax q ? q.Right : baseType.Type;
+                                if (unwrappedBase is GenericNameSyntax parserGeneric)
+                                {
+                                    if (parserGeneric.TypeArgumentList.Arguments.Count == 2
+                                        && string.Equals(SimpleNameOf(parserGeneric.TypeArgumentList.Arguments[0]), messageName, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        hasParser = true;
+                                        parserParsedType ??= SimpleNameOf(parserGeneric.TypeArgumentList.Arguments[1]);
+                                        parserNamespace ??= fileNamespace;
+                                    }
+                                    else if (parserGeneric.TypeArgumentList.Arguments.Count == 1 && simpleName == "IParsedMessage")
+                                    {
+                                        hasParser = true;
+                                        parserParsedType ??= SimpleNameOf(parserGeneric.TypeArgumentList.Arguments[0]);
+                                        parserNamespace ??= fileNamespace;
+                                    }
+                                }
+                            }
+
+                            if (simpleName == "IQueryHandler"
+                                && FirstArgumentOf(baseType.Type) is { } argument
+                                && (string.Equals(argument, messageName, StringComparison.OrdinalIgnoreCase)
+                                    || argument.EndsWith("." + messageName, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                suppressed = true;
+                                suppressorPath ??= file;
+                                suppressorTrigger ??= "interface-impl";
+                                isThisHandler = true;
+                            }
+                        }
                     }
 
-                    foreach (var baseType in declaration.BaseList.Types)
+                    if (!isPartial && isThisHandler && declaration is TypeDeclarationSyntax suppressorType)
                     {
-                        var simpleName = SimpleNameOf(baseType.Type);
-
-                        if (simpleName == "IParsedMessage")
-                        {
-                            hasParser = true;
-                        }
-
-                        if (simpleName == "IQueryHandler"
-                            && FirstArgumentOf(baseType.Type) is { } argument
-                            && (string.Equals(argument, messageName, StringComparison.OrdinalIgnoreCase)
-                                || argument.EndsWith("." + messageName, StringComparison.OrdinalIgnoreCase)))
-                        {
-                            suppressed = true;
-                            suppressorPath ??= file;
-                            suppressorTrigger ??= "interface-impl";
-                        }
+                        InspectHandWrittenQuerySuppressor(suppressorType, allowedDeps, ref preservationReason, ref preservesNonContextReason);
                     }
                 }
             }
@@ -1785,7 +2203,790 @@ static class QueryHandlersRenderer
             // An unreadable subtree keeps the facts found so far; the handler still renders.
         }
 
-        return new Inspection(suppressed, hasBeforeQuery, hasParser, suppressorPath, suppressorTrigger);
+        return new Inspection(
+            suppressed,
+            hasBeforeQuery,
+            hasParser,
+            suppressorPath,
+            suppressorTrigger,
+            parserParsedType,
+            parserNamespace,
+            preservationReason,
+            preservesNonContextReason);
+    }
+
+    /// <summary>Inspects a hand-written query handler class to determine whether adoption must preserve custom collaborators, exception handling, or tenant-scoped queries.</summary>
+    /// <param name="suppressorType">The hand-written handler type declaration.</param>
+    /// <param name="allowedDeps">The standard pipeline dependency simple names.</param>
+    /// <param name="preservationReason">Receives a preservation reason that applies to both context and direct query shapes.</param>
+    /// <param name="preservesNonContextReason">Receives a preservation reason that applies when no context loader exists.</param>
+    private static void InspectHandWrittenQuerySuppressor(
+        TypeDeclarationSyntax suppressorType,
+        HashSet<string> allowedDeps,
+        ref string? preservationReason,
+        ref string? preservesNonContextReason)
+    {
+        var ctorParams = new List<ParameterSyntax>();
+        if (suppressorType.ParameterList is not null)
+        {
+            ctorParams.AddRange(suppressorType.ParameterList.Parameters);
+        }
+
+        foreach (var ctor in suppressorType.Members.OfType<ConstructorDeclarationSyntax>())
+        {
+            ctorParams.AddRange(ctor.ParameterList.Parameters);
+        }
+
+        var usesContext = false;
+        foreach (var param in ctorParams)
+        {
+            if (param.Type is null)
+            {
+                continue;
+            }
+
+            var depKind = SimpleNameOf(param.Type);
+            if (depKind == "IMessageContext")
+            {
+                usesContext = true;
+            }
+
+            if (depKind.Length > 0 && !allowedDeps.Contains(depKind))
+            {
+                preservationReason ??= $"Hand-written query handler injects collaborator '{depKind}' outside the generated pipeline shape.";
+                return;
+            }
+        }
+
+        var handleMethod = suppressorType.Members
+            .OfType<MethodDeclarationSyntax>()
+            .FirstOrDefault(m => m.Identifier.ValueText == "HandleAsync");
+        if (handleMethod is null || (handleMethod.Body is null && handleMethod.ExpressionBody is null))
+        {
+            return;
+        }
+
+        var bodyText = ((SyntaxNode?)handleMethod.Body ?? handleMethod.ExpressionBody!).ToString();
+        if (bodyText.Contains("NotImplementedException", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (handleMethod.DescendantNodes().OfType<TryStatementSyntax>().Any())
+        {
+            preservationReason ??= "Hand-written query handler performs custom exception handling in HandleAsync.";
+            return;
+        }
+
+        if (usesContext)
+        {
+            if (handleMethod.Body is not null)
+            {
+                foreach (var statement in handleMethod.Body.Statements)
+                {
+                    if (statement is LocalDeclarationStatementSyntax or ReturnStatementSyntax)
+                    {
+                        continue;
+                    }
+
+                    if (statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax call }
+                        && call.Expression.ToString().Contains("ThrowIfNull", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    preservationReason ??= "Hand-written context query handler performs custom statements in HandleAsync.";
+                    return;
+                }
+            }
+
+            return;
+        }
+
+        if (bodyText.Contains(".ForTenant(", StringComparison.Ordinal)
+            || bodyText.Contains("Mappings.", StringComparison.Ordinal)
+            || handleMethod.DescendantNodes().OfType<ForEachStatementSyntax>().Any())
+        {
+            preservesNonContextReason ??= "Hand-written query handler performs custom tenant scoping or projection logic.";
+            return;
+        }
+
+        var queryInvocations = handleMethod.DescendantNodes()
+            .OfType<GenericNameSyntax>()
+            .Count(g => g.Identifier.ValueText is "Query" or "Set" or "LoadAsync");
+        if (queryInvocations > 1)
+        {
+            preservesNonContextReason ??= "Hand-written query handler queries multiple persistence sets.";
+        }
+    }
+
+    /// <summary>Builds a context-backed query handler plan when the use case or module declares an <c>IQueryContextLoader</c> and a compatible result projection.</summary>
+    /// <param name="model">The loaded project model.</param>
+    /// <param name="target">The sync target.</param>
+    /// <param name="record">The query use-case record.</param>
+    /// <param name="moduleFolder">The module root folder.</param>
+    /// <param name="contractsFolder">The resolved contracts folder.</param>
+    /// <param name="useCaseFolder">The query Application use-case folder.</param>
+    /// <param name="layerSegment">The plural use-case segment.</param>
+    /// <param name="stem">The PascalCase query stem.</param>
+    /// <param name="moduleNamespace">The module root namespace.</param>
+    /// <param name="messageName">The query message type name.</param>
+    /// <param name="resultName">The query result type name.</param>
+    /// <param name="handlerName">The query handler type name.</param>
+    /// <param name="appNamespace">The query Application namespace.</param>
+    /// <param name="inputsNamespace">The query Inputs namespace.</param>
+    /// <param name="outputsNamespace">The query Outputs namespace.</param>
+    /// <param name="inspection">The use-case folder inspection outcome.</param>
+    /// <param name="spec">Receives the context-backed query handler plan when resolved.</param>
+    /// <returns>True when a context-backed query handler plan was built; otherwise false.</returns>
+    private static bool TryBuildContextQuerySpec(
+        ProjectModel model,
+        SyncTarget target,
+        Record record,
+        string moduleFolder,
+        string contractsFolder,
+        string useCaseFolder,
+        string layerSegment,
+        string stem,
+        string moduleNamespace,
+        string messageName,
+        string resultName,
+        string handlerName,
+        string appNamespace,
+        string inputsNamespace,
+        string outputsNamespace,
+        Inspection inspection,
+        out ContextQueryHandlerSpec? spec)
+    {
+        spec = null;
+        var context = QueryContextOf(moduleFolder, useCaseFolder, contractsFolder, layerSegment, stem, messageName);
+        if (context is null)
+        {
+            return false;
+        }
+
+        var (clockType, clockField, clockExpression, clockUsing) = QueryClockOf(model, target, moduleNamespace);
+        var mappings = QueryMappingsOf(useCaseFolder, moduleFolder, layerSegment, stem, resultName);
+        if (mappings is not null)
+        {
+            var args = new List<string>();
+            var needsParsed = false;
+            var needsClock = false;
+            var binds = true;
+
+            foreach (var param in mappings.Parameters)
+            {
+                if (string.Equals(param.TypeName, "CancellationToken", StringComparison.Ordinal))
+                {
+                    args.Add("cancellationToken");
+                }
+                else if (string.Equals(param.TypeName, context.TypeName, StringComparison.Ordinal)
+                    || string.Equals(param.Name, "context", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(param.Name, "loaded", StringComparison.OrdinalIgnoreCase))
+                {
+                    args.Add("_context.Value");
+                }
+                else if (string.Equals(param.TypeName, messageName, StringComparison.Ordinal)
+                    || string.Equals(param.Name, "query", StringComparison.OrdinalIgnoreCase))
+                {
+                    args.Add("query");
+                }
+                else if (inspection.HasParser
+                    && inspection.ParserParsedType is { Length: > 0 } parsedTypeName
+                    && (string.Equals(param.TypeName, parsedTypeName, StringComparison.Ordinal)
+                        || string.Equals(param.Name, "parsed", StringComparison.OrdinalIgnoreCase)))
+                {
+                    args.Add("_parsed.Value");
+                    needsParsed = true;
+                }
+                else if (param.TypeName is "DateTimeOffset" or "DateTime")
+                {
+                    args.Add(clockExpression);
+                    needsClock = true;
+                }
+                else
+                {
+                    binds = false;
+                    break;
+                }
+            }
+
+            if (binds)
+            {
+                spec = new ContextQueryHandlerSpec(
+                    record.Id,
+                    record.Field(RecordFields.Summary) ?? record.Title,
+                    messageName,
+                    resultName,
+                    handlerName,
+                    appNamespace,
+                    inputsNamespace,
+                    outputsNamespace,
+                    context.TypeName,
+                    context.NamespaceName,
+                    $"{mappings.TypeName}.{mappings.MethodName}({string.Join(", ", args)})",
+                    mappings.IsAsync,
+                    inspection.HasBeforeQueryHook,
+                    needsParsed ? inspection.ParserParsedType : null,
+                    needsParsed ? inspection.ParserNamespace : null,
+                    mappings.NamespaceName.Length > 0 ? mappings.NamespaceName : null,
+                    needsClock ? clockType : null,
+                    needsClock ? clockField : null,
+                    needsClock ? clockUsing : null);
+                return true;
+            }
+        }
+
+        if (string.Equals(context.TypeName, resultName, StringComparison.Ordinal))
+        {
+            spec = new ContextQueryHandlerSpec(
+                record.Id,
+                record.Field(RecordFields.Summary) ?? record.Title,
+                messageName,
+                resultName,
+                handlerName,
+                appNamespace,
+                inputsNamespace,
+                outputsNamespace,
+                context.TypeName,
+                context.NamespaceName,
+                "_context.Value",
+                ResultIsAsync: false,
+                inspection.HasBeforeQueryHook);
+            return true;
+        }
+
+        if (context.SingleResultProperty is { Length: > 0 } resultProp
+            && string.Equals(context.SingleResultPropertyType, resultName, StringComparison.Ordinal))
+        {
+            spec = new ContextQueryHandlerSpec(
+                record.Id,
+                record.Field(RecordFields.Summary) ?? record.Title,
+                messageName,
+                resultName,
+                handlerName,
+                appNamespace,
+                inputsNamespace,
+                outputsNamespace,
+                context.TypeName,
+                context.NamespaceName,
+                $"_context.Value.{resultProp}",
+                ResultIsAsync: false,
+                inspection.HasBeforeQueryHook);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The context type loaded for one query by an <c>IQueryContextLoader</c> or <c>IMessageContextLoader</c>.</summary>
+    /// <param name="TypeName">The context type simple name.</param>
+    /// <param name="NamespaceName">The namespace declaring the context type.</param>
+    /// <param name="SingleResultProperty">The single or <c>Result</c>-named property on the context type, or null.</param>
+    /// <param name="SingleResultPropertyType">The simple type name of <paramref name="SingleResultProperty" />, or null.</param>
+    private sealed record QueryContextInfo(
+        string TypeName,
+        string NamespaceName,
+        string? SingleResultProperty,
+        string? SingleResultPropertyType);
+
+    /// <summary>The static mappings companion method that projects a loaded query context to the query result.</summary>
+    /// <param name="TypeName">The mappings companion simple type name.</param>
+    /// <param name="NamespaceName">The namespace declaring the mappings companion.</param>
+    /// <param name="MethodName">The chosen static projection method name.</param>
+    /// <param name="IsAsync">Whether the projection method returns an awaitable task.</param>
+    /// <param name="Parameters">The projection method parameter simple type names and identifiers.</param>
+    private sealed record QueryMappingsInfo(
+        string TypeName,
+        string NamespaceName,
+        string MethodName,
+        bool IsAsync,
+        IReadOnlyList<(string TypeName, string Name)> Parameters);
+
+    /// <summary>Resolves the configured clock abstraction type, field, timestamp expression, and optional import namespace for query projections.</summary>
+    /// <param name="model">The loaded project model.</param>
+    /// <param name="target">The sync target.</param>
+    /// <param name="moduleNamespace">The module root namespace.</param>
+    /// <returns>The resolved clock binding tuple.</returns>
+    private static (string TypeName, string FieldName, string Expression, string? Using) QueryClockOf(
+        ProjectModel model,
+        SyncTarget target,
+        string moduleNamespace)
+    {
+        var (typeName, fieldName, expression) = SyncPlan.ClockAbstractionOf(target.ClockAbstraction);
+        var root = moduleNamespace.Split('.')[0];
+        var usingName = target.ClockAbstraction switch
+        {
+            "execution-context" => "LiteBus.Messaging.Abstractions",
+            "handled-clock" => PlatformTypeLocator.ResolveNamespace(model, "IHandledClock", $"{root}.Platform.Messaging"),
+            _ => null,
+        };
+
+        return (typeName, fieldName, expression, usingName);
+    }
+
+    /// <summary>Finds the context type loaded by an <c>IQueryContextLoader</c> or <c>IMessageContextLoader</c> for this query or one of its implemented interfaces.</summary>
+    /// <param name="moduleFolder">The module root folder.</param>
+    /// <param name="useCaseFolder">The query Application use-case folder.</param>
+    /// <param name="contractsFolder">The resolved contracts folder.</param>
+    /// <param name="layerSegment">The plural use-case segment.</param>
+    /// <param name="stem">The PascalCase query stem.</param>
+    /// <param name="messageName">The query message type name.</param>
+    /// <returns>The resolved query context info, or null when no loader matches.</returns>
+    private static QueryContextInfo? QueryContextOf(
+        string moduleFolder,
+        string useCaseFolder,
+        string contractsFolder,
+        string layerSegment,
+        string stem,
+        string messageName)
+    {
+        var queryInterfaces = QueryInterfacesOf(moduleFolder, useCaseFolder, contractsFolder, layerSegment, stem, messageName);
+        var entries = new List<(string FilePath, SyntaxNode Root)>();
+        entries.AddRange(QueryCSharpEntriesOf(useCaseFolder, includeGenerated: false));
+        var contextsFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "Contexts");
+        if (Directory.Exists(contextsFolder))
+        {
+            entries.AddRange(QueryCSharpEntriesOf(contextsFolder, includeGenerated: false));
+        }
+
+        string? matchedContextType = null;
+        string? fallbackNamespace = null;
+
+        foreach (var entry in entries)
+        {
+            if (!Path.GetFileName(entry.FilePath).EndsWith("ContextLoader.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            foreach (var declaration in entry.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax || declaration.BaseList is null)
+                {
+                    continue;
+                }
+
+                foreach (var baseType in declaration.BaseList.Types)
+                {
+                    var simple = SimpleNameOf(baseType.Type);
+                    var unwrapped = baseType.Type is QualifiedNameSyntax q ? q.Right : baseType.Type;
+                    if ((string.Equals(simple, "IQueryContextLoader", StringComparison.Ordinal)
+                            || string.Equals(simple, "IMessageContextLoader", StringComparison.Ordinal))
+                        && unwrapped is GenericNameSyntax { TypeArgumentList.Arguments.Count: 2 } generic)
+                    {
+                        var queryOrInterface = SimpleNameOf(generic.TypeArgumentList.Arguments[0]);
+                        if (string.Equals(queryOrInterface, messageName, StringComparison.OrdinalIgnoreCase)
+                            || queryInterfaces.Contains(queryOrInterface))
+                        {
+                            var ctxType = SimpleNameOf(generic.TypeArgumentList.Arguments[1]);
+                            if (ctxType.Length > 0)
+                            {
+                                matchedContextType = ctxType;
+                                fallbackNamespace = QueryNamespaceOf(entry.Root);
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (matchedContextType is not null)
+                {
+                    break;
+                }
+            }
+
+            if (matchedContextType is not null)
+            {
+                break;
+            }
+        }
+
+        if (matchedContextType is null)
+        {
+            return null;
+        }
+
+        string? contextNamespace = null;
+        var props = new List<(string Name, string Type)>();
+
+        foreach (var entry in entries)
+        {
+            foreach (var declaration in entry.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax
+                    || !string.Equals(declaration.Identifier.ValueText, matchedContextType, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                contextNamespace ??= QueryNamespaceOf(entry.Root);
+                if (declaration.ParameterList is not null)
+                {
+                    foreach (var p in declaration.ParameterList.Parameters)
+                    {
+                        if (p.Type is not null)
+                        {
+                            props.Add((Naming.Pascal(p.Identifier.ValueText), SimpleNameOf(p.Type)));
+                        }
+                    }
+                }
+
+                foreach (var p in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                {
+                    props.Add((p.Identifier.ValueText, SimpleNameOf(p.Type)));
+                }
+            }
+        }
+
+        var singleProp = props.Count == 1 ? props[0].Name : props.FirstOrDefault(p => p.Name == "Result").Name;
+        var singlePropType = props.Count == 1 ? props[0].Type : props.FirstOrDefault(p => p.Name == "Result").Type;
+
+        return new QueryContextInfo(
+            matchedContextType,
+            contextNamespace ?? fallbackNamespace ?? "",
+            singleProp,
+            singlePropType);
+    }
+
+    /// <summary>Reads the marker and shared interfaces declared on the query message record.</summary>
+    /// <param name="moduleFolder">The module root folder.</param>
+    /// <param name="useCaseFolder">The query Application use-case folder.</param>
+    /// <param name="contractsFolder">The resolved contracts folder.</param>
+    /// <param name="layerSegment">The plural use-case segment.</param>
+    /// <param name="stem">The PascalCase query stem.</param>
+    /// <param name="messageName">The query message type name.</param>
+    /// <returns>The simple interface names implemented by the query message.</returns>
+    private static HashSet<string> QueryInterfacesOf(
+        string moduleFolder,
+        string useCaseFolder,
+        string contractsFolder,
+        string layerSegment,
+        string stem,
+        string messageName)
+    {
+        var interfaces = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string[] folders =
+        [
+            Path.Combine(useCaseFolder, "Inputs"),
+            SyncPlan.ResolveCaseInsensitivePath(contractsFolder, layerSegment, stem, "Inputs"),
+            SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Contracts", layerSegment, stem, "Inputs"),
+        ];
+
+        foreach (var folder in folders.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            foreach (var entry in QueryCSharpEntriesOf(folder, includeGenerated: true))
+            {
+                foreach (var declaration in entry.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (declaration.Parent is TypeDeclarationSyntax
+                        || !string.Equals(declaration.Identifier.ValueText, messageName, StringComparison.OrdinalIgnoreCase)
+                        || declaration.BaseList is null)
+                    {
+                        continue;
+                    }
+
+                    foreach (var baseType in declaration.BaseList.Types)
+                    {
+                        var simple = SimpleNameOf(baseType.Type);
+                        if (simple.Length > 0 && simple is not ("IQuery" or "ICommand" or "IMessage"))
+                        {
+                            interfaces.Add(simple);
+                        }
+                    }
+                }
+            }
+        }
+
+        return interfaces;
+    }
+
+    /// <summary>Finds a <c>{Stem}Mappings</c> companion method returning the query result type.</summary>
+    /// <param name="useCaseFolder">The query Application use-case folder.</param>
+    /// <param name="moduleFolder">The module root folder.</param>
+    /// <param name="layerSegment">The plural use-case segment.</param>
+    /// <param name="stem">The PascalCase query stem.</param>
+    /// <param name="resultName">The query result type name.</param>
+    /// <returns>The resolved mappings projection info, or null when no companion matches.</returns>
+    private static QueryMappingsInfo? QueryMappingsOf(
+        string useCaseFolder,
+        string moduleFolder,
+        string layerSegment,
+        string stem,
+        string resultName)
+    {
+        var typeName = stem + "Mappings";
+        string[] candidates =
+        [
+            Path.Combine(useCaseFolder, typeName + ".cs"),
+            Path.Combine(SyncPlan.ResolveCaseInsensitivePath(SyncPlan.ResolveContractsFolder(moduleFolder), layerSegment, stem), typeName + ".cs"),
+            Path.Combine(SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Contracts", layerSegment, stem), typeName + ".cs"),
+        ];
+
+        foreach (var candidate in candidates)
+        {
+            if (!File.Exists(candidate) || SyncPlan.IsDeletedPath(candidate))
+            {
+                continue;
+            }
+
+            string text;
+            try
+            {
+                text = File.ReadAllText(candidate);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+            var declaration = root.DescendantNodes()
+                .OfType<TypeDeclarationSyntax>()
+                .FirstOrDefault(type => string.Equals(type.Identifier.ValueText, typeName, StringComparison.OrdinalIgnoreCase));
+            if (declaration is null)
+            {
+                continue;
+            }
+
+            var staticMethods = declaration.Members
+                .OfType<MethodDeclarationSyntax>()
+                .Where(m => m.Modifiers.Any(mod => mod.IsKind(SyntaxKind.StaticKeyword))
+                    && !m.Modifiers.Any(mod => mod.IsKind(SyntaxKind.PrivateKeyword)))
+                .ToList();
+
+            var chosen = staticMethods.FirstOrDefault(m => string.Equals(m.Identifier.ValueText, "ToResult", StringComparison.Ordinal));
+            var isAsync = false;
+
+            if (chosen is not null)
+            {
+                var unwrapped = UnwrapQueryReturnType(chosen.ReturnType, out isAsync);
+                if (!string.Equals(unwrapped, resultName, StringComparison.Ordinal))
+                {
+                    chosen = null;
+                }
+            }
+
+            if (chosen is null)
+            {
+                var matchingReturn = staticMethods
+                    .Select(m => (Method: m, Return: UnwrapQueryReturnType(m.ReturnType, out var asyncFlag), IsAsync: asyncFlag))
+                    .Where(item => string.Equals(item.Return, resultName, StringComparison.Ordinal))
+                    .ToList();
+                if (matchingReturn.Count == 1)
+                {
+                    chosen = matchingReturn[0].Method;
+                    isAsync = matchingReturn[0].IsAsync;
+                }
+            }
+
+            if (chosen is null)
+            {
+                continue;
+            }
+
+            var parameters = chosen.ParameterList.Parameters
+                .Select(p => (TypeName: p.Type is null ? "" : SimpleNameOf(p.Type is NullableTypeSyntax n ? n.ElementType : p.Type), Name: p.Identifier.ValueText))
+                .ToList();
+
+            return new QueryMappingsInfo(declaration.Identifier.ValueText, QueryNamespaceOf(root), chosen.Identifier.ValueText, isAsync, parameters);
+        }
+
+        return null;
+    }
+
+    /// <summary>Unwraps <c>Task&lt;T&gt;</c>, <c>ValueTask&lt;T&gt;</c>, and nullable wrappers around a query mappings return type.</summary>
+    /// <param name="returnType">The return type syntax.</param>
+    /// <param name="isAsync">Receives whether the return type is awaitable.</param>
+    /// <returns>The unwrapped simple type name.</returns>
+    private static string UnwrapQueryReturnType(TypeSyntax returnType, out bool isAsync)
+    {
+        var unwrapped = returnType is QualifiedNameSyntax q ? q.Right : returnType;
+        if (unwrapped is GenericNameSyntax { TypeArgumentList.Arguments.Count: 1 } generic
+            && generic.Identifier.ValueText is "Task" or "ValueTask")
+        {
+            isAsync = true;
+            var inner = generic.TypeArgumentList.Arguments[0];
+            return SimpleNameOf(inner is NullableTypeSyntax n ? n.ElementType : inner);
+        }
+
+        isAsync = false;
+        return SimpleNameOf(returnType is NullableTypeSyntax nullable ? nullable.ElementType : returnType);
+    }
+
+    /// <summary>Returns the declared namespace name of a parsed C# syntax root, or an empty string when none is declared.</summary>
+    /// <param name="root">The parsed syntax root.</param>
+    /// <returns>The namespace name text.</returns>
+    private static string QueryNamespaceOf(SyntaxNode root) =>
+        root.DescendantNodes()
+            .OfType<BaseNamespaceDeclarationSyntax>()
+            .FirstOrDefault()?.Name.ToString() ?? "";
+
+    /// <summary>Parses the C# files under one folder in deterministic path order.</summary>
+    /// <param name="folder">The folder to enumerate.</param>
+    /// <param name="includeGenerated">Whether to include <c>.generated.cs</c> files.</param>
+    /// <returns>The parsed file path and syntax root pairs.</returns>
+    private static List<(string FilePath, SyntaxNode Root)> QueryCSharpEntriesOf(string folder, bool includeGenerated)
+    {
+        var entries = new List<(string FilePath, SyntaxNode Root)>();
+        if (!Directory.Exists(folder))
+        {
+            return entries;
+        }
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.Ordinal))
+            {
+                if (!includeGenerated && Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (SyncPlan.IsDeletedPath(file))
+                {
+                    continue;
+                }
+
+                entries.Add((file, CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot()));
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return entries;
+        }
+
+        return entries;
+    }
+
+    /// <summary>Renders a deterministic context-backed query handler as C#.</summary>
+    /// <param name="spec">The resolved context-backed query handler specification.</param>
+    /// <returns>The rendered C# file text with LF line endings.</returns>
+    public static string RenderContextDotnet(ContextQueryHandlerSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "LiteBus.Messaging.Abstractions",
+            "LiteBus.Queries.Abstractions",
+            "System",
+            "System.Threading",
+            "System.Threading.Tasks",
+            spec.InputsNamespace,
+            spec.OutputsNamespace,
+        };
+
+        if (spec.ContextNamespace.Length > 0)
+        {
+            usings.Add(spec.ContextNamespace);
+        }
+
+        if (spec.ParsedNamespace is { Length: > 0 } parsedNs)
+        {
+            usings.Add(parsedNs);
+        }
+
+        if (spec.MappingsNamespace is { Length: > 0 } mappingsNs)
+        {
+            usings.Add(mappingsNs);
+        }
+
+        if (spec.ClockUsing is { Length: > 0 } clockUsing)
+        {
+            usings.Add(clockUsing);
+        }
+
+        usings.Remove(spec.AppNamespace);
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {spec.AppNamespace};");
+        lines.Add("");
+        lines.AddRange(SyncNaming.XmlDocLines(spec.Summary.Length > 0 ? spec.Summary : spec.RecordId, ""));
+        lines.Add(SyncNaming.ImplementsLine(spec.RecordId));
+        lines.Add($"internal sealed partial class {spec.HandlerName} : IQueryHandler<{spec.MessageName}, {spec.ResultName}>");
+        lines.Add("{");
+        lines.Add("    /// <summary>The pre-loaded query context.</summary>");
+        lines.Add($"    private readonly IMessageContext<{spec.ContextType}> _context;");
+
+        var ctorParams = new List<(string Type, string Name, string Field, string Doc)>
+        {
+            ($"IMessageContext<{spec.ContextType}>", "context", "_context", "The pre-loaded query context."),
+        };
+
+        if (spec.ParsedType is { Length: > 0 } parsedType)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>The parsed query input.</summary>");
+            lines.Add($"    private readonly IParsedMessage<{parsedType}> _parsed;");
+            ctorParams.Add(($"IParsedMessage<{parsedType}>", "parsed", "_parsed", "The parsed query input."));
+        }
+
+        if (spec.ClockType is { Length: > 0 } clockType && spec.ClockField is { Length: > 0 } clockField)
+        {
+            var clockParam = clockField.TrimStart('_');
+            lines.Add("");
+            lines.Add($"    /// <summary>The {clockType} the handler reads timestamps from.</summary>");
+            lines.Add($"    private readonly {clockType} {clockField};");
+            ctorParams.Add((clockType, clockParam, clockField, $"The {clockType}."));
+        }
+
+        lines.Add("");
+        lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{spec.HandlerName}\"/> class.</summary>");
+        foreach (var param in ctorParams)
+        {
+            lines.Add($"    /// <param name=\"{param.Name}\">{param.Doc}</param>");
+        }
+
+        lines.Add($"    public {spec.HandlerName}({string.Join(", ", ctorParams.Select(p => $"{p.Type} {p.Name}"))})");
+        lines.Add("    {");
+        foreach (var param in ctorParams)
+        {
+            lines.Add($"        {param.Field} = {param.Name} ?? throw new ArgumentNullException(nameof({param.Name}));");
+        }
+
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <inheritdoc />");
+        var needsAsync = spec.HasBeforeQueryHook || spec.ResultIsAsync;
+        if (needsAsync)
+        {
+            lines.Add($"    public async Task<{spec.ResultName}> HandleAsync({spec.MessageName} query, CancellationToken cancellationToken = default)");
+            lines.Add("    {");
+            lines.Add("        ArgumentNullException.ThrowIfNull(query);");
+            if (spec.HasBeforeQueryHook)
+            {
+                lines.Add("        await BeforeQueryAsync(query, cancellationToken).ConfigureAwait(false);");
+            }
+
+            lines.Add(spec.ResultIsAsync
+                ? $"        return await {spec.ResultExpression}.ConfigureAwait(false);"
+                : $"        return {spec.ResultExpression};");
+            lines.Add("    }");
+        }
+        else
+        {
+            lines.Add($"    public Task<{spec.ResultName}> HandleAsync({spec.MessageName} query, CancellationToken cancellationToken = default)");
+            lines.Add("    {");
+            lines.Add("        ArgumentNullException.ThrowIfNull(query);");
+            lines.Add($"        return Task.FromResult({spec.ResultExpression});");
+            lines.Add("    }");
+        }
+
+        lines.Add("}");
+        return string.Join('\n', lines) + "\n";
     }
 
     /// <summary>Whether a type declaration names a method.</summary>

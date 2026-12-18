@@ -543,4 +543,21 @@ public sealed class MessageFieldCheckTests
             Path.Combine(root, ".litespec", "glossary.yaml"),
             """{"term": "workspace", "meaning": "One customer organization sharing the deployment.", "layer": "behavior"}"""));
     }
+
+    /// <summary>Partial generated and hand-written message declarations merge properties and accept optional claim and derived inputs.</summary>
+    /// <proves>litespec/core/use-cases#describe-every-use-case-input-with-origin-and-classification</proves>
+    [Fact]
+    public void PartialGeneratedAndHandWrittenMessageFilesMergeWithDerivedAndClaimInputs()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = FieldModel(
+            temp.Path,
+            folder,
+            """{"kind": "command", "inputs": [{"name": "copyId", "type": "id"}, {"name": "readerId", "type": "id", "origin": "claim"}, {"name": "connection", "type": "id", "origin": "derived"}, {"name": "requestedAt", "type": "date-time", "origin": "derived"}]}""");
+        WriteSource(folder, "BorrowCopyCommand.generated.cs", "internal sealed partial record BorrowCopyCommand(Guid CopyId);");
+        WriteSource(folder, "BorrowCopyCommand.cs", "internal sealed partial record BorrowCopyCommand { public Guid Connection { get; init; } }");
+
+        Assert.Empty(Run(model, "input-field-drift"));
+    }
 }

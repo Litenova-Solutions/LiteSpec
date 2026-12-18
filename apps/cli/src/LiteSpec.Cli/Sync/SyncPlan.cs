@@ -62,13 +62,17 @@ static partial class SyncPlan
     /// <param name="BypassSuppression">When true, renderers emit files even when hand-written suppressors exist.</param>
     /// <param name="AuditSink">Optional sink collecting per-record generated/suppressed/refused entries.</param>
     /// <param name="DeletedPaths">Optional set of full file paths deleted during an adoption pass so in-memory code indices ignore them.</param>
+    /// <param name="DotnetOnly">When true, skips non-dotnet sync targets and frontend client/browser rendering.</param>
+    /// <param name="SkipDeletions">When true, skips orphan deletion scanning.</param>
     public sealed record SyncBuildOptions(
         string? FilterKind = null,
         string? FilterModule = null,
         string? FilterRecord = null,
         bool BypassSuppression = false,
         List<SyncAuditEntry>? AuditSink = null,
-        IReadOnlySet<string>? DeletedPaths = null);
+        IReadOnlySet<string>? DeletedPaths = null,
+        bool DotnetOnly = false,
+        bool SkipDeletions = false);
 
     /// <summary>Whether <paramref name="filePath"/> was deleted in the active adoption pass.</summary>
     /// <param name="filePath">The candidate source file path.</param>
@@ -160,6 +164,17 @@ static partial class SyncPlan
                     continue;
                 }
 
+                if (!string.IsNullOrWhiteSpace(options.FilterModule)
+                    && !target.Path.Contains("{Module}", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (options.DotnetOnly && target.Stack != "dotnet")
+                {
+                    continue;
+                }
+
                 if (target.Stack is not "dotnet"
                     && !((target.Kind is "cast" or "svelte-use-case-hooks" or "browser-scenario-harness"
                         or "screen-data-slices" or "screen-forms" or "screen-shells") && target.Stack == "svelte"))
@@ -201,13 +216,16 @@ static partial class SyncPlan
                 files.AddRange(rendered);
             }
 
-            if (string.IsNullOrWhiteSpace(options.FilterKind) && string.IsNullOrWhiteSpace(options.FilterModule))
+            if (string.IsNullOrWhiteSpace(options.FilterKind)
+                && string.IsNullOrWhiteSpace(options.FilterModule)
+                && !options.DotnetOnly)
             {
                 files.AddRange(RenderFrontends(model));
                 files.AddRange(RenderBrowserFrontends(model, errors));
             }
 
-            return new Plan(files, DeletionsOf(model, files), errors, warnings);
+            var deletions = options.SkipDeletions ? [] : DeletionsOf(model, files);
+            return new Plan(files, deletions, errors, warnings);
         }
         finally
         {
@@ -224,20 +242,9 @@ static partial class SyncPlan
     {
         error = null;
 
-        if (target.Kind is not (
-            "refusal-codes" or "permissions" or "event-decisions" or "closed-sets" or "module-wiring" or "cast"
-            or "typed-ids" or "aggregate-states" or "domain-events" or "domain-exceptions" or "marten-repositories"
-            or "efcore-repositories" or "pipeline-definitions" or "use-case-messages" or "webapi-transport"
-            or "svelte-use-case-hooks" or "calculation-examples" or "aggregate-transitions" or "scenario-harness"
-            or "efcore-configurations" or "marten-configurations" or "read-models" or "contract-events" or "rule-tables"
-            or "persistence-registry" or "validators" or "settings-accessors" or "aggregate-transition-guards"
-            or "mcp-tools" or "scope-lookups" or "read-model-projectors" or "cross-module-readers"
-            or "outbox-wiring" or "reaction-dispatch" or "telemetry-wiring" or "scenario-tests"
-            or "browser-scenario-harness" or "command-handlers" or "query-handlers" or "external-systems"
-            or "notifications" or "screen-data-slices" or "screen-forms" or "screen-shells"
-            or "withheld-tests" or "stored-contracts"))
+        if (!SyncTarget.IsKnownKind(target.Kind))
         {
-            error = $"Sync target kind '{target.Kind}' is unknown; use refusal-codes, permissions, event-decisions, closed-sets, module-wiring, cast, typed-ids, aggregate-states, domain-events, domain-exceptions, marten-repositories, efcore-repositories, pipeline-definitions, use-case-messages, webapi-transport, svelte-use-case-hooks, calculation-examples, aggregate-transitions, scenario-harness, efcore-configurations, marten-configurations, read-models, contract-events, rule-tables, persistence-registry, validators, settings-accessors, aggregate-transition-guards, mcp-tools, scope-lookups, read-model-projectors, cross-module-readers, outbox-wiring, reaction-dispatch, telemetry-wiring, scenario-tests, browser-scenario-harness, command-handlers, query-handlers, external-systems, notifications, screen-data-slices, screen-forms, screen-shells, withheld-tests or stored-contracts.";
+            error = $"Sync target kind '{target.Kind}' is unknown; use {string.Join(", ", SyncTarget.AllowedKinds.Take(SyncTarget.AllowedKinds.Count - 1))} or {SyncTarget.AllowedKinds[^1]}.";
             return false;
         }
 
@@ -254,9 +261,9 @@ static partial class SyncPlan
         }
 
         if (target.Kind is "efcore-repositories" or "use-case-messages" or "webapi-transport" or "scenario-harness"
-            or "validators" or "settings-accessors" or "aggregate-transition-guards" or "mcp-tools"
+            or "validators" or "parsers" or "settings-accessors" or "aggregate-transition-guards" or "mcp-tools"
             or "scope-lookups" or "read-model-projectors" or "cross-module-readers" or "outbox-wiring"
-            or "reaction-dispatch" or "telemetry-wiring" or "scenario-tests"
+            or "reaction-dispatch" or "recurring-jobs" or "telemetry-wiring" or "scenario-tests"
             or "command-handlers" or "query-handlers" or "external-systems" or "notifications")
         {
             if (target.Stack != "dotnet")
@@ -465,6 +472,12 @@ static partial class SyncPlan
                 CollectValidators(model, target, files, errors);
                 return files;
             }
+            case "parsers":
+            {
+                var files = new List<SyncedFile>();
+                CollectParsers(model, target, files, errors);
+                return files;
+            }
             case "settings-accessors":
             {
                 var files = new List<SyncedFile>();
@@ -511,6 +524,12 @@ static partial class SyncPlan
             {
                 var files = new List<SyncedFile>();
                 CollectReactionDispatch(model, target, files, errors);
+                return files;
+            }
+            case "recurring-jobs":
+            {
+                var files = new List<SyncedFile>();
+                CollectRecurringJobs(model, target, files, errors);
                 return files;
             }
             case "telemetry-wiring":
@@ -734,6 +753,13 @@ static partial class SyncPlan
     /// <param name="errors">The target error list.</param>
     static partial void CollectValidators(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
 
+    /// <summary>Collects generated message parser and parsed payload files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectParsers(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
     /// <summary>Collects generated typed settings accessor files when linked.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
@@ -789,6 +815,13 @@ static partial class SyncPlan
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="errors">The target error list.</param>
     static partial void CollectReactionDispatch(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
+    /// <summary>Collects generated recurring job registration and per-tenant batch source files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectRecurringJobs(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
 
     /// <summary>Collects generated OpenTelemetry wiring files when linked.</summary>
     /// <param name="model">The built project model.</param>
@@ -2285,7 +2318,12 @@ static partial class SyncPlan
             }
         }
 
-        CollectFrontendOrphanDeletions(model, produced, deleted, deletions);
+        if (string.IsNullOrWhiteSpace(CurrentOptions.FilterKind)
+            && string.IsNullOrWhiteSpace(CurrentOptions.FilterModule)
+            && !CurrentOptions.DotnetOnly)
+        {
+            CollectFrontendOrphanDeletions(model, produced, deleted, deletions);
+        }
 
         return deletions;
     }
@@ -2300,6 +2338,11 @@ static partial class SyncPlan
 
         foreach (var (module, entries) in ByModule(model.RefusalSets.Select(entry => (entry.Module, Entry: entry))))
         {
+            if (!MatchesModuleFilter(module))
+            {
+                continue;
+            }
+
             var folder = DotnetFolder(model.Config.Root, target, module);
             var name = SyncNaming.ModulePascal(module);
 
@@ -2324,6 +2367,11 @@ static partial class SyncPlan
 
         foreach (var (module, entries) in ByModule(permissions))
         {
+            if (!MatchesModuleFilter(module))
+            {
+                continue;
+            }
+
             var folder = DotnetFolder(model.Config.Root, target, module);
             var name = SyncNaming.ModulePascal(module);
 
@@ -2349,6 +2397,11 @@ static partial class SyncPlan
 
         foreach (var (module, entries) in ByModule(events))
         {
+            if (!MatchesModuleFilter(module))
+            {
+                continue;
+            }
+
             var decisions = new List<EventDecisionsRenderer.EventDecision>();
 
             foreach (var record in entries)
@@ -2395,9 +2448,12 @@ static partial class SyncPlan
             .ToDictionary(group => group.Module, group => group.Entries, StringComparer.Ordinal);
         var modules = refusals.Keys
             .Union(contracts.Keys, StringComparer.Ordinal)
+            .Where(MatchesModuleFilter)
             .OrderBy(candidate => candidate, StringComparer.Ordinal)
             .ToList();
-        var servicesByModule = GeneratedServicesByModule(model, modules, refusals);
+        var servicesByModule = modules.Count == 0
+            ? new Dictionary<string, ModuleWiringRenderer.GeneratedServices>(StringComparer.Ordinal)
+            : GeneratedServicesByModule(model, modules, refusals);
 
         var files = new List<SyncedFile>();
 
@@ -2495,6 +2551,11 @@ static partial class SyncPlan
                 continue;
             }
 
+            if (ModuleOfFile(element.File, modules) is not { } elementModule)
+            {
+                continue;
+            }
+
             var (isConcrete, baseTypes) = InspectConcreteService(model, element.File, element.Class);
             if (!isConcrete)
             {
@@ -2506,11 +2567,11 @@ static partial class SyncPlan
                 var portElement = MatchAdapterPort(element, ports, baseTypes);
                 if (portElement is not null)
                 {
-                    AddService(ModuleOfFile(element.File, modules), portElement.Class, element.Class, portElement.File, element.File);
+                    AddService(elementModule, portElement.Class, element.Class, portElement.File, element.File);
                 }
                 else
                 {
-                    AddService(ModuleOfFile(element.File, modules), element.Class, element.Class, element.File, element.File);
+                    AddService(elementModule, element.Class, element.Class, element.File, element.File);
                 }
             }
             else if (isReader)
@@ -2519,16 +2580,16 @@ static partial class SyncPlan
                 if (readerInterface is not null)
                 {
                     var faceFile = model.Code.Elements.FirstOrDefault(candidate => !candidate.InTests && candidate.Class == readerInterface)?.File;
-                    AddService(ModuleOfFile(element.File, modules), readerInterface, element.Class, faceFile, element.File);
+                    AddService(elementModule, readerInterface, element.Class, faceFile, element.File);
                 }
                 else
                 {
-                    AddService(ModuleOfFile(element.File, modules), element.Class, element.Class, element.File, element.File);
+                    AddService(elementModule, element.Class, element.Class, element.File, element.File);
                 }
             }
             else if (isService)
             {
-                AddService(ModuleOfFile(element.File, modules), element.Class, element.Class, element.File, element.File);
+                AddService(elementModule, element.Class, element.Class, element.File, element.File);
             }
         }
 
@@ -2843,6 +2904,11 @@ static partial class SyncPlan
 
         foreach (var (home, entries) in ByModule(candidates))
         {
+            if (!MatchesModuleFilter(home))
+            {
+                continue;
+            }
+
             var sets = new List<ClosedSetsRenderer.ClosedSet>();
 
             foreach (var record in entries)

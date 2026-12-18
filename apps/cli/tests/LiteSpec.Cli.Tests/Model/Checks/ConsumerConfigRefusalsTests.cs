@@ -33,4 +33,28 @@ public sealed class ConsumerConfigRefusalsTests
 
         Assert.Null(config.RefusalsNotFound);
     }
+
+    /// <summary>The tenantFilterMode option on query-handlers sync targets is parsed cleanly.</summary>
+    /// <proves>litespec/core/scope#write-every-hand-written-litespec-file-in-yaml</proves>
+    [Fact]
+    public void TenantFilterModeOnQueryHandlersSyncTargetIsParsed()
+    {
+        using var temp = TestCli.Temp("checks");
+        Directory.CreateDirectory(Path.Combine(temp.Path, ".litespec"));
+        File.WriteAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: query-handlers
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              tenantFilterMode: ambient-context
+            """);
+
+        var config = ConsumerConfig.Load(temp.Path);
+
+        var target = Assert.Single(config.Sync);
+        Assert.Equal("ambient-context", target.TenantFilterMode);
+    }
 }

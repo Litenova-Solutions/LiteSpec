@@ -31,6 +31,7 @@ static class ElementReader
     /// <param name="qualified">The namespace-qualified names of this read.</param>
     /// <param name="constants">The constant string value by declaring type and member.</param>
     /// <param name="semantics">The read semantics, or null when the syntax-only path runs.</param>
+    /// <param name="contexts">The message-context index of this read, or null.</param>
     public static void ReadElements(
         string file,
         SyntaxTree tree,
@@ -43,7 +44,8 @@ static class ElementReader
         HashSet<string> holders,
         QualifiedKinds qualified,
         IReadOnlyDictionary<string, string> constants,
-        BackendSemantics? semantics)
+        BackendSemantics? semantics,
+        MessageContextIndex? contexts = null)
     {
         foreach (var element in elements)
         {
@@ -85,10 +87,10 @@ static class ElementReader
                 switch (kind)
                 {
                     case CodeKind.Handler:
-                        HandlerReader.ReadHandler(file, tree, declared, marks, model, helpers, aggregateRoots, holders, qualified, constants, semantics);
+                        HandlerReader.ReadHandler(file, tree, declared, marks, model, helpers, aggregateRoots, holders, qualified, constants, semantics, contexts);
                         break;
                     case CodeKind.EventHandler:
-                        HandlerReader.ReadReaction(file, tree, declared, marks, model, helpers, holders, qualified, constants, semantics);
+                        HandlerReader.ReadReaction(file, tree, declared, marks, model, helpers, holders, qualified, constants, semantics, contexts);
                         break;
                     case CodeKind.Job:
                         HandlerReader.ReadJob(file, tree, declared, marks, model, helpers, holders, qualified, constants, semantics);

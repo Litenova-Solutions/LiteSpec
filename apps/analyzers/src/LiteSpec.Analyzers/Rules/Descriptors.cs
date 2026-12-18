@@ -340,6 +340,12 @@ internal static class Descriptors
         "Type '{0}' redeclares a shared Kernel contract outside the Kernel assembly",
         "AggregateRoot<T>, Entity<T>, IDomainEvent, DomainException, and Money are declared once in the Kernel assembly and referenced by modules.");
 
+    /// <summary>The LS1027 descriptor: Aggregate declares a dummy overload.</summary>
+    public static readonly DiagnosticDescriptor LS1027 = Create("LS1027", DomainCategory, StaticHelpers,
+        "Aggregate declares a dummy overload",
+        "'{0}' declares dummy overload '{1}': {2}",
+        "An aggregate root declares no public pass-through overload that only forwards to another overload by casting or wrapping an argument, and no public method that takes a type from an Application namespace. Callers use the underlying overload with plain Domain inputs.");
+
     /// <summary>The LS2001 descriptor: Implementation type is not internal sealed.</summary>
     public static readonly DiagnosticDescriptor LS2001 = Create("LS2001", LayersCategory, InternalImplementations,
         "Implementation type is not internal sealed",
@@ -764,6 +770,39 @@ internal static class Descriptors
     /// <summary>The LS2072 descriptor under its semantic name: Raw cross-module command constructed outside its owning module, generated files, and tests.</summary>
     public static readonly DiagnosticDescriptor RawCrossModuleCommandConstruction = LS2072;
 
+    /// <summary>The LS2073 descriptor: Handler injects a dependency bag.</summary>
+    public static readonly DiagnosticDescriptor LS2073 = Create("LS2073", LayersCategory, CommandHandlerStages,
+        "Handler injects a dependency bag",
+        "'{0}' injects dependency bag '{1}': {2}",
+        "A handler or job constructor takes no dependency declared in an Application namespace and no bag type that bundles two or more repositories, read contexts, document sessions, or ports. Inject each collaborator directly, so the handler's dependencies stay visible at the constructor.");
+
+    /// <summary>The LS2074 descriptor: Handler exceeds its size budget.</summary>
+    public static readonly DiagnosticDescriptor LS2074 = Create("LS2074", LayersCategory, CommandHandlerStages,
+        "Handler exceeds its size budget",
+        "'{0}' {1}",
+        "A command or query handler stays thin: HandleAsync holds at most the configured statements and cyclomatic complexity, and the class holds at most the configured executable lines and private helpers. Work past the budget moves to a Domain act, a mapping, or a follow-on use case.");
+
+    /// <summary>The LS2075 descriptor: Handler builds a large inline mapping.</summary>
+    public static readonly DiagnosticDescriptor LS2075 = Create("LS2075", LayersCategory, QueryProjection,
+        "Handler builds a large inline mapping",
+        "'{0}' {1}",
+        "A handler builds no large object inline: an object creation that initializes ten or more members, or nests initializers three levels deep, moves to a *Mappings class. A one-line return of a result with eight or fewer fields stays in the handler.");
+
+    /// <summary>The LS2076 descriptor: Imperative leak in Application.</summary>
+    public static readonly DiagnosticDescriptor LS2076 = Create("LS2076", LayersCategory, ContainerBuiltCollaborators,
+        "Imperative leak in Application",
+        "'{0}' {1}",
+        "Application code resolves no service through a service provider, parses no hard-coded identity literal, reads no random generator or system time zone directly, writes no permission literal outside a generated permissions class, and throws no InvalidOperationException from a handler or mapping. The container injects collaborators, records declare permissions and identities, and refusals use Domain exceptions.");
+
+    /// <summary>The LS2077 descriptor: Command handler uses a read context, or a list query pages in memory.</summary>
+    public static readonly DiagnosticDescriptor LS2077 = Create("LS2077", LayersCategory, RepositoryWrites,
+        "Command handler uses a read context, or a list query pages in memory",
+        "'{0}' {1}",
+        "A command handler stages writes only through Domain repositories and takes no read context or query session. A list query handler pages in the store query with Skip and Take before loading, never after loading the full list into memory.");
+
+    /// <summary>The LS2077 descriptor under its semantic name: Command handler uses a read context, or a list query pages in memory.</summary>
+    public static readonly DiagnosticDescriptor CommandHandlerReadContext = LS2077;
+
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AsyncNames,
         "Asynchronous method name lacks Async",
@@ -816,6 +855,12 @@ internal static class Descriptors
         "'{0}' declares {1} boolean parameters; use a closed set, enum, or distinct named methods",
         "Avoid passing multiple boolean flags into one method or constructor; name the modes explicitly.",
         severity: DiagnosticSeverity.Warning);
+
+    /// <summary>The LS3009 descriptor: Message part record declares behavior or injected services.</summary>
+    public static readonly DiagnosticDescriptor LS3009 = Create("LS3009", StyleCategory, ImplementationStyle,
+        "Message part record declares behavior or injected services",
+        "'{0}' {1}",
+        "A type under an Application Inputs or Outputs folder stays a pure record: it declares no method with more than one statement, no loop, throw or async method, and injects no service. Behavior belongs on the Domain aggregate or in the handler, and services arrive through the handler constructor.");
 
     /// <summary>The LS4001 descriptor: Test contains no assertion.</summary>
     public static readonly DiagnosticDescriptor LS4001 = Create("LS4001", TestsCategory, ScenarioProof,
@@ -935,6 +980,12 @@ internal static class Descriptors
 
     /// <summary>The LS5016 descriptor under its semantic name: Code element carries a mark whose facet the record does not declare.</summary>
     public static readonly DiagnosticDescriptor MarkFacet = LS5016;
+
+    /// <summary>The LS5017 descriptor: Application type has no recognized role.</summary>
+    public static readonly DiagnosticDescriptor LS5017 = Create("LS5017", TraceabilityCategory, FailLoudClassification,
+        "Application type has no recognized role",
+        "'{0}' has no recognized Application role; name it with a role suffix or move it into an exempt folder",
+        "Every top-level type in a claimed Application folder plays a recognized role: a command, query or event handler, a job, a schedule, a selection, a validator, a parser, a mappings class, a cursor, a context loader, a projection, an orchestrator, a state, options, an options validator, or a startup check. Message parts live in Inputs and Outputs, definitions in Definitions, notifications in Notifications, and host wiring in Startup.");
 
     /// <summary>Creates a diagnostic descriptor.</summary>
     /// <param name="id">The diagnostic identifier, such as LS1001.</param>

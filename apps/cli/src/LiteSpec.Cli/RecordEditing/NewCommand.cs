@@ -1200,7 +1200,7 @@ static class NewCommand
             using var stream = new FileStream(claimPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             return true;
         }
-        catch (IOException) when (File.Exists(claimPath))
+        catch (IOException) when (File.Exists(claimPath) || DecisionNumberTaken(config, number))
         {
             claimPath = null;
             return false;

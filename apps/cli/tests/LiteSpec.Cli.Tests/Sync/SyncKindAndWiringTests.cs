@@ -260,6 +260,7 @@ public sealed class SyncKindAndWiringTests
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Theory]
     [InlineData("validators")]
+    [InlineData("parsers")]
     [InlineData("settings-accessors")]
     [InlineData("aggregate-transition-guards")]
     [InlineData("mcp-tools")]
@@ -268,6 +269,7 @@ public sealed class SyncKindAndWiringTests
     [InlineData("cross-module-readers")]
     [InlineData("outbox-wiring")]
     [InlineData("reaction-dispatch")]
+    [InlineData("recurring-jobs")]
     [InlineData("telemetry-wiring")]
     [InlineData("scenario-tests")]
     public void NewDotnetSyncKindsValidateAndRejectMissingNamespace(string kind)

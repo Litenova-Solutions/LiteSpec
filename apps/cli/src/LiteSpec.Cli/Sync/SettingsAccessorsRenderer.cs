@@ -116,7 +116,7 @@ static partial class SettingsAccessorsRenderer
 
             var module = record.Module ?? home;
 
-            if (string.IsNullOrWhiteSpace(module))
+            if (string.IsNullOrWhiteSpace(module) || !SyncPlan.MatchesModuleFilter(module))
             {
                 continue;
             }

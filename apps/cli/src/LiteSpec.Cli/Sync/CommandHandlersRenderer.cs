@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.CompletionStages;
@@ -18,7 +19,7 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>Application/UseCases/{Aggregates}/{Stem}/</c>, loading the written aggregate
 ///     through its repository (or creating it through the static factory a creation
 ///     transition names), calling the aggregate act with the command arguments,
-///     staging the change, and mapping the result from the aggregate or the command.
+///     staging the change, and mapping the result from the aggregate, the command, the act outcome, or a mappings companion.
 ///     A hand-written partial companion may implement the <c>OnAfterAct</c> and
 ///     <c>ConfigureAudit</c> sync hooks and the <c>BeforeActAsync</c> and
 ///     <c>AfterActAsync</c> hooks the generated file calls only when the companion
@@ -27,6 +28,19 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class CommandHandlersRenderer
 {
+    /// <summary>Holds cached string-converting factory lookups for a single <see cref="ProjectModel" />.</summary>
+    /// <param name="Count">The source tree count when populated.</param>
+    /// <param name="Factories">The discovered highest-ranked single-string factories by simple type name.</param>
+    private sealed record CachedStringFactories(
+        int Count,
+        Dictionary<string, (string Method, string? NamespaceName, bool NullableReturn, int Rank)> Factories);
+
+    /// <summary>Caches string-converting factory methods discovered across <see cref="ProjectModel.SourceTrees" /> per model.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, CachedStringFactories> SourceTreeStringFactoriesCache = new();
+
+    /// <summary>Caches parsed syntax roots of shared <c>KernelRoot</c> folders per model so value-object discovery stays fast even on module-scoped sync runs.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, List<SyntaxNode>> KernelRootsCache = new();
+
     /// <summary>Resolved command handler plan for one command use case.</summary>
     /// <param name="UseCaseId">The use case record identifier.</param>
     /// <param name="Summary">The handler class summary text.</param>
@@ -55,14 +69,28 @@ static class CommandHandlersRenderer
     /// <param name="ClockUsing">The extra using the clock type needs, or null for <c>TimeProvider</c>.</param>
     /// <param name="HasBeforeAct">Whether a hand-written companion defines <c>BeforeActAsync</c>.</param>
     /// <param name="HasAfterAct">Whether a hand-written companion defines <c>AfterActAsync</c>.</param>
-    /// <param name="HasAudit">Whether the audit scope is injected: a companion implements <c>ConfigureAudit</c>, or the record declares <c>audit.level: required</c>.</param>
+    /// <param name="HasAudit">Whether a hand-written partial companion implements <c>ConfigureAudit</c>, so the audit scope is injected; declarative auditing handles the command otherwise and no audit scope is injected.</param>
     /// <param name="NotFoundException">The configured not-found exception type name thrown when the load resolves null, or null for the default <c>InvalidOperationException</c>.</param>
     /// <param name="OnMissingNoop">Whether <c>onMissing: noop</c> returns the no-op result instead of throwing when the load resolves null.</param>
     /// <param name="NoopResultExpression">The result construction returned when the aggregate is missing under <c>onMissing: noop</c>, or null to return <paramref name="ResultExpression" />.</param>
-    /// <param name="Guard">The read-only guard aggregate loaded and verified before the act, or null when the command reads no guard.</param>
+    /// <param name="Guards">The read-only guard aggregates loaded and verified before the act, in reads order; empty when the command reads no guard.</param>
     /// <param name="BulkSweep">Whether the handler sweeps every aggregate the repository lists instead of loading one aggregate.</param>
     /// <param name="BulkListCall">The awaited repository list call of a bulk sweep, or null outside a sweep.</param>
     /// <param name="BulkItemsVariable">The plural local holding the listed aggregates of a bulk sweep, or null outside a sweep.</param>
+    /// <param name="ParsedType">The parsed message type injected as <c>IParsedMessage&lt;T&gt;</c>, or null when no parser exists.</param>
+    /// <param name="ParsedNamespace">The namespace declaring the parsed message type, or null.</param>
+    /// <param name="ContextType">The message context type injected as <c>IMessageContext&lt;T&gt;</c>, or null when no context loader exists.</param>
+    /// <param name="ContextNamespace">The namespace declaring the message context type, or null.</param>
+    /// <param name="MappingsType">The mappings companion type whose <c>ToResult</c> builds the result, or null for field mapping.</param>
+    /// <param name="MappingsNamespace">The namespace declaring the mappings companion type, or null.</param>
+    /// <param name="ActReturnsValue">Whether the Domain act returns a value captured as <c>outcome</c> for the result mapping.</param>
+    /// <param name="ActAwaited">Whether the Domain act returns a task the handler awaits into <c>outcome</c>.</param>
+    /// <param name="OutcomeType">The Domain act return type when it returns a value, or null.</param>
+    /// <param name="NotFoundExceptionNamespace">The namespace declaring the configured not-found exception type, imported so its simple name resolves, or null when unresolved.</param>
+    /// <param name="ValueObjectNamespaces">The namespaces declaring the Domain value types the act arguments convert string inputs through, imported so their factory calls resolve; empty when no conversion spells a value type name.</param>
+    /// <param name="NotFoundExceptionRequiresMessage">Whether the configured not-found exception declares no parameterless constructor and requires a message string.</param>
+    /// <param name="HasEventCollector">Whether a partial companion implements <c>CollectEvents</c> with a body.</param>
+    /// <param name="ConditionalUsesOutcome">Whether a conditional bool act result is also referenced by the result expression as <c>outcome</c>.</param>
     public sealed record HandlerSpec(
         string UseCaseId,
         string Summary,
@@ -95,10 +123,31 @@ static class CommandHandlersRenderer
         string? NotFoundException = null,
         bool OnMissingNoop = false,
         string? NoopResultExpression = null,
-        ReadOnlyGuardSpec? Guard = null,
+        IReadOnlyList<ReadOnlyGuardSpec>? Guards = null,
         bool BulkSweep = false,
         string? BulkListCall = null,
-        string? BulkItemsVariable = null);
+        string? BulkItemsVariable = null,
+        string? ParsedType = null,
+        string? ParsedNamespace = null,
+        string? ContextType = null,
+        string? ContextNamespace = null,
+        string? MappingsType = null,
+        string? MappingsNamespace = null,
+        bool ActReturnsValue = false,
+        bool ActAwaited = false,
+        string? OutcomeType = null,
+        string? NotFoundExceptionNamespace = null,
+        IReadOnlyList<string>? ValueObjectNamespaces = null,
+        bool NotFoundExceptionRequiresMessage = false,
+        bool HasEventCollector = false,
+        bool ConditionalUsesOutcome = false)
+    {
+        /// <summary>Gets the read-only guard aggregates of the handler; empty when the command reads no guard.</summary>
+        public IReadOnlyList<ReadOnlyGuardSpec> GuardList => Guards ?? [];
+
+        /// <summary>Gets the first read-only guard aggregate, or null when the command reads no guard.</summary>
+        public ReadOnlyGuardSpec? Guard => GuardList.Count > 0 ? GuardList[0] : null;
+    }
 
     /// <summary>Resolved read-only guard plan of one command handler: the guard aggregate is loaded through its repository and verified before the act.</summary>
     /// <param name="AggregateType">The guard aggregate root type name, such as <c>Copy</c>.</param>
@@ -131,7 +180,7 @@ static class CommandHandlersRenderer
     /// <summary>The act argument names that take the injected clock timestamp instead of a command property.</summary>
     private static readonly HashSet<string> ClockArgumentNames = new(StringComparer.Ordinal) { "HandledAt", "Now", "UtcNow", "OccurredAt" };
 
-    /// <summary>The base type names of a hand-written message parser, whose presence keeps the handler hand-written.</summary>
+    /// <summary>The base type names of a hand-written message parser the generated handler binds through its parsed message.</summary>
     private static readonly HashSet<string> ParserTypeNames = new(StringComparer.Ordinal) { "IParsedMessage", "ICommandParser", "IQueryParser", "IMessageParser" };
 
     /// <summary>The most positional result fields the style budget allows before the result takes init properties.</summary>
@@ -149,10 +198,13 @@ static class CommandHandlersRenderer
     /// <summary>
     ///     Collects one generated partial command handler per command use case the records
     ///     determine: the command writes exactly the aggregate whose folder holds it, reads
-    ///     nothing or one read-only guard aggregate it can verify, declares no consistency guard or inline effect, maps every act argument
-    ///     from the command (or the clock), and maps every output through the closed result
-    ///     table. A hand-written non-partial handler, a hand-written <c>HandleAsync</c>, or any
-    ///     type in the use-case subtree implementing the command handler contract silently
+    ///     nothing or read-only guard aggregates it can verify (consistency holds run before
+    ///     the handler, not inside it), declares no inline effect, maps every act argument
+    ///     from the command, a parsed message, a message context, a value conversion or the
+    ///     clock, and maps every output through the closed result table, the aggregate
+    ///     state, the act outcome, or a mappings companion. A hand-written non-partial
+    ///     handler, a hand-written <c>HandleAsync</c>, or any type in the use-case subtree
+    ///     implementing the command handler contract silently
     ///     suppresses generation. Every other undetermined command reports one actionable
     ///     sync error and renders no file.
     /// </summary>
@@ -181,6 +233,11 @@ static class CommandHandlersRenderer
             if (!Identifiers.TrySplit(record.Id, out _, out var module, out var useCaseName)
                 || module is null
                 || useCaseName.Length == 0)
+            {
+                continue;
+            }
+
+            if (!SyncPlan.MatchesModuleFilter(module) || !SyncPlan.MatchesRecordFilter(record.Id))
             {
                 continue;
             }
@@ -223,14 +280,6 @@ static class CommandHandlersRenderer
                 continue;
             }
 
-            if (inspection.HasParser)
-            {
-                var parserError = $"Use case '{record.Id}' has a hand-written message parser; command-handlers leaves parsed commands hand-written.";
-                errors.Add(parserError);
-                RecordAudit(model, module, record.Id, handlerPath, "shape-refused", inspection.SuppressorPath, "shape-gate", parserError);
-                continue;
-            }
-
             if (!SyncPlan.UseCaseMessageExists(model, record, module, moduleFolder, contractsFolder, messageName))
             {
                 continue;
@@ -248,6 +297,13 @@ static class CommandHandlersRenderer
                 outputsNamespace = declaredResult.Namespace;
             }
 
+            if (inspection.PreservationReason is { Length: > 0 } preserveReason)
+            {
+                shapeWarnings.Add(preserveReason);
+                RecordAudit(model, module, record.Id, handlerPath, "shape-refused", inspection.SuppressorPath, "shape-gate", preserveReason);
+                continue;
+            }
+
             var writes = record.Ids(RecordFields.Writes);
 
             if (writes.Count != 1 || !string.Equals(writes[0], aggregate.Id, StringComparison.Ordinal))
@@ -258,41 +314,90 @@ static class CommandHandlersRenderer
                 continue;
             }
 
-            var inputs = ScaffoldPlan.ReadInputs(record)
-                .Where(input => SyncPlan.IsTopLevelFieldName(input.Name)
-                    && !string.Equals(input.Origin, "derived", StringComparison.Ordinal))
-                .ToList();
-            var inputNodes = record.Objects(RecordFields.Inputs)
-                .Where(node => SyncPlan.IsTopLevelFieldName(SyncPlan.EntryText(node, RecordFields.Name))
-                    && !string.Equals(SyncPlan.EntryText(node, RecordFields.Origin), "derived", StringComparison.Ordinal))
-                .GroupBy(node => SyncPlan.EntryText(node, RecordFields.Name), StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-            var otherReads = record.Ids(RecordFields.Reads)
-                .Where(read => !string.Equals(read, aggregate.Id, StringComparison.Ordinal))
-                .ToList();
-            ReadOnlyGuardSpec? guard = null;
-            var guardBoundInputs = new List<ScaffoldPlan.ScaffoldInput>();
+            var context = ContextOf(moduleFolder, useCaseFolder, contractsFolder, segment, stem, messageName);
+            var companion = MappingsCompanionOf(useCaseFolder, moduleFolder, segment, stem);
+            var declaredCommandProps = DeclaredMessagePropertiesOf(useCaseFolder, contractsFolder, moduleFolder, segment, stem, messageName);
 
-            if (otherReads.Count > 0)
+            var inputs = new List<ScaffoldPlan.ScaffoldInput>();
+            foreach (var candidateInput in ScaffoldPlan.ReadInputs(record))
             {
-                guard = otherReads.Count == 1
-                    ? GuardOf(model, target, record, otherReads[0], inputs, out guardBoundInputs)
-                    : null;
-
-                if (guard is null)
+                if (!SyncPlan.IsTopLevelFieldName(candidateInput.Name))
                 {
-                    var readsWarning = $"Use case '{record.Id}' reads {string.Join(", ", otherReads)}; command-handlers generates only commands that read nothing or one read-only guard aggregate carrying a Require verification method and an identifying input.";
-                    shapeWarnings.Add(readsWarning);
-                    RecordAudit(model, module, record.Id, handlerPath, "shape-refused", null, "shape-gate", readsWarning);
                     continue;
+                }
+
+                if (!string.Equals(candidateInput.Origin, "derived", StringComparison.Ordinal))
+                {
+                    inputs.Add(candidateInput);
+                    continue;
+                }
+
+                var derivedProp = ScaffoldNaming.PropertyName(candidateInput.Name);
+                if (declaredCommandProps.ContainsKey(derivedProp))
+                {
+                    inputs.Add(candidateInput);
+                }
+                else if (candidateInput.Type == "id" && declaredCommandProps.ContainsKey(derivedProp + "Id"))
+                {
+                    inputs.Add(candidateInput with { Name = Naming.Kebab(derivedProp + "Id") });
                 }
             }
 
-            if (HasConsistencyGuards(record))
+            var inputNodes = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var node in record.Objects(RecordFields.Inputs))
             {
-                var guardsError = $"Use case '{record.Id}' declares consistency guards; command-handlers leaves guarded commands hand-written.";
-                errors.Add(guardsError);
-                RecordAudit(model, module, record.Id, handlerPath, "shape-refused", null, "shape-gate", guardsError);
+                var rawName = SyncPlan.EntryText(node, RecordFields.Name);
+                if (!SyncPlan.IsTopLevelFieldName(rawName))
+                {
+                    continue;
+                }
+
+                if (!string.Equals(SyncPlan.EntryText(node, RecordFields.Origin), "derived", StringComparison.Ordinal))
+                {
+                    inputNodes.TryAdd(rawName, node);
+                    continue;
+                }
+
+                var derivedProp = ScaffoldNaming.PropertyName(rawName);
+                if (declaredCommandProps.ContainsKey(derivedProp))
+                {
+                    inputNodes.TryAdd(rawName, node);
+                }
+                else if (SyncPlan.EntryText(node, RecordFields.Type) == "id" && declaredCommandProps.ContainsKey(derivedProp + "Id"))
+                {
+                    inputNodes.TryAdd(Naming.Kebab(derivedProp + "Id"), node);
+                }
+            }
+            var otherReads = record.Ids(RecordFields.Reads)
+                .Where(read => !string.Equals(read, aggregate.Id, StringComparison.Ordinal)
+                    && !read.StartsWith("setting/", StringComparison.Ordinal)
+                    && !read.StartsWith("rule-table/", StringComparison.Ordinal))
+                .ToList();
+            var guards = new List<ReadOnlyGuardSpec>();
+            var guardBoundInputs = new List<ScaffoldPlan.ScaffoldInput>();
+            var guardsResolved = true;
+
+            if (context is null)
+            {
+                foreach (var otherRead in otherReads)
+                {
+                    var guard = GuardOf(model, target, record, otherRead, inputs, out var boundInputs);
+                    if (guard is null)
+                    {
+                        guardsResolved = false;
+                        break;
+                    }
+
+                    guards.Add(guard);
+                    guardBoundInputs.AddRange(boundInputs);
+                }
+            }
+
+            if (!guardsResolved)
+            {
+                var readsWarning = $"Use case '{record.Id}' reads {string.Join(", ", otherReads)}; command-handlers generates only commands that read nothing or only read-only guard aggregates carrying a Require, Ensure or Check verification method and an identifying input.";
+                shapeWarnings.Add(readsWarning);
+                RecordAudit(model, module, record.Id, handlerPath, "shape-refused", null, "shape-gate", readsWarning);
                 continue;
             }
 
@@ -303,6 +408,7 @@ static class CommandHandlersRenderer
                 RecordAudit(model, module, record.Id, handlerPath, "shape-refused", null, "shape-gate", inlineError);
                 continue;
             }
+
             var loaders = inputs
                 .Where(input => MatchesWrittenAggregate(input, aggregateName, aggregatePascal, module))
                 .ToList();
@@ -319,12 +425,41 @@ static class CommandHandlersRenderer
             var bulkSweep = false;
             string? bulkListCall = null;
             string? bulkItemsVariable = null;
+            string? bulkActName = null;
             var bulkBoundInputs = new List<ScaffoldPlan.ScaffoldInput>();
+            var aggregateCall = "";
+            var loadNeedsGuard = false;
+            var loadedFromContext = false;
+            var contextLoadedNullable = false;
+            var excludedLoaderInputs = new HashSet<ScaffoldPlan.ScaffoldInput>(ReferenceEqualityComparer.Instance);
 
-            if (!creation)
+            if (!creation && context is not null)
+            {
+                var matchingContextAggProps = context.Properties
+                    .Where(prop => string.Equals(prop.BaseType, aggregatePascal, StringComparison.Ordinal))
+                    .ToList();
+                if (matchingContextAggProps.Count == 1)
+                {
+                    loadedFromContext = true;
+                    contextLoadedNullable = matchingContextAggProps[0].Nullable;
+                    loadNeedsGuard = contextLoadedNullable;
+                    aggregateCall = $"_context.Value.{matchingContextAggProps[0].Name}";
+                    foreach (var loaderCandidate in loaders.Where(input => RoleOf(input, inputNodes) is not "actor"))
+                    {
+                        loader ??= loaderCandidate;
+                        excludedLoaderInputs.Add(loaderCandidate);
+                    }
+                }
+            }
+
+            if (!creation && !loadedFromContext)
             {
                 var targetInputs = inputs.Where(input => RoleOf(input, inputNodes) == "target").ToList();
                 var eligibleLoaders = loaders.Where(input => RoleOf(input, inputNodes) is not ("actor" or "scope")).ToList();
+                if (eligibleLoaders.Count == 0 && loaders.Count == 1)
+                {
+                    eligibleLoaders = loaders;
+                }
 
                 if (targetInputs.Count > 1)
                 {
@@ -344,19 +479,33 @@ static class CommandHandlersRenderer
 
                 if (eligibleLoaders.Count == 0)
                 {
-                    var bulk = BulkOf(record, domainFolder, aggregatePascal, aggregateName, repositoryField, inputs, out bulkBoundInputs);
-                    bulkItemsVariable = bulk?.ItemsVariable;
-
-                    if (bulk is null)
+                    var alternate = AlternateLoadCallOf(domainFolder, aggregatePascal, inputs, repositoryField, out var altNeedsGuard, out var altBoundInputs);
+                    if (alternate is not null)
                     {
-                        var missingWarning = $"Use case '{record.Id}' names no input identifying {aggregatePascal}Id to load; add one or declare a creation transition moved by the use case.";
-                        shapeWarnings.Add(missingWarning);
-                        RecordAudit(model, module, record.Id, handlerPath, "shape-refused", null, "shape-gate", missingWarning);
-                        continue;
+                        aggregateCall = alternate;
+                        loadNeedsGuard = altNeedsGuard;
+                        foreach (var boundInput in altBoundInputs)
+                        {
+                            excludedLoaderInputs.Add(boundInput);
+                        }
                     }
+                    else
+                    {
+                        var bulk = BulkOf(record, aggregate, domainFolder, aggregatePascal, aggregateName, repositoryField, inputs, out bulkBoundInputs);
+                        bulkItemsVariable = bulk?.ItemsVariable;
+                        bulkActName = bulk?.ActName;
 
-                    bulkSweep = true;
-                    bulkListCall = bulk.Value.ListCall;
+                        if (bulk is null)
+                        {
+                            var missingWarning = $"Use case '{record.Id}' names no input identifying {aggregatePascal}Id to load; add one or declare a creation transition moved by the use case.";
+                            shapeWarnings.Add(missingWarning);
+                            RecordAudit(model, module, record.Id, handlerPath, "shape-refused", null, "shape-gate", missingWarning);
+                            continue;
+                        }
+
+                        bulkSweep = true;
+                        bulkListCall = bulk.Value.ListCall;
+                    }
                 }
                 else
                 {
@@ -384,11 +533,7 @@ static class CommandHandlersRenderer
                 }
             }
 
-            string aggregateCall = "";
-            var loadNeedsGuard = false;
-            var excludedLoaderInputs = new HashSet<ScaffoldPlan.ScaffoldInput>(ReferenceEqualityComparer.Instance);
-
-            if (!creation && !bulkSweep)
+            if (!creation && !bulkSweep && !loadedFromContext && aggregateCall.Length == 0)
             {
                 var load = LoadCallOf(record, domainFolder, aggregatePascal, loader!, inputs, repositoryField, errors, out loadNeedsGuard, out var boundInputs);
 
@@ -421,27 +566,130 @@ static class CommandHandlersRenderer
             }
 
             var actInputs = inputs.Where(input => !excludedLoaderInputs.Contains(input)).ToList();
-            var refusal = ActRefusalOf(record, actInputs, inputNodes, stem);
-
-            if (refusal is not null)
+            if (!inspection.HasParser && (companion is null || companion.Builders.Count == 0))
             {
-                errors.Add(refusal);
-                RecordAudit(model, module, record.Id, handlerPath, "shape-refused", null, "shape-gate", refusal);
+                var refusal = ActRefusalOf(record, actInputs, inputNodes, stem);
+                if (refusal is not null)
+                {
+                    errors.Add(refusal);
+                    RecordAudit(model, module, record.Id, handlerPath, "shape-refused", null, "shape-gate", refusal);
+                    continue;
+                }
+            }
+
+            var actName = bulkSweep && bulkActName is not null
+                ? bulkActName
+                : ResolveActName(domainFolder, aggregatePascal, record, aggregate, stem, creation, actInputs.Count);
+            var actSignature = InspectAggregateAct(domainFolder, aggregatePascal, actName, creation, actInputs, context?.TypeName);
+            var outputsNeedClock = !UseCaseMessagesRenderer.DeclaresOutputsNone(record)
+                && UseCaseMessagesRenderer.ResultFieldsOf(record, "command", resultName, aggregateName)
+                    .Any(field =>
+                    {
+                        var prop = ScaffoldNaming.PropertyName(field.Name);
+                        return field.CSharpType.TrimEnd('?') is "DateTimeOffset" or "DateTime"
+                            && IsClockName(prop, inputs.Any(i => string.Equals(ScaffoldNaming.PropertyName(i.Name), prop, StringComparison.Ordinal)));
+                    });
+            var companionNeedsClock = companion is not null
+                && companion.Builders.Any(b => b.Parameters.Any(p => p.TypeName is "DateTimeOffset" or "DateTime"));
+            var (clockType, clockField, clockExpression, clockUsing) = ClockOf(
+                model,
+                target,
+                moduleNamespace,
+                actInputs,
+                actSignature.ClockParameterIndex >= 0 || outputsNeedClock || companionNeedsClock);
+            var sharedRoots = SharedTypeRootsOf(model, domainFolder, moduleFolder, contractsFolder);
+            var (idGeneration, idNamespace) = IdGenerationWithNamespaceOf(sharedRoots, aggregatePascal);
+            var actArguments = BuildActArguments(
+                actInputs,
+                actSignature.ClockParameterIndex,
+                clockExpression,
+                actSignature.ParameterTypes,
+                actSignature.ParameterNames,
+                FromCodeTypeNamesOf(domainFolder, moduleFolder),
+                ValueFactoriesOf(sharedRoots),
+                StringFactoriesOf(model, domainFolder, moduleFolder),
+                inspection.HasParser ? "_parsed.Value" : null,
+                inspection.ParserProperties,
+                inspection.ParserParsedType,
+                context,
+                actSignature.ContextParameterIndex,
+                companion,
+                declaredCommandProps,
+                messageName,
+                aggregatePascal,
+                idGeneration,
+                idNamespace,
+                creation,
+                out var convertedValueTypes,
+                out var unmappableArgument,
+                out var usedClockInAct,
+                out var usedMappingsInAct);
+
+            if (!usedClockInAct && !outputsNeedClock && actSignature.ClockParameterIndex < 0)
+            {
+                clockType = null;
+                clockField = null;
+                clockExpression = null;
+                clockUsing = null;
+            }
+
+            if (unmappableArgument is not null
+                || actArguments.Any(argument => string.Equals(argument, "default!", StringComparison.Ordinal)))
+            {
+                var unmappableDetail = unmappableArgument
+                    ?? "has no matching command input";
+                var unmappableWarning = $"Use case '{record.Id}' act '{actName}' argument {unmappableDetail} cannot be mapped from the command inputs; command-handlers generates only handlers whose Domain arguments map from a command input, a single-string value factory, the clock, a message context, or a generated identity.";
+                shapeWarnings.Add(unmappableWarning);
+                RecordAudit(model, module, record.Id, Path.Combine(useCaseFolder, $"{messageName}Handler.generated.cs"), "shape-refused", inspection.SuppressorPath, "shape-gate", unmappableWarning);
                 continue;
             }
 
-            var actSignature = InspectAggregateAct(domainFolder, aggregatePascal, stem, creation, actInputs.Count);
-            var (clockType, clockField, clockExpression, clockUsing) = ClockOf(model, target, moduleNamespace, actInputs, actSignature.ClockParameterIndex >= 0);
-            var actArguments = BuildActArguments(actInputs, actSignature.ClockParameterIndex, clockExpression, actSignature.ParameterTypes, FromCodeTypeNamesOf(domainFolder, moduleFolder));
-
             if (creation)
             {
-                aggregateCall = $"{aggregatePascal}.{stem}({string.Join(", ", actArguments)})";
+                aggregateCall = $"{aggregatePascal}.{actName}({string.Join(", ", actArguments)})";
             }
+
+            var actReturnsValue = !creation
+                && actSignature.ActFound
+                && actSignature.ReturnType is { Length: > 0 }
+                && actSignature.ReturnType is not ("void" or "bool" or "Boolean");
+            var outcomeType = actReturnsValue ? actSignature.ReturnType : null;
+            var effectiveOutcomeType = !creation && actSignature.ReturnsBool ? "bool" : outcomeType;
 
             var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
             var loaderProperty = loader is null ? null : ScaffoldNaming.PropertyName(loader.Name);
-            var result = ResultExpressionOf(record, aggregate, module, aggregateName, aggregatePascal, variable, messageName, resultName, messagesTarget?.RecordStyle, useCaseFolder, moduleFolder, segment, stem, loaderProperty, out var refusal2, out var noopResult);
+            var result = ResultExpressionOf(
+                record,
+                aggregate,
+                module,
+                aggregateName,
+                aggregatePascal,
+                variable,
+                messageName,
+                resultName,
+                messagesTarget?.RecordStyle,
+                useCaseFolder,
+                moduleFolder,
+                segment,
+                stem,
+                loaderProperty,
+                clockExpression,
+                effectiveOutcomeType,
+                context,
+                inspection.HasParser ? inspection.ParserParsedType : null,
+                sharedRoots,
+                declaredCommandProps,
+                contextLoadedNullable,
+                out var refusal2,
+                out var noopResult,
+                out var mappingsType,
+                out var mappingsNamespace,
+                out var nullableContextNoopSupported);
+
+            if (usedMappingsInAct && mappingsNamespace is null && companion is { NamespaceName.Length: > 0 })
+            {
+                mappingsNamespace = companion.NamespaceName;
+            }
 
             if (refusal2 is not null)
             {
@@ -450,12 +698,31 @@ static class CommandHandlersRenderer
                 continue;
             }
 
-            if (bulkSweep && result!.Contains($"{variable}.", StringComparison.Ordinal))
+            if (bulkSweep && (result!.Contains($"{variable}.", StringComparison.Ordinal) || result.Contains("outcome", StringComparison.Ordinal)))
             {
                 var bulkWarning = $"Use case '{record.Id}' bulk sweep result maps from the swept aggregate; command-handlers generates bulk sweeps only with an empty result or outputs mapped from the command.";
                 shapeWarnings.Add(bulkWarning);
                 RecordAudit(model, module, record.Id, handlerPath, "shape-refused", null, "shape-gate", bulkWarning);
                 continue;
+            }
+
+            var notFoundException = string.IsNullOrWhiteSpace(target.NotFoundException) ? null : target.NotFoundException.Trim();
+            var notFoundNamespace = notFoundException is null
+                ? null
+                : PlatformTypeLocator.ResolveAnyTypeNamespace(model, NormalizeType(notFoundException));
+            var notFoundRequiresMessage = notFoundException is not null
+                && NotFoundExceptionRequiresMessageOf(model, NormalizeType(notFoundException));
+            var valueObjectNamespaces = new List<string>();
+
+            foreach (var convertedType in convertedValueTypes)
+            {
+                var resolvedNamespace = PlatformTypeLocator.ResolveAnyTypeNamespace(model, convertedType.TypeName)
+                    ?? convertedType.NamespaceName;
+
+                if (resolvedNamespace is { Length: > 0 } && !valueObjectNamespaces.Contains(resolvedNamespace, StringComparer.Ordinal))
+                {
+                    valueObjectNamespaces.Add(resolvedNamespace);
+                }
             }
 
             var spec = new HandlerSpec(
@@ -477,7 +744,7 @@ static class CommandHandlersRenderer
                 creation,
                 loadNeedsGuard,
                 creation ? [] : actArguments,
-                stem,
+                actName,
                 DeletionVerbs.Contains(useCaseName.Split('-')[0]),
                 !creation && actSignature.ReturnsBool,
                 result!,
@@ -486,17 +753,33 @@ static class CommandHandlersRenderer
                 clockUsing,
                 inspection.HasBeforeAct,
                 inspection.HasAfterAct,
-                inspection.HasAudit || AuditLevelRequired(record),
-                string.IsNullOrWhiteSpace(target.NotFoundException) ? null : target.NotFoundException.Trim(),
-                string.Equals(record.Field(OnMissingField), OnMissingNoopValue, StringComparison.Ordinal),
+                inspection.HasAudit,
+                notFoundException,
+                string.Equals(record.Field(OnMissingField), OnMissingNoopValue, StringComparison.Ordinal)
+                    || (contextLoadedNullable && nullableContextNoopSupported),
                 noopResult,
-                guard,
+                guards,
                 bulkSweep,
                 bulkListCall,
-                bulkItemsVariable);
+                bulkItemsVariable,
+                ParsedType: inspection.HasParser ? inspection.ParserParsedType : null,
+                ParsedNamespace: inspection.HasParser ? inspection.ParserNamespace : null,
+                ContextType: context?.TypeName,
+                ContextNamespace: context?.NamespaceName,
+                MappingsType: mappingsType,
+                MappingsNamespace: mappingsNamespace,
+                ActReturnsValue: actReturnsValue,
+                ActAwaited: actSignature.ReturnIsAsync,
+                OutcomeType: outcomeType,
+                NotFoundExceptionNamespace: notFoundNamespace,
+                ValueObjectNamespaces: valueObjectNamespaces,
+                NotFoundExceptionRequiresMessage: notFoundRequiresMessage,
+                HasEventCollector: inspection.HasEventCollector,
+                ConditionalUsesOutcome: !creation && actSignature.ReturnsBool && result!.Contains("outcome", StringComparison.Ordinal));
 
             handlerPath = Path.Combine(useCaseFolder, $"{messageName}Handler.generated.cs");
             files.Add(new SyncPlan.SyncedFile(handlerPath, RenderDotnet(spec)));
+            RecordAudit(model, module, record.Id, handlerPath, "generated", null, "file-name");
         }
     }
 
@@ -506,7 +789,7 @@ static class CommandHandlersRenderer
     ///     constructor-injected fields, calling a companion <c>BeforeActAsync</c> only when
     ///     one exists, creating or loading the aggregate, calling the act (staging inside
     ///     the act result when the act returns bool), invoking the always-declared
-    ///     <c>OnAfterAct</c> hook and <c>ConfigureAudit</c> when the audit scope is injected,
+    ///     <c>OnAfterAct</c> hook and <c>ConfigureAudit</c> only when a companion implements it,
     ///     calling a companion <c>AfterActAsync</c> only when one exists, and returning the
     ///     mapped result.
     /// </summary>
@@ -518,7 +801,6 @@ static class CommandHandlersRenderer
 
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
-            "LiteBus.Auditing.Abstractions",
             "LiteBus.Commands.Abstractions",
             "System",
             "System.Threading",
@@ -528,14 +810,52 @@ static class CommandHandlersRenderer
             spec.DomainNamespace,
         };
 
+        if (spec.HasAudit)
+        {
+            usings.Add("LiteBus.Auditing.Abstractions");
+        }
+
+        if (spec.NotFoundExceptionNamespace is { Length: > 0 } notFoundNamespace)
+        {
+            usings.Add(notFoundNamespace);
+        }
+
+        foreach (var valueNamespace in spec.ValueObjectNamespaces ?? Array.Empty<string>())
+        {
+            if (valueNamespace.Length > 0)
+            {
+                usings.Add(valueNamespace);
+            }
+        }
+
         if (spec.ClockUsing is { Length: > 0 } clockUsing)
         {
             usings.Add(clockUsing);
         }
 
-        if (spec.Guard is not null)
+        foreach (var guardSpec in spec.GuardList)
         {
-            usings.Add(spec.Guard.DomainNamespace);
+            usings.Add(guardSpec.DomainNamespace);
+        }
+
+        if (spec.ParsedType is not null || spec.ContextType is not null || spec.HasEventCollector)
+        {
+            usings.Add("LiteBus.Messaging.Abstractions");
+        }
+
+        if (spec.ParsedNamespace is { Length: > 0 } parsedNamespace)
+        {
+            usings.Add(parsedNamespace);
+        }
+
+        if (spec.ContextNamespace is { Length: > 0 } contextNamespace)
+        {
+            usings.Add(contextNamespace);
+        }
+
+        if (spec.MappingsNamespace is { Length: > 0 } mappingsNamespace)
+        {
+            usings.Add(mappingsNamespace);
         }
 
         var lines = new List<string>
@@ -561,11 +881,11 @@ static class CommandHandlersRenderer
         lines.Add($"    /// <summary>The {spec.AggregateName} store the handler loads and stages.</summary>");
         lines.Add($"    private readonly {spec.RepositoryType} {spec.RepositoryField};");
 
-        if (spec.Guard is not null)
+        foreach (var guardSpec in spec.GuardList)
         {
             lines.Add("");
-            lines.Add($"    /// <summary>The {spec.Guard.AggregateName} store the handler loads as a read-only guard.</summary>");
-            lines.Add($"    private readonly {spec.Guard.RepositoryType} {spec.Guard.RepositoryField};");
+            lines.Add($"    /// <summary>The {guardSpec.AggregateName} store the handler loads as a read-only guard.</summary>");
+            lines.Add($"    private readonly {guardSpec.RepositoryType} {guardSpec.RepositoryField};");
         }
 
         if (spec.ClockType is not null && spec.ClockField is not null)
@@ -575,6 +895,20 @@ static class CommandHandlersRenderer
             lines.Add($"    private readonly {spec.ClockType} {spec.ClockField};");
         }
 
+        if (spec.ParsedType is { Length: > 0 } parsedType)
+        {
+            lines.Add("");
+            lines.Add($"    /// <summary>The parsed message the handler binds act arguments from.</summary>");
+            lines.Add($"    private readonly IParsedMessage<{parsedType}> _parsed;");
+        }
+
+        if (spec.ContextType is { Length: > 0 } contextType)
+        {
+            lines.Add("");
+            lines.Add($"    /// <summary>The message context the handler passes to the act.</summary>");
+            lines.Add($"    private readonly IMessageContext<{contextType}> _context;");
+        }
+
         if (spec.HasAudit)
         {
             lines.Add("");
@@ -582,11 +916,18 @@ static class CommandHandlersRenderer
             lines.Add($"    private readonly IAuditScope _auditScope;");
         }
 
+        if (spec.HasEventCollector)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>The event collector the handler stages module or integration events into.</summary>");
+            lines.Add("    private readonly IDomainEventCollector _domainEventCollector;");
+        }
+
         var parameters = new List<string> { $"{spec.RepositoryType} {spec.RepositoryParameter}" };
 
-        if (spec.Guard is not null)
+        foreach (var guardSpec in spec.GuardList)
         {
-            parameters.Add($"{spec.Guard.RepositoryType} {spec.Guard.RepositoryParameter}");
+            parameters.Add($"{guardSpec.RepositoryType} {guardSpec.RepositoryParameter}");
         }
 
         if (spec.ClockType is not null && spec.ClockField is not null)
@@ -594,18 +935,33 @@ static class CommandHandlersRenderer
             parameters.Add($"{spec.ClockType} {spec.ClockField[1..]}");
         }
 
+        if (spec.ParsedType is { Length: > 0 } parsedParameterType)
+        {
+            parameters.Add($"IParsedMessage<{parsedParameterType}> parsed");
+        }
+
+        if (spec.ContextType is { Length: > 0 } contextParameterType)
+        {
+            parameters.Add($"IMessageContext<{contextParameterType}> context");
+        }
+
         if (spec.HasAudit)
         {
             parameters.Add("IAuditScope auditScope");
+        }
+
+        if (spec.HasEventCollector)
+        {
+            parameters.Add("IDomainEventCollector domainEventCollector");
         }
 
         lines.Add("");
         lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{spec.MessageName}Handler\"/> class.</summary>");
         lines.Add($"    /// <param name=\"{spec.RepositoryParameter}\">The {spec.AggregateName} store the handler loads and stages.</param>");
 
-        if (spec.Guard is not null)
+        foreach (var guardSpec in spec.GuardList)
         {
-            lines.Add($"    /// <param name=\"{spec.Guard.RepositoryParameter}\">The {spec.Guard.AggregateName} store the handler loads as a read-only guard.</param>");
+            lines.Add($"    /// <param name=\"{guardSpec.RepositoryParameter}\">The {guardSpec.AggregateName} store the handler loads as a read-only guard.</param>");
         }
 
         if (spec.ClockType is not null && spec.ClockField is not null)
@@ -613,18 +969,33 @@ static class CommandHandlersRenderer
             lines.Add($"    /// <param name=\"{spec.ClockField[1..]}\">The {spec.ClockType} the handler stamps act timestamps from.</param>");
         }
 
+        if (spec.ParsedType is { Length: > 0 })
+        {
+            lines.Add("    /// <param name=\"parsed\">The parsed message the handler binds act arguments from.</param>");
+        }
+
+        if (spec.ContextType is { Length: > 0 })
+        {
+            lines.Add("    /// <param name=\"context\">The message context the handler passes to the act.</param>");
+        }
+
         if (spec.HasAudit)
         {
             lines.Add("    /// <param name=\"auditScope\">The audit scope the handler configures for the command.</param>");
+        }
+
+        if (spec.HasEventCollector)
+        {
+            lines.Add("    /// <param name=\"domainEventCollector\">The event collector the handler stages events into.</param>");
         }
 
         lines.Add($"    public {spec.MessageName}Handler({string.Join(", ", parameters)})");
         lines.Add("    {");
         lines.Add($"        {spec.RepositoryField} = {spec.RepositoryParameter};");
 
-        if (spec.Guard is not null)
+        foreach (var guardSpec in spec.GuardList)
         {
-            lines.Add($"        {spec.Guard.RepositoryField} = {spec.Guard.RepositoryParameter};");
+            lines.Add($"        {guardSpec.RepositoryField} = {guardSpec.RepositoryParameter};");
         }
 
         if (spec.ClockField is not null)
@@ -632,9 +1003,24 @@ static class CommandHandlersRenderer
             lines.Add($"        {spec.ClockField} = {spec.ClockField[1..]};");
         }
 
+        if (spec.ParsedType is { Length: > 0 })
+        {
+            lines.Add("        _parsed = parsed;");
+        }
+
+        if (spec.ContextType is { Length: > 0 })
+        {
+            lines.Add("        _context = context;");
+        }
+
         if (spec.HasAudit)
         {
             lines.Add("        _auditScope = auditScope;");
+        }
+
+        if (spec.HasEventCollector)
+        {
+            lines.Add("        _domainEventCollector = domainEventCollector;");
         }
 
         lines.Add("    }");
@@ -653,9 +1039,9 @@ static class CommandHandlersRenderer
             lines.Add("        await BeforeActAsync(command, cancellationToken).ConfigureAwait(false);");
         }
 
-        if (spec.Guard is not null)
+        foreach (var guardSpec in spec.GuardList)
         {
-            AppendGuard(lines, spec);
+            AppendGuard(lines, spec, guardSpec);
         }
 
         if (spec.BulkSweep)
@@ -687,12 +1073,27 @@ static class CommandHandlersRenderer
         lines.Add("    /// <param name=\"command\">The command being handled.</param>");
         lines.Add($"    /// <param name=\"{spec.Variable}\">The loaded or created aggregate.</param>");
         lines.Add($"    partial void OnAfterAct({spec.MessageName} command, {spec.AggregateType} {spec.Variable});");
-        lines.Add("");
-        lines.Add("    /// <summary>Allows a hand-written partial companion to configure the audit scope of the command.</summary>");
-        lines.Add("    /// <param name=\"command\">The command being handled.</param>");
-        lines.Add($"    /// <param name=\"{spec.Variable}\">The loaded or created aggregate.</param>");
-        lines.Add("    /// <param name=\"auditScope\">The audit scope to configure.</param>");
-        lines.Add($"    partial void ConfigureAudit({spec.MessageName} command, {spec.AggregateType} {spec.Variable}, IAuditScope auditScope);");
+
+        if (spec.HasAudit)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>Allows a hand-written partial companion to configure the audit scope of the command.</summary>");
+            lines.Add("    /// <param name=\"command\">The command being handled.</param>");
+            lines.Add($"    /// <param name=\"{spec.Variable}\">The loaded or created aggregate.</param>");
+            lines.Add("    /// <param name=\"auditScope\">The audit scope to configure.</param>");
+            lines.Add($"    partial void ConfigureAudit({spec.MessageName} command, {spec.AggregateType} {spec.Variable}, IAuditScope auditScope);");
+        }
+
+        if (spec.HasEventCollector)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>Allows a hand-written partial companion to collect events after the act runs.</summary>");
+            lines.Add("    /// <param name=\"command\">The command being handled.</param>");
+            lines.Add($"    /// <param name=\"{spec.Variable}\">The loaded or created aggregate.</param>");
+            lines.Add("    /// <param name=\"events\">The event collector.</param>");
+            lines.Add($"    partial void CollectEvents({spec.MessageName} command, {spec.AggregateType} {spec.Variable}, IDomainEventCollector events);");
+        }
+
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
@@ -701,9 +1102,9 @@ static class CommandHandlersRenderer
     /// <summary>Appends the read-only guard lines of <c>HandleAsync</c>: load the guard aggregate, guard its null load, then verify it before the act.</summary>
     /// <param name="lines">The file lines built so far.</param>
     /// <param name="spec">The resolved command handler specification.</param>
-    private static void AppendGuard(List<string> lines, HandlerSpec spec)
+    /// <param name="guard">The read-only guard aggregate to load and verify.</param>
+    private static void AppendGuard(List<string> lines, HandlerSpec spec, ReadOnlyGuardSpec guard)
     {
-        var guard = spec.Guard!;
         lines.Add("");
         lines.Add($"        var {guard.Variable} = {guard.LoadCall};");
 
@@ -748,7 +1149,9 @@ static class CommandHandlersRenderer
     /// <returns>The throw statement text without leading indentation.</returns>
     private static string ThrowLineOf(HandlerSpec spec, string aggregateName) =>
         spec.NotFoundException is { Length: > 0 } notFound
-            ? $"throw new {notFound}();"
+            ? spec.NotFoundExceptionRequiresMessage
+                ? $"throw new {notFound}(\"The {SyncNaming.EscapeLiteral(aggregateName)} was not found.\");"
+                : $"throw new {notFound}();"
             : $"throw new InvalidOperationException(\"The {SyncNaming.EscapeLiteral(aggregateName)} was not found.\");";
 
     /// <summary>Appends the act, hook, and staging lines of <c>HandleAsync</c> for one handler specification at the given indentation.</summary>
@@ -765,6 +1168,11 @@ static class CommandHandlersRenderer
         if (spec.HasAudit)
         {
             hooks.Add($"ConfigureAudit(command, {spec.Variable}, _auditScope);");
+        }
+
+        if (spec.HasEventCollector)
+        {
+            hooks.Add($"CollectEvents(command, {spec.Variable}, _domainEventCollector);");
         }
 
         if (spec.HasAfterAct)
@@ -790,7 +1198,18 @@ static class CommandHandlersRenderer
 
         if (spec.Conditional)
         {
-            lines.Add($"{indent}if ({call})");
+            if (spec.ConditionalUsesOutcome)
+            {
+                lines.Add(spec.ActAwaited
+                    ? $"{indent}var outcome = await {call}.ConfigureAwait(false);"
+                    : $"{indent}var outcome = {call};");
+                lines.Add($"{indent}if (outcome)");
+            }
+            else
+            {
+                lines.Add($"{indent}if ({call})");
+            }
+
             lines.Add($"{indent}{{");
 
             foreach (var hook in hooks)
@@ -800,6 +1219,22 @@ static class CommandHandlersRenderer
 
             lines.Add($"{indent}    {stage}");
             lines.Add($"{indent}}}");
+
+            return;
+        }
+
+        if (spec.ActReturnsValue)
+        {
+            lines.Add(spec.ActAwaited
+                ? $"{indent}var outcome = await {call}.ConfigureAwait(false);"
+                : $"{indent}var outcome = {call};");
+
+            foreach (var hook in hooks)
+            {
+                lines.Add($"{indent}{hook}");
+            }
+
+            lines.Add($"{indent}{stage}");
 
             return;
         }
@@ -876,54 +1311,497 @@ static class CommandHandlersRenderer
         return (typeName, fieldName, expression, usingName);
     }
 
-    /// <summary>Builds the ordered argument expressions for the aggregate act or creation factory, substituting the clock expression for named timestamp inputs or inserting a Domain-declared clock parameter, and binding a string input through <c>FromCode</c> when the aligned Domain parameter is a closed-set type declaring it.</summary>
+    /// <summary>Whether one PascalCase parameter or output name represents an ambient clock timestamp rather than a caller input.</summary>
+    /// <param name="pascalName">The PascalCase parameter or output name.</param>
+    /// <param name="hasMatchingInput">Whether the command declares an input with a matching name.</param>
+    /// <returns>True when the name binds to the configured clock expression.</returns>
+    private static bool IsClockName(string pascalName, bool hasMatchingInput) =>
+        ClockArgumentNames.Contains(pascalName)
+        || (!hasMatchingInput
+            && (string.Equals(pascalName, "At", StringComparison.Ordinal)
+                || (pascalName.Length > 2 && pascalName.EndsWith("At", StringComparison.Ordinal))));
+
+    /// <summary>Builds the ordered argument expressions for the aggregate act or creation factory: the clock expression for named timestamp parameters, the parsed message value for parsed properties, the message context value for context parameters, value conversions through a single-string <c>FromCode</c>, <c>Parse</c>, <c>Create</c> or <c>From</c> factory for value-object and closed-set parameters, a generated identity for an un-supplied creation identity, and command properties otherwise. A string input whose Domain parameter type declares no single-string factory, and a parameter with no matching input, are reported as unmappable instead of emitting a placeholder.</summary>
     /// <param name="actInputs">The command inputs forwarded to the act.</param>
-    /// <param name="domainClockParameterIndex">The parameter index of a Domain-declared clock argument not present in <paramref name="actInputs" />, or -1.</param>
+    /// <param name="domainClockParameterIndex">The parameter index of a Domain-declared clock argument, or -1.</param>
     /// <param name="clockExpression">The bound clock timestamp expression, or null when no clock is bound.</param>
     /// <param name="parameterTypes">The Domain act parameter type names in declaration order, or empty when no act signature was read.</param>
+    /// <param name="parameterNames">The Domain act parameter names in declaration order.</param>
     /// <param name="fromCodeTypes">The simple type names declaring a static <c>FromCode(string)</c> factory in the Domain folders.</param>
+    /// <param name="valueFactories">The value types declaring a static <c>Create</c> or <c>From</c> factory, by simple type name with the factory method and its parameter type.</param>
+    /// <param name="stringFactories">The value types declaring a single-string static <c>FromCode</c>, <c>Parse</c>, <c>Create</c> or <c>From</c> factory, by simple type name with the preferred factory method and its declaring namespace when read.</param>
+    /// <param name="parsedPrefix">The parsed value prefix, such as <c>_parsed.Value</c>, or null when no parser exists.</param>
+    /// <param name="parsedProperties">The PascalCase property names of the parsed type, or null to bind every input from the parsed value.</param>
+    /// <param name="parsedTypeName">The parsed message type simple name, or null when no parser exists.</param>
+    /// <param name="context">The resolved message context specification, or null when no context loader exists.</param>
+    /// <param name="domainContextParameterIndex">The parameter index of a Domain-declared context argument, or -1.</param>
+    /// <param name="companion">The resolved mappings companion specification for complex parameter construction, or null.</param>
+    /// <param name="declaredCommandProps">The PascalCase properties declared on the C# command message type mapped to their normalized C# types.</param>
+    /// <param name="messageName">The command message type name.</param>
+    /// <param name="aggregatePascal">The aggregate root type name whose identity a creation may generate.</param>
+    /// <param name="idGeneration">The generated identity expression for an un-supplied creation identity, or null.</param>
+    /// <param name="idNamespace">The namespace declaring the generated identity type, or null.</param>
+    /// <param name="creation">Whether the call is a static creation factory.</param>
+    /// <param name="convertedValueTypes">The Domain value types whose factory conversions the arguments spell, each with its declaring namespace when read.</param>
+    /// <param name="unmappableArgument">The first act argument that cannot be mapped from the command inputs, or null when every argument maps.</param>
+    /// <param name="usedClock">Receives whether at least one argument bound to the clock expression.</param>
+    /// <param name="usedMappings">Receives whether at least one argument called the mappings companion.</param>
     /// <returns>The ordered C# argument expressions.</returns>
     private static List<string> BuildActArguments(
-        IReadOnlyList<ScaffoldPlan.ScaffoldInput> actInputs,
+        List<ScaffoldPlan.ScaffoldInput> actInputs,
         int domainClockParameterIndex,
         string? clockExpression,
         IReadOnlyList<string> parameterTypes,
-        HashSet<string> fromCodeTypes)
+        IReadOnlyList<string> parameterNames,
+        HashSet<string> fromCodeTypes,
+        Dictionary<string, (string Method, string ParameterType, string? NamespaceName)> valueFactories,
+        Dictionary<string, (string Method, string? NamespaceName, bool NullableReturn)> stringFactories,
+        string? parsedPrefix,
+        IReadOnlyList<string>? parsedProperties,
+        string? parsedTypeName,
+        ContextSpec? context,
+        int domainContextParameterIndex,
+        MappingsCompanionSpec? companion,
+        Dictionary<string, string> declaredCommandProps,
+        string messageName,
+        string aggregatePascal,
+        string? idGeneration,
+        string? idNamespace,
+        bool creation,
+        out IReadOnlyList<(string TypeName, string? NamespaceName)> convertedValueTypes,
+        out string? unmappableArgument,
+        out bool usedClock,
+        out bool usedMappings)
     {
-        var hasInputClock = actInputs.Any(input => ClockArgumentNames.Contains(ScaffoldNaming.PropertyName(input.Name)));
-        var arguments = new List<string>();
-        var inputOrdinal = 0;
+        var converted = new List<(string TypeName, string? NamespaceName)>();
+        var unmappable = new List<string>();
+        var clockUsed = false;
+        var mappingsUsed = false;
+        var contextTypeName = context?.TypeName;
 
-        foreach (var input in actInputs)
+        string BaseOf(ScaffoldPlan.ScaffoldInput input)
         {
             var property = ScaffoldNaming.PropertyName(input.Name);
+            return parsedPrefix is not null
+                && (parsedProperties is null || parsedProperties.Contains(property, StringComparer.Ordinal))
+                    ? $"{parsedPrefix}.{property}"
+                    : "command." + property;
+        }
 
-            if (ClockArgumentNames.Contains(property) && clockExpression is not null)
+        bool IsTypeCompatible(ScaffoldPlan.ScaffoldInput input, string parameterType)
+        {
+            var simple = NormalizeType(parameterType);
+            if (simple is "string" or "object")
+            {
+                return NormalizeType(InputTypeOf(input)) == "string" || simple == "object";
+            }
+
+            var inputType = NormalizeType(InputTypeOf(input));
+            if (string.Equals(inputType, simple, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (string.Equals(inputType, "string", StringComparison.Ordinal))
+            {
+                return stringFactories.ContainsKey(simple)
+                    || (input.Required && fromCodeTypes.Contains(simple))
+                    || parsedPrefix is not null;
+            }
+
+            return valueFactories.TryGetValue(simple, out var vf)
+                && string.Equals(vf.ParameterType, inputType, StringComparison.Ordinal);
+        }
+
+        string Converted(ScaffoldPlan.ScaffoldInput input, string? parameterType)
+        {
+            var baseExpression = BaseOf(input);
+            if (parameterType is null)
+            {
+                return baseExpression;
+            }
+
+            var simple = NormalizeType(parameterType);
+            if (string.Equals(simple, "string", StringComparison.Ordinal)
+                || string.Equals(simple, "object", StringComparison.Ordinal))
+            {
+                return baseExpression;
+            }
+
+            var inputType = NormalizeType(InputTypeOf(input));
+
+            if (string.Equals(inputType, "string", StringComparison.Ordinal))
+            {
+                if (stringFactories.TryGetValue(simple, out var stringFactory))
+                {
+                    converted.Add((simple, stringFactory.NamespaceName));
+                    var operand = input.Required ? baseExpression : baseExpression + "!";
+                    var call = $"{simple}.{stringFactory.Method}({operand})";
+
+                    return stringFactory.NullableReturn && !parameterType.Trim().EndsWith('?')
+                        ? $"{call} ?? throw new InvalidOperationException($\"The {SyncNaming.EscapeLiteral(input.Name)} '{{{operand}}}' is unknown.\")"
+                        : call;
+                }
+
+                if (input.Required && fromCodeTypes.Contains(simple))
+                {
+                    converted.Add((simple, null));
+
+                    return $"{simple}.FromCode({baseExpression})";
+                }
+
+                if (parsedPrefix is null)
+                {
+                    unmappable.Add($"'{input.Name}' is a string input for parameter type '{simple}' which declares no single-string factory");
+                }
+
+                return baseExpression;
+            }
+
+            if (valueFactories.TryGetValue(simple, out var factory)
+                && string.Equals(factory.ParameterType, inputType, StringComparison.Ordinal))
+            {
+                converted.Add((simple, factory.NamespaceName));
+
+                return $"{simple}.{factory.Method}({baseExpression})";
+            }
+
+            return baseExpression;
+        }
+
+        string? TryBindCompanionBuilder(string simpleType)
+        {
+            if (companion is null || companion.Builders.Count == 0)
+            {
+                return null;
+            }
+
+            foreach (var builder in companion.Builders)
+            {
+                if (!string.Equals(builder.ReturnType, simpleType, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var builderArgs = new List<string>();
+                var bindsAll = true;
+                var builderUsesClock = false;
+
+                foreach (var param in builder.Parameters)
+                {
+                    if (string.Equals(param.TypeName, messageName, StringComparison.Ordinal)
+                        || string.Equals(param.Name, "command", StringComparison.OrdinalIgnoreCase))
+                    {
+                        builderArgs.Add("command");
+                    }
+                    else if (contextTypeName is not null
+                        && (string.Equals(param.TypeName, contextTypeName, StringComparison.Ordinal)
+                            || string.Equals(param.Name, "context", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(param.Name, "loaded", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        builderArgs.Add("_context.Value");
+                    }
+                    else if (parsedPrefix is not null
+                        && parsedTypeName is { Length: > 0 }
+                        && (string.Equals(param.TypeName, parsedTypeName, StringComparison.Ordinal)
+                            || string.Equals(param.Name, "parsed", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        builderArgs.Add(parsedPrefix);
+                    }
+                    else if (clockExpression is not null && param.TypeName is "DateTimeOffset" or "DateTime")
+                    {
+                        builderArgs.Add(clockExpression);
+                        builderUsesClock = true;
+                    }
+                    else
+                    {
+                        bindsAll = false;
+                        break;
+                    }
+                }
+
+                if (bindsAll)
+                {
+                    if (builderUsesClock)
+                    {
+                        clockUsed = true;
+                    }
+
+                    mappingsUsed = true;
+                    return $"{companion.TypeName}.{builder.MethodName}({string.Join(", ", builderArgs)})";
+                }
+            }
+
+            return null;
+        }
+
+        if (parameterTypes.Count == 0 || parameterNames.Count != parameterTypes.Count)
+        {
+            var hasInputClock = actInputs.Any(input => ClockArgumentNames.Contains(ScaffoldNaming.PropertyName(input.Name)));
+            var fallback = new List<string>();
+            var inputOrdinal = 0;
+
+            foreach (var input in actInputs)
+            {
+                var property = ScaffoldNaming.PropertyName(input.Name);
+                if (ClockArgumentNames.Contains(property) && clockExpression is not null)
+                {
+                    fallback.Add(clockExpression);
+                    clockUsed = true;
+                }
+                else
+                {
+                    var parameterIndex = inputOrdinal + (!hasInputClock && domainClockParameterIndex >= 0 && domainClockParameterIndex <= inputOrdinal ? 1 : 0);
+                    var parameterType = parameterIndex >= 0 && parameterIndex < parameterTypes.Count ? parameterTypes[parameterIndex] : null;
+                    fallback.Add(Converted(input, parameterType));
+                }
+
+                inputOrdinal++;
+            }
+
+            if (!hasInputClock && domainClockParameterIndex >= 0 && clockExpression is not null)
+            {
+                fallback.Insert(Math.Min(domainClockParameterIndex, fallback.Count), clockExpression);
+                clockUsed = true;
+            }
+
+            if (contextTypeName is not null && domainContextParameterIndex >= 0)
+            {
+                fallback.Insert(Math.Min(domainContextParameterIndex, fallback.Count), "_context.Value");
+            }
+
+            convertedValueTypes = converted;
+            unmappableArgument = unmappable.Count > 0 ? unmappable[0] : null;
+            usedClock = clockUsed;
+            usedMappings = mappingsUsed;
+
+            return fallback;
+        }
+
+        var arguments = new List<string>();
+        var consumed = new HashSet<ScaffoldPlan.ScaffoldInput>(ReferenceEqualityComparer.Instance);
+        var nextInput = 0;
+
+        ScaffoldPlan.ScaffoldInput? NextInput()
+        {
+            while (nextInput < actInputs.Count && consumed.Contains(actInputs[nextInput]))
+            {
+                nextInput++;
+            }
+
+            return nextInput < actInputs.Count ? actInputs[nextInput] : null;
+        }
+
+        for (var index = 0; index < parameterTypes.Count; index++)
+        {
+            var parameterType = parameterTypes[index];
+            var simpleType = NormalizeType(parameterType);
+            var parameterName = Naming.Pascal(parameterNames[index]);
+
+            if (index == domainClockParameterIndex && clockExpression is not null)
             {
                 arguments.Add(clockExpression);
-                inputOrdinal++;
+                clockUsed = true;
+                var clockInput = actInputs.FirstOrDefault(input =>
+                    string.Equals(ScaffoldNaming.PropertyName(input.Name), parameterName, StringComparison.Ordinal));
+                if (clockInput is not null)
+                {
+                    consumed.Add(clockInput);
+                }
+
                 continue;
             }
 
-            var parameterIndex = inputOrdinal + (!hasInputClock && domainClockParameterIndex >= 0 && domainClockParameterIndex <= inputOrdinal ? 1 : 0);
-            var parameterType = parameterIndex >= 0 && parameterIndex < parameterTypes.Count ? parameterTypes[parameterIndex] : null;
+            if (contextTypeName is not null
+                && (index == domainContextParameterIndex || string.Equals(simpleType, contextTypeName, StringComparison.Ordinal)))
+            {
+                arguments.Add("_context.Value");
+                var contextInput = actInputs.FirstOrDefault(input =>
+                    string.Equals(ScaffoldNaming.PropertyName(input.Name), parameterName, StringComparison.Ordinal));
+                if (contextInput is not null)
+                {
+                    consumed.Add(contextInput);
+                }
 
-            arguments.Add(
-                parameterType is not null
-                && !string.Equals(parameterType, "string", StringComparison.Ordinal)
-                && string.Equals(input.Type, "text", StringComparison.Ordinal)
-                && input.Required
-                && fromCodeTypes.Contains(parameterType)
-                    ? $"{parameterType}.FromCode(command.{property})"
-                    : "command." + property);
-            inputOrdinal++;
+                continue;
+            }
+
+            if (TryBindCompanionBuilder(simpleType) is { } builtByCompanion)
+            {
+                arguments.Add(builtByCompanion);
+                foreach (var item in actInputs)
+                {
+                    if (!parameterNames.Skip(index + 1).Any(later =>
+                        string.Equals(Naming.Pascal(later), ScaffoldNaming.PropertyName(item.Name), StringComparison.Ordinal)))
+                    {
+                        consumed.Add(item);
+                    }
+                }
+
+                continue;
+            }
+
+            var byName = actInputs.FirstOrDefault(input =>
+                !consumed.Contains(input)
+                && string.Equals(ScaffoldNaming.PropertyName(input.Name), parameterName, StringComparison.Ordinal));
+
+            if (byName is not null)
+            {
+                if (ClockArgumentNames.Contains(ScaffoldNaming.PropertyName(byName.Name)) && clockExpression is not null)
+                {
+                    arguments.Add(clockExpression);
+                    clockUsed = true;
+                }
+                else
+                {
+                    arguments.Add(Converted(byName, parameterType));
+                }
+
+                consumed.Add(byName);
+                continue;
+            }
+
+            if (context is not null)
+            {
+                var contextByName = context.Properties.FirstOrDefault(prop =>
+                    string.Equals(prop.Name, parameterName, StringComparison.Ordinal)
+                    && string.Equals(prop.BaseType, simpleType, StringComparison.Ordinal)
+                    && (!prop.Nullable || parameterType.Trim().EndsWith('?')));
+                if (contextByName.Name is { Length: > 0 })
+                {
+                    arguments.Add($"_context.Value.{contextByName.Name}");
+                    continue;
+                }
+            }
+
+            var byIdSuffix = actInputs.FirstOrDefault(input =>
+                !consumed.Contains(input)
+                && IsTypeCompatible(input, parameterType)
+                && (string.Equals(ScaffoldNaming.PropertyName(input.Name) + "Id", parameterName, StringComparison.Ordinal)
+                    || string.Equals(ScaffoldNaming.PropertyName(input.Name), parameterName + "Id", StringComparison.Ordinal)));
+
+            if (byIdSuffix is not null)
+            {
+                arguments.Add(Converted(byIdSuffix, parameterType));
+                consumed.Add(byIdSuffix);
+                continue;
+            }
+
+            if (creation
+                && string.Equals(simpleType, aggregatePascal + "Id", StringComparison.Ordinal)
+                && idGeneration is not null)
+            {
+                if (idNamespace is { Length: > 0 })
+                {
+                    converted.Add((aggregatePascal + "Id", idNamespace));
+                }
+
+                arguments.Add(idGeneration);
+                continue;
+            }
+
+            if (clockExpression is not null
+                && simpleType is "DateTimeOffset" or "DateTime"
+                && IsClockName(parameterName, hasMatchingInput: false))
+            {
+                arguments.Add(clockExpression);
+                clockUsed = true;
+                continue;
+            }
+
+            var compatibleUnconsumed = actInputs
+                .Where(input => !consumed.Contains(input) && IsTypeCompatible(input, parameterType))
+                .ToList();
+
+            if (compatibleUnconsumed.Count == 1)
+            {
+                arguments.Add(Converted(compatibleUnconsumed[0], parameterType));
+                consumed.Add(compatibleUnconsumed[0]);
+                continue;
+            }
+
+            if (context is not null && !IsScalarType(simpleType) && !string.Equals(simpleType, aggregatePascal, StringComparison.Ordinal))
+            {
+                var contextByUniqueType = context.Properties
+                    .Where(prop => string.Equals(prop.BaseType, simpleType, StringComparison.Ordinal)
+                        && (!prop.Nullable || parameterType.Trim().EndsWith('?')))
+                    .ToList();
+                if (contextByUniqueType.Count == 1)
+                {
+                    arguments.Add($"_context.Value.{contextByUniqueType[0].Name}");
+                    continue;
+                }
+            }
+
+            var positional = NextInput();
+            if (positional is not null
+                && (IsTypeCompatible(positional, parameterType)
+                    || (NormalizeType(InputTypeOf(positional)) == "string"
+                        && !simpleType.EndsWith("Id", StringComparison.Ordinal)
+                        && !simpleType.EndsWith("Spec", StringComparison.Ordinal)
+                        && !simpleType.EndsWith("Creation", StringComparison.Ordinal)
+                        && !simpleType.EndsWith("Request", StringComparison.Ordinal)
+                        && !simpleType.EndsWith("Details", StringComparison.Ordinal))))
+            {
+                if (ClockArgumentNames.Contains(ScaffoldNaming.PropertyName(positional.Name)) && clockExpression is not null)
+                {
+                    arguments.Add(clockExpression);
+                    clockUsed = true;
+                }
+                else
+                {
+                    arguments.Add(Converted(positional, parameterType));
+                }
+
+                consumed.Add(positional);
+                continue;
+            }
+
+            if (creation
+                && string.Equals(simpleType, aggregatePascal + "Id", StringComparison.Ordinal)
+                && idGeneration is not null)
+            {
+                if (idNamespace is { Length: > 0 })
+                {
+                    converted.Add((aggregatePascal + "Id", idNamespace));
+                }
+
+                arguments.Add(idGeneration);
+            }
+            else if (TryBindDeclaredCommandProperty(declaredCommandProps, parameterName, simpleType) is { } directCommandProp)
+            {
+                arguments.Add($"command.{directCommandProp}");
+            }
+            else
+            {
+                unmappable.Add($"for parameter '{parameterName}' of type '{simpleType}' has no matching command input");
+                arguments.Add("default!");
+            }
         }
 
-        if (!hasInputClock && domainClockParameterIndex >= 0 && clockExpression is not null)
+        if (parameterTypes.Count == 0)
         {
-            var insertAt = Math.Min(domainClockParameterIndex, arguments.Count);
-            arguments.Insert(insertAt, clockExpression);
+            foreach (var input in actInputs)
+            {
+                if (!consumed.Contains(input))
+                {
+                    if (ClockArgumentNames.Contains(ScaffoldNaming.PropertyName(input.Name)) && clockExpression is not null)
+                    {
+                        arguments.Add(clockExpression);
+                        clockUsed = true;
+                    }
+                    else
+                    {
+                        arguments.Add(Converted(input, null));
+                    }
+                }
+            }
         }
+
+        convertedValueTypes = converted;
+        unmappableArgument = unmappable.Count > 0 ? unmappable[0] : null;
+        usedClock = clockUsed;
+        usedMappings = mappingsUsed;
 
         return arguments;
     }
@@ -943,15 +1821,6 @@ static class CommandHandlersRenderer
 
         return role.Length > 0 ? role : null;
     }
-
-    /// <summary>Whether the record declares <c>audit.level: required</c>, so the handler injects the audit scope even without a hand-written companion.</summary>
-    /// <param name="record">The command use case record.</param>
-    /// <returns>True when the audit object names level required.</returns>
-    private static bool AuditLevelRequired(Record record) =>
-        record.Raw.ValueKind == JsonValueKind.Object
-        && record.Raw.TryGetProperty(RecordFields.Audit, out var audit)
-        && audit.ValueKind == JsonValueKind.Object
-        && string.Equals(SyncPlan.EntryText(audit, RecordFields.Level), "required", StringComparison.Ordinal);
 
     /// <summary>Records one audit entry for one command handler when the active build carries an audit sink.</summary>
     /// <param name="model">The built project model.</param>
@@ -996,10 +1865,11 @@ static class CommandHandlersRenderer
         Path.GetRelativePath(model.Config.Root, absolutePath).Replace('\\', '/');
 
     /// <summary>
-    ///     The read-only guard plan of one command reading exactly one other aggregate: the guard
-    ///     aggregate loaded through its repository by its identifying input and verified through its
-    ///     <c>RequireWorkspace</c> method (or the first other <c>Require*</c> verification method the
-    ///     guard type declares) before the act. Null when the guard record, its identifying input, its
+    ///     The read-only guard plan of one guard aggregate: the guard aggregate loaded through
+    ///     its repository by its identifying input and verified through its
+    ///     <c>RequireWorkspace</c> method (or the first other <c>Require*</c>, <c>Ensure*</c> or
+    ///     <c>Check*</c> verification method the guard type declares) before the act. Null when
+    ///     the guard record, its identifying input, its
     ///     load binding, or a bindable verification method is missing.
     /// </summary>
     /// <param name="model">The built project model holding the guard aggregate record.</param>
@@ -1074,7 +1944,7 @@ static class CommandHandlersRenderer
             verification.Value.IsAsync);
     }
 
-    /// <summary>The verification call one guard aggregate declares: <c>RequireWorkspace</c> first, else the first <c>Require*</c> instance method, with parameters bound from command inputs by name.</summary>
+    /// <summary>The verification call one guard aggregate declares: <c>RequireWorkspace</c> first, else the first <c>Require*</c>, <c>Ensure*</c> or <c>Check*</c> instance method, with parameters bound from command inputs by name.</summary>
     /// <param name="domainFolder">The Domain folder of the guard aggregate.</param>
     /// <param name="aggregatePascal">The guard aggregate root type name.</param>
     /// <param name="variable">The guard local variable name.</param>
@@ -1093,9 +1963,14 @@ static class CommandHandlersRenderer
                 .Where(declaration => string.Equals(declaration.Identifier.ValueText, aggregatePascal, StringComparison.OrdinalIgnoreCase))
                 .SelectMany(declaration => declaration.Members.OfType<MethodDeclarationSyntax>())
                 .Where(method => !method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword))
-                    && (string.Equals(method.Identifier.ValueText, "RequireWorkspace", StringComparison.Ordinal)
-                        || method.Identifier.ValueText.StartsWith("Require", StringComparison.Ordinal)))
-                .OrderBy(method => string.Equals(method.Identifier.ValueText, "RequireWorkspace", StringComparison.Ordinal) ? 0 : 1)
+                    && (method.Identifier.ValueText.StartsWith("Require", StringComparison.Ordinal)
+                        || method.Identifier.ValueText.StartsWith("Ensure", StringComparison.Ordinal)
+                        || method.Identifier.ValueText.StartsWith("Check", StringComparison.Ordinal)))
+                .OrderBy(method => string.Equals(method.Identifier.ValueText, "RequireWorkspace", StringComparison.Ordinal) ? 0
+                    : method.Identifier.ValueText.StartsWith("Require", StringComparison.Ordinal) ? 1
+                    : method.Identifier.ValueText.StartsWith("Ensure", StringComparison.Ordinal) ? 2
+                    : 3)
+                .ThenBy(method => method.Identifier.ValueText, StringComparer.Ordinal)
                 .ToList();
 
             foreach (var method in candidates)
@@ -1145,15 +2020,17 @@ static class CommandHandlersRenderer
     ///     list method binds or no act matches, so the missing-loader gate stands.
     /// </summary>
     /// <param name="record">The command use case record.</param>
+    /// <param name="aggregate">The written aggregate record whose transitions may name the act.</param>
     /// <param name="domainFolder">The Domain folder of the written aggregate.</param>
     /// <param name="aggregatePascal">The aggregate root type name.</param>
     /// <param name="aggregateName">The aggregate name in kebab-case.</param>
     /// <param name="repositoryField">The repository field name.</param>
     /// <param name="inputs">Every input of the command, in record order.</param>
     /// <param name="boundInputs">The inputs bound by the list method, excluded from the act arguments.</param>
-    /// <returns>The list call and items variable, or null when no sweep can be determined.</returns>
-    private static (string ListCall, string ItemsVariable)? BulkOf(
+    /// <returns>The list call, items variable and resolved act name, or null when no sweep can be determined.</returns>
+    private static (string ListCall, string ItemsVariable, string ActName)? BulkOf(
         Record record,
+        Record aggregate,
         string domainFolder,
         string aggregatePascal,
         string aggregateName,
@@ -1171,7 +2048,11 @@ static class CommandHandlersRenderer
                 .OfType<InterfaceDeclarationSyntax>()
                 .Where(declaration => string.Equals(declaration.Identifier.ValueText, "I" + aggregatePascal + "Repository", StringComparison.OrdinalIgnoreCase))
                 .SelectMany(declaration => declaration.Members.OfType<MethodDeclarationSyntax>())
-                .Where(candidate => BulkListMethodNames.Contains(candidate.Identifier.ValueText)
+                .Where(candidate => (BulkListMethodNames.Contains(candidate.Identifier.ValueText)
+                        || ((candidate.Identifier.ValueText.StartsWith("ListBy", StringComparison.Ordinal)
+                                || candidate.Identifier.ValueText.StartsWith("ListFor", StringComparison.Ordinal)
+                                || string.Equals(candidate.Identifier.ValueText, "ListExpiredAsync", StringComparison.Ordinal))
+                            && candidate.Identifier.ValueText.EndsWith("Async", StringComparison.Ordinal)))
                     && candidate.ReturnType.ToString().Contains(aggregatePascal, StringComparison.Ordinal)))
             {
                 var arguments = new List<string>();
@@ -1221,7 +2102,8 @@ static class CommandHandlersRenderer
             return null;
         }
 
-        var act = InspectAggregateAct(domainFolder, aggregatePascal, stem, creation: false, inputs.Count);
+        var actName = ResolveActName(domainFolder, aggregatePascal, record, aggregate, stem, creation: false, inputs.Count);
+        var act = InspectAggregateAct(domainFolder, aggregatePascal, actName, creation: false, inputs);
 
         if (!act.ActFound)
         {
@@ -1231,7 +2113,7 @@ static class CommandHandlersRenderer
 
         var itemsVariable = char.ToLowerInvariant(Naming.PluralPascal(aggregateName)[0]) + Naming.PluralPascal(aggregateName)[1..];
 
-        return (listCall, itemsVariable);
+        return (listCall, itemsVariable, actName);
     }
 
     /// <summary>The simple type names declaring a static <c>FromCode(string)</c> factory in the aggregate Domain folder or the module Domain folder.</summary>
@@ -1272,6 +2154,477 @@ static class CommandHandlersRenderer
         }
 
         return names;
+    }
+
+    /// <summary>The Domain folders a value scan reads: the aggregate folder plus the module Domain folder when it differs and exists.</summary>
+    /// <param name="domainFolder">The Domain folder of the written aggregate.</param>
+    /// <param name="moduleDomainFolder">The module Domain folder holding shared value types.</param>
+    /// <returns>The folders in scan order.</returns>
+    private static List<string> DomainFoldersOf(string domainFolder, string moduleDomainFolder)
+    {
+        var folders = new List<string> { domainFolder };
+        if (moduleDomainFolder.Length > 0
+            && Directory.Exists(moduleDomainFolder)
+            && !string.Equals(Path.GetFullPath(moduleDomainFolder), Path.GetFullPath(domainFolder), StringComparison.OrdinalIgnoreCase))
+        {
+            folders.Add(moduleDomainFolder);
+        }
+
+        return folders;
+    }
+
+    /// <summary>Collects the parsed C# syntax roots across the aggregate Domain folder, module Domain folder, Contracts folder, and Kernel root.</summary>
+    /// <param name="model">The loaded project model.</param>
+    /// <param name="domainFolder">The aggregate Domain folder.</param>
+    /// <param name="moduleFolder">The owning module folder.</param>
+    /// <param name="contractsFolder">The resolved Contracts folder.</param>
+    /// <returns>The combined syntax roots.</returns>
+    private static List<SyntaxNode> SharedTypeRootsOf(ProjectModel model, string domainFolder, string moduleFolder, string contractsFolder)
+    {
+        var roots = new List<SyntaxNode>();
+        var moduleDomain = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Domain");
+        foreach (var folder in DomainFoldersOf(domainFolder, moduleDomain))
+        {
+            roots.AddRange(CSharpRootsOf(folder, includeGenerated: true));
+        }
+
+        if (contractsFolder.Length > 0 && Directory.Exists(contractsFolder))
+        {
+            roots.AddRange(CSharpRootsOf(contractsFolder, includeGenerated: true));
+        }
+
+        var moduleContracts = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Contracts");
+        if (moduleContracts.Length > 0
+            && Directory.Exists(moduleContracts)
+            && (contractsFolder.Length == 0 || !string.Equals(Path.GetFullPath(moduleContracts), Path.GetFullPath(contractsFolder), StringComparison.OrdinalIgnoreCase)))
+        {
+            roots.AddRange(CSharpRootsOf(moduleContracts, includeGenerated: true));
+        }
+
+        roots.AddRange(KernelRootsOf(model));
+        return roots;
+    }
+
+    /// <summary>Returns the cached C# syntax roots of the project Kernel root when configured.</summary>
+    /// <param name="model">The loaded project model.</param>
+    /// <returns>The parsed Kernel syntax roots.</returns>
+    private static List<SyntaxNode> KernelRootsOf(ProjectModel model)
+    {
+        if (KernelRootsCache.TryGetValue(model, out var cached))
+        {
+            return cached;
+        }
+
+        var roots = !string.IsNullOrWhiteSpace(model.Config.KernelRoot) && Directory.Exists(model.Config.KernelRoot)
+            ? CSharpRootsOf(model.Config.KernelRoot, includeGenerated: true)
+            : [];
+        KernelRootsCache.AddOrUpdate(model, roots);
+        return roots;
+    }
+
+    /// <summary>The value types declaring a static <c>Create</c> or <c>From</c> factory in the Domain, Contracts, or Kernel roots, by simple type name with the factory method (preferring <c>From</c>), single parameter type, and declaring namespace.</summary>
+    /// <param name="sharedRoots">The parsed Domain, Contracts, and Kernel syntax roots.</param>
+    /// <returns>The factories by simple type name.</returns>
+    private static Dictionary<string, (string Method, string ParameterType, string? NamespaceName)> ValueFactoriesOf(IReadOnlyList<SyntaxNode> sharedRoots)
+    {
+        var result = new Dictionary<string, (string Method, string ParameterType, string? NamespaceName)>(StringComparer.Ordinal);
+        var ranks = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        foreach (var root in sharedRoots)
+        {
+            var ns = NamespaceOf(root);
+            var resolvedNs = ns.Length > 0 ? ns : null;
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
+                {
+                    var methodName = method.Identifier.ValueText;
+                    if (methodName is not ("Create" or "From")
+                        || !method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword))
+                        || method.ParameterList.Parameters.Count != 1)
+                    {
+                        continue;
+                    }
+
+                    var rank = methodName == "From" ? 0 : 1;
+                    var typeName = declaration.Identifier.ValueText;
+                    if (ranks.TryGetValue(typeName, out var existing) && existing <= rank)
+                    {
+                        continue;
+                    }
+
+                    var parameterType = NormalizeType(method.ParameterList.Parameters[0].Type?.ToString() ?? "");
+                    result[typeName] = (methodName, parameterType, resolvedNs);
+                    ranks[typeName] = rank;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>The value types declaring a single-string static factory in the Domain folders or the loaded source trees, by simple type name with the preferred factory method (<c>FromCode</c> over <c>Parse</c> over <c>From</c> over <c>Create</c>) and the declaring namespace when read.</summary>
+    /// <param name="model">The built project model holding the loaded source trees.</param>
+    /// <param name="domainFolder">The Domain folder of the written aggregate.</param>
+    /// <param name="moduleFolder">The owning module folder, whose Domain folder holds shared value types.</param>
+    /// <returns>The single-string factories by simple type name.</returns>
+    private static Dictionary<string, (string Method, string? NamespaceName, bool NullableReturn)> StringFactoriesOf(
+        ProjectModel model,
+        string domainFolder,
+        string moduleFolder)
+    {
+        var result = new Dictionary<string, (string Method, string? NamespaceName, bool NullableReturn)>(StringComparer.Ordinal);
+        var ranks = new Dictionary<string, int>(StringComparer.Ordinal);
+        var moduleDomain = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Domain");
+
+        void Consider(SyntaxNode root)
+        {
+            var namespaceName = NamespaceOf(root);
+            var resolvedNamespace = namespaceName.Length > 0 ? namespaceName : null;
+
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax)
+                {
+                    continue;
+                }
+
+                foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
+                {
+                    var methodName = method.Identifier.ValueText;
+                    var rank = methodName switch
+                    {
+                        "FromCode" => 0,
+                        "Parse" => 1,
+                        "From" => 2,
+                        "Create" => 3,
+                        _ => -1,
+                    };
+
+                    if (rank < 0
+                        || !method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword))
+                        || method.ParameterList.Parameters.Count != 1
+                        || !string.Equals(NormalizeType(method.ParameterList.Parameters[0].Type?.ToString() ?? ""), "string", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var typeName = declaration.Identifier.ValueText;
+                    if (ranks.TryGetValue(typeName, out var existing) && existing <= rank)
+                    {
+                        continue;
+                    }
+
+                    var nullableReturn = method.ReturnType is NullableTypeSyntax;
+                    result[typeName] = (methodName, resolvedNamespace, nullableReturn);
+                    ranks[typeName] = rank;
+                }
+            }
+        }
+
+        foreach (var folder in DomainFoldersOf(domainFolder, moduleDomain))
+        {
+            foreach (var root in CSharpRootsOf(folder, includeGenerated: true))
+            {
+                Consider(root);
+            }
+        }
+
+        foreach (var root in KernelRootsOf(model))
+        {
+            Consider(root);
+        }
+
+        foreach (var (typeName, entry) in SourceTreeStringFactoriesOf(model))
+        {
+            if (ranks.TryGetValue(typeName, out var existing) && existing <= entry.Rank)
+            {
+                continue;
+            }
+
+            result[typeName] = (entry.Method, entry.NamespaceName, entry.NullableReturn);
+            ranks[typeName] = entry.Rank;
+        }
+
+        return result;
+    }
+
+    /// <summary>Builds or returns the cached string-factory index across <see cref="ProjectModel.SourceTrees" /> for <paramref name="model" />.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>Map from simple type name to highest-ranked single-string factory method, namespace, nullability, and rank.</returns>
+    private static Dictionary<string, (string Method, string? NamespaceName, bool NullableReturn, int Rank)> SourceTreeStringFactoriesOf(ProjectModel model)
+    {
+        if (SourceTreeStringFactoriesCache.TryGetValue(model, out var cached)
+            && cached.Count == model.SourceTrees.Count)
+        {
+            return cached.Factories;
+        }
+
+        var factories = new Dictionary<string, (string Method, string? NamespaceName, bool NullableReturn, int Rank)>(StringComparer.Ordinal);
+        foreach (var entry in model.SourceTrees.OrderBy(item => item.Key, StringComparer.Ordinal))
+        {
+            var root = entry.Value.GetRoot();
+            var namespaceName = NamespaceOf(root);
+            var resolvedNamespace = namespaceName.Length > 0 ? namespaceName : null;
+
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax)
+                {
+                    continue;
+                }
+
+                foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
+                {
+                    var methodName = method.Identifier.ValueText;
+                    var rank = methodName switch
+                    {
+                        "FromCode" => 0,
+                        "Parse" => 1,
+                        "From" => 2,
+                        "Create" => 3,
+                        _ => -1,
+                    };
+
+                    if (rank < 0
+                        || !method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword))
+                        || method.ParameterList.Parameters.Count != 1
+                        || !string.Equals(NormalizeType(method.ParameterList.Parameters[0].Type?.ToString() ?? ""), "string", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var typeName = declaration.Identifier.ValueText;
+                    if (factories.TryGetValue(typeName, out var existing) && existing.Rank <= rank)
+                    {
+                        continue;
+                    }
+
+                    var nullableReturn = method.ReturnType is NullableTypeSyntax;
+                    factories[typeName] = (methodName, resolvedNamespace, nullableReturn, rank);
+                }
+            }
+        }
+
+        SourceTreeStringFactoriesCache.AddOrUpdate(model, new CachedStringFactories(model.SourceTrees.Count, factories));
+        return factories;
+    }
+
+    /// <summary>Determines whether the configured not-found exception type declares only parameterized constructors and therefore requires a message argument.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="exceptionTypeName">The simple C# exception type name.</param>
+    /// <returns>True when the exception type is found and declares no parameterless constructor.</returns>
+    private static bool NotFoundExceptionRequiresMessageOf(ProjectModel model, string exceptionTypeName)
+    {
+        if (string.IsNullOrWhiteSpace(exceptionTypeName))
+        {
+            return false;
+        }
+
+        static bool? CheckRoot(SyntaxNode root, string targetName)
+        {
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (!string.Equals(declaration.Identifier.ValueText, targetName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (declaration.ParameterList is { Parameters: var primaryParams })
+                {
+                    if (primaryParams.Count == 0 || primaryParams.All(p => p.Default is not null))
+                    {
+                        return false;
+                    }
+                }
+
+                var ctors = declaration.Members.OfType<ConstructorDeclarationSyntax>()
+                    .Where(ctor => !ctor.Modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword)))
+                    .ToList();
+
+                if (ctors.Count == 0)
+                {
+                    return declaration.ParameterList is { Parameters.Count: > 0 } pl
+                        && !pl.Parameters.All(p => p.Default is not null);
+                }
+
+                return !ctors.Any(ctor => ctor.ParameterList.Parameters.Count == 0
+                    || ctor.ParameterList.Parameters.All(p => p.Default is not null));
+            }
+
+            return null;
+        }
+
+        foreach (var entry in model.SourceTrees.OrderBy(item => item.Key, StringComparer.Ordinal))
+        {
+            if (CheckRoot(entry.Value.GetRoot(), exceptionTypeName) is { } found)
+            {
+                return found;
+            }
+        }
+
+        foreach (var rootFolder in model.Config.ModulesRoots
+            .Append(model.Config.KernelRoot)
+            .Append(model.Config.PlatformRoot)
+            .Where(path => !string.IsNullOrWhiteSpace(path) && Directory.Exists(path)))
+        {
+            foreach (var root in CSharpRootsOf(rootFolder!, includeGenerated: true))
+            {
+                if (CheckRoot(root, exceptionTypeName) is { } found)
+                {
+                    return found;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The generated identity expression for an un-supplied creation identity: <c>{Aggregate}Id.New()</c> when the identity type declares it, else <c>{Aggregate}Id.From(Guid.CreateVersion7())</c> when it declares a Guid factory, else <c>New()</c>.</summary>
+    /// <param name="sharedRoots">The parsed Domain, Contracts, and Kernel syntax roots.</param>
+    /// <param name="aggregatePascal">The aggregate root type name.</param>
+    /// <returns>The identity generation expression and its declaring namespace when resolved.</returns>
+    private static (string Expression, string? NamespaceName) IdGenerationWithNamespaceOf(IReadOnlyList<SyntaxNode> sharedRoots, string aggregatePascal)
+    {
+        var idType = aggregatePascal + "Id";
+        var hasNew = false;
+        string? fromGuid = null;
+        string? idNamespace = null;
+
+        foreach (var root in sharedRoots)
+        {
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (!string.Equals(declaration.Identifier.ValueText, idType, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var ns = NamespaceOf(root);
+                if (ns.Length > 0)
+                {
+                    idNamespace ??= ns;
+                }
+
+                foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
+                {
+                    if (!method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword)))
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(method.Identifier.ValueText, "New", StringComparison.Ordinal)
+                        && method.ParameterList.Parameters.Count == 0)
+                    {
+                        hasNew = true;
+                    }
+
+                    if (string.Equals(method.Identifier.ValueText, "From", StringComparison.Ordinal)
+                        && method.ParameterList.Parameters.Count == 1
+                        && string.Equals(NormalizeType(method.ParameterList.Parameters[0].Type?.ToString() ?? ""), "Guid", StringComparison.Ordinal))
+                    {
+                        fromGuid = $"{idType}.From(Guid.CreateVersion7())";
+                    }
+                }
+            }
+        }
+
+        return (hasNew || fromGuid is null ? $"{idType}.New()" : fromGuid, idNamespace);
+    }
+
+    /// <summary>Resolves an alternate single-aggregate repository load call (<c>ReadAsync</c>, <c>FindAsync</c>, <c>GetBy*Async</c>, <c>FindBy*Async</c>, <c>FindFor*Async</c>) when the command declares no primary identity loader.</summary>
+    /// <param name="domainFolder">The Domain folder declaring the aggregate repository interface.</param>
+    /// <param name="aggregatePascal">The PascalCase aggregate root type name.</param>
+    /// <param name="inputs">The command caller inputs.</param>
+    /// <param name="repositoryField">The handler repository field name.</param>
+    /// <param name="needsGuard">Receives whether the repository method returns a nullable aggregate requiring a not-found check.</param>
+    /// <param name="boundInputs">Receives the caller inputs consumed by the repository load call.</param>
+    /// <returns>The repository load invocation text, or null when no load method matches.</returns>
+    private static string? AlternateLoadCallOf(
+        string domainFolder,
+        string aggregatePascal,
+        IReadOnlyList<ScaffoldPlan.ScaffoldInput> inputs,
+        string repositoryField,
+        out bool needsGuard,
+        out List<ScaffoldPlan.ScaffoldInput> boundInputs)
+    {
+        needsGuard = false;
+        boundInputs = [];
+        var interfaceName = "I" + aggregatePascal + "Repository";
+
+        foreach (var root in CSharpRootsOf(domainFolder, includeGenerated: true))
+        {
+            foreach (var declaration in root.DescendantNodes().OfType<InterfaceDeclarationSyntax>())
+            {
+                if (!string.Equals(declaration.Identifier.ValueText, interfaceName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
+                {
+                    var name = method.Identifier.ValueText;
+                    if (name is "GetByIdAsync" or "FindByIdAsync"
+                        || !(name is "ReadAsync" or "FindAsync"
+                            || (name.EndsWith("Async", StringComparison.Ordinal)
+                                && (name.StartsWith("GetBy", StringComparison.Ordinal)
+                                    || name.StartsWith("FindBy", StringComparison.Ordinal)
+                                    || name.StartsWith("FindFor", StringComparison.Ordinal)))))
+                    {
+                        continue;
+                    }
+
+                    var (innerReturn, isAsync) = UnwrappedReturnOf(method.ReturnType);
+                    if (!isAsync || !string.Equals(innerReturn, aggregatePascal, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var args = new List<string>();
+                    var bound = new List<ScaffoldPlan.ScaffoldInput>();
+                    var binds = true;
+
+                    foreach (var param in method.ParameterList.Parameters)
+                    {
+                        var paramType = NormalizeType(param.Type?.ToString() ?? "");
+                        if (string.Equals(paramType, "CancellationToken", StringComparison.Ordinal))
+                        {
+                            args.Add("cancellationToken");
+                            continue;
+                        }
+
+                        var paramPascal = Naming.Pascal(param.Identifier.ValueText);
+                        var match = inputs.FirstOrDefault(input =>
+                            !bound.Contains(input)
+                            && (string.Equals(ScaffoldNaming.PropertyName(input.Name), paramPascal, StringComparison.Ordinal)
+                                || (string.Equals(NormalizeType(InputTypeOf(input)), paramType, StringComparison.Ordinal)
+                                    && (string.Equals(ScaffoldNaming.PropertyName(input.Name) + "Id", paramPascal, StringComparison.Ordinal)
+                                        || string.Equals(ScaffoldNaming.PropertyName(input.Name), paramPascal + "Id", StringComparison.Ordinal)))));
+                        match ??= inputs.Where(input => !bound.Contains(input) && string.Equals(NormalizeType(InputTypeOf(input)), paramType, StringComparison.Ordinal)).ToList() is { Count: 1 } unique
+                            ? unique[0]
+                            : null;
+
+                        if (match is null)
+                        {
+                            binds = false;
+                            break;
+                        }
+
+                        args.Add("command." + ScaffoldNaming.PropertyName(match.Name));
+                        bound.Add(match);
+                    }
+
+                    if (binds && bound.Count > 0)
+                    {
+                        needsGuard = name.StartsWith("Find", StringComparison.Ordinal) || HasNullableTaskReturn(method.ReturnType);
+                        boundInputs = bound;
+                        return $"await {repositoryField}.{name}({string.Join(", ", args)}).ConfigureAwait(false)";
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Whether one command input identifies the written aggregate rather than an unrelated module's aggregate of the same short name.</summary>
@@ -1455,8 +2808,18 @@ static class CommandHandlersRenderer
     /// <param name="segment">The plural aggregate segment.</param>
     /// <param name="stem">The PascalCase use case stem.</param>
     /// <param name="loaderProperty">The PascalCase property name of the loader input, or null for a creation.</param>
+    /// <param name="clockExpression">The bound clock timestamp expression, or null when no clock is bound.</param>
+    /// <param name="outcomeType">The Domain act return type captured as <c>outcome</c>, or null when the act returns no value.</param>
+    /// <param name="context">The resolved message context specification, or null when no context loader exists.</param>
+    /// <param name="parsedTypeName">The parsed message type simple name, or null when no parser exists.</param>
+    /// <param name="sharedRoots">The parsed Domain, Contracts, and Kernel syntax roots.</param>
+    /// <param name="declaredCommandProps">The PascalCase properties declared on the C# command message type mapped to their normalized C# types.</param>
+    /// <param name="contextLoadedNullable">Whether the written aggregate property on the loaded context is nullable.</param>
     /// <param name="refusal">The actionable sync error when an output does not map, or null.</param>
     /// <param name="noopResult">The no-op result construction for <c>onMissing: noop</c>: command-mapped outputs keep their command value and the written identity keeps the loader value, every other output takes its default.</param>
+    /// <param name="mappingsType">The mappings companion type whose <c>ToResult</c> builds the result, or null for field mapping.</param>
+    /// <param name="mappingsNamespace">The namespace declaring the mappings companion type, or null.</param>
+    /// <param name="nullableContextNoopSupported">Receives whether a null aggregate on the loaded context can return <paramref name="noopResult" /> directly.</param>
     /// <returns>The result construction expression, or null.</returns>
     private static string? ResultExpressionOf(
         Record record,
@@ -1473,16 +2836,110 @@ static class CommandHandlersRenderer
         string segment,
         string stem,
         string? loaderProperty,
+        string? clockExpression,
+        string? outcomeType,
+        ContextSpec? context,
+        string? parsedTypeName,
+        IReadOnlyList<SyntaxNode> sharedRoots,
+        Dictionary<string, string> declaredCommandProps,
+        bool contextLoadedNullable,
         out string? refusal,
-        out string? noopResult)
+        out string? noopResult,
+        out string? mappingsType,
+        out string? mappingsNamespace,
+        out bool nullableContextNoopSupported)
     {
         refusal = null;
         noopResult = null;
-        var emptyResult = HasExplicitEmptyOutputs(record)
+        mappingsType = null;
+        mappingsNamespace = null;
+        nullableContextNoopSupported = false;
+
+        var mappings = MappingsOf(useCaseFolder, moduleFolder, segment, stem, resultName);
+        if (mappings is not null)
+        {
+            var mappingArguments = new List<string>();
+            var mappingNoopArguments = new List<string>();
+            var mappingBinds = true;
+            var allNullableForNoop = true;
+
+            foreach (var parameter in mappings.Parameters)
+            {
+                if (string.Equals(parameter.TypeName, "CancellationToken", StringComparison.Ordinal))
+                {
+                    mappingArguments.Add("cancellationToken");
+                    mappingNoopArguments.Add("cancellationToken");
+                }
+                else if (string.Equals(parameter.TypeName, messageName, StringComparison.Ordinal)
+                    || string.Equals(parameter.Name, "command", StringComparison.OrdinalIgnoreCase))
+                {
+                    mappingArguments.Add("command");
+                    mappingNoopArguments.Add("command");
+                }
+                else if (context is not null
+                    && (string.Equals(parameter.TypeName, context.TypeName, StringComparison.Ordinal)
+                        || string.Equals(parameter.Name, "context", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(parameter.Name, "loaded", StringComparison.OrdinalIgnoreCase)))
+                {
+                    mappingArguments.Add("_context.Value");
+                    mappingNoopArguments.Add("_context.Value");
+                }
+                else if (parsedTypeName is { Length: > 0 }
+                    && (string.Equals(parameter.TypeName, parsedTypeName, StringComparison.Ordinal)
+                        || string.Equals(parameter.Name, "parsed", StringComparison.OrdinalIgnoreCase)))
+                {
+                    mappingArguments.Add("_parsed.Value");
+                    mappingNoopArguments.Add("_parsed.Value");
+                }
+                else if (clockExpression is not null && parameter.TypeName is "DateTimeOffset" or "DateTime")
+                {
+                    mappingArguments.Add(clockExpression);
+                    mappingNoopArguments.Add(clockExpression);
+                }
+                else if (outcomeType is not null
+                    && (string.Equals(parameter.TypeName, NormalizeType(outcomeType), StringComparison.Ordinal)
+                        || string.Equals(parameter.Name, "outcome", StringComparison.OrdinalIgnoreCase)))
+                {
+                    mappingArguments.Add("outcome");
+                    mappingNoopArguments.Add(parameter.Nullable ? "null" : "null!");
+                    if (!parameter.Nullable)
+                    {
+                        allNullableForNoop = false;
+                    }
+                }
+                else if (string.Equals(parameter.TypeName, aggregatePascal, StringComparison.Ordinal)
+                    || string.Equals(parameter.Name, variable, StringComparison.OrdinalIgnoreCase))
+                {
+                    mappingArguments.Add(variable);
+                    mappingNoopArguments.Add(parameter.Nullable ? "null" : "null!");
+                    if (!parameter.Nullable)
+                    {
+                        allNullableForNoop = false;
+                    }
+                }
+                else
+                {
+                    mappingBinds = false;
+                    break;
+                }
+            }
+
+            if (mappingBinds)
+            {
+                mappingsType = mappings.TypeName;
+                mappingsNamespace = mappings.NamespaceName.Length > 0 ? mappings.NamespaceName : null;
+                nullableContextNoopSupported = contextLoadedNullable && allNullableForNoop;
+                noopResult = $"{mappings.TypeName}.{mappings.MethodName}({string.Join(", ", mappingNoopArguments)})";
+                return $"{mappings.TypeName}.{mappings.MethodName}({string.Join(", ", mappingArguments)})";
+            }
+        }
+
+        var emptyResult = UseCaseMessagesRenderer.DeclaresOutputsNone(record)
             || HasEmptyHandWrittenResult(useCaseFolder, moduleFolder, segment, stem, resultName);
 
         if (emptyResult)
         {
+            nullableContextNoopSupported = contextLoadedNullable;
             noopResult = $"new {resultName}()";
             return noopResult;
         }
@@ -1504,24 +2961,116 @@ static class CommandHandlersRenderer
             }
         }
 
+        var partFields = new Dictionary<string, (string Expression, string BaseType, bool Nullable)>(StringComparer.Ordinal);
+
+        foreach (var entry in aggregate.Objects(RecordFields.Parts))
+        {
+            var name = SyncPlan.EntryText(entry, RecordFields.Name);
+            var type = SyncPlan.EntryText(entry, RecordFields.Type);
+
+            if (name.Length > 0 && type.Length > 0 && AggregateDataTypeOf(entry, type) is { } partType)
+            {
+                var nullable = entry.TryGetProperty(RecordFields.Required, out var requiredFlag)
+                    && requiredFlag.ValueKind == JsonValueKind.False;
+                dataProperties.TryAdd(ScaffoldNaming.PropertyName(name), (partType, nullable));
+            }
+
+            if (name.Length > 0
+                && entry.TryGetProperty(RecordFields.Fields, out var fields)
+                && fields.ValueKind == JsonValueKind.Array)
+            {
+                var partProperty = ScaffoldNaming.PropertyName(name);
+                foreach (var field in fields.EnumerateArray())
+                {
+                    var fieldName = SyncPlan.EntryText(field, RecordFields.Name);
+                    var fieldType = SyncPlan.EntryText(field, RecordFields.Type);
+                    if (fieldName.Length > 0 && fieldType.Length > 0 && AggregateDataTypeOf(field, fieldType) is { } nestedType)
+                    {
+                        var fieldProperty = ScaffoldNaming.PropertyName(fieldName);
+                        var nestedNullable = field.TryGetProperty(RecordFields.Required, out var fieldRequired)
+                            && fieldRequired.ValueKind == JsonValueKind.False;
+                        partFields.TryAdd(fieldProperty, ($"{variable}.{partProperty}.{fieldProperty}", nestedType, nestedNullable));
+                    }
+                }
+            }
+        }
+
+        foreach (var (declaredProp, declaredShape) in DeclaredPropertiesOfType(aggregatePascal, sharedRoots))
+        {
+            if (declaredProp is not ("Id" or "State"))
+            {
+                dataProperties[declaredProp] = declaredShape;
+            }
+        }
+
+        var outcomeProperties = outcomeType is null
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : PropertiesOfType(NormalizeType(outcomeType), sharedRoots);
+
         var expressions = new List<string>();
         var noopExpressions = new List<string>();
+        var allOutputsAllowNullNoop = true;
 
         foreach (var output in outputs)
         {
             var property = ScaffoldNaming.PropertyName(output.Name);
+            var outputAllowsNull = output.CSharpType.EndsWith('?');
             var identifiesWrittenAggregate = SyncNaming.TrySplitAggregateIdentifies(output.Identifies, out var idModule, out var identified)
                 && string.Equals(identified, aggregateName, StringComparison.Ordinal)
                 && (idModule is null || string.Equals(idModule, module, StringComparison.Ordinal));
             var matchesWrittenIdByName = output.Identifies is null
-                && string.Equals(property, aggregatePascal + "Id", StringComparison.Ordinal)
-                && string.Equals(output.CSharpType, aggregatePascal + "Id", StringComparison.Ordinal);
+                && (string.Equals(property, aggregatePascal + "Id", StringComparison.Ordinal)
+                    || string.Equals(property, "Id", StringComparison.Ordinal))
+                && (string.Equals(output.CSharpType.TrimEnd('?'), aggregatePascal + "Id", StringComparison.Ordinal)
+                    || string.Equals(output.CSharpType.TrimEnd('?'), "Guid", StringComparison.Ordinal));
 
             if (identifiesWrittenAggregate || matchesWrittenIdByName)
             {
-                expressions.Add($"{variable}.Id");
-                noopExpressions.Add(loaderProperty is not null ? $"command.{loaderProperty}" : "default!");
+                if (string.Equals(output.CSharpType.TrimEnd('?'), "Guid", StringComparison.Ordinal))
+                {
+                    expressions.Add($"{variable}.Id.Value");
+                    noopExpressions.Add(outputAllowsNull ? "null" : loaderProperty is not null ? $"command.{loaderProperty}.Value" : "default!");
+                }
+                else
+                {
+                    expressions.Add($"{variable}.Id");
+                    noopExpressions.Add(outputAllowsNull ? "null" : loaderProperty is not null ? $"command.{loaderProperty}" : "default!");
+                }
+
+                if (!outputAllowsNull && loaderProperty is null)
+                {
+                    allOutputsAllowNullNoop = false;
+                }
+
                 continue;
+            }
+
+            if (string.Equals(property, "StateCode", StringComparison.Ordinal)
+                || string.Equals(property, "State", StringComparison.Ordinal))
+            {
+                if (string.Equals(output.CSharpType.TrimEnd('?'), "string", StringComparison.Ordinal))
+                {
+                    expressions.Add($"{variable}.State.Code");
+                    noopExpressions.Add(outputAllowsNull ? "null" : "default!");
+                    if (!outputAllowsNull)
+                    {
+                        allOutputsAllowNullNoop = false;
+                    }
+
+                    continue;
+                }
+
+                if (output.CSharpType.TrimEnd('?').EndsWith("State", StringComparison.Ordinal))
+                {
+                    expressions.Add($"{variable}.State");
+                    noopExpressions.Add(outputAllowsNull ? "null" : "default!");
+                    if (!outputAllowsNull)
+                    {
+                        allOutputsAllowNullNoop = false;
+                    }
+
+                    continue;
+                }
             }
 
             if (dataProperties.TryGetValue(property, out var dataField)
@@ -1529,8 +3078,94 @@ static class CommandHandlersRenderer
                 && (!dataField.Nullable || output.CSharpType.EndsWith('?')))
             {
                 expressions.Add($"{variable}.{property}");
-                noopExpressions.Add("default!");
+                noopExpressions.Add(outputAllowsNull ? "null" : "default!");
+                if (!outputAllowsNull)
+                {
+                    allOutputsAllowNullNoop = false;
+                }
+
                 continue;
+            }
+
+            if (partFields.TryGetValue(property, out var partField)
+                && string.Equals(partField.BaseType, output.CSharpType.TrimEnd('?'), StringComparison.Ordinal)
+                && (!partField.Nullable || output.CSharpType.EndsWith('?')))
+            {
+                expressions.Add(partField.Expression);
+                noopExpressions.Add(outputAllowsNull ? "null" : "default!");
+                if (!outputAllowsNull)
+                {
+                    allOutputsAllowNullNoop = false;
+                }
+
+                continue;
+            }
+
+            if (dataProperties.TryGetValue(property, out var unwrapField))
+            {
+                var unwrapMember = ValueMemberOf(unwrapField.BaseType, sharedRoots);
+                if (unwrapMember is not null
+                    && string.Equals(unwrapMember.Value.Type, output.CSharpType.TrimEnd('?'), StringComparison.Ordinal)
+                    && (!unwrapField.Nullable || output.CSharpType.EndsWith('?')))
+                {
+                    expressions.Add(unwrapField.Nullable
+                        ? $"{variable}.{property}?.{unwrapMember.Value.Member}"
+                        : $"{variable}.{property}.{unwrapMember.Value.Member}");
+                    noopExpressions.Add(outputAllowsNull ? "null" : "default!");
+                    if (!outputAllowsNull)
+                    {
+                        allOutputsAllowNullNoop = false;
+                    }
+
+                    continue;
+                }
+            }
+
+            if (outcomeType is not null)
+            {
+                var outcomeSimple = NormalizeType(outcomeType);
+                if (IsScalarType(outcomeSimple)
+                    && (outputs.Count == 1 || string.Equals(property, "Outcome", StringComparison.Ordinal))
+                    && string.Equals(outcomeSimple, output.CSharpType.TrimEnd('?'), StringComparison.OrdinalIgnoreCase))
+                {
+                    var isBoolOutcome = outcomeSimple is "bool" or "Boolean";
+                    expressions.Add("outcome");
+                    noopExpressions.Add(isBoolOutcome ? "false" : (outputAllowsNull ? "null" : "default!"));
+                    if (!outputAllowsNull && !isBoolOutcome)
+                    {
+                        allOutputsAllowNullNoop = false;
+                    }
+
+                    continue;
+                }
+
+                if (outcomeProperties.TryGetValue(property, out var outcomeFieldType)
+                    && string.Equals(outcomeFieldType, output.CSharpType.TrimEnd('?'), StringComparison.Ordinal))
+                {
+                    expressions.Add($"outcome.{property}");
+                    noopExpressions.Add(outputAllowsNull ? "null" : "default!");
+                    if (!outputAllowsNull)
+                    {
+                        allOutputsAllowNullNoop = false;
+                    }
+
+                    continue;
+                }
+
+                var outcomeMember = ValueMemberOf(outcomeSimple, sharedRoots);
+                if (outputs.Count == 1
+                    && outcomeMember is not null
+                    && string.Equals(outcomeMember.Value.Type, output.CSharpType.TrimEnd('?'), StringComparison.Ordinal))
+                {
+                    expressions.Add($"outcome.{outcomeMember.Value.Member}");
+                    noopExpressions.Add(outputAllowsNull ? "null" : "default!");
+                    if (!outputAllowsNull)
+                    {
+                        allOutputsAllowNullNoop = false;
+                    }
+
+                    continue;
+                }
             }
 
             var commandField = inputFields.FirstOrDefault(field =>
@@ -1544,28 +3179,383 @@ static class CommandHandlersRenderer
                 continue;
             }
 
-            refusal = $"Use case '{record.Id}' output '{output.Name}' falls outside the closed result mapping; map it from the aggregate identity, a typed aggregate data field, or a same-name same-type command input.";
+            var commandByName = inputFields.FirstOrDefault(field =>
+                string.Equals(ScaffoldNaming.PropertyName(field.Name), property, StringComparison.Ordinal));
+
+            if (commandByName is not null)
+            {
+                var commandMember = ValueMemberOf(NormalizeType(commandByName.CSharpType), sharedRoots);
+                if (commandMember is not null
+                    && string.Equals(commandMember.Value.Type, output.CSharpType.TrimEnd('?'), StringComparison.Ordinal))
+                {
+                    expressions.Add($"command.{property}.{commandMember.Value.Member}");
+                    noopExpressions.Add($"command.{property}.{commandMember.Value.Member}");
+                    continue;
+                }
+            }
+
+            if (declaredCommandProps.TryGetValue(property, out var declaredCmdPropType)
+                && string.Equals(declaredCmdPropType, output.CSharpType.TrimEnd('?'), StringComparison.Ordinal))
+            {
+                expressions.Add($"command.{property}");
+                noopExpressions.Add($"command.{property}");
+                continue;
+            }
+
+            if (context is not null)
+            {
+                var contextField = context.Properties.FirstOrDefault(prop =>
+                    string.Equals(prop.Name, property, StringComparison.Ordinal)
+                    && string.Equals(prop.BaseType, output.CSharpType.TrimEnd('?'), StringComparison.Ordinal)
+                    && (!prop.Nullable || output.CSharpType.EndsWith('?')));
+                if (contextField.Name is { Length: > 0 })
+                {
+                    expressions.Add($"_context.Value.{contextField.Name}");
+                    noopExpressions.Add($"_context.Value.{contextField.Name}");
+                    continue;
+                }
+            }
+
+            if (IsClockName(property, inputFields.Any(f => string.Equals(ScaffoldNaming.PropertyName(f.Name), property, StringComparison.Ordinal)))
+                && clockExpression is not null
+                && output.CSharpType.TrimEnd('?') is "DateTimeOffset" or "DateTime")
+            {
+                expressions.Add(clockExpression);
+                noopExpressions.Add(clockExpression);
+                continue;
+            }
+
+            refusal = $"Use case '{record.Id}' output '{output.Name}' falls outside the closed result mapping; map it from the aggregate identity, state code, a typed aggregate data or part field, a value member, the act outcome, the clock, or a same-name same-type command input.";
             return null;
         }
 
         if (expressions.Count == 0)
         {
+            nullableContextNoopSupported = contextLoadedNullable;
             noopResult = $"new {resultName}()";
             return noopResult;
         }
 
+        nullableContextNoopSupported = contextLoadedNullable && allOutputsAllowNullNoop;
         noopResult = ResultExpression(resultName, outputs, noopExpressions, recordStyle);
         return ResultExpression(resultName, outputs, expressions, recordStyle);
     }
 
-    /// <summary>Whether the command record explicitly declares an empty <c>outputs: []</c> array.</summary>
-    /// <param name="record">The command use case record.</param>
-    /// <returns>True when <c>outputs</c> is present as an empty JSON array; otherwise false.</returns>
-    private static bool HasExplicitEmptyOutputs(Record record) =>
-        record.Raw.ValueKind == JsonValueKind.Object
-        && record.Raw.TryGetProperty(RecordFields.Outputs, out var outputs)
-        && outputs.ValueKind == JsonValueKind.Array
-        && outputs.GetArrayLength() == 0;
+    /// <summary>Reads the PascalCase property and primary-constructor parameter types of one C# type across the shared roots.</summary>
+    /// <param name="typeName">The simple C# type name to inspect.</param>
+    /// <param name="sharedRoots">The parsed Domain, Contracts, and Kernel syntax roots.</param>
+    /// <returns>The normalized property types keyed by PascalCase property name.</returns>
+    private static Dictionary<string, string> PropertiesOfType(string typeName, IReadOnlyList<SyntaxNode> sharedRoots)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var root in sharedRoots)
+        {
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (!string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (declaration.ParameterList is not null)
+                {
+                    foreach (var parameter in declaration.ParameterList.Parameters)
+                    {
+                        result.TryAdd(
+                            Naming.Pascal(parameter.Identifier.ValueText),
+                            NormalizeType(parameter.Type?.ToString() ?? ""));
+                    }
+                }
+
+                foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                {
+                    result.TryAdd(property.Identifier.ValueText, NormalizeType(property.Type.ToString()));
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Reads the PascalCase property and primary-constructor parameter base types and nullability flags of one C# type across the shared roots.</summary>
+    /// <param name="typeName">The simple C# type name to inspect.</param>
+    /// <param name="sharedRoots">The parsed Domain, Contracts, and Kernel syntax roots.</param>
+    /// <returns>The normalized base types and nullability flags keyed by PascalCase property name.</returns>
+    private static Dictionary<string, (string BaseType, bool Nullable)> DeclaredPropertiesOfType(string typeName, IReadOnlyList<SyntaxNode> sharedRoots)
+    {
+        var result = new Dictionary<string, (string BaseType, bool Nullable)>(StringComparer.Ordinal);
+        foreach (var root in sharedRoots)
+        {
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (!string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (declaration.ParameterList is not null)
+                {
+                    foreach (var parameter in declaration.ParameterList.Parameters)
+                    {
+                        var rawType = parameter.Type?.ToString() ?? "";
+                        result.TryAdd(
+                            Naming.Pascal(parameter.Identifier.ValueText),
+                            (NormalizeType(rawType), parameter.Type is NullableTypeSyntax || rawType.TrimEnd().EndsWith('?')));
+                    }
+                }
+
+                foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                {
+                    var rawType = property.Type.ToString();
+                    result.TryAdd(
+                        property.Identifier.ValueText,
+                        (NormalizeType(rawType), property.Type is NullableTypeSyntax || rawType.TrimEnd().EndsWith('?')));
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Finds a <c>Value</c> or <c>Code</c> scalar member on a value object or closed-set hierarchy type.</summary>
+    /// <param name="typeName">The simple C# type name to inspect.</param>
+    /// <param name="sharedRoots">The parsed Domain, Contracts, and Kernel syntax roots.</param>
+    /// <returns>The member name and normalized scalar type, or null when none exists.</returns>
+    private static (string Member, string Type)? ValueMemberOf(string typeName, IReadOnlyList<SyntaxNode> sharedRoots)
+    {
+        var simple = NormalizeType(typeName);
+        if (simple.Length == 0 || simple.Contains('<') || simple.Contains('['))
+        {
+            return null;
+        }
+
+        var candidates = new List<(string Member, string Type)>();
+        foreach (var root in sharedRoots)
+        {
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (!string.Equals(declaration.Identifier.ValueText, simple, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (declaration.ParameterList is not null)
+                {
+                    foreach (var parameter in declaration.ParameterList.Parameters)
+                    {
+                        candidates.Add((parameter.Identifier.ValueText, NormalizeType(parameter.Type?.ToString() ?? "")));
+                    }
+                }
+
+                foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                {
+                    candidates.Add((property.Identifier.ValueText, NormalizeType(property.Type.ToString())));
+                }
+            }
+        }
+
+        foreach (var preferred in new[] { "Value", "Code" })
+        {
+            foreach (var candidate in candidates)
+            {
+                if (string.Equals(candidate.Member, preferred, StringComparison.OrdinalIgnoreCase))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether one simple type name is a scalar the outcome itself carries.</summary>
+    /// <param name="typeName">The simple type name under test.</param>
+    /// <returns>True for text, numeric, boolean, identity and timestamp scalars.</returns>
+    private static bool IsScalarType(string typeName) =>
+        NormalizeType(typeName) is "string" or "int" or "long" or "short" or "bool" or "Boolean"
+            or "Guid" or "DateTimeOffset" or "DateTime" or "double" or "decimal" or "float";
+
+    /// <summary>The <c>ToResult</c> projection method declared on a <c>{Stem}Mappings</c> companion class.</summary>
+    /// <param name="TypeName">The mappings companion simple type name.</param>
+    /// <param name="NamespaceName">The namespace declaring the mappings companion.</param>
+    /// <param name="MethodName">The result projection method name.</param>
+    /// <param name="Parameters">The projection method parameters with simple type name, identifier, and nullability.</param>
+    private sealed record MappingsSpec(
+        string TypeName,
+        string NamespaceName,
+        string MethodName,
+        IReadOnlyList<(string TypeName, string Name, bool Nullable)> Parameters);
+
+    /// <summary>One static builder method declared on a <c>{Stem}Mappings</c> companion class for constructing a Domain act argument.</summary>
+    /// <param name="MethodName">The static builder method name.</param>
+    /// <param name="ReturnType">The simple return type name constructed by the method.</param>
+    /// <param name="Parameters">The builder method parameter simple type names and identifiers.</param>
+    private sealed record CompanionBuilderMethod(
+        string MethodName,
+        string ReturnType,
+        IReadOnlyList<(string TypeName, string Name)> Parameters);
+
+    /// <summary>The argument-builder methods declared on a <c>{Stem}Mappings</c> companion class.</summary>
+    /// <param name="TypeName">The mappings companion simple type name.</param>
+    /// <param name="NamespaceName">The namespace declaring the mappings companion.</param>
+    /// <param name="Builders">The non-private static builder methods excluding <c>ToResult</c>.</param>
+    private sealed record MappingsCompanionSpec(
+        string TypeName,
+        string NamespaceName,
+        IReadOnlyList<CompanionBuilderMethod> Builders);
+
+    /// <summary>Reads the static argument-builder methods declared on a <c>{Stem}Mappings</c> companion class when present.</summary>
+    /// <param name="useCaseFolder">The use-case Application folder.</param>
+    /// <param name="moduleFolder">The owning module folder.</param>
+    /// <param name="segment">The plural aggregate segment.</param>
+    /// <param name="stem">The PascalCase use-case stem.</param>
+    /// <returns>The companion builder specification, or null when no companion file exists.</returns>
+    private static MappingsCompanionSpec? MappingsCompanionOf(string useCaseFolder, string moduleFolder, string segment, string stem)
+    {
+        var typeName = stem + "Mappings";
+        string[] candidates =
+        [
+            Path.Combine(useCaseFolder, typeName + ".cs"),
+            Path.Combine(SyncPlan.ResolveCaseInsensitivePath(SyncPlan.ResolveContractsFolder(moduleFolder), segment, stem), typeName + ".cs"),
+            Path.Combine(SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Contracts", segment, stem), typeName + ".cs"),
+        ];
+
+        foreach (var candidate in candidates)
+        {
+            if (!File.Exists(candidate) || SyncPlan.IsDeletedPath(candidate))
+            {
+                continue;
+            }
+
+            string text;
+            try
+            {
+                text = File.ReadAllText(candidate);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+            var declaration = root.DescendantNodes()
+                .OfType<TypeDeclarationSyntax>()
+                .FirstOrDefault(type => string.Equals(type.Identifier.ValueText, typeName, StringComparison.OrdinalIgnoreCase));
+            if (declaration is null)
+            {
+                continue;
+            }
+
+            var builders = new List<CompanionBuilderMethod>();
+            foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
+            {
+                if (!method.Modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword))
+                    || method.Modifiers.Any(m => m.IsKind(SyntaxKind.PrivateKeyword))
+                    || string.Equals(method.Identifier.ValueText, "ToResult", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var (retType, isAsync) = UnwrappedReturnOf(method.ReturnType);
+                if (isAsync || retType is not { Length: > 0 } || retType is "void" or "bool" or "Boolean")
+                {
+                    continue;
+                }
+
+                var parameters = method.ParameterList.Parameters
+                    .Select(p => (TypeName: SimpleNameOf(p.Type), Name: p.Identifier.ValueText))
+                    .ToList();
+                builders.Add(new CompanionBuilderMethod(method.Identifier.ValueText, retType, parameters));
+            }
+
+            return new MappingsCompanionSpec(declaration.Identifier.ValueText, NamespaceOf(root), builders);
+        }
+
+        return null;
+    }
+
+    /// <summary>Reads the <c>ToResult</c> result-projection method declared on a <c>{Stem}Mappings</c> companion class when present.</summary>
+    /// <param name="useCaseFolder">The use-case Application folder.</param>
+    /// <param name="moduleFolder">The owning module folder.</param>
+    /// <param name="segment">The plural aggregate segment.</param>
+    /// <param name="stem">The PascalCase use-case stem.</param>
+    /// <param name="resultName">The expected command result type name.</param>
+    /// <returns>The resolved result-mappings specification, or null when no matching method exists.</returns>
+    private static MappingsSpec? MappingsOf(string useCaseFolder, string moduleFolder, string segment, string stem, string resultName)
+    {
+        var typeName = stem + "Mappings";
+        string[] candidates =
+        [
+            Path.Combine(useCaseFolder, typeName + ".cs"),
+            Path.Combine(SyncPlan.ResolveCaseInsensitivePath(SyncPlan.ResolveContractsFolder(moduleFolder), segment, stem), typeName + ".cs"),
+            Path.Combine(SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Contracts", segment, stem), typeName + ".cs"),
+        ];
+
+        foreach (var candidate in candidates)
+        {
+            if (!File.Exists(candidate) || SyncPlan.IsDeletedPath(candidate))
+            {
+                continue;
+            }
+
+            string text;
+            try
+            {
+                text = File.ReadAllText(candidate);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+            var declaration = root.DescendantNodes()
+                .OfType<TypeDeclarationSyntax>()
+                .FirstOrDefault(type => string.Equals(type.Identifier.ValueText, typeName, StringComparison.OrdinalIgnoreCase));
+            if (declaration is null)
+            {
+                continue;
+            }
+
+            var staticMethods = declaration.Members
+                .OfType<MethodDeclarationSyntax>()
+                .Where(m => m.Modifiers.Any(mod => mod.IsKind(SyntaxKind.StaticKeyword))
+                    && !m.Modifiers.Any(mod => mod.IsKind(SyntaxKind.PrivateKeyword)))
+                .ToList();
+
+            var method = staticMethods.FirstOrDefault(candidateMethod =>
+                string.Equals(candidateMethod.Identifier.ValueText, "ToResult", StringComparison.Ordinal));
+            if (method is null)
+            {
+                var matchingReturn = staticMethods
+                    .Where(m =>
+                    {
+                        var (ret, isAsync) = UnwrappedReturnOf(m.ReturnType);
+                        return !isAsync && string.Equals(ret, resultName, StringComparison.Ordinal);
+                    })
+                    .ToList();
+                if (matchingReturn.Count == 1)
+                {
+                    method = matchingReturn[0];
+                }
+            }
+
+            if (method is null)
+            {
+                continue;
+            }
+
+            var parameters = method.ParameterList.Parameters
+                .Select(parameter => (
+                    TypeName: SimpleNameOf(parameter.Type),
+                    Name: parameter.Identifier.ValueText,
+                    Nullable: parameter.Type is NullableTypeSyntax || (parameter.Type?.ToString().TrimEnd().EndsWith('?') ?? false)))
+                .ToList();
+            return new MappingsSpec(declaration.Identifier.ValueText, NamespaceOf(root), method.Identifier.ValueText, parameters);
+        }
+
+        return null;
+    }
 
     /// <summary>Whether a hand-written result file declares the command result type with zero constructor parameters and zero public properties.</summary>
     /// <param name="useCaseFolder">The Application use-case folder.</param>
@@ -1591,7 +3581,7 @@ static class CommandHandlersRenderer
 
         foreach (var candidate in candidates)
         {
-            if (!File.Exists(candidate))
+            if (!File.Exists(candidate) || SyncPlan.IsDeletedPath(candidate))
             {
                 continue;
             }
@@ -1622,7 +3612,7 @@ static class CommandHandlersRenderer
                 .OfType<PropertyDeclarationSyntax>()
                 .Any(property => property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword))
                     && property.AccessorList is { Accessors: var accessors }
-                    && accessors.Any(accessor => accessor.IsKind(SyntaxKind.InitKeyword) || accessor.IsKind(SyntaxKind.SetKeyword)));
+                    && accessors.Any(accessor => accessor.IsKind(SyntaxKind.InitAccessorDeclaration) || accessor.IsKind(SyntaxKind.SetAccessorDeclaration)));
 
             return !hasParams && !hasSettableProperties;
         }
@@ -1730,17 +3720,6 @@ static class CommandHandlersRenderer
         return dot >= 0 ? unqualified[(dot + 1)..] : unqualified;
     }
 
-    /// <summary>Whether the command declares consistency guards, whose held rules keep the handler hand-written.</summary>
-    /// <param name="record">The command use case record.</param>
-    /// <returns>True when <c>consistency.guards</c> names at least one aggregate.</returns>
-    private static bool HasConsistencyGuards(Record record) =>
-        record.Raw.ValueKind == JsonValueKind.Object
-        && record.Raw.TryGetProperty(RecordFields.Consistency, out var consistency)
-        && consistency.ValueKind == JsonValueKind.Object
-        && consistency.TryGetProperty(RecordFields.Guards, out var guards)
-        && guards.ValueKind == JsonValueKind.Array
-        && guards.GetArrayLength() > 0;
-
     /// <summary>Whether the command declares an inline effect, whose pre-commit send keeps the handler hand-written.</summary>
     /// <param name="record">The command use case record.</param>
     /// <returns>True when one effect entry times inline.</returns>
@@ -1766,32 +3745,48 @@ static class CommandHandlersRenderer
     /// <param name="HasBeforeAct">Whether a partial companion defines <c>BeforeActAsync</c> with a body.</param>
     /// <param name="HasAfterAct">Whether a partial companion defines <c>AfterActAsync</c> with a body.</param>
     /// <param name="HasAudit">Whether a partial companion implements <c>ConfigureAudit</c> with a body.</param>
-    /// <param name="HasParser">Whether any type in the subtree implements a message parser contract.</param>
+    /// <param name="HasParser">Whether a type in the subtree implements the message parser contract for this command.</param>
     /// <param name="SuppressorPath">The absolute path of the first hand-written file suppressing generation, or null.</param>
     /// <param name="SuppressionTrigger">The first suppression trigger: <c>non-partial-type</c>, <c>interface-impl</c> or <c>method-decl</c>, or null.</param>
-    private sealed record FolderInspection(bool Suppressed, bool HasBeforeAct, bool HasAfterAct, bool HasAudit, bool HasParser, string? SuppressorPath = null, string? SuppressionTrigger = null);
+    /// <param name="ParserParsedType">The parsed message type the parser produces, or null.</param>
+    /// <param name="ParserNamespace">The namespace declaring the parsed message type, or null.</param>
+    /// <param name="ParserProperties">The PascalCase property names of the parsed type, or null when the declaration was not read.</param>
+    /// <param name="HasEventCollector">Whether a partial companion implements <c>CollectEvents</c> with a body.</param>
+    /// <param name="PreservationReason">The reason a hand-written command handler must be preserved during adoption, or null.</param>
+    private sealed record FolderInspection(
+        bool Suppressed,
+        bool HasBeforeAct,
+        bool HasAfterAct,
+        bool HasAudit,
+        bool HasParser,
+        string? SuppressorPath = null,
+        string? SuppressionTrigger = null,
+        string? ParserParsedType = null,
+        string? ParserNamespace = null,
+        IReadOnlyList<string>? ParserProperties = null,
+        bool HasEventCollector = false,
+        string? PreservationReason = null);
 
-    /// <summary>
-    ///     Inspects the non-generated C# files of one use-case subtree with Roslyn: a
-    ///     non-partial handler type, a handler defining <c>HandleAsync</c>, or any type
-    ///     implementing the command handler contract suppresses generation; a partial
-    ///     companion defining the async hooks or the audit hook marks them for the
-    ///     generated file to call; a parser type marks the command as parsed.
-    /// </summary>
-    /// <param name="folder">The use-case Application folder.</param>
-    /// <param name="messageName">The command type name, such as <c>ExtendLoanCommand</c>.</param>
-    /// <returns>The inspection facts of the folder.</returns>
+    /// <summary>Inspects the non-generated C# files of one command use-case folder for hand-written handlers, partial hooks, and parsers.</summary>
+    /// <param name="folder">The command use-case Application folder.</param>
+    /// <param name="messageName">The command message type name.</param>
+    /// <returns>The folder inspection outcome.</returns>
     private static FolderInspection InspectUseCaseFolder(string folder, string messageName)
     {
         var suppressed = false;
         var hasBeforeAct = false;
         var hasAfterAct = false;
         var hasAudit = false;
+        var hasEventCollector = false;
         var hasParser = false;
         string? suppressorPath = null;
         string? suppressionTrigger = null;
+        string? parserParsedType = null;
+        string? parserNamespace = null;
+        string? preservationReason = null;
+        var entries = CSharpRootEntriesOf(folder, includeGenerated: false);
 
-        foreach (var entry in CSharpRootEntriesOf(folder, includeGenerated: false))
+        foreach (var entry in entries)
         {
             var root = entry.Root;
             foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
@@ -1801,15 +3796,21 @@ static class CommandHandlersRenderer
                     continue;
                 }
 
+                var isHandlerForMessage = string.Equals(declaration.Identifier.ValueText, messageName + "Handler", StringComparison.OrdinalIgnoreCase);
+
                 if (declaration.BaseList is not null)
                 {
                     foreach (var baseType in declaration.BaseList.Types)
                     {
                         var simple = SimpleNameOf(baseType.Type);
 
-                        if (ParserTypeNames.Contains(simple))
+                        if (ParserTypeNames.Contains(simple)
+                            && GenericNameOf(baseType.Type) is { } parserGeneric
+                            && ParserMatches(parserGeneric, messageName, out var parsedType))
                         {
                             hasParser = true;
+                            parserParsedType ??= parsedType;
+                            parserNamespace ??= NamespaceOf(root);
                         }
 
                         if (string.Equals(simple, "ICommandHandler", StringComparison.Ordinal)
@@ -1820,11 +3821,12 @@ static class CommandHandlersRenderer
                             suppressed = true;
                             suppressorPath ??= entry.FilePath;
                             suppressionTrigger ??= "interface-impl";
+                            isHandlerForMessage = true;
                         }
                     }
                 }
 
-                if (!string.Equals(declaration.Identifier.ValueText, messageName + "Handler", StringComparison.OrdinalIgnoreCase))
+                if (!isHandlerForMessage)
                 {
                     continue;
                 }
@@ -1834,6 +3836,7 @@ static class CommandHandlersRenderer
                     suppressed = true;
                     suppressorPath ??= entry.FilePath;
                     suppressionTrigger ??= "non-partial-type";
+                    InspectHandWrittenCommandSuppressor(declaration, ref preservationReason);
                     continue;
                 }
 
@@ -1848,6 +3851,7 @@ static class CommandHandlersRenderer
                             suppressed = true;
                             suppressorPath ??= entry.FilePath;
                             suppressionTrigger ??= "method-decl";
+                            InspectHandWrittenCommandSuppressor(declaration, ref preservationReason);
                             break;
                         case "BeforeActAsync" when hasBody && parameterCount == 2:
                             hasBeforeAct = true;
@@ -1858,12 +3862,527 @@ static class CommandHandlersRenderer
                         case "ConfigureAudit" when hasBody && parameterCount == 3:
                             hasAudit = true;
                             break;
+                        case "CollectEvents" when hasBody && parameterCount == 3:
+                            hasEventCollector = true;
+                            break;
                     }
                 }
             }
         }
 
-        return new FolderInspection(suppressed, hasBeforeAct, hasAfterAct, hasAudit, hasParser, suppressorPath, suppressionTrigger);
+        IReadOnlyList<string>? parserProperties = null;
+        if (hasParser && parserParsedType is { Length: > 0 } parsedName)
+        {
+            var properties = new List<string>();
+            foreach (var entry in entries)
+            {
+                foreach (var declaration in entry.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (!string.Equals(declaration.Identifier.ValueText, parsedName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (declaration.ParameterList is not null)
+                    {
+                        foreach (var parameter in declaration.ParameterList.Parameters)
+                        {
+                            properties.Add(Naming.Pascal(parameter.Identifier.ValueText));
+                        }
+                    }
+
+                    foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                    {
+                        properties.Add(property.Identifier.ValueText);
+                    }
+                }
+            }
+
+            parserProperties = properties;
+            if (parserNamespace is not { Length: > 0 })
+            {
+                foreach (var entry in entries)
+                {
+                    var declares = entry.Root.DescendantNodes()
+                        .OfType<TypeDeclarationSyntax>()
+                        .Any(declaration => string.Equals(declaration.Identifier.ValueText, parsedName, StringComparison.OrdinalIgnoreCase));
+                    if (declares)
+                    {
+                        parserNamespace = NamespaceOf(entry.Root);
+                        break;
+                    }
+                }
+            }
+        }
+
+        return new FolderInspection(
+            suppressed,
+            hasBeforeAct,
+            hasAfterAct,
+            hasAudit,
+            hasParser,
+            suppressorPath,
+            suppressionTrigger,
+            parserParsedType,
+            parserNamespace,
+            parserProperties,
+            hasEventCollector,
+            preservationReason);
+    }
+
+    /// <summary>Inspects a hand-written command handler class to determine whether adoption must preserve custom collaborators, control flow, or specialized repository calls.</summary>
+    /// <param name="suppressorType">The hand-written command handler type declaration.</param>
+    /// <param name="preservationReason">Receives a preservation reason when the handler exceeds the generated pipeline shape.</param>
+    private static void InspectHandWrittenCommandSuppressor(TypeDeclarationSyntax suppressorType, ref string? preservationReason)
+    {
+        var ctorParams = new List<ParameterSyntax>();
+        if (suppressorType.ParameterList is not null)
+        {
+            ctorParams.AddRange(suppressorType.ParameterList.Parameters);
+        }
+
+        foreach (var ctor in suppressorType.Members.OfType<ConstructorDeclarationSyntax>())
+        {
+            ctorParams.AddRange(ctor.ParameterList.Parameters);
+        }
+
+        var repoParamNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var param in ctorParams)
+        {
+            if (param.Type is null)
+            {
+                continue;
+            }
+
+            var depKind = SimpleNameOf(param.Type);
+            if (depKind.Length == 0)
+            {
+                continue;
+            }
+
+            if (depKind.EndsWith("Repository", StringComparison.Ordinal))
+            {
+                repoParamNames.Add(param.Identifier.ValueText);
+                repoParamNames.Add("_" + param.Identifier.ValueText);
+                continue;
+            }
+
+            if (depKind is "IHandledClock" or "IClock" or "TimeProvider" or "IExecutionContext"
+                or "IMessageContext" or "IParsedMessage" or "IAuditScope")
+            {
+                continue;
+            }
+
+            preservationReason ??= $"Hand-written command handler injects collaborator '{depKind}' outside the generated pipeline shape.";
+            return;
+        }
+
+        var handleMethod = suppressorType.Members
+            .OfType<MethodDeclarationSyntax>()
+            .FirstOrDefault(m => m.Identifier.ValueText == "HandleAsync");
+        if (handleMethod is null || (handleMethod.Body is null && handleMethod.ExpressionBody is null))
+        {
+            return;
+        }
+
+        var bodyNode = (SyntaxNode?)handleMethod.Body ?? handleMethod.ExpressionBody!;
+        var bodyText = bodyNode.ToString();
+        if (bodyText.Contains("NotImplementedException", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (handleMethod.DescendantNodes().OfType<TryStatementSyntax>().Any()
+            || handleMethod.DescendantNodes().OfType<WhileStatementSyntax>().Any())
+        {
+            preservationReason ??= "Hand-written command handler performs custom control flow in HandleAsync.";
+            return;
+        }
+
+        foreach (var invocation in handleMethod.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            if (invocation.Expression is not MemberAccessExpressionSyntax access)
+            {
+                continue;
+            }
+
+            var receiverName = access.Expression switch
+            {
+                IdentifierNameSyntax id => id.Identifier.ValueText,
+                MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } self => self.Name.Identifier.ValueText,
+                _ => null,
+            };
+
+            if (receiverName is null || !repoParamNames.Contains(receiverName))
+            {
+                continue;
+            }
+
+            var repoMethod = access.Name.Identifier.ValueText;
+            var standardRepoCall = repoMethod is "Store" or "Remove" or "GetByIdAsync" or "FindByIdAsync" or "ReadAsync" or "FindAsync"
+                or "ListAsync" or "GetAllAsync" or "ListAllAsync" or "FindAllAsync" or "ListExpiredAsync"
+                || (repoMethod.EndsWith("Async", StringComparison.Ordinal)
+                    && (repoMethod.StartsWith("GetBy", StringComparison.Ordinal)
+                        || repoMethod.StartsWith("FindBy", StringComparison.Ordinal)
+                        || repoMethod.StartsWith("FindFor", StringComparison.Ordinal)
+                        || repoMethod.StartsWith("ListBy", StringComparison.Ordinal)
+                        || repoMethod.StartsWith("ListFor", StringComparison.Ordinal)));
+
+            if (!standardRepoCall)
+            {
+                preservationReason ??= $"Hand-written command handler calls specialized repository method '{repoMethod}'.";
+                return;
+            }
+        }
+    }
+
+    /// <summary>Whether one parser base type names this command message and yields its parsed type: two arguments name message then parsed type, one argument names the parsed type.</summary>
+    /// <param name="generic">The parser base type syntax.</param>
+    /// <param name="messageName">The command type name.</param>
+    /// <param name="parsedType">The parsed type simple name when the parser matches.</param>
+    /// <returns>True when the parser produces the parsed form of this command.</returns>
+    private static bool ParserMatches(GenericNameSyntax generic, string messageName, out string parsedType)
+    {
+        var arguments = generic.TypeArgumentList.Arguments;
+        if (arguments.Count == 2
+            && string.Equals(SimpleNameOf(arguments[0]), messageName, StringComparison.OrdinalIgnoreCase))
+        {
+            parsedType = SimpleNameOf(arguments[1]);
+            return parsedType.Length > 0;
+        }
+
+        if (arguments.Count == 1)
+        {
+            parsedType = SimpleNameOf(arguments[0]);
+            return parsedType.Length > 0;
+        }
+
+        parsedType = "";
+        return false;
+    }
+
+    /// <summary>The namespace a parsed C# root declares, or an empty string when it declares none.</summary>
+    /// <param name="root">The syntax root.</param>
+    /// <returns>The namespace name text.</returns>
+    private static string NamespaceOf(SyntaxNode root) =>
+        root.DescendantNodes()
+            .OfType<BaseNamespaceDeclarationSyntax>()
+            .FirstOrDefault()?.Name.ToString() ?? "";
+
+    /// <summary>The message context one command loads: its simple type name, declaring namespace, and declared properties.</summary>
+    /// <param name="TypeName">The context type simple name.</param>
+    /// <param name="NamespaceName">The namespace declaring the context type.</param>
+    /// <param name="Properties">The PascalCase properties declared on the context type with base type and nullability.</param>
+    private sealed record ContextSpec(
+        string TypeName,
+        string NamespaceName,
+        IReadOnlyList<(string Name, string BaseType, bool Nullable)> Properties);
+
+    /// <summary>Finds the context type loaded by an <c>ICommandContextLoader</c> or <c>IMessageContextLoader</c> for this command or one of its implemented interfaces.</summary>
+    /// <param name="moduleFolder">The owning module folder.</param>
+    /// <param name="useCaseFolder">The command use-case Application folder.</param>
+    /// <param name="contractsFolder">The resolved module Contracts folder.</param>
+    /// <param name="segment">The plural aggregate folder segment.</param>
+    /// <param name="stem">The PascalCase use-case stem.</param>
+    /// <param name="messageName">The command message type name.</param>
+    /// <returns>The resolved command context specification, or null when no loader matches.</returns>
+    private static ContextSpec? ContextOf(
+        string moduleFolder,
+        string useCaseFolder,
+        string contractsFolder,
+        string segment,
+        string stem,
+        string messageName)
+    {
+        var commandInterfaces = CommandInterfacesOf(moduleFolder, useCaseFolder, contractsFolder, segment, stem, messageName);
+        var entries = new List<CSharpRootEntry>();
+        entries.AddRange(CSharpRootEntriesOf(useCaseFolder, includeGenerated: false));
+        var contextsFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "Contexts");
+        if (Directory.Exists(contextsFolder))
+        {
+            entries.AddRange(CSharpRootEntriesOf(contextsFolder, includeGenerated: false));
+        }
+
+        string? matchedContextType = null;
+        string? loaderNamespace = null;
+
+        foreach (var entry in entries)
+        {
+            if (!Path.GetFileName(entry.FilePath).EndsWith("ContextLoader.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            foreach (var declaration in entry.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax || declaration.BaseList is null)
+                {
+                    continue;
+                }
+
+                foreach (var baseType in declaration.BaseList.Types)
+                {
+                    var simple = SimpleNameOf(baseType.Type);
+                    if ((string.Equals(simple, "ICommandContextLoader", StringComparison.Ordinal)
+                            || string.Equals(simple, "IMessageContextLoader", StringComparison.Ordinal))
+                        && GenericNameOf(baseType.Type) is { TypeArgumentList.Arguments.Count: 2 } generic)
+                    {
+                        var commandOrInterface = SimpleNameOf(generic.TypeArgumentList.Arguments[0]);
+                        if (string.Equals(commandOrInterface, messageName, StringComparison.OrdinalIgnoreCase)
+                            || commandInterfaces.Contains(commandOrInterface))
+                        {
+                            var contextType = SimpleNameOf(generic.TypeArgumentList.Arguments[1]);
+                            if (contextType.Length > 0)
+                            {
+                                matchedContextType = contextType;
+                                loaderNamespace = NamespaceOf(entry.Root);
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (matchedContextType is not null)
+                {
+                    break;
+                }
+            }
+
+            if (matchedContextType is not null)
+            {
+                break;
+            }
+        }
+
+        if (matchedContextType is null)
+        {
+            return null;
+        }
+
+        var props = new List<(string Name, string BaseType, bool Nullable)>();
+        var seenPropNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            foreach (var declaration in entry.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax
+                    || !string.Equals(declaration.Identifier.ValueText, matchedContextType, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (declaration.ParameterList is not null)
+                {
+                    foreach (var p in declaration.ParameterList.Parameters)
+                    {
+                        var propName = Naming.Pascal(p.Identifier.ValueText);
+                        var rawType = p.Type?.ToString() ?? "";
+                        if (seenPropNames.Add(propName))
+                        {
+                            props.Add((propName, NormalizeType(rawType), p.Type is NullableTypeSyntax || rawType.TrimEnd().EndsWith('?')));
+                        }
+                    }
+                }
+
+                foreach (var p in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                {
+                    var rawType = p.Type.ToString();
+                    if (seenPropNames.Add(p.Identifier.ValueText))
+                    {
+                        props.Add((p.Identifier.ValueText, NormalizeType(rawType), p.Type is NullableTypeSyntax || rawType.TrimEnd().EndsWith('?')));
+                    }
+                }
+            }
+        }
+
+        return new ContextSpec(
+            matchedContextType,
+            ContextNamespaceOf(entries, matchedContextType) ?? loaderNamespace ?? "",
+            props);
+    }
+
+    /// <summary>Reads the PascalCase property and primary-constructor parameter types declared on the C# command message type when present on disk.</summary>
+    /// <param name="useCaseFolder">The command Application use-case folder.</param>
+    /// <param name="contractsFolder">The resolved module Contracts folder.</param>
+    /// <param name="moduleFolder">The owning module folder.</param>
+    /// <param name="segment">The plural aggregate segment.</param>
+    /// <param name="stem">The PascalCase use-case stem.</param>
+    /// <param name="messageName">The command message type name.</param>
+    /// <returns>The declared PascalCase property names mapped to normalized C# types.</returns>
+    private static Dictionary<string, string> DeclaredMessagePropertiesOf(
+        string useCaseFolder,
+        string contractsFolder,
+        string moduleFolder,
+        string segment,
+        string stem,
+        string messageName)
+    {
+        var props = new Dictionary<string, string>(StringComparer.Ordinal);
+        string[] folders =
+        [
+            Path.Combine(useCaseFolder, "Inputs"),
+            SyncPlan.ResolveCaseInsensitivePath(contractsFolder, segment, stem, "Inputs"),
+            SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Contracts", segment, stem, "Inputs"),
+        ];
+
+        foreach (var folder in folders.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            foreach (var entry in CSharpRootEntriesOf(folder, includeGenerated: true))
+            {
+                if (SyncPlan.IsDeletedPath(entry.FilePath))
+                {
+                    continue;
+                }
+
+                foreach (var declaration in entry.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (declaration.Parent is TypeDeclarationSyntax
+                        || !string.Equals(declaration.Identifier.ValueText, messageName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (declaration.ParameterList is not null)
+                    {
+                        foreach (var p in declaration.ParameterList.Parameters)
+                        {
+                            if (p.Type is not null)
+                            {
+                                props.TryAdd(Naming.Pascal(p.Identifier.ValueText), NormalizeType(p.Type.ToString()));
+                            }
+                        }
+                    }
+
+                    foreach (var p in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                    {
+                        if (p.ExplicitInterfaceSpecifier is null)
+                        {
+                            props.TryAdd(p.Identifier.ValueText, NormalizeType(p.Type.ToString()));
+                        }
+                    }
+                }
+            }
+        }
+
+        return props;
+    }
+
+    /// <summary>Matches an unconsumed Domain act parameter against an extra property declared directly on the C# command record, such as an ambient tenant scope identifier.</summary>
+    /// <param name="declaredCommandProps">The declared PascalCase command properties and normalized types.</param>
+    /// <param name="parameterName">The PascalCase Domain parameter name.</param>
+    /// <param name="simpleType">The normalized Domain parameter type name.</param>
+    /// <returns>The matching command property name, or null when none matches unambiguously.</returns>
+    private static string? TryBindDeclaredCommandProperty(
+        Dictionary<string, string> declaredCommandProps,
+        string parameterName,
+        string simpleType)
+    {
+        if (declaredCommandProps.TryGetValue(parameterName, out var exactType)
+            && string.Equals(exactType, simpleType, StringComparison.Ordinal))
+        {
+            return parameterName;
+        }
+
+        if (declaredCommandProps.TryGetValue(parameterName + "Id", out var suffixedType)
+            && string.Equals(suffixedType, simpleType, StringComparison.Ordinal))
+        {
+            return parameterName + "Id";
+        }
+
+        if (parameterName.EndsWith("Id", StringComparison.Ordinal)
+            && parameterName.Length > 2
+            && declaredCommandProps.TryGetValue(parameterName[..^2], out var trimmedType)
+            && string.Equals(trimmedType, simpleType, StringComparison.Ordinal))
+        {
+            return parameterName[..^2];
+        }
+
+        if (simpleType.EndsWith("Id", StringComparison.Ordinal))
+        {
+            var byUniqueIdType = declaredCommandProps
+                .Where(pair => string.Equals(pair.Value, simpleType, StringComparison.Ordinal))
+                .Select(pair => pair.Key)
+                .ToList();
+            if (byUniqueIdType.Count == 1)
+            {
+                return byUniqueIdType[0];
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The non-framework interfaces declared on the command type in its Inputs folders.</summary>
+    /// <param name="moduleFolder">The owning module folder.</param>
+    /// <param name="useCaseFolder">The use-case Application folder.</param>
+    /// <param name="contractsFolder">The resolved module Contracts folder.</param>
+    /// <param name="segment">The plural aggregate folder segment.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <param name="messageName">The command type name.</param>
+    /// <returns>The simple names of the interfaces implemented by the command type.</returns>
+    private static HashSet<string> CommandInterfacesOf(
+        string moduleFolder,
+        string useCaseFolder,
+        string contractsFolder,
+        string segment,
+        string stem,
+        string messageName)
+    {
+        var interfaces = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string[] folders =
+        [
+            Path.Combine(useCaseFolder, "Inputs"),
+            SyncPlan.ResolveCaseInsensitivePath(contractsFolder, segment, stem, "Inputs"),
+            SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Contracts", segment, stem, "Inputs"),
+        ];
+
+        foreach (var folder in folders.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            foreach (var entry in CSharpRootEntriesOf(folder, includeGenerated: true))
+            {
+                foreach (var declaration in entry.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (declaration.Parent is TypeDeclarationSyntax
+                        || !string.Equals(declaration.Identifier.ValueText, messageName, StringComparison.OrdinalIgnoreCase)
+                        || declaration.BaseList is null)
+                    {
+                        continue;
+                    }
+
+                    foreach (var baseType in declaration.BaseList.Types)
+                    {
+                        var simple = SimpleNameOf(baseType.Type);
+                        if (simple.Length > 0 && simple is not ("ICommand" or "IQuery" or "IMessage"))
+                        {
+                            interfaces.Add(simple);
+                        }
+                    }
+                }
+            }
+        }
+
+        return interfaces;
+    }
+
+    /// <summary>The namespace declaring <paramref name="contextType" /> among the scanned context entries, or null when declared elsewhere.</summary>
+    /// <param name="entries">The scanned context and use-case C# files.</param>
+    /// <param name="contextType">The simple context type name.</param>
+    /// <returns>The declaring namespace, or null.</returns>
+    private static string? ContextNamespaceOf(IReadOnlyList<CSharpRootEntry> entries, string contextType)
+    {
+        foreach (var entry in entries)
+        {
+            foreach (var declaration in entry.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is not TypeDeclarationSyntax
+                    && string.Equals(declaration.Identifier.ValueText, contextType, StringComparison.Ordinal))
+                {
+                    return NamespaceOf(entry.Root);
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The loader signatures the repository interface of one aggregate declares in its Domain folder.</summary>
@@ -1925,25 +4444,121 @@ static class CommandHandlersRenderer
         GenericNameOf(returnType) is { TypeArgumentList.Arguments.Count: 1 } generic
         && generic.TypeArgumentList.Arguments[0] is NullableTypeSyntax;
 
-    /// <summary>Inspects the Domain aggregate's act or creation factory signature for bool return and a clock parameter not present in command inputs.</summary>
+    /// <summary>The Domain act or factory method name one command calls: the method carrying an implements mark for the use case, else the use-case stem when the aggregate declares it, else a transition target this use case moves, else the single arity-compatible method, else the stem.</summary>
+    /// <param name="domainFolder">The Domain folder of the aggregate.</param>
+    /// <param name="aggregatePascal">The aggregate root type name.</param>
+    /// <param name="record">The command use case record.</param>
+    /// <param name="aggregate">The written aggregate record.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <param name="creation">Whether the command calls a static creation factory rather than an instance act.</param>
+    /// <param name="actInputCount">The number of command inputs forwarded to the act.</param>
+    /// <returns>The resolved Domain method name.</returns>
+    private static string ResolveActName(
+        string domainFolder,
+        string aggregatePascal,
+        Record record,
+        Record aggregate,
+        string stem,
+        bool creation,
+        int actInputCount)
+    {
+        var methods = AggregateMethodsOf(domainFolder, aggregatePascal, creation);
+        foreach (var method in methods)
+        {
+            if (HasImplementsMark(method, record.Id))
+            {
+                return method.Identifier.ValueText;
+            }
+        }
+
+        if (methods.Any(method => string.Equals(method.Identifier.ValueText, stem, StringComparison.Ordinal)))
+        {
+            return stem;
+        }
+
+        foreach (var transition in aggregate.Transitions())
+        {
+            if (transition.MovedBy.Length == 0
+                || !string.Equals(SyncNaming.StripFragment(transition.MovedBy.Trim()), record.Id, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            foreach (var candidate in new[] { Naming.Pascal(transition.To), Naming.Pascal(transition.From) })
+            {
+                if (candidate.Length > 0
+                    && methods.Any(method => string.Equals(method.Identifier.ValueText, candidate, StringComparison.Ordinal)))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        var compatible = methods
+            .Where(method => Math.Abs(method.ParameterList.Parameters.Count - actInputCount) <= 2)
+            .ToList();
+        return compatible.Count == 1 ? compatible[0].Identifier.ValueText : stem;
+    }
+
+    /// <summary>The act and factory methods the aggregate root type declares in its Domain folder, in declaration order.</summary>
+    /// <param name="domainFolder">The Domain folder of the aggregate.</param>
+    /// <param name="aggregatePascal">The aggregate root type name.</param>
+    /// <param name="creation">Whether only static creation factories are read.</param>
+    /// <returns>The matching methods.</returns>
+    private static List<MethodDeclarationSyntax> AggregateMethodsOf(string domainFolder, string aggregatePascal, bool creation)
+    {
+        var methods = new List<MethodDeclarationSyntax>();
+        foreach (var root in CSharpRootsOf(domainFolder, includeGenerated: true))
+        {
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (!string.Equals(declaration.Identifier.ValueText, aggregatePascal, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
+                {
+                    if (method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword)) == creation)
+                    {
+                        methods.Add(method);
+                    }
+                }
+            }
+        }
+
+        return methods;
+    }
+
+    /// <summary>Whether one Domain method carries an implements mark naming the use case in its documentation or attributes.</summary>
+    /// <param name="method">The Domain method under test.</param>
+    /// <param name="recordId">The use case identifier.</param>
+    /// <returns>True when the mark text names the use case.</returns>
+    private static bool HasImplementsMark(MethodDeclarationSyntax method, string recordId)
+    {
+        var text = method.GetLeadingTrivia().ToString()
+            + "\n"
+            + string.Join("\n", method.AttributeLists.Select(list => list.ToString()));
+        return text.Contains(recordId, StringComparison.Ordinal);
+    }
+
+    /// <summary>Inspects the Domain aggregate's act or creation factory signature: bool and value returns, clock and context parameters, and the aligned parameter types and names of the best-matching overload.</summary>
     /// <param name="domainFolder">The Domain folder of the aggregate.</param>
     /// <param name="aggregatePascal">The aggregate root type name.</param>
     /// <param name="actName">The act or creation factory method name.</param>
     /// <param name="creation">Whether the command calls a static creation factory rather than an instance act.</param>
-    /// <param name="actInputCount">The number of command inputs forwarded to the act.</param>
-    /// <returns>Whether the act returns bool, the parameter index of an extra Domain clock argument (or -1), the aligned parameter type names, and whether any matching act was read.</returns>
-    private static (bool ReturnsBool, int ClockParameterIndex, IReadOnlyList<string> ParameterTypes, bool ActFound) InspectAggregateAct(
+    /// <param name="actInputs">The command inputs forwarded to the act, in record order.</param>
+    /// <param name="contextTypeName">The message context type name, or null when no context loader exists.</param>
+    /// <returns>Whether the act returns bool, the clock and context parameter indexes (or -1), the aligned parameter types and names, whether a matching act was read, the unwrapped return type, and whether the return is awaited.</returns>
+    private static (bool ReturnsBool, int ClockParameterIndex, IReadOnlyList<string> ParameterTypes, IReadOnlyList<string> ParameterNames, int ContextParameterIndex, bool ActFound, string? ReturnType, bool ReturnIsAsync) InspectAggregateAct(
         string domainFolder,
         string aggregatePascal,
         string actName,
         bool creation,
-        int actInputCount)
+        List<ScaffoldPlan.ScaffoldInput> actInputs,
+        string? contextTypeName = null)
     {
-        var returnsBool = false;
-        var clockParameterIndex = -1;
-        var actFound = false;
-        IReadOnlyList<string>? exactTypes = null;
-        IReadOnlyList<string>? clockTypes = null;
+        var candidates = new List<MethodDeclarationSyntax>();
 
         foreach (var root in CSharpRootsOf(domainFolder, includeGenerated: true))
         {
@@ -1962,44 +4577,68 @@ static class CommandHandlersRenderer
                         continue;
                     }
 
-                    actFound = true;
-                    var returnType = NormalizeType(method.ReturnType.ToString());
-
-                    if (!creation && returnType is "bool" or "Boolean")
-                    {
-                        returnsBool = true;
-                    }
-
-                    var parameters = method.ParameterList.Parameters;
-                    var types = parameters
-                        .Select(parameter => NormalizeType(parameter.Type?.ToString() ?? ""))
-                        .ToList();
-
-                    if (parameters.Count == actInputCount && exactTypes is null)
-                    {
-                        exactTypes = types;
-                    }
-
-                    if (clockParameterIndex < 0 && parameters.Count == actInputCount + 1)
-                    {
-                        for (var index = 0; index < parameters.Count; index++)
-                        {
-                            var parameterName = Naming.Pascal(parameters[index].Identifier.ValueText);
-                            var parameterType = NormalizeType(parameters[index].Type?.ToString() ?? "");
-
-                            if (ClockArgumentNames.Contains(parameterName) && parameterType is "DateTimeOffset" or "DateTime")
-                            {
-                                clockParameterIndex = index;
-                                clockTypes = types;
-                                break;
-                            }
-                        }
-                    }
+                    candidates.Add(method);
                 }
             }
         }
 
-        return (returnsBool, clockParameterIndex, exactTypes ?? clockTypes ?? [], actFound);
+        if (candidates.Count == 0)
+        {
+            return (false, -1, [], [], -1, false, null, false);
+        }
+
+        var chosen = candidates
+            .OrderBy(method => Math.Abs(method.ParameterList.Parameters.Count - actInputs.Count))
+            .First();
+        var parameters = chosen.ParameterList.Parameters;
+        var types = parameters
+            .Select(parameter => NormalizeType(parameter.Type?.ToString() ?? ""))
+            .ToList();
+        var names = parameters
+            .Select(parameter => parameter.Identifier.ValueText)
+            .ToList();
+        var clockParameterIndex = -1;
+        var contextParameterIndex = -1;
+
+        for (var index = 0; index < parameters.Count; index++)
+        {
+            var parameterName = Naming.Pascal(parameters[index].Identifier.ValueText);
+            var hasMatchingInput = actInputs.Any(input =>
+                string.Equals(ScaffoldNaming.PropertyName(input.Name), parameterName, StringComparison.Ordinal));
+            if (clockParameterIndex < 0
+                && IsClockName(parameterName, hasMatchingInput)
+                && types[index] is "DateTimeOffset" or "DateTime")
+            {
+                clockParameterIndex = index;
+            }
+
+            if (contextParameterIndex < 0
+                && contextTypeName is not null
+                && string.Equals(types[index], contextTypeName, StringComparison.Ordinal))
+            {
+                contextParameterIndex = index;
+            }
+        }
+
+        var (returnType, returnIsAsync) = UnwrappedReturnOf(chosen.ReturnType);
+        var returnsBool = !creation && returnType is "bool" or "Boolean" && !returnIsAsync;
+
+        return (returnsBool, clockParameterIndex, types, names, contextParameterIndex, true, returnType, returnIsAsync);
+    }
+
+    /// <summary>The unwrapped return type of one Domain act method: a task return yields its inner type marked awaited, any other return yields itself.</summary>
+    /// <param name="returnType">The declared return type syntax.</param>
+    /// <returns>The simple inner return type name and whether the handler awaits it.</returns>
+    private static (string? TypeName, bool IsAsync) UnwrappedReturnOf(TypeSyntax returnType)
+    {
+        var simple = SimpleNameOf(returnType);
+        if (simple is "Task" or "ValueTask"
+            && GenericNameOf(returnType) is { TypeArgumentList.Arguments.Count: 1 } generic)
+        {
+            return (SimpleNameOf(generic.TypeArgumentList.Arguments[0]), true);
+        }
+
+        return (NormalizeType(returnType.ToString()), false);
     }
 
     /// <summary>The syntax roots of the C# files under one folder, skipping generated files unless asked to keep them.</summary>
@@ -2014,7 +4653,7 @@ static class CommandHandlersRenderer
     /// <param name="Root">The parsed syntax root.</param>
     private sealed record CSharpRootEntry(string FilePath, SyntaxNode Root);
 
-    /// <summary>The syntax root entries of the C# files under one folder, skipping generated files unless asked to keep them.</summary>
+    /// <summary>The syntax root entries of the C# files under one folder, skipping generated files unless asked to keep them and skipping in-memory deleted paths.</summary>
     /// <param name="folder">The folder to scan.</param>
     /// <param name="includeGenerated">Whether generated files take part in the scan.</param>
     /// <returns>The parsed root entries in path order.</returns>
@@ -2045,6 +4684,11 @@ static class CommandHandlersRenderer
                 continue;
             }
 
+            if (SyncPlan.IsDeletedPath(file))
+            {
+                continue;
+            }
+
             string text;
 
             try
@@ -2065,7 +4709,7 @@ static class CommandHandlersRenderer
     /// <summary>The simple name of one type syntax: its identifier, without namespace qualification or type arguments.</summary>
     /// <param name="type">The type syntax to name.</param>
     /// <returns>The simple type name, or an empty string when the syntax carries none.</returns>
-    private static string SimpleNameOf(TypeSyntax type) => type switch
+    private static string SimpleNameOf(TypeSyntax? type) => type switch
     {
         IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
         GenericNameSyntax generic => generic.Identifier.ValueText,

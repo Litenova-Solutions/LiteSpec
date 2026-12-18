@@ -23,6 +23,7 @@ static class HandlerReader
     /// <param name="qualified">The namespace-qualified names of this read.</param>
     /// <param name="constants">The constant string value by declaring type and member.</param>
     /// <param name="semantics">The read semantics, or null when the syntax-only path runs.</param>
+    /// <param name="contexts">The message-context index of this read, or null.</param>
     public static void ReadHandler(
         string file,
         SyntaxTree tree,
@@ -34,7 +35,8 @@ static class HandlerReader
         HashSet<string> holders,
         QualifiedKinds qualified,
         IReadOnlyDictionary<string, string> constants,
-        BackendSemantics? semantics)
+        BackendSemantics? semantics,
+        MessageContextIndex? contexts = null)
     {
         var useCase = ElementReader.SingleMark(marks, "use-case/") ?? "";
 
@@ -47,7 +49,7 @@ static class HandlerReader
         var kind = handlesQuery && !handlesCommand
             ? "query"
             : "command";
-        var details = ClassDetailsReader.HandlerDetailsOf(declared, tree, file, helpers, aggregateRoots, holders, kind == "query", qualified, constants, semantics);
+        var details = ClassDetailsReader.HandlerDetailsOf(declared, tree, file, helpers, aggregateRoots, holders, kind == "query", qualified, constants, semantics, contexts);
 
         model.Handlers.Add(new CodeHandler(
             useCase,
@@ -84,6 +86,7 @@ static class HandlerReader
     /// <param name="qualified">The namespace-qualified names of this read.</param>
     /// <param name="constants">The constant string value by declaring type and member.</param>
     /// <param name="semantics">The read semantics, or null when the syntax-only path runs.</param>
+    /// <param name="contexts">The message-context index of this read, or null.</param>
     public static void ReadReaction(
         string file,
         SyntaxTree tree,
@@ -94,9 +97,24 @@ static class HandlerReader
         HashSet<string> holders,
         QualifiedKinds qualified,
         IReadOnlyDictionary<string, string> constants,
-        BackendSemantics? semantics)
+        BackendSemantics? semantics,
+        MessageContextIndex? contexts = null)
     {
         var eventType = EventTypeOf(declared, tree, semantics);
+        var dispatches = DispatchReader.DispatchesOf(declared, tree, file, helpers, qualified);
+        if (contexts is not null)
+        {
+            var seenEffects = dispatches
+                .Select(dispatch => (dispatch.Verb, dispatch.Target, dispatch.Detail))
+                .ToHashSet();
+            foreach (var loaderDispatch in contexts.DispatchesForHandler(declared, eventType))
+            {
+                if (seenEffects.Add((loaderDispatch.Verb, loaderDispatch.Target, loaderDispatch.Detail)))
+                {
+                    dispatches.Add(loaderDispatch);
+                }
+            }
+        }
 
         model.Reactions.Add(new CodeReaction(
             declared.Identifier.ValueText,
@@ -107,7 +125,7 @@ static class HandlerReader
             ClassDetailsReader.RepositoriesOf(declared, tree, file),
             ClassDetailsReader.RefusalsOf(declared, tree, file, constants, semantics),
             ClassDetailsReader.ThrownOf(declared, tree, file, semantics),
-            DispatchReader.DispatchesOf(declared, tree, file, helpers, qualified),
+            dispatches,
             ClassDetailsReader.DependencyCountOf(declared),
             ClassActivityReader.CollaboratorsOf(declared, tree, file, holders),
             ClassActivityReader.LoopReadsOf(declared, tree, file),

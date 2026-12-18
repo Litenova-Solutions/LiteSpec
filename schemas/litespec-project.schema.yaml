@@ -173,7 +173,7 @@ properties:
       - path
       properties:
         kind:
-          description: 'The record facts the target writes: refusal codes, permission ids, domain event decisions, closed value sets, module wiring, cast values, typed ids, aggregate states, domain events, domain exceptions, marten repositories, efcore repositories, pipeline definitions, use-case messages, webapi transport, svelte use-case hooks, calculation examples, aggregate transitions, scenario harness, efcore configurations, marten configurations, read models, contract events, rule tables, persistence registry, validators, settings accessors, aggregate transition guards, mcp tools, scope lookups, read-model projectors, cross-module readers, outbox wiring, reaction dispatch, telemetry wiring, scenario tests, or browser scenario harness.'
+          description: 'The record facts the target writes: refusal codes, permission ids, domain event decisions, closed value sets, module wiring, cast values, typed ids, aggregate states, domain events, domain exceptions, marten repositories, efcore repositories, pipeline definitions, use-case messages, webapi transport, svelte use-case hooks, calculation examples, aggregate transitions, scenario harness, efcore configurations, marten configurations, read models, contract events, rule tables, persistence registry, validators, parsers, settings accessors, aggregate transition guards, mcp tools, scope lookups, read-model projectors, cross-module readers, outbox wiring, reaction dispatch, recurring jobs, telemetry wiring, scenario tests, or browser scenario harness.'
           type: string
           enum:
           - refusal-codes
@@ -202,6 +202,7 @@ properties:
           - rule-tables
           - persistence-registry
           - validators
+          - parsers
           - settings-accessors
           - aggregate-transition-guards
           - mcp-tools
@@ -210,6 +211,7 @@ properties:
           - cross-module-readers
           - outbox-wiring
           - reaction-dispatch
+          - recurring-jobs
           - telemetry-wiring
           - scenario-tests
           - browser-scenario-harness
@@ -426,6 +428,12 @@ properties:
         connectionContextFields:
           description: 'When true, mcp-tools binds workspace and business identifiers from connection context when declared.'
           type: boolean
+        tenantFilterMode:
+          description: 'Optional tenant filter mode for query-handlers targets: explicit-input (default) or ambient-context.'
+          type: string
+          enum:
+          - explicit-input
+          - ambient-context
       allOf:
       - if:
           properties:

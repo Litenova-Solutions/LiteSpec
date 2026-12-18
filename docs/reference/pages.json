@@ -373,6 +373,18 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls1027.md",
+      "path": "analyzers/rules/ls1027",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS1027: Aggregate Declares a Dummy Overload",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
       "file": "docs/analyzers/rules/ls2001.md",
       "path": "analyzers/rules/ls2001",
       "style": "reference",
@@ -1201,6 +1213,66 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls2073.md",
+      "path": "analyzers/rules/ls2073",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2073: Handler Injects a Dependency Bag",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2074.md",
+      "path": "analyzers/rules/ls2074",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2074: Handler Exceeds Its Size Budget",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2075.md",
+      "path": "analyzers/rules/ls2075",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2075: Handler Builds a Large Inline Mapping",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2076.md",
+      "path": "analyzers/rules/ls2076",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2076: Imperative Leak in Application",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2077.md",
+      "path": "analyzers/rules/ls2077",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2077: Command Handler Uses a Read Context or List Query Pages in Memory",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
       "file": "docs/analyzers/rules/ls3001.md",
       "path": "analyzers/rules/ls3001",
       "style": "reference",
@@ -1290,6 +1362,18 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS3008: Member Declares Boolean Trap Parameters",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls3009.md",
+      "path": "analyzers/rules/ls3009",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS3009: Message Part Record Declares Behavior or Injected Services",
       "intent": "",
       "sections": [
         "Reference",
@@ -1542,6 +1626,18 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS5016: Mark Uses Invalid or Missing Facet",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls5017.md",
+      "path": "analyzers/rules/ls5017",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS5017: Application Type Has No Recognized Role",
       "intent": "",
       "sections": [
         "Reference",

@@ -329,8 +329,8 @@ public sealed class PlacementCheckTests
 
         var placed = Run(model);
 
-        // The Notifications folder also sits directly in Application/, since reactions sit in 'Reactions/'.
-        Assert.Equal(2, placed.Count);
+        // The Notifications/LoanDue folder and file also report placement drift under the closed Notifications folder rules.
+        Assert.Equal(3, placed.Count);
         Assert.Contains(placed, finding => finding.Message == "Event handler 'NotifyReaderOnLoanBorrowedHandler' sits in folder 'LoanDue', but its trigger 'reaction/lending.notify-reader' belongs in 'Lending/Application/Reactions/OnBorrowCopy'.");
     }
 

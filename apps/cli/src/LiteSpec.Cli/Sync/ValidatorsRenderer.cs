@@ -39,6 +39,8 @@ static class ValidatorsRenderer
     /// <param name="NestedTypeName">The part record name for an object or row-list field, or null.</param>
     /// <param name="ScalarItem">The scalar item node for a scalar or file list, or null.</param>
     /// <param name="NestedFields">The nested fields for an object or row-list field, or null.</param>
+    /// <param name="Discriminator">The discriminator field name for a discriminated object input, or null.</param>
+    /// <param name="Variants">The variants of a discriminated object input, or null.</param>
     internal sealed record ValidatorField(
         string Name,
         string PropertyName,
@@ -53,7 +55,12 @@ static class ValidatorsRenderer
         IReadOnlyList<string> UniqueFields,
         string? NestedTypeName,
         ValidatorField? ScalarItem,
-        IReadOnlyList<ValidatorField>? NestedFields);
+        IReadOnlyList<ValidatorField>? NestedFields,
+        string? Discriminator = null,
+        IReadOnlyList<ValidatorVariant>? Variants = null);
+
+    /// <summary>One variant of a discriminated object input.</summary>
+    internal sealed record ValidatorVariant(string Value, IReadOnlyList<ValidatorField> Fields);
 
     /// <summary>Resolved structural validator plan for one use case.</summary>
     /// <param name="UseCaseId">The use case record identifier.</param>
@@ -64,6 +71,7 @@ static class ValidatorsRenderer
     /// <param name="InputsNamespace">The namespace holding the message and its part types.</param>
     /// <param name="Fields">The non-derived input fields to validate.</param>
     /// <param name="ExtraUsings">Additional namespaces needed by typed unique key sets.</param>
+    /// <param name="InputConstraints">The cross-field constraints over the inputs.</param>
     public sealed record ValidatorSpec(
         string UseCaseId,
         string Title,
@@ -72,7 +80,18 @@ static class ValidatorsRenderer
         string AppNamespace,
         string InputsNamespace,
         IReadOnlyList<ValidatorField> Fields,
-        IReadOnlyList<string> ExtraUsings);
+        IReadOnlyList<string> ExtraUsings,
+        IReadOnlyList<InputConstraintSpec> InputConstraints = null!);
+
+    /// <summary>One cross-field input constraint.</summary>
+    public sealed record InputConstraintSpec(
+        string Kind,
+        IReadOnlyList<string> Fields,
+        string? Format,
+        int? Min,
+        int? Max,
+        string? Code,
+        string? Message);
 
     /// <summary>
     ///     Collects one generated structural validator file per command or query use case
@@ -109,6 +128,11 @@ static class ValidatorsRenderer
                 continue;
             }
 
+            if (!SyncPlan.MatchesModuleFilter(module) || !SyncPlan.MatchesRecordFilter(record.Id))
+            {
+                continue;
+            }
+
             var stem = Naming.Pascal(useCaseName);
             var messageName = UseCaseMessagesRenderer.MessageNameOf(stem, kind);
             var segment = AggregateSegmentOf(model, record);
@@ -119,7 +143,7 @@ static class ValidatorsRenderer
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
             var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", layerSegment, stem);
-            var (overridesAll, hasAdditionalHook) = InspectHandWrittenValidator(useCaseFolder, $"{messageName}Validator", messageName);
+            var (overridesAll, hasAdditionalHook, suppressorPath) = InspectHandWrittenValidator(useCaseFolder, $"{messageName}Validator", messageName);
 
             if (overridesAll && !SyncPlan.CurrentOptions.BypassSuppression)
             {
@@ -130,7 +154,7 @@ static class ValidatorsRenderer
                     record.Id,
                     Path.Combine(useCaseFolder, $"{messageName}Validator.generated.cs"),
                     "suppressed",
-                    Path.Combine(useCaseFolder, $"{messageName}Validator.cs"),
+                    suppressorPath ?? Path.Combine(useCaseFolder, $"{messageName}Validator.cs"),
                     "method-decl",
                     $"Hand-written {messageName}Validator suppresses the generated validator.");
                 continue;
@@ -145,7 +169,8 @@ static class ValidatorsRenderer
             }
 
             var fields = ReadValidatorFields(record, messageName, errors);
-            var hasRules = fields.Any(HasStructuralRule);
+            var constraints = ReadInputConstraints(record);
+            var hasRules = fields.Any(HasStructuralRule) || constraints.Count > 0;
 
             if (!hasRules && !hasAdditionalHook)
             {
@@ -166,7 +191,8 @@ static class ValidatorsRenderer
                 appNamespace,
                 inputsNamespace,
                 fields,
-                extraUsings);
+                extraUsings,
+                constraints);
 
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(useCaseFolder, $"{messageName}Validator.generated.cs"),
@@ -303,6 +329,15 @@ static class ValidatorsRenderer
             lines.AddRange(bodyLines);
         }
 
+        var constraintLines = new List<string>();
+        EmitInputConstraints(spec, constraintLines);
+
+        if (constraintLines.Count > 0)
+        {
+            lines.Add("");
+            lines.AddRange(constraintLines);
+        }
+
         lines.Add("");
         lines.Add("        ValidateAdditional(message, failures);");
         lines.Add("");
@@ -323,6 +358,41 @@ static class ValidatorsRenderer
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Reads the cross-field input constraints declared on a use case record.</summary>
+    /// <param name="record">The use case record.</param>
+    /// <returns>The parsed constraints.</returns>
+    private static List<InputConstraintSpec> ReadInputConstraints(Record record)
+    {
+        var constraints = new List<InputConstraintSpec>();
+
+        if (record.Raw.ValueKind != JsonValueKind.Object
+            || !record.Raw.TryGetProperty("inputConstraints", out var array)
+            || array.ValueKind != JsonValueKind.Array)
+        {
+            return constraints;
+        }
+
+        foreach (var node in array.EnumerateArray())
+        {
+            if (node.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var kind = TextOf(node, "kind") ?? string.Empty;
+            var fields = StringArrayOf(node, "fields");
+            var format = TextOf(node, "format");
+            var min = IntOf(node, "min");
+            var max = IntOf(node, "max");
+            var code = TextOf(node, "code");
+            var message = TextOf(node, "message");
+
+            constraints.Add(new InputConstraintSpec(kind, fields, format, min, max, code, message));
+        }
+
+        return constraints;
     }
 
     /// <summary>Reads the non-derived validator fields from a use case record and reports structural contract errors.</summary>
@@ -373,6 +443,75 @@ static class ValidatorsRenderer
         return fields;
     }
 
+    /// <summary>Reads the variants of a discriminated object input, in either array or object form.</summary>
+    /// <param name="record">The owning use case record.</param>
+    /// <param name="node">The field node.</param>
+    /// <param name="ownerTypeName">The owning type name.</param>
+    /// <param name="takenNested">The taken nested names.</param>
+    /// <param name="errors">The error list.</param>
+    /// <returns>The parsed variants.</returns>
+    private static List<ValidatorVariant>? ReadVariants(
+        Record record,
+        JsonElement node,
+        string ownerTypeName,
+        HashSet<string> takenNested,
+        List<string> errors)
+    {
+        if (!node.TryGetProperty("variants", out var variantsNode))
+        {
+            return null;
+        }
+
+        var variantNodes = new List<JsonElement>();
+
+        if (variantsNode.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in variantsNode.EnumerateArray())
+            {
+                variantNodes.Add(item);
+            }
+        }
+        else if (variantsNode.ValueKind == JsonValueKind.Object)
+        {
+            var arrayProp = variantsNode.TryGetProperty("variants", out var v) ? v
+                : variantsNode.TryGetProperty("cases", out var c) ? c
+                : variantsNode.TryGetProperty("options", out var o) ? o
+                : default;
+            if (arrayProp.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in arrayProp.EnumerateArray())
+                {
+                    variantNodes.Add(item);
+                }
+            }
+        }
+
+        if (variantNodes.Count == 0)
+        {
+            return null;
+        }
+
+        var variants = new List<ValidatorVariant>();
+
+        foreach (var variantNode in variantNodes)
+        {
+            if (variantNode.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var value = TextOf(variantNode, "value") ?? string.Empty;
+            var childNodes = variantNode.TryGetProperty("fields", out var fn) && fn.ValueKind == JsonValueKind.Array
+                ? fn.EnumerateArray().ToList()
+                : new List<JsonElement>();
+            var children = ReadFields(record, childNodes, ownerTypeName, isInputContext: false, errors);
+
+            variants.Add(new ValidatorVariant(value, children));
+        }
+
+        return variants.Count > 0 ? variants : null;
+    }
+
     /// <summary>Reads one field node into a <see cref="ValidatorField"/>.</summary>
     /// <param name="record">The owning use case record.</param>
     /// <param name="node">The field JSON object.</param>
@@ -395,7 +534,9 @@ static class ValidatorsRenderer
     {
         var type = TextOf(node, RecordFields.Type) ?? "text";
         var required = RequiredOf(node, isInputContext);
-        var identifies = TextOf(node, RecordFields.Identifies);
+        var identifies = string.Equals(TextOf(node, "held"), "opaque", StringComparison.Ordinal)
+            ? null
+            : TextOf(node, RecordFields.Identifies);
         var choices = StringArrayOf(node, RecordFields.Choices);
         var contentTypes = StringArrayOf(node, RecordFields.ContentTypes);
         var maxSizeBytes = ReadMaxSizeBytes(record, name, node, errors);
@@ -406,6 +547,8 @@ static class ValidatorsRenderer
             var nestedName = SyncNaming.UniqueName(ownerTypeName + ScaffoldNaming.PropertyName(name), takenNested);
             var childNodes = ObjectArrayOf(node, RecordFields.Fields);
             var children = ReadFields(record, childNodes, nestedName, isInputContext: false, errors);
+            var discriminator = TextOf(node, "discriminator");
+            var variants = ReadVariants(record, node, nestedName, takenNested, errors);
 
             return new ValidatorField(
                 name,
@@ -421,7 +564,9 @@ static class ValidatorsRenderer
                 [],
                 nestedName,
                 null,
-                children);
+                children,
+                discriminator,
+                variants);
         }
 
         if (type == "list" && ObjectOf(node, RecordFields.Items) is { } itemsNode)
@@ -521,6 +666,12 @@ static class ValidatorsRenderer
         var nameofExpr = $"nameof(message.{field.PropertyName})";
         var label = LabelOf(field.Name);
 
+        if (field.Type == "object" && field.Variants is { Count: > 0 } variants && field.Discriminator is { Length: > 0 } discriminator)
+        {
+            EmitVariantChecks(field, variants, discriminator, expr, nameofExpr, staticMembers, bodyLines, state);
+            return;
+        }
+
         if (field.Type == "object")
         {
             EmitObjectChecks(field, expr, nameofExpr, "message." + field.PropertyName, staticMembers, bodyLines, state);
@@ -554,6 +705,67 @@ static class ValidatorsRenderer
             bodyLines.Add($"                \"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
             bodyLines.Add("        }");
         }
+    }
+
+    /// <summary>Emits a switch on the discriminator of a discriminated object input, checking each variant's required fields.</summary>
+    /// <param name="field">The field.</param>
+    /// <param name="variants">The variants.</param>
+    /// <param name="discriminator">The discriminator.</param>
+    /// <param name="expr">The expression.</param>
+    /// <param name="nameofExpr">The nameof expression.</param>
+    /// <param name="staticMembers">The static members.</param>
+    /// <param name="bodyLines">The body lines.</param>
+    /// <param name="state">The state.</param>
+    private static void EmitVariantChecks(
+        ValidatorField field,
+        IReadOnlyList<ValidatorVariant> variants,
+        string discriminator,
+        string expr,
+        string nameofExpr,
+        List<string> staticMembers,
+        List<string> bodyLines,
+        EmitState state)
+    {
+        var discProp = Naming.Pascal(discriminator);
+        var label = LabelOf(field.Name);
+
+        AppendLineGap(bodyLines);
+        bodyLines.Add($"        switch ({expr}.{discProp})");
+        bodyLines.Add("        {");
+
+        foreach (var variant in variants)
+        {
+            bodyLines.Add($"            case \"{SyncNaming.EscapeLiteral(variant.Value)}\":");
+
+            foreach (var child in variant.Fields)
+            {
+                if (!child.Required)
+                {
+                    continue;
+                }
+
+                var childExpr = $"{expr}.{child.PropertyName}";
+                var childNameof = $"$\"{{{nameofExpr}}}.{{nameof({expr}.{child.PropertyName})}}\"";
+                var childLabel = LabelOf(child.Name);
+
+                if (PresenceExpression(child, childExpr) is { } check)
+                {
+                    bodyLines.Add("                if (" + check + ")");
+                    bodyLines.Add("                {");
+                    bodyLines.Add("                    failures.Add(new ValidationFailure(");
+                    bodyLines.Add($"                        \"A {SyncNaming.EscapeLiteral(childLabel)} is required.\", {childNameof}, \"required\"));");
+                    bodyLines.Add("                }");
+                }
+            }
+
+            bodyLines.Add("                break;");
+        }
+
+        bodyLines.Add("            default:");
+        bodyLines.Add("                failures.Add(new ValidationFailure(");
+        bodyLines.Add($"                    \"The {SyncNaming.EscapeLiteral(label)} variant is not supported.\", {nameofExpr}, \"invalid-variant\"));");
+        bodyLines.Add("                break;");
+        bodyLines.Add("        }");
     }
 
     /// <summary>Emits structural checks for an <c>object</c> field and its scalar group fields.</summary>
@@ -1125,6 +1337,105 @@ static class ValidatorsRenderer
         }
     }
 
+    /// <summary>Emits cross-field input constraint checks.</summary>
+    /// <param name="spec">The validator spec.</param>
+    /// <param name="bodyLines">The body lines.</param>
+    private static void EmitInputConstraints(ValidatorSpec spec, List<string> bodyLines)
+    {
+        var constraints = spec.InputConstraints ?? (IReadOnlyList<InputConstraintSpec>)Array.Empty<InputConstraintSpec>();
+
+        foreach (var constraint in constraints)
+        {
+            var fields = constraint.Fields.Select(Naming.Pascal).ToList();
+            var exprs = fields.Select(field => $"message.{field}").ToList();
+            var code = constraint.Code ?? constraint.Kind;
+            var messageText = constraint.Message ?? $"The {string.Join(", ", fields)} constraint is violated.";
+
+            AppendLineGap(bodyLines);
+
+            switch (constraint.Kind)
+            {
+                case "all-or-none":
+                    {
+                        var present = string.Join(" || ", fields.Select(f => $"message.{f} is not null"));
+                        var allPresent = string.Join(" && ", fields.Select(f => $"message.{f} is not null"));
+                        bodyLines.Add($"        if (({present}) && !({allPresent}))");
+                        bodyLines.Add("        {");
+                        bodyLines.Add("            failures.Add(new ValidationFailure(");
+                        bodyLines.Add($"                \"{SyncNaming.EscapeLiteral(messageText)}\", nameof(message), \"{SyncNaming.EscapeLiteral(code)}\"));");
+                        bodyLines.Add("        }");
+                        break;
+                    }
+                case "exactly-one-of":
+                    {
+                        var count = string.Join(" + ", fields.Select(f => $"(message.{f} is null ? 0 : 1)"));
+                        bodyLines.Add($"        if ({count} != 1)");
+                        bodyLines.Add("        {");
+                        bodyLines.Add("            failures.Add(new ValidationFailure(");
+                        bodyLines.Add($"                \"{SyncNaming.EscapeLiteral(messageText)}\", nameof(message), \"{SyncNaming.EscapeLiteral(code)}\"));");
+                        bodyLines.Add("        }");
+                        break;
+                    }
+                case "at-least-one-of":
+                    {
+                        var any = string.Join(" || ", fields.Select(f => $"message.{f} is not null"));
+                        bodyLines.Add($"        if (!({any}))");
+                        bodyLines.Add("        {");
+                        bodyLines.Add("            failures.Add(new ValidationFailure(");
+                        bodyLines.Add($"                \"{SyncNaming.EscapeLiteral(messageText)}\", nameof(message), \"{SyncNaming.EscapeLiteral(code)}\"));");
+                        bodyLines.Add("        }");
+                        break;
+                    }
+                case "min-items":
+                case "max-items":
+                    {
+                        var min = constraint.Min ?? 0;
+                        var max = constraint.Max ?? int.MaxValue;
+                        foreach (var field in fields)
+                        {
+                            if (constraint.Kind == "min-items")
+                            {
+                                bodyLines.Add($"        if (message.{field} is {{ Count: < {min} }})");
+                            }
+                            else
+                            {
+                                bodyLines.Add($"        if (message.{field} is {{ Count: > {max} }})");
+                            }
+                            bodyLines.Add("        {");
+                            bodyLines.Add("            failures.Add(new ValidationFailure(");
+                            bodyLines.Add($"                \"{SyncNaming.EscapeLiteral(messageText)}\", nameof(message.{field}), \"{SyncNaming.EscapeLiteral(code)}\"));");
+                            bodyLines.Add("        }");
+                        }
+                        break;
+                    }
+                case "format":
+                    {
+                        foreach (var field in fields)
+                        {
+                            var check = constraint.Format switch
+                            {
+                                "https-url" => $"!Uri.TryCreate(message.{field}, UriKind.Absolute, out var _) || !message.{field}.StartsWith(\"https://\", StringComparison.Ordinal)",
+                                "hh-mm" => $"!System.Text.RegularExpressions.Regex.IsMatch(message.{field} ?? \"\", \"^\\\\d{{2}}:\\\\d{{2}}$\")",
+                                "iso-currency" => $"!System.Text.RegularExpressions.Regex.IsMatch(message.{field} ?? \"\", \"^[A-Z]{{3}}$\")",
+                                "date-range" => "false",
+                                _ => "false",
+                            };
+                            if (constraint.Format == "date-range" && fields.Count >= 2)
+                            {
+                                check = $"message.{fields[0]} > message.{fields[1]}";
+                            }
+                            bodyLines.Add($"        if (message.{field} is not null && ({check}))");
+                            bodyLines.Add("        {");
+                            bodyLines.Add("            failures.Add(new ValidationFailure(");
+                            bodyLines.Add($"                \"{SyncNaming.EscapeLiteral(messageText)}\", nameof(message.{field}), \"{SyncNaming.EscapeLiteral(code)}\"));");
+                            bodyLines.Add("        }");
+                        }
+                        break;
+                    }
+            }
+        }
+    }
+
     /// <summary>Appends the magic-byte content-type detection helper when at least one file field checks content types.</summary>
     /// <param name="lines">The class lines list to append the helper methods to.</param>
     private static void AppendContentTypeHelper(List<string> lines)
@@ -1345,6 +1656,14 @@ static class ValidatorsRenderer
                 return;
             }
 
+            var idType = SyncNaming.ModulePascal(aggregateName) + "Id";
+
+            if (PlatformTypeLocator.ResolveKernelTypeNamespace(model, idType) is { Length: > 0 } kernelNamespace)
+            {
+                usings.Add(kernelNamespace);
+                return;
+            }
+
             if (home is null)
             {
                 var bare = SyncNaming.StripFragment(identifies!);
@@ -1387,18 +1706,19 @@ static class ValidatorsRenderer
     /// <param name="validatorClassName">The expected validator class name.</param>
     /// <param name="messageName">The message type name validated by the validator.</param>
     /// <returns>Flags indicating full override and presence of a <c>ValidateAdditional</c> hook.</returns>
-    private static (bool OverridesAll, bool HasAdditionalHook) InspectHandWrittenValidator(
+    private static (bool OverridesAll, bool HasAdditionalHook, string? SuppressorPath) InspectHandWrittenValidator(
         string useCaseFolder,
         string validatorClassName,
         string messageName)
     {
         if (!Directory.Exists(useCaseFolder))
         {
-            return (false, false);
+            return (false, false, null);
         }
 
         var overridesAll = false;
         var hasAdditional = false;
+        string? suppressorPath = null;
 
         try
         {
@@ -1439,6 +1759,7 @@ static class ValidatorsRenderer
                             if (ImplementsValidatorFor(baseType.Type, messageName) && !isExpectedName)
                             {
                                 overridesAll = true;
+                                suppressorPath ??= file;
                             }
                         }
                     }
@@ -1453,6 +1774,7 @@ static class ValidatorsRenderer
                     if (!isPartial)
                     {
                         overridesAll = true;
+                        suppressorPath ??= file;
                     }
 
                     foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
@@ -1460,6 +1782,7 @@ static class ValidatorsRenderer
                         if (string.Equals(method.Identifier.ValueText, "ValidateAsync", StringComparison.Ordinal))
                         {
                             overridesAll = true;
+                            suppressorPath ??= file;
                         }
                         else if (string.Equals(method.Identifier.ValueText, "ValidateAdditional", StringComparison.Ordinal))
                         {
@@ -1471,10 +1794,10 @@ static class ValidatorsRenderer
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return (overridesAll, hasAdditional);
+            return (overridesAll, hasAdditional, suppressorPath);
         }
 
-        return (overridesAll, hasAdditional);
+        return (overridesAll, hasAdditional, suppressorPath);
     }
 
     /// <summary>Whether <paramref name="type" /> names <c>ICommandValidator&lt;T&gt;</c> or <c>IQueryValidator&lt;T&gt;</c> for <paramref name="messageName" />.</summary>

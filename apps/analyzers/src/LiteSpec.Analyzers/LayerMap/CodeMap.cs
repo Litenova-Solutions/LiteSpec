@@ -39,6 +39,7 @@ internal sealed class CodeMap
     /// <summary>Application folders shared by every use case of the module, which name no use case.</summary>
     private static readonly HashSet<string> SharedApplicationFolders = new(StringComparer.Ordinal)
     {
+        "Contexts",
         "Notifications",
         "ExternalSystems",
         "ReadModels",

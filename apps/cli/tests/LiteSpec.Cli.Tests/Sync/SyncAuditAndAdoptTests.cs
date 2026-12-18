@@ -1,4 +1,6 @@
 using System.Text.Json.Nodes;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
@@ -195,20 +197,21 @@ public sealed class SyncAuditAndAdoptTests
         Assert.Equal(companionText, File.ReadAllText(companion));
     }
 
-    /// <summary><c>--adopt</c> without a module is a usage error and changes nothing.</summary>
+    /// <summary><c>--adopt</c> without a module adopts repo-wide across every configured target module.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void AdoptWithoutModuleIsUsageError()
+    public void AdoptWithoutModuleAdoptsRepoWide()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendMessagesTarget(temp.Path);
 
         var result = TestCli.Run("sync", "--root", temp.Path, "--adopt", "--kind", "use-case-messages");
 
-        Assert.Equal(2, result.Status);
-        Assert.Contains("--adopt needs --kind and --module.", result.Stderr);
-        Assert.True(File.Exists(HandCommand(temp.Path)), "usage error changes nothing");
-        Assert.False(File.Exists(GeneratedCommand(temp.Path)), "usage error changes nothing");
+        Assert.Equal(0, result.Status);
+        Assert.Contains($"deleted: {HandCommandRelative}", result.Stdout);
+        Assert.Contains($"written: {GeneratedCommandRelative}", result.Stdout);
+        Assert.False(File.Exists(HandCommand(temp.Path)), "repo-wide adopt deletes suppressor");
+        Assert.True(File.Exists(GeneratedCommand(temp.Path)), "repo-wide adopt writes generated file");
     }
 
     /// <summary><c>--adopt</c> of a kind with no configured target refuses and deletes nothing.</summary>
@@ -369,5 +372,106 @@ public sealed class SyncAuditAndAdoptTests
         Assert.Contains("written: apps/api/src/Modules/Library.Lending/Domain/Loans/Exceptions/LoanCopyNotAvailableDomainException.generated.cs", result.Stdout);
         Assert.True(File.Exists(referencingHandler), "referencing file must survive adoption");
         Assert.Equal(handlerCode, File.ReadAllText(referencingHandler));
+    }
+
+    /// <summary>Filtering a multi-module sync plan with <c>FilterModule</c> skips non-<c>{Module}</c> targets and matches the unfiltered output of the filtered module verbatim.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FilterModuleMatchesUnfilteredOutputForTargetModuleAndSkipsNonModuleTargets()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+
+            sync:
+            - kind: refusal-codes
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: permissions
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: domain-events
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: domain-exceptions
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: typed-ids
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: aggregate-states
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: use-case-messages
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: pipeline-definitions
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: validators
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: webapi-transport
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: module-wiring
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: telemetry-wiring
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: closed-sets
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: cast
+              stack: dotnet
+              path: apps/api/src/Library.Kernel
+              namespace: Library.Kernel
+            - kind: svelte-use-case-hooks
+              stack: svelte
+              path: apps/web/src/lib/generated/hooks
+            """);
+
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var unfiltered = SyncPlan.Build(model);
+        Assert.Empty(unfiltered.Errors);
+
+        foreach (var module in new[] { "lending", "catalog" })
+        {
+            var pascal = SyncNaming.ModulePascal(module);
+            var marker = Path.DirectorySeparatorChar + $"Library.{pascal}" + Path.DirectorySeparatorChar;
+            var expected = unfiltered.Files
+                .Where(file => file.AbsolutePath.Contains(marker, StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(file => file.AbsolutePath, file => file.Content, StringComparer.Ordinal);
+
+            var filtered = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterModule: module));
+            Assert.Empty(filtered.Errors);
+            Assert.Equal(expected.Keys.OrderBy(p => p, StringComparer.Ordinal), filtered.Files.Select(f => f.AbsolutePath).OrderBy(p => p, StringComparer.Ordinal));
+
+            foreach (var file in filtered.Files)
+            {
+                Assert.Equal(expected[file.AbsolutePath], file.Content);
+            }
+
+            Assert.DoesNotContain(filtered.Files, file => file.AbsolutePath.Contains("CastData.cs", StringComparison.Ordinal));
+            Assert.DoesNotContain(filtered.Files, file => file.AbsolutePath.Contains("hooks", StringComparison.Ordinal));
+
+            var audit = SyncAudit.Build(model, new SyncPlan.SyncBuildOptions(FilterModule: module));
+            Assert.DoesNotContain(audit.Entries, entry => entry.Kind is "cast" or "svelte-use-case-hooks");
+        }
     }
 }

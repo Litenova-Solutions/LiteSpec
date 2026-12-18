@@ -65,7 +65,7 @@ public sealed class HandlerLoopWriteAnalyzer : LayerAnalyzer
         }
 
         var writes = new List<IInvocationOperation>();
-        CollectWrites(loop.Body, writes);
+        CollectWrites(loop.Body, handler, context.Compilation, writes);
 
         var reportable = new List<IInvocationOperation>(writes.Count);
 
@@ -133,10 +133,12 @@ public sealed class HandlerLoopWriteAnalyzer : LayerAnalyzer
             _ => false,
         };
 
-    /// <summary>Collects the writes.</summary>
+    /// <summary>Collects the writes, following handler helpers the loop calls.</summary>
     /// <param name="operation">The operation supplied for the check, or null when the compilation does not provide it.</param>
+    /// <param name="handler">The handler type holding the loop.</param>
+    /// <param name="compilation">The compilation whose semantic models resolve helper bodies.</param>
     /// <param name="writes">The write operations collected so far.</param>
-    private static void CollectWrites(IOperation? operation, List<IInvocationOperation> writes)
+    private static void CollectWrites(IOperation? operation, INamedTypeSymbol handler, Compilation compilation, List<IInvocationOperation> writes)
     {
         if (operation == null)
         {
@@ -151,37 +153,289 @@ public sealed class HandlerLoopWriteAnalyzer : LayerAnalyzer
                 continue;
             }
 
-            if (child is IInvocationOperation invocation && IsRepositoryWrite(invocation))
+            if (child is IInvocationOperation invocation)
             {
-                writes.Add(invocation);
+                if (IsRepositoryWrite(invocation))
+                {
+                    writes.Add(invocation);
+                }
+                else if (IsHandlerHelperCall(invocation, handler)
+                    && HelperContainsWrite(invocation.TargetMethod, handler, compilation, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)))
+                {
+                    // The helper call in the loop is the write the loop repeats.
+                    writes.Add(invocation);
+                }
             }
 
-            CollectWrites(child, writes);
+            CollectWrites(child, handler, compilation, writes);
         }
+    }
+
+    /// <summary>Returns true when a handler helper transitively writes; otherwise false.</summary>
+    /// <param name="method">The helper method under inspection.</param>
+    /// <param name="handler">The handler type holding the loop.</param>
+    /// <param name="compilation">The compilation whose semantic models resolve helper bodies.</param>
+    /// <param name="visited">The helper methods on the current expansion stack.</param>
+    /// <returns>True when the helper body, or a helper it calls, holds a repository write.</returns>
+    private static bool HelperContainsWrite(IMethodSymbol method, INamedTypeSymbol handler, Compilation compilation, HashSet<IMethodSymbol> visited)
+    {
+        if (!visited.Add(method.OriginalDefinition))
+        {
+            return false;
+        }
+
+        var body = HelperBodyOf(method, compilation);
+        if (body is null)
+        {
+            visited.Remove(method.OriginalDefinition);
+            return false;
+        }
+
+        try
+        {
+            return SubtreeContainsWrite(body, handler, compilation, visited);
+        }
+        finally
+        {
+            visited.Remove(method.OriginalDefinition);
+        }
+    }
+
+    /// <summary>Returns true when the operation subtree holds a write or a helper call that writes; otherwise false.</summary>
+    /// <param name="operation">The operation under inspection.</param>
+    /// <param name="handler">The handler type holding the loop.</param>
+    /// <param name="compilation">The compilation whose semantic models resolve helper bodies.</param>
+    /// <param name="visited">The helper methods on the current expansion stack.</param>
+    /// <returns>True when a descendant invocation writes, directly or through a helper.</returns>
+    private static bool SubtreeContainsWrite(IOperation operation, INamedTypeSymbol handler, Compilation compilation, HashSet<IMethodSymbol> visited)
+    {
+        foreach (var descendant in operation.DescendantsAndSelf())
+        {
+            if (descendant is not IInvocationOperation invocation)
+            {
+                continue;
+            }
+
+            if (IsRepositoryWrite(invocation))
+            {
+                return true;
+            }
+
+            if (IsHandlerHelperCall(invocation, handler)
+                && HelperContainsWrite(invocation.TargetMethod, handler, compilation, visited))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns the body operation of a helper method or local function, or null when it has none.</summary>
+    /// <param name="method">The helper method under inspection.</param>
+    /// <param name="compilation">The compilation whose semantic model reads the body.</param>
+    /// <returns>The body operation, or null.</returns>
+    private static IOperation? HelperBodyOf(IMethodSymbol method, Compilation compilation)
+    {
+        foreach (var reference in method.DeclaringSyntaxReferences)
+        {
+            var syntax = reference.GetSyntax();
+            SyntaxNode? body = syntax switch
+            {
+                MethodDeclarationSyntax declaration => declaration.Body ?? (SyntaxNode?)declaration.ExpressionBody?.Expression,
+                LocalFunctionStatementSyntax local => local.Body ?? (SyntaxNode?)local.ExpressionBody?.Expression,
+                _ => null,
+            };
+            if (body is null)
+            {
+                continue;
+            }
+
+#pragma warning disable RS1030 // The expansion reads only the handler own helper bodies.
+            var model = compilation.GetSemanticModel(syntax.SyntaxTree);
+#pragma warning restore RS1030
+            return model.GetOperation(body);
+        }
+
+        return null;
+    }
+
+    /// <summary>Returns true when the invocation calls a private or internal helper of the handler, or a local function inside it; otherwise false.</summary>
+    /// <param name="invocation">The invocation operation whose target the check reads.</param>
+    /// <param name="handler">The handler type holding the loop.</param>
+    /// <returns>True for a helper the handler declares.</returns>
+    private static bool IsHandlerHelperCall(IInvocationOperation invocation, INamedTypeSymbol handler)
+    {
+        var target = invocation.TargetMethod;
+        if (target.MethodKind == MethodKind.LocalFunction)
+        {
+            for (var current = target.ContainingSymbol; current is not null; current = current.ContainingSymbol)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current, handler))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return target.MethodKind == MethodKind.Ordinary
+            && target.DeclaredAccessibility is Accessibility.Private or Accessibility.Internal
+            && (invocation.Instance is null || invocation.Instance is IInstanceReferenceOperation)
+            && target.ContainingType is not null
+            && SymbolEqualityComparer.Default.Equals(target.ContainingType, handler);
     }
 
     /// <summary>Returns true when the invocation is repository write; otherwise false.</summary>
     /// <param name="invocation">The invocation operation whose target and arguments the check reads.</param>
-    /// <returns>True when the invocation is repository write; otherwise false.</returns>
+    /// <returns>True for a store verb on a repository, a document session, a database context, or a dependency bag.</returns>
     private static bool IsRepositoryWrite(IInvocationOperation invocation)
     {
         var receiver = invocation.Instance?.Type;
+        if (receiver is null && invocation.TargetMethod.IsExtensionMethod && invocation.Arguments.Length > 0)
+        {
+            receiver = invocation.Arguments[0].Value.Type;
+        }
+
         if (receiver is null)
         {
             return false;
         }
 
-        if (invocation.TargetMethod.Name.Equals("EraseWorkspaceAsync", StringComparison.Ordinal))
+        var unwrapped = Unwrap(receiver);
+        var methodName = invocation.TargetMethod.Name;
+        if (methodName.Equals("EraseWorkspaceAsync", StringComparison.Ordinal))
         {
             return true;
         }
 
-        if (invocation.TargetMethod.Name is not ("Store" or "Remove" or "Add" or "Update" or "Delete"))
+        if (methodName is "StageAsync" or "StoreAll" or "RecordFacts")
+        {
+            return IsStoreReceiver(unwrapped);
+        }
+
+        if (methodName is not ("Store" or "Remove" or "Add" or "Update" or "Delete"
+            or "StoreAsync" or "RemoveAsync" or "AddAsync" or "UpdateAsync" or "DeleteAsync"))
         {
             return false;
         }
 
-        return receiver.Name.EndsWith("Repository", StringComparison.Ordinal);
+        if (unwrapped.Name.EndsWith("Repository", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (unwrapped.Name.Equals("IDocumentSession", StringComparison.Ordinal)
+            && methodName is "Store" or "Delete" or "StoreAsync" or "DeleteAsync")
+        {
+            return true;
+        }
+
+        if (IsDbContextLike(unwrapped)
+            && methodName is "Add" or "Update" or "Remove" or "AddAsync" or "UpdateAsync" or "RemoveAsync")
+        {
+            return true;
+        }
+
+        return HoldsStoreDependency(unwrapped);
+    }
+
+    /// <summary>Returns true when the type is a repository, a session, a database context, or a bag holding one; otherwise false.</summary>
+    /// <param name="type">The receiver type under inspection.</param>
+    /// <returns>True when a staged write on the receiver persists records.</returns>
+    private static bool IsStoreReceiver(ITypeSymbol type) =>
+        type.Name.EndsWith("Repository", StringComparison.Ordinal)
+        || type.Name.Equals("IDocumentSession", StringComparison.Ordinal)
+        || IsDbContextLike(type)
+        || HoldsStoreDependency(type);
+
+    /// <summary>Returns true when the type is a database context; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type is DbContext, ends in DbContext, or derives from DbContext.</returns>
+    private static bool IsDbContextLike(ITypeSymbol type)
+    {
+        for (ITypeSymbol? current = type; current is not null; current = current.BaseType)
+        {
+            if (current.Name.Equals("DbContext", StringComparison.Ordinal)
+                || current.Name.EndsWith("DbContext", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type holds a store dependency through its members; otherwise false.</summary>
+    /// <param name="type">The receiver type under inspection.</param>
+    /// <returns>True when a member within three steps is a repository, session, or database context.</returns>
+    private static bool HoldsStoreDependency(ITypeSymbol type) =>
+        type is INamedTypeSymbol named
+        && HoldsStoreDependency(named, depth: 0, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default));
+
+    /// <summary>Returns true when the type holds a store dependency through its members; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="depth">The current unwrapping depth.</param>
+    /// <param name="visited">The types already visited on this walk.</param>
+    /// <returns>True when a member within three steps is a store dependency.</returns>
+    private static bool HoldsStoreDependency(INamedTypeSymbol type, int depth, HashSet<INamedTypeSymbol> visited)
+    {
+        if (depth > 3 || !visited.Add(type.OriginalDefinition))
+        {
+            return false;
+        }
+
+        foreach (var member in type.GetMembers())
+        {
+            ITypeSymbol? held = member switch
+            {
+                IPropertySymbol { IsStatic: false } property => property.Type,
+                IFieldSymbol { IsStatic: false } field => field.Type,
+                _ => null,
+            };
+            if (held is null)
+            {
+                continue;
+            }
+
+            var memberType = Unwrap(held);
+            if (IsStoreLeaf(memberType))
+            {
+                return true;
+            }
+
+            if (memberType is INamedTypeSymbol nested && HoldsStoreDependency(nested, depth + 1, visited))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type is a store dependency; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True for a repository, a session, or a database context type.</returns>
+    private static bool IsStoreLeaf(ITypeSymbol type) =>
+        type.Name.EndsWith("Repository", StringComparison.Ordinal)
+        || type.Name.Equals("IDocumentSession", StringComparison.Ordinal)
+        || type.Name.EndsWith("Session", StringComparison.Ordinal)
+        || IsDbContextLike(type);
+
+    /// <summary>Returns the unwrapped type behind a nullable wrapper.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>The type behind the nullable wrapper, or the type itself.</returns>
+    private static ITypeSymbol Unwrap(ITypeSymbol type)
+    {
+        if (type is INamedTypeSymbol named
+            && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+            && named.TypeArguments.Length == 1)
+        {
+            return named.TypeArguments[0];
+        }
+
+        return type;
     }
 
     /// <summary>Whether the handler's use case states per-record consistency, which stages several independent instances in one commit.</summary>

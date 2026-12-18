@@ -22,6 +22,7 @@ static class ClassDetailsReader
     /// <param name="qualified">The namespace-qualified names of this read.</param>
     /// <param name="constants">The constant string value by declaring type and member.</param>
     /// <param name="semantics">The read semantics, or null when the syntax-only path runs.</param>
+    /// <param name="contexts">The message-context index of this read, or null.</param>
     /// <returns>The collected details of the handler class.</returns>
     public static ClassDetails HandlerDetailsOf(
         BaseTypeDeclarationSyntax declared,
@@ -33,18 +34,35 @@ static class ClassDetailsReader
         bool isQuery,
         QualifiedKinds qualified,
         IReadOnlyDictionary<string, string> constants,
-        BackendSemantics? semantics)
+        BackendSemantics? semantics,
+        MessageContextIndex? contexts = null)
     {
+        var messageType = MessageTypeOf(declared, tree, semantics);
+        var dispatches = DispatchReader.DispatchesOf(declared, tree, file, helpers, qualified);
+        if (contexts is not null)
+        {
+            var seenEffects = dispatches
+                .Select(dispatch => (dispatch.Verb, dispatch.Target, dispatch.Detail))
+                .ToHashSet();
+            foreach (var loaderDispatch in contexts.DispatchesForHandler(declared, messageType))
+            {
+                if (seenEffects.Add((loaderDispatch.Verb, loaderDispatch.Target, loaderDispatch.Detail)))
+                {
+                    dispatches.Add(loaderDispatch);
+                }
+            }
+        }
+
         return new ClassDetails(
             declared.Identifier.ValueText,
             tree.GetLineSpan(declared.Span).StartLinePosition.Line + 1,
             RepositoriesOf(declared, tree, file),
             RefusalsOf(declared, tree, file, constants, semantics),
             ThrownOf(declared, tree, file, semantics),
-            DispatchReader.DispatchesOf(declared, tree, file, helpers, qualified),
-            MessageTypeOf(declared, tree, semantics),
+            dispatches,
+            messageType,
             DependencyCountOf(declared),
-            AggregateCallReader.AggregateCallsOf(declared, tree, file, aggregateRoots),
+            AggregateCallReader.AggregateCallsOf(declared, tree, file, aggregateRoots, contexts),
             AggregateCallReader.FactoryCallsOf(declared, tree, file, aggregateRoots),
             ClassActivityReader.CollaboratorsOf(declared, tree, file, holders),
             ClassActivityReader.LoopReadsOf(declared, tree, file),

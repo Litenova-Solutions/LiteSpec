@@ -1,0 +1,1071 @@
+using System.Globalization;
+using System.Text.Json;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Scaffold;
+using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace LiteSpec.Cli.Sync;
+
+/// <summary>
+///     Renders recurring job registrations and per-tenant batch sources from the job
+///     records: one <c>internal static partial class {Job}RecurringRegistration</c> and,
+///     when the job declares <c>perTenant: true</c> or <c>scope: tenant</c>, one
+///     <c>internal sealed partial class {Job}BatchSource</c> implementing LiteBus 8.3's
+///     <c>IRecurringCommandBatchSource&lt;TCommand&gt;</c> under
+///     <c>Application/Jobs/{Job}/</c>.
+/// </summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+static class RecurringJobsRenderer
+{
+    /// <summary>Resolved recurring job registration and optional per-tenant batch source specification.</summary>
+    /// <param name="JobId">The job record identifier.</param>
+    /// <param name="Title">The job title.</param>
+    /// <param name="Module">The owning module name in kebab-case.</param>
+    /// <param name="Folder">The PascalCase job folder name.</param>
+    /// <param name="JobNamespace">The C# namespace under <c>Application.Jobs.{Folder}</c>.</param>
+    /// <param name="Command">The target <c>runs</c> command descriptor.</param>
+    /// <param name="PerTenant">Whether the job runs per tenant via <c>IRecurringCommandBatchSource&lt;TCommand&gt;</c>.</param>
+    /// <param name="IntervalTicks">The repeat interval in ticks, or null when cron or startup is used.</param>
+    /// <param name="Cron">The cron expression, or null.</param>
+    /// <param name="TimeZoneLiteral">The literal IANA time zone identifier, or null.</param>
+    /// <param name="BatchSize">The configured batch size limit, or null.</param>
+    /// <param name="LeaseName">The declared distributed lease name, or null.</param>
+    /// <param name="ErrorBackoffTicks">Optional initial error backoff duration in ticks from <c>onFailure</c>.</param>
+    /// <param name="ExtraUsings">Additional namespaces required by typed tenant parameters.</param>
+    public sealed record RecurringJobSpec(
+        string JobId,
+        string Title,
+        string Module,
+        string Folder,
+        string JobNamespace,
+        ReactionDispatchRenderer.ResolvedCommand Command,
+        bool PerTenant,
+        long? IntervalTicks,
+        string? Cron,
+        string? TimeZoneLiteral,
+        int? BatchSize,
+        string? LeaseName,
+        long? ErrorBackoffTicks,
+        IReadOnlyList<string> ExtraUsings);
+
+    /// <summary>Inspection findings for hand-written files in one job folder.</summary>
+    /// <param name="Suppressed">Whether a hand-written file replaces the generated type.</param>
+    /// <param name="SuppressorPath">The absolute path of the suppressing file, or null.</param>
+    /// <param name="Trigger">The audit suppression trigger, or null.</param>
+    private sealed record SuppressInspection(bool Suppressed, string? SuppressorPath, string? Trigger);
+
+    /// <summary>
+    ///     Collects generated <c>{Job}RecurringRegistration.generated.cs</c> and optional
+    ///     <c>{Job}BatchSource.generated.cs</c> files for every scheduled <c>job</c> record
+    ///     that declares <c>runs</c> and a <c>schedule</c> or <c>cadence</c>.
+    /// </summary>
+    /// <param name="model">The built project model holding the job records.</param>
+    /// <param name="target">The validated <c>recurring-jobs</c> sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The error list to append sync-time contract errors to.</param>
+    internal static void Collect(
+        ProjectModel model,
+        SyncTarget target,
+        List<SyncPlan.SyncedFile> files,
+        List<string> errors)
+    {
+        foreach (var job in model.Records
+            .Where(candidate => candidate.Type == RecordTypes.Job && !candidate.Derived)
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+        {
+            if (!Identifiers.TrySplit(job.Id, out _, out var module, out var name)
+                || module is null
+                || name.Length == 0)
+            {
+                continue;
+            }
+
+            if (!SyncPlan.MatchesModuleFilter(module) || !SyncPlan.MatchesRecordFilter(job.Id))
+            {
+                continue;
+            }
+
+            if (!TryReadSpec(model, target, job, module, name, out var spec, errors) || spec is null)
+            {
+                continue;
+            }
+
+            var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+            var dir = Path.Combine(moduleFolder, "Application", "Jobs", spec.Folder);
+            var bypass = SyncPlan.CurrentOptions.BypassSuppression;
+
+            if (!spec.PerTenant && FindCustomBatchJobFile(dir) is { } customBatchFile)
+            {
+                RecordAudit(
+                    model,
+                    target.Kind,
+                    module,
+                    job.Id,
+                    Path.Combine(dir, spec.Folder + "RecurringRegistration.generated.cs"),
+                    "shape-refused",
+                    customBatchFile,
+                    "shape-gate",
+                    "Hand-written recurring batch job uses IRecurringCommandBatchSource or custom batch selection.");
+                continue;
+            }
+
+            if (spec.PerTenant)
+            {
+                var batchName = spec.Folder + "BatchSource";
+                var batchPath = Path.Combine(dir, batchName + ".generated.cs");
+                var batchInspection = InspectHandWrittenJobFile(
+                    dir,
+                    batchName,
+                    ["CreateBatchAsync"],
+                    interfaceName: "IRecurringCommandBatchSource",
+                    commandTypeName: spec.Command.MessageName);
+
+                if (batchInspection.Suppressed && !bypass)
+                {
+                    RecordAudit(
+                        model,
+                        target.Kind,
+                        module,
+                        job.Id,
+                        batchPath,
+                        "suppressed",
+                        batchInspection.SuppressorPath ?? Path.Combine(dir, batchName + ".cs"),
+                        batchInspection.Trigger ?? "non-partial-type",
+                        $"Hand-written {batchName} suppresses the generated batch source.");
+                }
+                else
+                {
+                    files.Add(new SyncPlan.SyncedFile(batchPath, RenderBatchSourceDotnet(spec)));
+                }
+            }
+
+            var regName = spec.Folder + "RecurringRegistration";
+            var regPath = Path.Combine(dir, regName + ".generated.cs");
+            var regInspection = InspectHandWrittenJobFile(
+                dir,
+                regName,
+                ["Register", "ConfigureOptions"],
+                interfaceName: null,
+                commandTypeName: null);
+
+            if (regInspection.Suppressed && !bypass)
+            {
+                RecordAudit(
+                    model,
+                    target.Kind,
+                    module,
+                    job.Id,
+                    regPath,
+                    "suppressed",
+                    regInspection.SuppressorPath ?? Path.Combine(dir, regName + ".cs"),
+                    regInspection.Trigger ?? "non-partial-type",
+                    $"Hand-written {regName} suppresses the generated recurring registration.");
+            }
+            else
+            {
+                files.Add(new SyncPlan.SyncedFile(regPath, RenderRegistrationDotnet(spec)));
+            }
+        }
+    }
+
+    /// <summary>Renders the partial <c>{Job}RecurringRegistration</c> class wiring the job onto LiteBus.</summary>
+    /// <param name="spec">The resolved recurring job specification.</param>
+    /// <returns>The rendered C# file text with LF line endings.</returns>
+    public static string RenderRegistrationDotnet(RecurringJobSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+
+        var kebab = Naming.Kebab(spec.Folder);
+        var regName = spec.Folder + "RecurringRegistration";
+        var batchName = spec.Folder + "BatchSource";
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "System",
+            "LiteBus.Commands",
+            "LiteBus.Commands.Recurring",
+        };
+
+        if (spec.Cron is { Length: > 0 })
+        {
+            usings.Add("LiteBus.Commands.Recurring.Schedules.Cron");
+        }
+
+        if (!spec.PerTenant)
+        {
+            usings.Add(spec.Command.InputsNamespace);
+        }
+
+        usings.Remove(spec.JobNamespace);
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {spec.JobNamespace};");
+        lines.Add("");
+
+        var summary = spec.Title.Length > 0
+            ? $"Registers the {SyncNaming.EscapeXml(kebab)} recurring job ({SyncNaming.EscapeXml(spec.Title)})."
+            : $"Registers the {SyncNaming.EscapeXml(kebab)} recurring job.";
+        lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
+        lines.Add(SyncNaming.ImplementsLine(spec.JobId));
+        lines.Add($"internal static partial class {regName}");
+        lines.Add("{");
+        lines.Add($"    /// <summary>Registers the {SyncNaming.EscapeXml(kebab)} recurring job on the LiteBus command module.</summary>");
+        lines.Add("    /// <param name=\"commands\">The LiteBus command module builder.</param>");
+        lines.Add("    public static void Register(CommandModuleBuilder commands)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(commands);");
+        lines.Add("");
+
+        if (spec.PerTenant)
+        {
+            lines.Add($"        commands.AddRecurringBatch<{batchName}>(ConfigureOptions);");
+        }
+        else
+        {
+            lines.Add("        commands.AddRecurring(CreateCommand, ConfigureOptions);");
+        }
+
+        lines.Add("    }");
+
+        if (!spec.PerTenant)
+        {
+            lines.Add("");
+            lines.Add($"    /// <summary>Creates the <see cref=\"{spec.Command.MessageName}\"/> command dispatched on each pass.</summary>");
+            lines.Add("    /// <returns>The command instance.</returns>");
+            lines.Add($"    private static {spec.Command.MessageName} CreateCommand()");
+            lines.Add("    {");
+
+            if (spec.Command.Inputs.All(input => !input.Required))
+            {
+                var defaultArgs = spec.Command.Inputs.Select(_ => "default").ToList();
+                var ctor = ReactionDispatchRenderer.BuildCommandConstruction(spec.Command, defaultArgs);
+                lines.Add($"        {spec.Command.MessageName}? command = {ctor};");
+            }
+            else
+            {
+                lines.Add($"        {spec.Command.MessageName}? command = null;");
+            }
+
+            lines.Add("        OverrideCommand(ref command);");
+            lines.Add($"        return command ?? throw new InvalidOperationException(\"Recurring job '{SyncNaming.EscapeLiteral(spec.JobId)}' requires OverrideCommand to construct {spec.Command.MessageName}.\");");
+            lines.Add("    }");
+        }
+
+        lines.Add("");
+        lines.Add($"    /// <summary>Configures the recurring command host options for {SyncNaming.EscapeXml(spec.JobId)}.</summary>");
+        lines.Add("    /// <param name=\"options\">The recurring command host options.</param>");
+        lines.Add("    private static void ConfigureOptions(RecurringCommandHostOptions options)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(options);");
+        lines.Add("        options.Enabled = true;");
+
+        if (spec.Cron is { Length: > 0 } cron)
+        {
+            var tzExpr = spec.TimeZoneLiteral is { Length: > 0 } tz
+                ? $"TimeZoneInfo.FindSystemTimeZoneById(\"{SyncNaming.EscapeLiteral(tz)}\")"
+                : "TimeZoneInfo.Utc";
+            lines.Add($"        options.Schedule = CronSchedules.FromExpression(\"{SyncNaming.EscapeLiteral(cron)}\", {tzExpr});");
+        }
+        else if (spec.IntervalTicks is { } intervalTicks)
+        {
+            lines.Add($"        options.Interval = {ModuleWiringRenderer.FormatTimeSpan(intervalTicks)};");
+        }
+
+        if (spec.LeaseName is { Length: > 0 } leaseName)
+        {
+            lines.Add("        options.RequireLease = true;");
+            lines.Add($"        options.LeaseName = \"{SyncNaming.EscapeLiteral(leaseName)}\";");
+        }
+
+        if (spec.ErrorBackoffTicks is { } errorBackoffTicks)
+        {
+            lines.Add($"        options.ErrorBackoff = {ModuleWiringRenderer.FormatTimeSpan(errorBackoffTicks)};");
+        }
+
+        lines.Add("        OverrideOptions(options);");
+        lines.Add("    }");
+
+        if (!spec.PerTenant)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>Allows a hand-written partial companion to construct or customize the recurring command.</summary>");
+            lines.Add("    /// <param name=\"command\">The command instance to supply or update.</param>");
+            lines.Add($"    static partial void OverrideCommand(ref {spec.Command.MessageName}? command);");
+        }
+
+        lines.Add("");
+        lines.Add("    /// <summary>Allows a hand-written partial companion to customize recurring host options.</summary>");
+        lines.Add("    /// <param name=\"options\">The recurring command host options.</param>");
+        lines.Add("    static partial void OverrideOptions(RecurringCommandHostOptions options);");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Renders the partial <c>{Job}BatchSource</c> implementing <c>IRecurringCommandBatchSource&lt;TCommand&gt;</c> for per-tenant jobs.</summary>
+    /// <param name="spec">The resolved recurring job specification.</param>
+    /// <returns>The rendered C# file text with LF line endings.</returns>
+    public static string RenderBatchSourceDotnet(RecurringJobSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+
+        var kebab = Naming.Kebab(spec.Folder);
+        var batchName = spec.Folder + "BatchSource";
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "System",
+            "System.Collections.Generic",
+            "System.Threading",
+            "System.Threading.Tasks",
+            "LiteBus.Commands.Recurring",
+            spec.Command.InputsNamespace,
+        };
+
+        foreach (var extra in spec.ExtraUsings)
+        {
+            usings.Add(extra);
+        }
+
+        usings.Remove(spec.JobNamespace);
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {spec.JobNamespace};");
+        lines.Add("");
+
+        var summary = spec.Title.Length > 0
+            ? $"Enumerates tenants and builds per-tenant commands for the {SyncNaming.EscapeXml(kebab)} recurring job ({SyncNaming.EscapeXml(spec.Title)})."
+            : $"Enumerates tenants and builds per-tenant commands for the {SyncNaming.EscapeXml(kebab)} recurring job.";
+        lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
+        lines.Add(SyncNaming.ImplementsLine(spec.JobId));
+        lines.Add($"internal sealed partial class {batchName} : IRecurringCommandBatchSource<{spec.Command.MessageName}>");
+        lines.Add("{");
+        lines.Add("    /// <summary>The recurring tenant source enumerated on each pass.</summary>");
+        lines.Add("    private readonly IRecurringTenantSource _tenantSource;");
+        lines.Add("");
+        lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{batchName}\"/> class.</summary>");
+        lines.Add("    /// <param name=\"tenantSource\">The recurring tenant source.</param>");
+        lines.Add($"    public {batchName}(IRecurringTenantSource tenantSource)");
+        lines.Add("    {");
+        lines.Add("        _tenantSource = tenantSource ?? throw new ArgumentNullException(nameof(tenantSource));");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <inheritdoc />");
+        lines.Add($"    public async Task<RecurringCommandBatch<{spec.Command.MessageName}>> CreateBatchAsync(CancellationToken cancellationToken = default)");
+        lines.Add("    {");
+        lines.Add($"        var items = new List<{spec.Command.MessageName}>();");
+        lines.Add("        var hasMoreWork = false;");
+        lines.Add("");
+        lines.Add("        await foreach (var tenantId in _tenantSource.GetTenantsAsync(cancellationToken).ConfigureAwait(false))");
+        lines.Add("        {");
+
+        if (spec.BatchSize is { } batchSize)
+        {
+            lines.Add($"            if (items.Count >= {batchSize.ToString(CultureInfo.InvariantCulture)})");
+            lines.Add("            {");
+            lines.Add("                hasMoreWork = true;");
+            lines.Add("                break;");
+            lines.Add("            }");
+            lines.Add("");
+        }
+
+        EmitTenantCommandBuild(spec.Command, lines);
+
+        lines.Add("            CreateTenantCommand(tenantId, ref command);");
+        lines.Add("");
+        lines.Add("            if (command is not null)");
+        lines.Add("            {");
+        lines.Add("                items.Add(command);");
+        lines.Add("            }");
+        lines.Add("        }");
+        lines.Add("");
+        lines.Add("        OverrideBatch(items, ref hasMoreWork);");
+        lines.Add($"        return RecurringCommandBatch<{spec.Command.MessageName}>.From(items, hasMoreWork);");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <summary>Allows a hand-written partial companion to construct or customize the command for one tenant.</summary>");
+        lines.Add("    /// <param name=\"tenantId\">The tenant identifier yielded by <see cref=\"IRecurringTenantSource\"/>.</param>");
+        lines.Add("    /// <param name=\"command\">The command instance to supply or skip when null.</param>");
+        lines.Add($"    partial void CreateTenantCommand(string tenantId, ref {spec.Command.MessageName}? command);");
+        lines.Add("");
+        lines.Add("    /// <summary>Allows a hand-written partial companion to adjust the batch items or continuation flag.</summary>");
+        lines.Add("    /// <param name=\"items\">The commands collected for this pass.</param>");
+        lines.Add("    /// <param name=\"hasMoreWork\">Set to true when additional work remains immediately.</param>");
+        lines.Add($"    partial void OverrideBatch(List<{spec.Command.MessageName}> items, ref bool hasMoreWork);");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Emits default command construction for a tenant loop when all required inputs can bind from <c>tenantId</c>.</summary>
+    /// <param name="command">The resolved dispatched command contract.</param>
+    /// <param name="lines">The generated method lines list.</param>
+    private static void EmitTenantCommandBuild(ReactionDispatchRenderer.ResolvedCommand command, List<string> lines)
+    {
+        var requiredInputs = command.Inputs.Where(input => input.Required).ToList();
+
+        if (requiredInputs.Count == 0)
+        {
+            var args = command.Inputs.Select(_ => "default").ToList();
+            var ctor = ReactionDispatchRenderer.BuildCommandConstruction(command, args);
+            lines.Add($"            {command.MessageName}? command = {ctor};");
+            return;
+        }
+
+        if (requiredInputs.Count == 1
+            && ReactionDispatchRenderer.IsTenantField(requiredInputs[0].Name, requiredInputs[0].Identifies))
+        {
+            var tenantInput = requiredInputs[0];
+
+            if (tenantInput.Type == "text")
+            {
+                var args = command.Inputs.Select(i => ReferenceEquals(i, tenantInput) ? "tenantId" : "default").ToList();
+                var ctor = ReactionDispatchRenderer.BuildCommandConstruction(command, args);
+                lines.Add($"            {command.MessageName}? command = {ctor};");
+                return;
+            }
+
+            if (tenantInput.Type == "id")
+            {
+                var idType = ScaffoldNaming.IdType(tenantInput.Identifies);
+                var tryParse = idType == "Guid"
+                    ? "Guid.TryParse(tenantId, out var parsedTenantId)"
+                    : $"{idType}.TryParse(tenantId, null, out var parsedTenantId)";
+                var args = command.Inputs.Select(i => ReferenceEquals(i, tenantInput) ? "parsedTenantId" : "default").ToList();
+                var ctor = ReactionDispatchRenderer.BuildCommandConstruction(command, args);
+                lines.Add($"            {command.MessageName}? command = {tryParse}");
+                lines.Add($"                ? {ctor}");
+                lines.Add("                : null;");
+                return;
+            }
+        }
+
+        lines.Add($"            {command.MessageName}? command = null;");
+    }
+
+    /// <summary>Reads and validates one scheduled job record into a <see cref="RecurringJobSpec"/>, returning false when skipped or invalid.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated <c>recurring-jobs</c> sync target.</param>
+    /// <param name="job">The source job record.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="name">The job record short name.</param>
+    /// <param name="spec">The resolved job specification when valid.</param>
+    /// <param name="errors">The sync error list to append validation errors to.</param>
+    /// <returns>True when the job is a valid scheduled recurring job; otherwise false.</returns>
+    private static bool TryReadSpec(
+        ProjectModel model,
+        SyncTarget target,
+        Record job,
+        string module,
+        string name,
+        out RecurringJobSpec? spec,
+        List<string> errors)
+    {
+        spec = null;
+
+        if (!TryReadScheduleNode(job, out var scheduleNode, out var cadenceText))
+        {
+            return false;
+        }
+
+        var runsId = ReadRunsCommandId(job);
+
+        if (runsId.Length == 0)
+        {
+            return false;
+        }
+
+        if (!ReactionDispatchRenderer.TryResolveCommand(model, target, job.Id, runsId, out var command, out var cmdError)
+            || command is null)
+        {
+            errors.Add(cmdError!);
+            return false;
+        }
+
+        long? intervalTicks = null;
+        string? cron = null;
+        string? tzLiteral = null;
+
+        if (scheduleNode is { ValueKind: JsonValueKind.Object } schedule)
+        {
+            var everyRaw = SyncPlan.EntryText(schedule, RecordFields.Every);
+            var cronRaw = SyncPlan.EntryText(schedule, RecordFields.Cron);
+
+            if (everyRaw.Length > 0)
+            {
+                if (everyRaw.StartsWith("setting/", StringComparison.Ordinal))
+                {
+                    if (!model.ById.TryGetValue(everyRaw, out var settingRecord)
+                        || settingRecord.Derived
+                        || settingRecord.Type != RecordTypes.Setting)
+                    {
+                        errors.Add($"Job '{job.Id}' schedule 'every' names unknown setting '{everyRaw}'.");
+                        return false;
+                    }
+
+                    if (TryReadSettingDefaultDuration(settingRecord, out var defaultTicks))
+                    {
+                        intervalTicks = defaultTicks;
+                    }
+                }
+                else if (ReactionDispatchRenderer.TryParseIsoDuration(everyRaw, out var parsedInterval))
+                {
+                    intervalTicks = parsedInterval.Ticks;
+                }
+                else
+                {
+                    errors.Add($"Job '{job.Id}' schedule 'every' value '{everyRaw}' is neither a valid ISO 8601 duration nor a setting identifier.");
+                    return false;
+                }
+            }
+
+            if (cronRaw.Length > 0)
+            {
+                cron = cronRaw;
+            }
+
+            if (schedule.TryGetProperty(RecordFields.TimeZone, out var tzNode))
+            {
+                if (tzNode.ValueKind == JsonValueKind.String && tzNode.GetString() is { Length: > 0 } tzText)
+                {
+                    tzLiteral = tzText;
+                }
+                else if (tzNode.ValueKind == JsonValueKind.Object)
+                {
+                    var settingRef = SyncPlan.EntryText(tzNode, RecordFields.Setting);
+                    if (settingRef.Length > 0)
+                    {
+                        if (!model.ById.TryGetValue(settingRef, out var tzSettingRecord)
+                            || tzSettingRecord.Derived
+                            || tzSettingRecord.Type != RecordTypes.Setting)
+                        {
+                            errors.Add($"Job '{job.Id}' schedule 'timeZone.setting' names unknown setting '{settingRef}'.");
+                            return false;
+                        }
+
+                        tzLiteral = ReadSettingDefaultString(tzSettingRecord);
+                    }
+                }
+            }
+        }
+        else if (cadenceText is { Length: > 0 })
+        {
+            if (ReactionDispatchRenderer.TryParseIsoDuration(cadenceText, out var parsedCadence))
+            {
+                intervalTicks = parsedCadence.Ticks;
+            }
+            else if (!string.Equals(cadenceText, "startup", StringComparison.OrdinalIgnoreCase))
+            {
+                cron = cadenceText;
+            }
+        }
+
+        int? batchSize = null;
+        if (job.Raw.ValueKind == JsonValueKind.Object
+            && job.Raw.TryGetProperty(RecordFields.BatchSize, out var batchNode)
+            && batchNode.ValueKind == JsonValueKind.Number
+            && batchNode.TryGetInt32(out var parsedBatch))
+        {
+            if (parsedBatch <= 0)
+            {
+                errors.Add($"Job '{job.Id}' declares non-positive batchSize '{parsedBatch}'.");
+                return false;
+            }
+
+            batchSize = parsedBatch;
+        }
+
+        string? leaseName = null;
+        if (job.Raw.ValueKind == JsonValueKind.Object
+            && job.Raw.TryGetProperty(RecordFields.Lease, out var leaseNode)
+            && leaseNode.ValueKind == JsonValueKind.Object)
+        {
+            var rawLeaseName = SyncPlan.EntryText(leaseNode, RecordFields.Name);
+            var rawLeaseDuration = SyncPlan.EntryText(leaseNode, RecordFields.Duration);
+
+            if (rawLeaseName.Length == 0)
+            {
+                errors.Add($"Job '{job.Id}' declares a lease without a name.");
+                return false;
+            }
+
+            if (rawLeaseDuration.Length == 0 || !ReactionDispatchRenderer.TryParseIsoDuration(rawLeaseDuration, out _))
+            {
+                errors.Add($"Job '{job.Id}' lease duration '{rawLeaseDuration}' is not a valid ISO 8601 duration.");
+                return false;
+            }
+
+            leaseName = rawLeaseName;
+        }
+
+        var perTenant = IsPerTenant(job, scheduleNode);
+        var folder = Naming.Pascal(name);
+        var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+        var jobNamespace = $"{moduleNamespace}.Application.Jobs.{folder}";
+        var extraUsings = CollectBatchUsings(model, target, module, command, perTenant);
+        var errorBackoffTicks = ReadErrorBackoffTicks(job);
+
+        spec = new RecurringJobSpec(
+            job.Id,
+            job.Title,
+            module,
+            folder,
+            jobNamespace,
+            command,
+            perTenant,
+            intervalTicks,
+            cron,
+            tzLiteral,
+            batchSize,
+            leaseName,
+            errorBackoffTicks,
+            extraUsings);
+
+        return true;
+    }
+
+    /// <summary>Reads either <c>schedule</c> or <c>cadence</c> from a job record, returning false when neither is present or when <c>kind: one-off</c>.</summary>
+    /// <param name="job">The source job record.</param>
+    /// <param name="scheduleNode">The structured <c>schedule</c> or object <c>cadence</c> JSON element when present.</param>
+    /// <param name="cadenceText">The scalar <c>cadence</c> string when present.</param>
+    /// <returns>True when the job declares a recurring schedule or cadence; otherwise false.</returns>
+    private static bool TryReadScheduleNode(Record job, out JsonElement? scheduleNode, out string? cadenceText)
+    {
+        scheduleNode = null;
+        cadenceText = null;
+
+        if (job.Raw.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var kind = job.Field(RecordFields.Kind);
+        if (string.Equals(kind, "one-off", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (job.Raw.TryGetProperty(RecordFields.Schedule, out var schedule)
+            && schedule.ValueKind == JsonValueKind.Object)
+        {
+            scheduleNode = schedule;
+            return true;
+        }
+
+        if (job.Raw.TryGetProperty("cadence", out var cadence))
+        {
+            if (cadence.ValueKind == JsonValueKind.Object)
+            {
+                scheduleNode = cadence;
+                return true;
+            }
+
+            if (cadence.ValueKind == JsonValueKind.String && cadence.GetString() is { Length: > 0 } text)
+            {
+                cadenceText = text.Trim();
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Reads the primary <c>runs</c> use-case identifier from <c>effects[].runs</c> or top-level <c>runs</c>.</summary>
+    /// <param name="job">The source job record.</param>
+    /// <returns>The referenced use-case identifier, or an empty string when absent.</returns>
+    private static string ReadRunsCommandId(Record job)
+    {
+        foreach (var entry in job.Objects(RecordFields.Effects))
+        {
+            var runs = SyncPlan.EntryText(entry, RecordFields.Runs);
+            if (runs.Length > 0)
+            {
+                return runs;
+            }
+        }
+
+        return SyncPlan.EntryText(job.Raw, RecordFields.Runs);
+    }
+
+    /// <summary>Whether the job declares <c>perTenant: true</c> or <c>scope: tenant</c>.</summary>
+    /// <param name="job">The source job record.</param>
+    /// <param name="scheduleNode">The optional schedule object node.</param>
+    /// <returns>True when the job runs per tenant; otherwise false.</returns>
+    private static bool IsPerTenant(Record job, JsonElement? scheduleNode)
+    {
+        if (SyncPlan.EntryFlag(job.Raw, "perTenant")
+            || string.Equals(SyncPlan.EntryText(job.Raw, RecordFields.Scope), "tenant", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return scheduleNode is { ValueKind: JsonValueKind.Object } schedule
+            && (SyncPlan.EntryFlag(schedule, "perTenant")
+                || string.Equals(SyncPlan.EntryText(schedule, RecordFields.Scope), "tenant", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Collects typed tenant identifier usings when a per-tenant batch source parses into a typed ID.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="fallbackModule">The module name owning the job.</param>
+    /// <param name="command">The resolved command invoked per tenant.</param>
+    /// <param name="perTenant">Whether the job executes per tenant.</param>
+    /// <returns>A list of additional namespaces required for tenant identifier parsing.</returns>
+    private static List<string> CollectBatchUsings(
+        ProjectModel model,
+        SyncTarget target,
+        string fallbackModule,
+        ReactionDispatchRenderer.ResolvedCommand command,
+        bool perTenant)
+    {
+        if (!perTenant)
+        {
+            return [];
+        }
+
+        var requiredInputs = command.Inputs.Where(input => input.Required).ToList();
+        if (requiredInputs.Count != 1
+            || !ReactionDispatchRenderer.IsTenantField(requiredInputs[0].Name, requiredInputs[0].Identifies)
+            || requiredInputs[0].Type != "id"
+            || !SyncNaming.TrySplitAggregateIdentifies(requiredInputs[0].Identifies, out var home, out var aggName))
+        {
+            return [];
+        }
+
+        if (home is null)
+        {
+            var bare = SyncNaming.StripFragment(requiredInputs[0].Identifies!);
+            home = model.Records
+                .FirstOrDefault(r => r.Type == RecordTypes.Aggregate && string.Equals(r.Id, bare, StringComparison.Ordinal))
+                ?.Module ?? fallbackModule;
+        }
+
+        return [SyncPlan.TypedIdNamespaceOf(model, target, home, aggName)];
+    }
+
+    /// <summary>Reads optional <c>onFailure.retry.initialDelay</c> duration in ticks.</summary>
+    /// <param name="job">The source job record.</param>
+    /// <returns>The retry initial delay in ticks, or null.</returns>
+    private static long? ReadErrorBackoffTicks(Record job)
+    {
+        if (job.Raw.ValueKind != JsonValueKind.Object
+            || !job.Raw.TryGetProperty(RecordFields.OnFailure, out var onFailure)
+            || onFailure.ValueKind != JsonValueKind.Object
+            || !onFailure.TryGetProperty(RecordFields.Retry, out var retry)
+            || retry.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var initialDelay = SyncPlan.EntryText(retry, RecordFields.InitialDelay);
+        return ReactionDispatchRenderer.TryParseIsoDuration(initialDelay, out var parsed)
+            ? parsed.Ticks
+            : null;
+    }
+
+    /// <summary>Reads a duration default in ticks from a setting record, if present and valid.</summary>
+    /// <param name="setting">The setting record.</param>
+    /// <param name="ticks">The parsed duration in ticks.</param>
+    /// <returns>True when the setting provides a valid ISO 8601 duration default; otherwise false.</returns>
+    private static bool TryReadSettingDefaultDuration(Record setting, out long ticks)
+    {
+        ticks = 0;
+
+        if (setting.Raw.ValueKind != JsonValueKind.Object
+            || !setting.Raw.TryGetProperty(RecordFields.Value, out var valueNode)
+            || valueNode.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var defaultText = SyncPlan.EntryText(valueNode, RecordFields.Default);
+
+        if (ReactionDispatchRenderer.TryParseIsoDuration(defaultText, out var parsed))
+        {
+            ticks = parsed.Ticks;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Reads a string default from a setting record, if present.</summary>
+    /// <param name="setting">The setting record.</param>
+    /// <returns>The trimmed default string value, or null.</returns>
+    private static string? ReadSettingDefaultString(Record setting)
+    {
+        if (setting.Raw.ValueKind != JsonValueKind.Object
+            || !setting.Raw.TryGetProperty(RecordFields.Value, out var valueNode)
+            || valueNode.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var text = SyncPlan.EntryText(valueNode, RecordFields.Default);
+        return text.Length > 0 ? text : null;
+    }
+
+    /// <summary>Inspects non-generated C# files in a job folder for hand-written non-partial suppressors, honoring <see cref="SyncPlan.IsDeletedPath"/>.</summary>
+    /// <param name="jobFolder">The absolute job folder path.</param>
+    /// <param name="typeName">The expected generated type name.</param>
+    /// <param name="generatedMembers">The member names emitted by the generator.</param>
+    /// <param name="interfaceName">Optional generic contract interface name to check for independent implementations.</param>
+    /// <param name="commandTypeName">Optional command type argument name matching <paramref name="interfaceName"/>.</param>
+    /// <returns>The suppression inspection result.</returns>
+    private static SuppressInspection InspectHandWrittenJobFile(
+        string jobFolder,
+        string typeName,
+        IReadOnlyList<string> generatedMembers,
+        string? interfaceName,
+        string? commandTypeName)
+    {
+        if (!Directory.Exists(jobFolder))
+        {
+            return new SuppressInspection(false, null, null);
+        }
+
+        var memberSet = generatedMembers.ToHashSet(StringComparer.Ordinal);
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(jobFolder, "*.cs", SearchOption.AllDirectories)
+                .OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || SyncPlan.IsDeletedPath(file))
+                {
+                    continue;
+                }
+
+                string text;
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+
+                foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (declaration.Parent is TypeDeclarationSyntax)
+                    {
+                        continue;
+                    }
+
+                    var isExpectedName = string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal);
+
+                    if (interfaceName is not null
+                        && commandTypeName is not null
+                        && declaration.BaseList is not null
+                        && !isExpectedName)
+                    {
+                        foreach (var baseType in declaration.BaseList.Types)
+                        {
+                            if (ImplementsGenericContract(baseType.Type, interfaceName, commandTypeName))
+                            {
+                                return new SuppressInspection(true, file, "interface-impl");
+                            }
+                        }
+                    }
+
+                    if (!isExpectedName)
+                    {
+                        continue;
+                    }
+
+                    if (!declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+                    {
+                        return new SuppressInspection(true, file, "non-partial-type");
+                    }
+
+                    foreach (var member in declaration.Members)
+                    {
+                        var memberName = member switch
+                        {
+                            MethodDeclarationSyntax method => method.Identifier.ValueText,
+                            PropertyDeclarationSyntax property => property.Identifier.ValueText,
+                            _ => null,
+                        };
+
+                        if (memberName is not null && memberSet.Contains(memberName))
+                        {
+                            return new SuppressInspection(true, file, "method-decl");
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return new SuppressInspection(false, null, null);
+        }
+
+        return new SuppressInspection(false, null, null);
+    }
+
+    /// <summary>Whether <paramref name="type"/> names <paramref name="interfaceName"/> for <paramref name="commandTypeName"/>.</summary>
+    /// <param name="type">The base type syntax node.</param>
+    /// <param name="interfaceName">The interface identifier to match.</param>
+    /// <param name="commandTypeName">The expected command type argument name.</param>
+    /// <returns>True when <paramref name="type"/> implements <paramref name="interfaceName"/> for <paramref name="commandTypeName"/>; otherwise false.</returns>
+    private static bool ImplementsGenericContract(TypeSyntax type, string interfaceName, string commandTypeName)
+    {
+        var generic = type switch
+        {
+            GenericNameSyntax direct => direct,
+            QualifiedNameSyntax qualified => qualified.Right as GenericNameSyntax,
+            _ => null,
+        };
+
+        if (generic is null
+            || !string.Equals(generic.Identifier.ValueText, interfaceName, StringComparison.Ordinal)
+            || generic.TypeArgumentList.Arguments.Count != 1)
+        {
+            return false;
+        }
+
+        var arg = generic.TypeArgumentList.Arguments[0] switch
+        {
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+            QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+            _ => generic.TypeArgumentList.Arguments[0].ToString(),
+        };
+
+        return string.Equals(arg, commandTypeName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Finds a hand-written recurring batch job or selection file inside <paramref name="jobDirectory" /> whose selection behavior cannot be replaced by single-command generation.</summary>
+    /// <param name="jobDirectory">The <c>Application/Jobs/{Job}</c> folder path on disk.</param>
+    /// <returns>The path of the custom batch job file, or null when none exists.</returns>
+    internal static string? FindCustomBatchJobFile(string jobDirectory)
+    {
+        if (!Directory.Exists(jobDirectory))
+        {
+            return null;
+        }
+
+        string[] candidates;
+        try
+        {
+            candidates = Directory.GetFiles(jobDirectory, "*.cs", SearchOption.TopDirectoryOnly);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        foreach (var file in candidates.OrderBy(path => path, StringComparer.Ordinal))
+        {
+            if (file.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                || SyncPlan.IsDeletedPath(file))
+            {
+                continue;
+            }
+
+            string text;
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if ((text.Contains("IRecurringCommandBatchSource", StringComparison.Ordinal)
+                    || text.Contains("AddRecurringBatch", StringComparison.Ordinal))
+                && !text.Contains("partial class ", StringComparison.Ordinal))
+            {
+                return file;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Records one audit entry when the active sync build carries an audit sink.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="recordId">The job record identifier.</param>
+    /// <param name="absoluteTargetPath">The absolute generated file path.</param>
+    /// <param name="status">The audit status string.</param>
+    /// <param name="absoluteSuppressorPath">The optional absolute path of the suppressing hand-written file.</param>
+    /// <param name="trigger">The optional suppression trigger identifier.</param>
+    /// <param name="reason">The optional human-readable reason.</param>
+    private static void RecordAudit(
+        ProjectModel model,
+        string kind,
+        string module,
+        string recordId,
+        string absoluteTargetPath,
+        string status,
+        string? absoluteSuppressorPath,
+        string? trigger,
+        string? reason = null)
+    {
+        if (SyncPlan.CurrentOptions.AuditSink is null)
+        {
+            return;
+        }
+
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+            kind,
+            module,
+            recordId,
+            Path.GetRelativePath(model.Config.Root, absoluteTargetPath).Replace('\\', '/'),
+            status,
+            absoluteSuppressorPath is null
+                ? null
+                : Path.GetRelativePath(model.Config.Root, absoluteSuppressorPath).Replace('\\', '/'),
+            trigger,
+            reason));
+    }
+}
+
+/// <summary>The recurring jobs part of the sync plan.</summary>
+#pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
+static partial class SyncPlan
+{
+    /// <summary>Collects generated recurring job registration and per-tenant batch source files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectRecurringJobs(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors) =>
+        RecurringJobsRenderer.Collect(model, target, files, errors);
+}
+#pragma warning restore SA1402

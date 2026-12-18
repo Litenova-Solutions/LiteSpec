@@ -102,18 +102,39 @@ public sealed class PureMessageParserAnalyzer : LayerAnalyzer
 
     /// <summary>Returns true when the type is a dependency a parser must not hold; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True for a repository, read context, mediator, rulebook interface, or port.</returns>
+    /// <returns>True for a repository, document session, database context, read context, mediator, rulebook interface, session, or port.</returns>
     private static bool IsForbiddenDependency(ITypeSymbol type)
     {
+        if (type is IArrayTypeSymbol array)
+        {
+            return IsForbiddenDependency(array.ElementType);
+        }
+
+        var isServiceShape = !type.IsRecord && !type.IsValueType && type.TypeKind != TypeKind.Enum;
+
         if (type.Name.EndsWith("Repository", StringComparison.Ordinal)
+            || type.Name.Equals("IDocumentSession", StringComparison.Ordinal)
+            || (isServiceShape && type.Name.EndsWith("Session", StringComparison.Ordinal))
             || type.Name.Equals("IReadDbContext", StringComparison.Ordinal)
+            || type.Name.EndsWith("DbContext", StringComparison.Ordinal)
             || type.Name.EndsWith("Mediator", StringComparison.Ordinal)
             || type.Name.Contains("Rulebook", StringComparison.Ordinal))
         {
             return true;
         }
 
-        return type.ContainingNamespace.ToDisplayString().Split('.').Contains("Ports")
+        if (type is INamedTypeSymbol named)
+        {
+            for (var current = named; current != null; current = current.BaseType)
+            {
+                if (current.Name.Equals("DbContext", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return (isServiceShape && type.ContainingNamespace.ToDisplayString().Split('.').Contains("Ports"))
             || type.ContainingNamespace.ToDisplayString().Split('.').Contains("Rulebooks");
     }
 

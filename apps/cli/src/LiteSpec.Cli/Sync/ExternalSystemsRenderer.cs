@@ -1099,7 +1099,7 @@ static class ExternalSystemsRenderer
 
             var pascal = SyncNaming.ModulePascal(name);
 
-            if (record.Module is null)
+            if (record.Module is null || !SyncPlan.MatchesModuleFilter(record.Module))
             {
                 continue;
             }

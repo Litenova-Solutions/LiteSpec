@@ -108,7 +108,7 @@ public sealed class MessageSentOutsideEntryPointAnalyzer : LayerAnalyzer
     {
         if (mediator.Equals("IQueryMediator", StringComparison.Ordinal))
         {
-            return IsHandler(owner) || TriggerTypes.IsReactionOrJob(owner) || IsOrchestrator(owner);
+            return IsHandler(owner) || IsContextLoader(owner) || TriggerTypes.IsReactionOrJob(owner) || IsOrchestrator(owner);
         }
 
         if (mediator.Equals("ICommandMediator", StringComparison.Ordinal))
@@ -157,7 +157,7 @@ public sealed class MessageSentOutsideEntryPointAnalyzer : LayerAnalyzer
     {
         if (mediator.Equals("IQueryMediator", StringComparison.Ordinal))
         {
-            return "which only a handler, a reaction, a job, or a process orchestrator may hold";
+            return "which only a handler, a context loader, a reaction, a job, or a process orchestrator may hold";
         }
 
         if (mediator.Equals("ICommandMediator", StringComparison.Ordinal))
@@ -187,6 +187,32 @@ public sealed class MessageSentOutsideEntryPointAnalyzer : LayerAnalyzer
         foreach (var contract in type.AllInterfaces)
         {
             if (contract.Name is "ICommandHandler" or "IQueryHandler")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type is a message context loader; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type is a message context loader; otherwise false.</returns>
+    private static bool IsContextLoader(INamedTypeSymbol type)
+    {
+        if (type.TypeKind != TypeKind.Class)
+        {
+            return false;
+        }
+
+        if (type.Name.EndsWith("ContextLoader", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name is "IMessageContextLoader" or "ICommandContextLoader" or "IQueryContextLoader" or "IEventContextLoader")
             {
                 return true;
             }

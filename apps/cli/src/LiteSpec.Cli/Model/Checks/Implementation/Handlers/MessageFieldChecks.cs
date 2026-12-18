@@ -9,6 +9,7 @@ using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
 using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using static LiteSpec.Cli.Model.Checks.RecordEntries;
 
@@ -39,8 +40,8 @@ internal static class MessageFieldChecks
         /// <summary>The files that failed to read or parse.</summary>
         readonly ConcurrentDictionary<string, byte> unreadable = new(StringComparer.Ordinal);
 
-        /// <summary>The declaring file by type name, or null when missing or ambiguous, built on first use.</summary>
-        readonly Lazy<Dictionary<string, string?>> files;
+        /// <summary>The declaring files by type stem, built on first use.</summary>
+        readonly Lazy<Dictionary<string, IReadOnlyList<string>>> files;
 
         /// <summary>Initializes a new instance of the <see cref="MessageSource" /> class.</summary>
         /// <param name="model">The loaded project model that names the backend roots.</param>
@@ -48,31 +49,115 @@ internal static class MessageFieldChecks
         {
             this.model = model;
             roots = SourceRoots.BackendRoots(model.Config);
-            files = new Lazy<Dictionary<string, string?>>(BuildFilesIndex, LazyThreadSafetyMode.ExecutionAndPublication);
+            files = new Lazy<Dictionary<string, IReadOnlyList<string>>>(BuildFilesIndex, LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
-        /// <summary>The file declaring the type: the same folder as the hint first, then the backend roots by file name.</summary>
+        /// <summary>The primary file declaring the type, or null when missing or ambiguous across non-partial declarations.</summary>
         /// <param name="typeName">The simple type name.</param>
-        /// <param name="hintFile">A file in the folder the type usually sits in.</param>
-        /// <returns>The declaring file, or null when it is missing or two files declare the name.</returns>
-        internal string? FileOf(string typeName, string hintFile)
+        /// <param name="hintFile">A file in the folder the type sits beside.</param>
+        /// <returns>The primary declaring file, or null.</returns>
+        internal string? FileOf(string typeName, string hintFile) =>
+            FilesOf(typeName, hintFile) is { Count: > 0 } found ? found[0] : null;
+
+        /// <summary>Every file declaring the type: the same folder as the hint first (including partial generated companions), then the backend roots by file stem.</summary>
+        /// <param name="typeName">The simple type name.</param>
+        /// <param name="hintFile">A file in the folder the type sits beside.</param>
+        /// <returns>The declaring files in deterministic order, or empty when missing or ambiguous across non-partial declarations.</returns>
+        internal IReadOnlyList<string> FilesOf(string typeName, string hintFile)
         {
             if (typeName.Length == 0)
             {
-                return null;
+                return [];
             }
+
+            var beside = new List<string>();
 
             if (Path.GetDirectoryName(hintFile) is { } folder)
             {
-                var beside = Path.Combine(folder, typeName + ".cs");
-
-                if (File.Exists(beside))
+                foreach (var suffix in new[] { ".cs", ".generated.cs" })
                 {
-                    return beside;
+                    var candidate = Path.Combine(folder, typeName + suffix);
+
+                    if (File.Exists(candidate) && TypesIn(candidate, typeName).Count > 0)
+                    {
+                        beside.Add(candidate);
+                    }
                 }
             }
 
-            return files.Value.TryGetValue(typeName, out var found) ? found : null;
+            files.Value.TryGetValue(typeName, out var indexed);
+
+            if (beside.Count > 0)
+            {
+                var besideParts = beside.SelectMany(file => TypesIn(file, typeName)).ToList();
+
+                if (!besideParts.Any(part => IsPartial(part.Declared)) || indexed is null || indexed.Count <= beside.Count)
+                {
+                    return beside;
+                }
+
+                var namespaces = NamespacesOf(besideParts);
+                var merged = new List<string>(beside);
+                var seen = new HashSet<string>(beside, StringComparer.OrdinalIgnoreCase);
+
+                foreach (var candidate in indexed)
+                {
+                    if (seen.Contains(candidate))
+                    {
+                        continue;
+                    }
+
+                    var candidateParts = TypesIn(candidate, typeName);
+
+                    if (candidateParts.Count > 0
+                        && candidateParts.All(part => IsPartial(part.Declared))
+                        && (namespaces.Count == 0 || NamespacesOf(candidateParts).Overlaps(namespaces)))
+                    {
+                        merged.Add(candidate);
+                        seen.Add(candidate);
+                    }
+                }
+
+                return merged;
+            }
+
+            if (indexed is null || indexed.Count == 0)
+            {
+                return [];
+            }
+
+            if (indexed.Count == 1)
+            {
+                return indexed;
+            }
+
+            if (SameDirectory(indexed))
+            {
+                return indexed;
+            }
+
+            if (Path.GetDirectoryName(hintFile) is { } hintFolder)
+            {
+                var underHint = indexed
+                    .Where(file => IsUnderFolder(file, hintFolder))
+                    .ToList();
+
+                if (underHint.Count == 1 || (underHint.Count > 1 && SameDirectory(underHint)))
+                {
+                    return underHint;
+                }
+            }
+
+            var allParts = indexed.SelectMany(file => TypesIn(file, typeName)).ToList();
+
+            if (allParts.Count > 0
+                && allParts.All(part => IsPartial(part.Declared))
+                && NamespacesOf(allParts).Count <= 1)
+            {
+                return indexed;
+            }
+
+            return [];
         }
 
         /// <summary>Every declaration of the type in the file, for partial types in every part.</summary>
@@ -163,20 +248,20 @@ internal static class MessageFieldChecks
             return null;
         }
 
-        /// <summary>Indexes the backend file names by type: the file for a unique name, null for an ambiguous one.</summary>
-        /// <returns>The declaring file by type name, or null for an ambiguous name.</returns>
-        Dictionary<string, string?> BuildFilesIndex()
+        /// <summary>Indexes the backend file names by type stem, grouping hand-written and generated partial parts together.</summary>
+        /// <returns>The declaring files by type stem.</returns>
+        Dictionary<string, IReadOnlyList<string>> BuildFilesIndex()
         {
-            var index = new Dictionary<string, string?>(StringComparer.Ordinal);
+            var index = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
             if (model.SourceTrees.Count > 0)
             {
-                foreach (var file in model.SourceTrees.Keys)
+                foreach (var file in model.SourceTrees.Keys.Order(StringComparer.Ordinal))
                 {
                     AddToIndex(index, file);
                 }
 
-                return index;
+                return index.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value, StringComparer.Ordinal);
             }
 
             foreach (var root in roots)
@@ -198,32 +283,106 @@ internal static class MessageFieldChecks
                 }
             }
 
-            return index;
+            return index.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value, StringComparer.Ordinal);
         }
 
-        /// <summary>Places one file in the file name index, marking the name ambiguous when a second file claims it.</summary>
+        /// <summary>Places one file in the stem index, keeping hand-written files ahead of generated companions.</summary>
         /// <param name="index">The index being built.</param>
         /// <param name="file">The file to place.</param>
-        static void AddToIndex(Dictionary<string, string?> index, string file)
+        static void AddToIndex(Dictionary<string, List<string>> index, string file)
         {
-            var name = Path.GetFileNameWithoutExtension(file);
+            var fileName = Path.GetFileName(file);
+            string stem;
 
-            if (name.Length == 0)
+            if (fileName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                stem = fileName[..^".generated.cs".Length];
+            }
+            else if (fileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                stem = fileName[..^".cs".Length];
+            }
+            else
             {
                 return;
             }
 
-            if (index.TryGetValue(name, out var held))
+            if (stem.Length == 0)
             {
-                if (held is not null && !string.Equals(held, file, StringComparison.Ordinal))
+                return;
+            }
+
+            if (!index.TryGetValue(stem, out var held))
+            {
+                held = [];
+                index[stem] = held;
+            }
+
+            if (!held.Contains(file, StringComparer.OrdinalIgnoreCase))
+            {
+                held.Add(file);
+            }
+        }
+
+        /// <summary>Whether every file in the list sits directly in the same folder.</summary>
+        /// <param name="candidates">The candidate file paths.</param>
+        /// <returns>True when all paths share one directory.</returns>
+        static bool SameDirectory(IReadOnlyList<string> candidates)
+        {
+            var firstDir = Path.GetDirectoryName(candidates[0]);
+
+            for (var index = 1; index < candidates.Count; index++)
+            {
+                if (!string.Equals(Path.GetDirectoryName(candidates[index]), firstDir, StringComparison.OrdinalIgnoreCase))
                 {
-                    index[name] = null;
+                    return false;
                 }
             }
-            else
+
+            return true;
+        }
+
+        /// <summary>Whether a file sits inside the given folder subtree.</summary>
+        /// <param name="file">The file path to test.</param>
+        /// <param name="folder">The ancestor folder path.</param>
+        /// <returns>True when the file lies under the folder.</returns>
+        static bool IsUnderFolder(string file, string folder)
+        {
+            var relative = Path.GetRelativePath(folder, file);
+            return !relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative);
+        }
+
+        /// <summary>Whether a type declaration carries the partial modifier.</summary>
+        /// <param name="declared">The type declaration.</param>
+        /// <returns>True when declared partial.</returns>
+        static bool IsPartial(TypeDeclarationSyntax declared) =>
+            declared.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
+
+        /// <summary>The distinct namespace names enclosing the given type declarations.</summary>
+        /// <param name="parts">The type declarations with their trees.</param>
+        /// <returns>The non-empty namespace names.</returns>
+        static HashSet<string> NamespacesOf(IReadOnlyList<(SyntaxTree Tree, TypeDeclarationSyntax Declared)> parts)
+        {
+            var namespaces = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var (_, declared) in parts)
             {
-                index[name] = file;
+                var names = new Stack<string>();
+                for (var node = declared.Parent; node is not null; node = node.Parent)
+                {
+                    if (node is BaseNamespaceDeclarationSyntax ns)
+                    {
+                        names.Push(ns.Name.ToString());
+                    }
+                }
+
+                if (names.Count > 0)
+                {
+                    namespaces.Add(string.Join(".", names));
+                }
             }
+
+            return namespaces;
         }
 
         /// <summary>The result type a handler interface names: the second type argument of ICommandHandler or IQueryHandler.</summary>
@@ -373,17 +532,26 @@ internal static class MessageFieldChecks
     static void CheckInput(MessageSource source, string tenant, CodeHandler handler, Record useCase, List<Finding> findings)
     {
         var message = handler.MessageType;
+        var files = source.FilesOf(message, handler.File);
 
-        if (source.FileOf(message, handler.File) is not { } file)
+        if (files.Count == 0)
         {
             return;
         }
 
-        var parts = source.TypesIn(file, message);
+        var parts = files.SelectMany(file => source.TypesIn(file, message)).ToList();
 
         if (parts.Count == 0)
         {
             return;
+        }
+
+        var primaryFile = PrimaryFileOf(files);
+        var primaryPart = parts.FirstOrDefault(part => string.Equals(part.Tree.FilePath, primaryFile, StringComparison.OrdinalIgnoreCase));
+
+        if (primaryPart.Declared is null)
+        {
+            primaryPart = parts[0];
         }
 
         var properties = PropertiesOf(parts);
@@ -399,8 +567,8 @@ internal static class MessageFieldChecks
         findings.Add(new Finding(
             "input-field-drift",
             $"Use case '{useCase.Id}' message '{message}' drifts from its declared input: {string.Join("; ", drift)}.",
-            file,
-            LineOf(parts[0]),
+            primaryFile,
+            LineOf(primaryPart),
             useCase.Id));
     }
 
@@ -417,17 +585,31 @@ internal static class MessageFieldChecks
             return;
         }
 
-        if (source.ResultTypeOf(handler) is not { } result
-            || source.FileOf(result, handler.File) is not { } file)
+        if (source.ResultTypeOf(handler) is not { } result)
         {
             return;
         }
 
-        var parts = source.TypesIn(file, result);
+        var files = source.FilesOf(result, handler.File);
+
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var parts = files.SelectMany(file => source.TypesIn(file, result)).ToList();
 
         if (parts.Count == 0)
         {
             return;
+        }
+
+        var primaryFile = PrimaryFileOf(files);
+        var primaryPart = parts.FirstOrDefault(part => string.Equals(part.Tree.FilePath, primaryFile, StringComparison.OrdinalIgnoreCase));
+
+        if (primaryPart.Declared is null)
+        {
+            primaryPart = parts[0];
         }
 
         var properties = PropertiesOf(parts);
@@ -475,8 +657,8 @@ internal static class MessageFieldChecks
         findings.Add(new Finding(
             "output-field-drift",
             $"Use case '{useCase.Id}' result '{result}' drifts from its declared output: {string.Join("; ", drift)}.",
-            file,
-            LineOf(parts[0]),
+            primaryFile,
+            LineOf(primaryPart),
             useCase.Id));
     }
 
@@ -541,6 +723,13 @@ internal static class MessageFieldChecks
         && Str(paging, RecordFields.Mode) is { Length: > 0 } mode
         && mode != "none";
 
+    /// <summary>One declared contract field: its name, type, optional target record, and whether its origin allows omitting it from the message.</summary>
+    /// <param name="Name">The field name as written.</param>
+    /// <param name="Type">The record field type.</param>
+    /// <param name="Identifies">The record the field identifies, or null.</param>
+    /// <param name="OptionalOnMessage">True when origin is <c>derived</c> or <c>claim</c>, so omitting the property from the message is valid while carrying it still matches.</param>
+    private sealed record ContractField(string Name, string Type, string? Identifies, bool OptionalOnMessage);
+
     /// <summary>Compares each output group with its nested type, when the result holds one property per group.</summary>
     /// <param name="source">The backend source each nested type is read from.</param>
     /// <param name="hintFile">The result file the nested types are searched beside.</param>
@@ -551,7 +740,7 @@ internal static class MessageFieldChecks
     static bool TryNestedDrift(
         MessageSource source,
         string hintFile,
-        List<(string Name, List<(string Name, string Type, string? Identifies)> Fields, List<DeclaredObject> Objects)> groups,
+        List<(string Name, List<ContractField> Fields, List<DeclaredObject> Objects)> groups,
         Dictionary<string, string> properties,
         out List<string> drift)
     {
@@ -580,15 +769,22 @@ internal static class MessageFieldChecks
         {
             var type = NestedName(nested[name]);
 
-            if (type is null
-                || source.FileOf(type, hintFile) is not { } file
-                || source.TypesIn(file, type) is not { Count: > 0 } declarations)
+            if (type is null)
             {
                 continue;
             }
 
-            drift.AddRange(Compare(fields, PropertiesOf(declarations), "output field", name));
-            drift.AddRange(ObjectDrift(source, type, file, objects, PropertiesOf(declarations), "output field"));
+            var files = source.FilesOf(type, hintFile);
+            var declarations = files.SelectMany(file => source.TypesIn(file, type)).ToList();
+
+            if (declarations.Count == 0)
+            {
+                continue;
+            }
+
+            var nestedProperties = PropertiesOf(declarations);
+            drift.AddRange(Compare(fields, nestedProperties, "output field", name));
+            drift.AddRange(ObjectDrift(source, type, PrimaryFileOf(files), objects, nestedProperties, "output field"));
         }
 
         return true;
@@ -619,21 +815,24 @@ internal static class MessageFieldChecks
     /// <param name="implied">The property names the record implies through its other sections, never reported as extra.</param>
     /// <returns>The drift clauses, in field then property order.</returns>
     static List<string> Compare(
-        List<(string Name, string Type, string? Identifies)> fields, Dictionary<string, string> properties, string label, string part = "", HashSet<string>? implied = null)
+        List<ContractField> fields, Dictionary<string, string> properties, string label, string part = "", HashSet<string>? implied = null)
     {
         var drift = new List<string>();
         var consumed = new HashSet<string>(StringComparer.Ordinal);
         var mistyped = new List<string>();
 
-        foreach (var (name, type, identifies) in fields)
+        foreach (var field in fields)
         {
-            var shown = part.Length == 0 ? name : part + "." + name;
+            var shown = part.Length == 0 ? field.Name : part + "." + field.Name;
 
-            if (!MatchField(name, type, identifies, properties, consumed))
+            if (!MatchField(field.Name, field.Type, field.Identifies, properties, consumed))
             {
-                drift.Add($"no property for {label} '{shown}'");
+                if (!field.OptionalOnMessage)
+                {
+                    drift.Add($"no property for {label} '{shown}'");
+                }
             }
-            else if (MismatchOf(name, shown, type, identifies, properties, consumed, label) is { } mismatch)
+            else if (MismatchOf(field.Name, shown, field.Type, field.Identifies, properties, consumed, label) is { } mismatch)
             {
                 mistyped.Add(mismatch);
             }
@@ -845,7 +1044,7 @@ internal static class MessageFieldChecks
     /// <param name="record">The record holding the array.</param>
     /// <param name="field">The array field name.</param>
     /// <returns>The declared fields with their record types, in written order.</returns>
-    static List<(string Name, string Type, string? Identifies)> ContractFields(Record record, string field)
+    static List<ContractField> ContractFields(Record record, string field)
     {
         if (record.Raw.ValueKind != JsonValueKind.Object
             || !record.Raw.TryGetProperty(field, out var array)
@@ -860,7 +1059,7 @@ internal static class MessageFieldChecks
     /// <summary>The declared fields of one output group.</summary>
     /// <param name="group">The output group object.</param>
     /// <returns>The declared fields with their record types, in written order.</returns>
-    static List<(string Name, string Type, string? Identifies)> FieldsIn(JsonElement group)
+    static List<ContractField> FieldsIn(JsonElement group)
     {
         if (!group.TryGetProperty(RecordFields.Fields, out var array) || array.ValueKind != JsonValueKind.Array)
         {
@@ -873,9 +1072,9 @@ internal static class MessageFieldChecks
     /// <summary>The declared fields of a contract array element.</summary>
     /// <param name="array">The contract array.</param>
     /// <returns>The declared fields with their record types, in written order.</returns>
-    static List<(string Name, string Type, string? Identifies)> FieldsOf(JsonElement array)
+    static List<ContractField> FieldsOf(JsonElement array)
     {
-        var fields = new List<(string Name, string Type, string? Identifies)>();
+        var fields = new List<ContractField>();
 
         foreach (var entry in array.EnumerateArray())
         {
@@ -895,8 +1094,16 @@ internal static class MessageFieldChecks
                 && identified.ValueKind == JsonValueKind.String
                     ? identified.GetString()
                     : null;
+            var origin = entry.TryGetProperty(RecordFields.Origin, out var originElement)
+                && originElement.ValueKind == JsonValueKind.String
+                    ? originElement.GetString()
+                    : null;
 
-            fields.Add((text, type, identifies is { Length: > 0 } ? identifies : null));
+            fields.Add(new ContractField(
+                text,
+                type,
+                identifies is { Length: > 0 } ? identifies : null,
+                origin is "derived" or "claim"));
         }
 
         return fields;
@@ -906,7 +1113,7 @@ internal static class MessageFieldChecks
     /// <param name="Name">The object field name as written.</param>
     /// <param name="Required">Whether the group is always present.</param>
     /// <param name="Inner">The inner fields with their record types, in written order.</param>
-    private sealed record DeclaredObject(string Name, bool Required, List<(string Name, string Type, string? Identifies)> Inner);
+    private sealed record DeclaredObject(string Name, bool Required, List<ContractField> Inner);
 
     /// <summary>The declared object fields of a use case input array.</summary>
     /// <param name="record">The record holding the input array.</param>
@@ -1006,8 +1213,10 @@ internal static class MessageFieldChecks
                 continue;
             }
 
-            if (source.FileOf(simple, hintFile) is not { } file
-                || source.TypesIn(file, simple) is not { Count: > 0 } declarations)
+            var files = source.FilesOf(simple, hintFile);
+            var declarations = files.SelectMany(file => source.TypesIn(file, simple)).ToList();
+
+            if (declarations.Count == 0)
             {
                 continue;
             }
@@ -1016,6 +1225,22 @@ internal static class MessageFieldChecks
         }
 
         return drift;
+    }
+
+    /// <summary>Selects the primary declaring file for reporting: a hand-written file before a generated companion.</summary>
+    /// <param name="files">The non-empty list of declaring files.</param>
+    /// <returns>The primary file path.</returns>
+    static string PrimaryFileOf(IReadOnlyList<string> files)
+    {
+        foreach (var file in files)
+        {
+            if (!file.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                return file;
+            }
+        }
+
+        return files[0];
     }
 
     /// <summary>The carried properties by name with their types as written, across every part of a partial type.</summary>

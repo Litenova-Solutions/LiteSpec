@@ -450,7 +450,10 @@ static partial class SyncPlan
     static partial void CollectCalculationExamples(ProjectModel model, SyncTarget target, List<SyncedFile> files)
     {
         var scenarios = model.Records
-            .Where(record => record.Type == RecordTypes.Scenario && !record.Derived && record.Module is { Length: > 0 })
+            .Where(record => record.Type == RecordTypes.Scenario
+                && !record.Derived
+                && record.Module is { Length: > 0 }
+                && MatchesModuleFilter(record.Module!))
             .Select(record => (
                 Module: record.Module!,
                 Scenario: new CalculationExamplesRenderer.ScenarioExamples(

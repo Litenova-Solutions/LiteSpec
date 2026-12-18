@@ -33,6 +33,8 @@ public sealed class HandlerAuthorizationAnalyzer : LayerAnalyzer
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
         context.RegisterOperationAction(c => AnalyzeThrow(c, scope), OperationKind.Throw);
+        context.RegisterOperationAction(c => AnalyzeInvocation(c, scope), OperationKind.Invocation);
+        context.RegisterOperationAction(c => AnalyzePropertyAccess(c, scope), OperationKind.PropertyReference);
         context.RegisterSymbolAction(c => AnalyzeParameter(c, scope), SymbolKind.Parameter);
     }
 
@@ -142,13 +144,100 @@ public sealed class HandlerAuthorizationAnalyzer : LayerAnalyzer
         return false;
     }
 
+    /// <summary>Analyzes an inline claims or holder check inside a handler.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="scope">Whether the rule applies to each file.</param>
+    private static void AnalyzeInvocation(OperationAnalysisContext context, FileScope scope)
+    {
+        if (!scope.AppliesTo(context.Operation.Syntax?.SyntaxTree))
+        {
+            return;
+        }
+
+        var handler = InnermostType(context.ContainingSymbol);
+        if (handler == null || !IsCommandOrQueryHandler(handler))
+        {
+            return;
+        }
+
+        var invocation = (IInvocationOperation)context.Operation;
+        var method = invocation.TargetMethod;
+        var isHolderCheck = method.Name.Equals("RequireHolder", StringComparison.Ordinal);
+        var isClaimsCheck = method.ContainingType?.Name.Equals("ClaimsPrincipal", StringComparison.Ordinal) == true
+            && method.Name is "HasClaim" or "IsInRole";
+        var isPrincipalCheck = invocation.Instance?.Type?.Name.Equals("ClaimsPrincipal", StringComparison.Ordinal) == true
+            && method.Name is "HasClaim" or "IsInRole";
+        if (!isHolderCheck && !isClaimsCheck && !isPrincipalCheck)
+        {
+            return;
+        }
+
+        context.ReportDiagnostic(Diagnostic.Create(
+            Descriptors.LS2012, MemberLocation(invocation), handler.Name, method.Name));
+    }
+
+    /// <summary>Analyzes an identity property access inside a handler.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="scope">Whether the rule applies to each file.</param>
+    private static void AnalyzePropertyAccess(OperationAnalysisContext context, FileScope scope)
+    {
+        if (!scope.AppliesTo(context.Operation.Syntax?.SyntaxTree))
+        {
+            return;
+        }
+
+        var handler = InnermostType(context.ContainingSymbol);
+        if (handler == null || !IsCommandOrQueryHandler(handler))
+        {
+            return;
+        }
+
+        var access = (IPropertyReferenceOperation)context.Operation;
+        if (!access.Property.Name.Equals("Identity", StringComparison.Ordinal)
+            || access.Property.ContainingType?.Name.Equals("ClaimsPrincipal", StringComparison.Ordinal) != true)
+        {
+            return;
+        }
+
+        Location location = access.Syntax is MemberAccessExpressionSyntax member
+            ? member.Name.GetLocation()
+            : access.Syntax.GetLocation();
+        context.ReportDiagnostic(Diagnostic.Create(
+            Descriptors.LS2012, location, handler.Name, access.Property.Name));
+    }
+
+    /// <summary>Returns the location of the invoked method name.</summary>
+    /// <param name="invocation">The invocation operation whose target and arguments the check reads.</param>
+    /// <returns>The location of the method name.</returns>
+    private static Location MemberLocation(IInvocationOperation invocation)
+    {
+        if (invocation.Syntax is InvocationExpressionSyntax syntax)
+        {
+            if (syntax.Expression is MemberAccessExpressionSyntax access)
+            {
+                return access.Name.GetLocation();
+            }
+
+            if (syntax.Expression is MemberBindingExpressionSyntax binding)
+            {
+                return binding.Name.GetLocation();
+            }
+
+            return syntax.Expression.GetLocation();
+        }
+
+        return invocation.Syntax.GetLocation();
+    }
+
     /// <summary>Returns true when the type is access exception; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type is access exception; otherwise false.</returns>
+    /// <returns>True when the type name carries an access term or the type is the message denied exception.</returns>
     private static bool IsAccessException(ITypeSymbol type) =>
-        type.Name.EndsWith("ForbiddenException", StringComparison.Ordinal)
-        || type.Name.EndsWith("UnauthorizedException", StringComparison.Ordinal)
-        || type.Name.EndsWith("AccessDeniedException", StringComparison.Ordinal)
+        type.Name.IndexOf("Forbidden", StringComparison.OrdinalIgnoreCase) >= 0
+        || type.Name.IndexOf("Unauthorized", StringComparison.OrdinalIgnoreCase) >= 0
+        || type.Name.IndexOf("AccessDenied", StringComparison.OrdinalIgnoreCase) >= 0
+        || type.Name.IndexOf("Permission", StringComparison.OrdinalIgnoreCase) >= 0
+        || type.Name.IndexOf("Privilege", StringComparison.OrdinalIgnoreCase) >= 0
         || type.Name.Equals("LiteBusMessageDeniedException", StringComparison.Ordinal);
 
     /// <summary>Returns true when the type is authorization guard; otherwise false.</summary>

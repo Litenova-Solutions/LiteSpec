@@ -6,33 +6,33 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Model.Checks.Review;
 
-/// <summary>The handler size and complexity signal: a handler class keeps its folder small, one method keeps one step, branching stays flat enough to read, and any other production class past two hundred lines splits.</summary>
+/// <summary>The handler size and complexity signal: a handler class keeps its folder small, one method keeps one step, branching stays flat enough to read, mappings and context loaders in Application keep the same method budgets, and any other production class past one hundred lines splits.</summary>
 /// <follows>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</follows>
 internal static class HandlerSizeChecks
 {
     /// <summary>
-    ///     The most lines one handler class spans: a handler past two hundred lines carries steps
+    ///     The most lines one handler class spans: a handler past one hundred lines carries steps
     ///     that belong in named helpers, collaborators or the use case folder beside it.
     /// </summary>
-    internal const int MaxHandlerLines = 200;
+    internal const int MaxHandlerLines = 100;
 
     /// <summary>
-    ///     The most lines one handler method spans: a method past fifty lines carries more than one
+    ///     The most lines one handler method spans: a method past forty-five lines carries more than one
     ///     step, so a step moves to a named helper the handler calls.
     /// </summary>
-    internal const int MaxMethodLines = 50;
+    internal const int MaxMethodLines = 45;
 
     /// <summary>
-    ///     The highest cognitive complexity one handler method reaches: a method past fifteen
+    ///     The highest cognitive complexity one handler method reaches: a method past ten
     ///     branch points nests decisions a reader cannot hold at once, so a branch moves to a
     ///     named helper the handler calls. Direct self-recursion counts one.
     /// </summary>
-    internal const int MaxComplexity = 15;
+    internal const int MaxComplexity = 10;
 
     /// <summary>The source count past which the tree walk runs in parallel; at or below it the walk stays sequential.</summary>
     private const int ParallelThreshold = 16;
 
-    /// <summary>Reports each handler class and method past its budget, and each other production class past the same line budget, in file order.</summary>
+    /// <summary>Reports each handler class and method past its budget, each mappings or context loader method in Application past the method budgets, and each other production class past the same line budget, in file order.</summary>
     /// <param name="model">The loaded project model that holds the consumer configuration.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
@@ -90,6 +90,15 @@ internal static class HandlerSizeChecks
             if (!name.EndsWith("Handler", StringComparison.Ordinal))
             {
                 ReportOversizeClass(source, declared, findings);
+
+                if (IsMethodBudgetedClass(source.File, name))
+                {
+                    foreach (var method in declared.Members.OfType<MethodDeclarationSyntax>())
+                    {
+                        CheckMethod(source, name, method, findings);
+                    }
+                }
+
                 continue;
             }
 
@@ -110,6 +119,22 @@ internal static class HandlerSizeChecks
                 CheckMethod(source, name, method, findings);
             }
         }
+    }
+
+    /// <summary>Whether one class keeps the handler method budgets beside the handlers: a mappings or context loader class under an Application folder.</summary>
+    /// <param name="file">The file path holding the class.</param>
+    /// <param name="name">The class name as written.</param>
+    /// <returns>True when the class is a mappings or context loader class in Application.</returns>
+    private static bool IsMethodBudgetedClass(string file, string name)
+    {
+        if (!name.EndsWith("Mappings", StringComparison.Ordinal) && !name.EndsWith("ContextLoader", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var normalized = file.Replace('\\', '/');
+
+        return normalized.Contains("/Application/", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Reports one production class outside the handlers past the line budget.</summary>
@@ -182,9 +207,9 @@ internal static class HandlerSizeChecks
         return true;
     }
 
-    /// <summary>Reports one handler method past the method line or complexity budget.</summary>
+    /// <summary>Reports one budgeted method past the method line or complexity budget.</summary>
     /// <param name="source">The file with its parsed tree.</param>
-    /// <param name="handler">The name of the handler class holding the method.</param>
+    /// <param name="handler">The name of the class holding the method.</param>
     /// <param name="method">The method declaration.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckMethod(ReviewSources.ReviewSource source, string handler, MethodDeclarationSyntax method, List<Finding> findings)
@@ -197,7 +222,7 @@ internal static class HandlerSizeChecks
         {
             findings.Add(new Finding(
                 "handler-size-limit",
-                $"Method '{name}' spans {lines} lines; move a step of the method to a named helper the handler calls.",
+                $"Method '{name}' spans {lines} lines; move a step of the method to a named helper.",
                 source.File,
                 line,
                 null));
@@ -209,7 +234,7 @@ internal static class HandlerSizeChecks
         {
             findings.Add(new Finding(
                 "handler-size-limit",
-                $"Method '{name}' reaches cognitive complexity {complexity}; flatten a branch of the method into a named helper the handler calls.",
+                $"Method '{name}' reaches cognitive complexity {complexity}; flatten a branch of the method into a named helper.",
                 source.File,
                 line,
                 null));

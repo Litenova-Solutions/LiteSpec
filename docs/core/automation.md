@@ -83,7 +83,7 @@ The name is a singular noun phrase for the thing the model keeps one row per, su
 | Field | Meaning |
 |:---|:---|
 | `keyedBy` | The `aggregate/...` of another module the read model keeps one row per. |
-| `fields` | `{ name, meaning, type, identifies, items, from, accumulate, classification, erasedBy }` entries. `from` names the published field as `module-event/<module>.<name>#<field>`, `integration-event/<name>#<field>`, or `domain-event/<aggregate>.<name>#<field>` of the read model's own module; `accumulate` is `latest` (the default), `sum`, or `count`. A list field uses `type: list` with `items:`. |
+| `fields` | `{ name, meaning, type, identifies, items, fields, choices, from, accumulate, each, joinOn, classification, erasedBy }` entries. `from` names the published field as `module-event/<module>.<name>#<field>`, `integration-event/<name>#<field>`, or `domain-event/<aggregate>.<name>#<field>` of the read model's own module; `accumulate` is `latest` (the default), `sum`, or `count`. `each` unwinds a child collection into one row per child, and `joinOn` (`{ source, localField, foreignField, field }`) joins a value from a related source. A list field uses `type: list` with `items:`. |
 | `erasedBy` | On a `personal` or `sensitive` field, the `module-event/...` or `integration-event/...` whose arrival erases the field. |
 | `removedBy` | The `module-event/...` or `integration-event/...` ids whose arrival removes the row, optional. |
 | `freshness` | How stale a row reads when a reader sees it: `{ mode, within, decidedBy }` with `mode` of `immediate`, `snapshot`, or `eventual`, `within` an ISO 8601 duration, and `decidedBy` naming the command use case or aggregate deciding the row at write time. |

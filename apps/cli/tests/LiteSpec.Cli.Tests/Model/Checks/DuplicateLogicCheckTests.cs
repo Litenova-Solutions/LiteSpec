@@ -326,10 +326,10 @@ public sealed class DuplicateLogicCheckTests
         Assert.Null(finding.Subject);
     }
 
-    /// <summary>Same Private Helper In Two Handlers Passes.</summary>
+    /// <summary>Same Private Helper In Two Handlers Reports.</summary>
     /// <proves>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</proves>
     [Fact]
-    public void SamePrivateHelperInTwoHandlersPasses()
+    public void SamePrivateHelperInTwoHandlersReports()
     {
         using var temp = TestCli.Temp("duplicates");
         WriteProject(temp.Path);
@@ -337,7 +337,12 @@ public sealed class DuplicateLogicCheckTests
         WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", HandlerClass("SubmitExpense", "SubmitExpenseHandler", "CappedAverage"));
         WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseHandler.cs", HandlerClass("ApproveExpense", "ApproveExpenseHandler", "CappedAverage"));
 
-        Assert.Empty(RunHelpers(model));
+        var finding = Assert.Single(RunHelpers(model));
+        Assert.Equal("S", finding.Tier);
+        Assert.Contains("CappedAverage", finding.Message);
+        Assert.Contains("2 handlers", finding.Message);
+        Assert.Contains("SubmitExpenseHandler", finding.Message);
+        Assert.Contains("ApproveExpenseHandler", finding.Message);
     }
 
     /// <summary>Same Private Helper Across Modules Passes.</summary>
@@ -349,16 +354,15 @@ public sealed class DuplicateLogicCheckTests
         WriteProject(temp.Path);
         var model = ModelWithoutRecords(temp.Path);
         WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", HandlerClass("SubmitExpense", "SubmitExpenseHandler", "CappedAverage"));
-        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseHandler.cs", HandlerClass("ApproveExpense", "ApproveExpenseHandler", "CappedAverage"));
         WriteSource(temp.Path, Path.Combine("Library.Reporting", "Application", "Reimbursements"), "ReimbursementHandler.cs", HandlerClass("Reimbursements", "ReimbursementHandler", "CappedAverage"));
 
         Assert.Empty(RunHelpers(model));
     }
 
-    /// <summary>Same Shape With Different Helper Names Passes.</summary>
+    /// <summary>Same Shape With Different Helper Names Reports.</summary>
     /// <proves>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</proves>
     [Fact]
-    public void SameShapeWithDifferentHelperNamesPasses()
+    public void SameShapeWithDifferentHelperNamesReports()
     {
         using var temp = TestCli.Temp("duplicates");
         WriteProject(temp.Path);
@@ -367,7 +371,12 @@ public sealed class DuplicateLogicCheckTests
         WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseHandler.cs", HandlerClass("ApproveExpense", "ApproveExpenseHandler", "CappedTotal"));
         WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "RejectExpense"), "RejectExpenseHandler.cs", HandlerClass("RejectExpense", "RejectExpenseHandler", "CappedMean"));
 
-        Assert.Empty(RunHelpers(model));
+        var finding = Assert.Single(RunHelpers(model));
+        Assert.Equal("S", finding.Tier);
+        Assert.Contains("3 handlers", finding.Message);
+        Assert.Contains("CappedAverage", finding.Message);
+        Assert.Contains("CappedTotal", finding.Message);
+        Assert.Contains("CappedMean", finding.Message);
     }
 
     /// <summary>Same Helper Name With Different Shapes Passes.</summary>
@@ -379,9 +388,10 @@ public sealed class DuplicateLogicCheckTests
         WriteProject(temp.Path);
         var model = ModelWithoutRecords(temp.Path);
         WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", HandlerClass("SubmitExpense", "SubmitExpenseHandler", "CappedAverage"));
-        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseHandler.cs", HandlerClass("ApproveExpense", "ApproveExpenseHandler", "CappedAverage"));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "ApproveExpense"), "ApproveExpenseHandler.cs",
+            HandlerClass("ApproveExpense", "ApproveExpenseHandler", "CappedAverage").Replace("500m", "400m"));
         WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "RejectExpense"), "RejectExpenseHandler.cs",
-            HandlerClass("RejectExpense", "RejectExpenseHandler", "CappedAverage").Replace("500m", "400m"));
+            HandlerClass("RejectExpense", "RejectExpenseHandler", "CappedAverage").Replace("500m", "300m"));
 
         Assert.Empty(RunHelpers(model));
     }

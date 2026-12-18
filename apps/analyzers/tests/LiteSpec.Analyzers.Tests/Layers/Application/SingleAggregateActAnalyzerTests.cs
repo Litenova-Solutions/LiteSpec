@@ -362,11 +362,11 @@ public sealed class SingleAggregateActAnalyzerTests
                     """),
             ]);
 
-    /// <summary>LS2065 accepts multiple acts in an atomic group handler.</summary>
+    /// <summary>LS2065 reports multiple acts on the same root even in an atomic group handler.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
-    [Fact(DisplayName = "LS2065 accepts multiple acts in an atomic group handler")]
-    public Task AcceptsMultipleActsInAnAtomicGroupHandler() =>
+    [Fact(DisplayName = "LS2065 reports multiple acts on the same root in an atomic group handler")]
+    public Task ReportsMultipleActsOnSameRootInAnAtomicGroupHandler() =>
         Verify.AnalyzerWithRecordsAsync<SingleAggregateActAnalyzer>(
             [
                 ("Shop.Spending/Domain/Loans/Loan.cs", """
@@ -402,18 +402,18 @@ public sealed class SingleAggregateActAnalyzerTests
                         {
                             var loan = await loanRepository.LoadAsync(command.LoanId);
                             loan.Approve();
-                            loan.Notify();
+                            loan.{|LS2065:Notify|}();
                         }
                     }
                     """),
             ],
             [ProjectFile(), ConsistentUseCase("use-case/spending.approve-loan", "Approve loan", "atomic")]);
 
-    /// <summary>LS2065 accepts a guard call beside one act on the loaded root.</summary>
+    /// <summary>LS2065 reports a separate Validate guard call beside one act on the loaded root.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
-    [Fact(DisplayName = "LS2065 accepts a Validate guard call beside one act")]
-    public Task AcceptsAGuardCallBesideOneAct() =>
+    [Fact(DisplayName = "LS2065 reports a separate Validate guard call beside one act")]
+    public Task ReportsAGuardCallBesideOneAct() =>
         Verify.AnalyzerAsync<SingleAggregateActAnalyzer>(
             [
                 ("Shop.Spending/Domain/Loans/Loan.cs", """
@@ -447,7 +447,7 @@ public sealed class SingleAggregateActAnalyzerTests
                         public async Task Handle(ApproveLoanCommand command)
                         {
                             var loan = await loanRepository.LoadAsync(command.LoanId);
-                            loan.Validate();
+                            loan.{|LS2065:Validate|}();
                             loan.Approve();
                         }
                     }

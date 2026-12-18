@@ -197,8 +197,19 @@ static partial class SyncPlan
             }
 
             var module = record.Module!;
+
+            if (!MatchesModuleFilter(module))
+            {
+                continue;
+            }
             var plural = Naming.PluralPascal(name);
             var pascal = SyncNaming.ModulePascal(name);
+
+            if (PlatformTypeLocator.ResolveKernelTypeNamespace(model, pascal + "Id") is { Length: > 0 })
+            {
+                continue;
+            }
+
             var moduleFolder = ResolveDotnetFolder(model.Config.Root, target, module);
             var segmentRoot = placement == "contracts"
                 ? ResolveContractsFolder(moduleFolder)

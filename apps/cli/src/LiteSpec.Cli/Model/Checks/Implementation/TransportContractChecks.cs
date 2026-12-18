@@ -427,12 +427,14 @@ internal static class TransportContractChecks
     /// <returns>The transport type, or null when it does not exist or declares no properties to judge.</returns>
     private static TransportType? TransportOf(MessageFieldChecks.MessageSource source, string typeName, string hint)
     {
-        if (source.FileOf(typeName, hint) is not { } file)
+        var files = source.FilesOf(typeName, hint);
+
+        if (files.Count == 0)
         {
             return null;
         }
 
-        var parts = source.TypesIn(file, typeName);
+        var parts = files.SelectMany(file => source.TypesIn(file, typeName)).ToList();
 
         if (parts.Count == 0)
         {
@@ -452,7 +454,7 @@ internal static class TransportContractChecks
         var first = parts[0];
         var line = first.Tree.GetLineSpan(first.Declared.Span).StartLinePosition.Line + 1;
 
-        return new TransportType(file, line, properties);
+        return new TransportType(files[0], line, properties);
     }
 
     /// <summary>The simple name of a type as written, without qualification, generic arguments or nullability, or null for a primitive.</summary>

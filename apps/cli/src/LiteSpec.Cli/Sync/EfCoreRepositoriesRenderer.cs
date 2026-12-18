@@ -448,6 +448,11 @@ static class EfCoreRepositoriesRenderer
 
             var pascal = SyncNaming.ModulePascal(name);
             var module = record.Module!;
+
+            if (!SyncPlan.MatchesModuleFilter(module))
+            {
+                continue;
+            }
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var generatedName = classPrefix + pascal + "Repository";
             var folder = Path.Combine(

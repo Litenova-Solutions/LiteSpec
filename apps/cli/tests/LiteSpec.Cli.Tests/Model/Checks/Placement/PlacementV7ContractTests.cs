@@ -745,4 +745,64 @@ public sealed class PlacementV7ContractTests
             Raw = document.RootElement.Clone(),
         };
     }
+
+    /// <summary>Generated actor root files inside an Application use-case folder pass placement just like their non-generated counterparts, while misplaced generated message files still drift.</summary>
+    /// <proves>litespec/core/backend-application#use-this-use-case-layout</proves>
+    [Fact]
+    public void GeneratedActorRootFilesInApplicationUseCaseFolderPassPlacement()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+
+        foreach (var fileName in new[]
+        {
+            "SubmitExpenseCommandHandler.generated.cs",
+            "SubmitExpenseQueryHandler.generated.cs",
+            "SubmitExpenseValidator.generated.cs",
+            "SubmitExpenseCommandParser.generated.cs",
+            "SubmitExpenseQueryParser.generated.cs",
+            "SubmitExpenseMappings.generated.cs",
+            "SubmitExpenseContext.generated.cs",
+            "SubmitExpenseContextLoader.generated.cs",
+        })
+        {
+            WriteSource(
+                ModuleFile(temp.Path, "Application", "UseCases", "Expenses", "SubmitExpense", fileName),
+                "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\ninternal sealed partial class FixtureActor { }\n");
+        }
+
+        Assert.Empty(ClosedDrift(model));
+
+        WriteSource(
+            ModuleFile(temp.Path, "Application", "UseCases", "Expenses", "SubmitExpense", "SubmitExpenseCommand.generated.cs"),
+            "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\ninternal sealed partial record SubmitExpenseCommand;\n");
+
+        Assert.Contains(ClosedDrift(model), finding => finding.Message.Contains("belongs in 'Inputs/'", StringComparison.Ordinal));
+    }
+
+    /// <summary>WebApi Requests accepts QueryString part files and Application Reactions OnFact folders accept Mappings files.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void QueryStringPartsInRequestsAndMappingsInReactionsPassPlacement()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        model.Records.Add(Rec("domain-event", "domain-event/expense.expense-submitted", "spending", "aggregates/expenses/domain-events/expense-submitted", """{"title": "Expense Submitted"}""", temp.Path));
+        model.Records.Add(Rec("reaction", "reaction/spending.submit-on-expense-submitted", "spending", "reactions/submit-on-expense-submitted", """{"triggeredBy": ["domain-event/expense.expense-submitted"]}""", temp.Path));
+
+        WriteSource(
+            ModuleFile(temp.Path, "WebApi", "Expenses", "SubmitExpense", "Requests", "SubmitExpenseQueryString.generated.cs"),
+            "namespace Library.Spending.WebApi.Expenses.SubmitExpense.Requests;\n\ninternal sealed partial record SubmitExpenseQueryString;\n");
+        WriteSource(
+            ModuleFile(temp.Path, "WebApi", "Expenses", "SubmitExpense", "Requests", "SubmitExpenseQueryStringFilterRow.generated.cs"),
+            "namespace Library.Spending.WebApi.Expenses.SubmitExpense.Requests;\n\ninternal sealed partial record SubmitExpenseQueryStringFilterRow;\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Application", "Reactions", "OnExpenseSubmitted", "SubmitOnExpenseSubmittedEventHandler.generated.cs"),
+            "namespace Library.Spending.Application.Reactions.OnExpenseSubmitted;\n\ninternal sealed partial class SubmitOnExpenseSubmittedEventHandler;\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Application", "Reactions", "OnExpenseSubmitted", "ExpenseSubmittedMappings.cs"),
+            "namespace Library.Spending.Application.Reactions.OnExpenseSubmitted;\n\ninternal static class ExpenseSubmittedMappings;\n");
+
+        Assert.Empty(ClosedDrift(model));
+    }
 }

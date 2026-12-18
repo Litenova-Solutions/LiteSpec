@@ -51,12 +51,20 @@ public sealed class QueryTenantFilterAnalyzer : LayerAnalyzer
 
         var invocation = (IInvocationOperation)context.Operation;
         var method = invocation.TargetMethod;
-        if (!method.Name.Equals("Query", StringComparison.Ordinal) || method.TypeArguments.Length != 1)
+        if (method.TypeArguments.Length != 1
+            || !(method.Name.Equals("Query", StringComparison.Ordinal)
+                || method.Name.Equals("Set", StringComparison.Ordinal)))
         {
             return;
         }
 
-        if (!MartenQuerySurface.IsMartenSessionCall(method, invocation))
+        var isMartenQuery = method.Name.Equals("Query", StringComparison.Ordinal)
+            && MartenQuerySurface.IsMartenSessionCall(method, invocation);
+        var isReadContextQuery = method.Name.Equals("Query", StringComparison.Ordinal)
+            && IsReadContextCall(method, invocation);
+        var isContextSet = method.Name.Equals("Set", StringComparison.Ordinal)
+            && IsDbContextSetCall(method, invocation);
+        if (!isMartenQuery && !isReadContextQuery && !isContextSet)
         {
             return;
         }
@@ -84,6 +92,65 @@ public sealed class QueryTenantFilterAnalyzer : LayerAnalyzer
 
         context.ReportDiagnostic(Diagnostic.Create(
             Descriptors.LS2063, MemberLocation(invocation), holder.Name, document.Name));
+    }
+
+    /// <summary>Returns true when the call runs on the read context; otherwise false.</summary>
+    /// <param name="method">The invoked method.</param>
+    /// <param name="invocation">The invocation operation whose receiver the check reads.</param>
+    /// <returns>True when the containing type or the receiver is the read context.</returns>
+    private static bool IsReadContextCall(IMethodSymbol method, IInvocationOperation invocation)
+    {
+        if (method.ContainingType?.Name.Equals("IReadDbContext", StringComparison.Ordinal) == true)
+        {
+            return true;
+        }
+
+        return invocation.Instance?.Type is { } receiver && NamesReadContext(receiver);
+    }
+
+    /// <summary>Returns true when the type names or reaches the read context; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type is or implements the read context.</returns>
+    private static bool NamesReadContext(ITypeSymbol type)
+    {
+        if (type.Name.Equals("IReadDbContext", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return type is INamedTypeSymbol named
+            && named.AllInterfaces.Any(contract => contract.Name.Equals("IReadDbContext", StringComparison.Ordinal));
+    }
+
+    /// <summary>Returns true when the call is DbContext.Set on a database context; otherwise false.</summary>
+    /// <param name="method">The invoked method.</param>
+    /// <param name="invocation">The invocation operation whose receiver the check reads.</param>
+    /// <returns>True when the containing type or the receiver is a database context.</returns>
+    private static bool IsDbContextSetCall(IMethodSymbol method, IInvocationOperation invocation)
+    {
+        if (IsDbContextLike(method.ContainingType))
+        {
+            return true;
+        }
+
+        return invocation.Instance?.Type is { } receiver && IsDbContextLike(receiver);
+    }
+
+    /// <summary>Returns true when the type is a database context; otherwise false.</summary>
+    /// <param name="type">The type under inspection, or null.</param>
+    /// <returns>True when the type is DbContext, ends in DbContext, or derives from DbContext.</returns>
+    private static bool IsDbContextLike(ITypeSymbol? type)
+    {
+        for (ITypeSymbol? current = type; current is not null; current = current.BaseType)
+        {
+            if (current.Name.Equals("DbContext", StringComparison.Ordinal)
+                || current.Name.EndsWith("DbContext", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when the handler is tenant-scoped; otherwise false.</summary>
@@ -230,23 +297,73 @@ public sealed class QueryTenantFilterAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the receiver chain runs ForTenant before Query; otherwise false.</summary>
+    /// <summary>Returns true when the receiver chain runs ForTenant before Query, including through local or parameter assignments; otherwise false.</summary>
     /// <param name="invocation">The Query invocation operation whose receiver chain the check reads.</param>
     /// <returns>True when an invocation named ForTenant sits in the receiver chain.</returns>
-    private static bool ReceiverChainHasForTenant(IInvocationOperation invocation)
-    {
-        var current = Unwrap(ReceiverOf(invocation));
-        while (current is IInvocationOperation step)
-        {
-            if (step.TargetMethod.Name.Equals("ForTenant", StringComparison.Ordinal))
-            {
-                return true;
-            }
+    private static bool ReceiverChainHasForTenant(IInvocationOperation invocation) =>
+        OperationHasForTenant(
+            ReceiverOf(invocation),
+            EnclosingRootOf(invocation),
+            new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default),
+            new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default));
 
-            current = Unwrap(ReceiverOf(step));
+    /// <summary>Returns true when the receiver operation or its assigned session originates from a ForTenant invocation; otherwise false.</summary>
+    /// <param name="operation">The receiver operation under inspection.</param>
+    /// <param name="root">The root operation of the enclosing member body.</param>
+    /// <param name="visitedLocals">Locals already inspected along the current path.</param>
+    /// <param name="visitedParameters">Parameters already inspected along the current path.</param>
+    /// <returns>True when a ForTenant invocation appears along the receiver chain or assigned session source.</returns>
+    private static bool OperationHasForTenant(
+        IOperation? operation,
+        IOperation root,
+        HashSet<ILocalSymbol> visitedLocals,
+        HashSet<IParameterSymbol> visitedParameters)
+    {
+        operation = Unwrap(operation);
+        while (operation is IAwaitOperation awaitOperation)
+        {
+            operation = Unwrap(awaitOperation.Operation);
         }
 
-        return false;
+        switch (operation)
+        {
+            case IInvocationOperation step:
+                if (step.TargetMethod.Name.Equals("ForTenant", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                return OperationHasForTenant(ReceiverOf(step), root, visitedLocals, visitedParameters);
+
+            case ILocalReferenceOperation localReference:
+                if (!visitedLocals.Add(localReference.Local))
+                {
+                    return false;
+                }
+
+                return AssignedValuesOf(localReference.Local, root)
+                    .Any(assigned => OperationHasForTenant(assigned, root, visitedLocals, visitedParameters));
+
+            case IParameterReferenceOperation parameterReference:
+                if (!visitedParameters.Add(parameterReference.Parameter))
+                {
+                    return false;
+                }
+
+                return AssignedValuesOf(parameterReference.Parameter, root)
+                    .Any(assigned => OperationHasForTenant(assigned, root, visitedLocals, visitedParameters));
+
+            case IPropertyReferenceOperation property:
+                return property.Instance is not null
+                    && OperationHasForTenant(property.Instance, root, visitedLocals, visitedParameters);
+
+            case IFieldReferenceOperation field:
+                return field.Instance is not null
+                    && OperationHasForTenant(field.Instance, root, visitedLocals, visitedParameters);
+
+            default:
+                return false;
+        }
     }
 
     /// <summary>Returns true when the enclosing invocation chain filters by tenant; otherwise false.</summary>
@@ -271,7 +388,7 @@ public sealed class QueryTenantFilterAnalyzer : LayerAnalyzer
                 }
 
                 if (step.TargetMethod.Name.Equals("Where", StringComparison.Ordinal)
-                    && PredicateReferencesTenant(step, root))
+                    && PredicateHasTenantEquality(step, root))
                 {
                     return true;
                 }
@@ -320,11 +437,11 @@ public sealed class QueryTenantFilterAnalyzer : LayerAnalyzer
     private static bool EqualsOperation(IOperation? first, IOperation? second) =>
         first is not null && ReferenceEquals(first, second);
 
-    /// <summary>Returns true when a Where predicate references the tenant identifier; otherwise false.</summary>
+    /// <summary>Returns true when a Where predicate compares a tenant member with an equal tenant value; otherwise false.</summary>
     /// <param name="where">The Where invocation whose predicate arguments the check reads.</param>
     /// <param name="root">The root operation of the enclosing member body.</param>
-    /// <returns>True when a predicate argument, or an assigned predicate local it names, references a tenant identifier.</returns>
-    private static bool PredicateReferencesTenant(IInvocationOperation where, IOperation root)
+    /// <returns>True when a predicate argument, or an assigned predicate local it names, holds a tenant equality outside any disjunction.</returns>
+    private static bool PredicateHasTenantEquality(IInvocationOperation where, IOperation root)
     {
         foreach (var argument in where.Arguments)
         {
@@ -334,7 +451,7 @@ public sealed class QueryTenantFilterAnalyzer : LayerAnalyzer
             }
 
             var value = argument.Value;
-            if (SubtreeReferencesTenant(value))
+            if (SubtreeHasTenantEquality(value))
             {
                 return true;
             }
@@ -342,10 +459,103 @@ public sealed class QueryTenantFilterAnalyzer : LayerAnalyzer
             foreach (var operation in value.DescendantsAndSelf())
             {
                 if (operation is ILocalReferenceOperation reference
-                    && AssignedValuesOf(reference.Local, root).Any(SubtreeReferencesTenant))
+                    && AssignedValuesOf(reference.Local, root).Any(SubtreeHasTenantEquality))
                 {
                     return true;
                 }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the operation subtree holds a tenant equality outside any disjunction; otherwise false.</summary>
+    /// <param name="operation">The predicate operation under inspection.</param>
+    /// <returns>True when an equality compares two tenant references and no enclosing operation in the subtree is a disjunction.</returns>
+    private static bool SubtreeHasTenantEquality(IOperation operation)
+    {
+        foreach (var candidate in operation.DescendantsAndSelf())
+        {
+            IOperation? left = null;
+            IOperation? right = null;
+            if (candidate is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } binary)
+            {
+                left = binary.LeftOperand;
+                right = binary.RightOperand;
+            }
+            else if (candidate is IInvocationOperation invocation
+                && IsEqualsCall(invocation, out var instanceSide, out var argumentSide))
+            {
+                left = instanceSide;
+                right = argumentSide;
+            }
+
+            if (left is null || right is null)
+            {
+                continue;
+            }
+
+            if (IsUnderDisjunction(candidate, operation))
+            {
+                continue;
+            }
+
+            if (SubtreeReferencesTenant(left) && SubtreeReferencesTenant(right))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the operation is an Equals call and reads its two compared sides; otherwise false.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <param name="instanceSide">The receiver side, when the call reads one.</param>
+    /// <param name="argumentSide">The argument side, when the call reads one.</param>
+    /// <returns>True for an instance or static Equals call with two sides.</returns>
+    private static bool IsEqualsCall(IInvocationOperation invocation, out IOperation? instanceSide, out IOperation? argumentSide)
+    {
+        instanceSide = null;
+        argumentSide = null;
+        if (!invocation.TargetMethod.Name.Equals("Equals", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (invocation.Instance is not null && invocation.Arguments.Length > 0)
+        {
+            instanceSide = invocation.Instance;
+            argumentSide = invocation.Arguments[0].Value;
+            return true;
+        }
+
+        if (invocation.TargetMethod.IsStatic && invocation.Arguments.Length >= 2)
+        {
+            instanceSide = invocation.Arguments[0].Value;
+            argumentSide = invocation.Arguments[1].Value;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when an ancestor within the predicate root is a disjunction; otherwise false.</summary>
+    /// <param name="candidate">The equality operation under inspection.</param>
+    /// <param name="root">The predicate root operation.</param>
+    /// <returns>True when a conditional-or operation encloses the candidate below the root.</returns>
+    private static bool IsUnderDisjunction(IOperation candidate, IOperation root)
+    {
+        for (IOperation? current = candidate.Parent; current is not null; current = current.Parent)
+        {
+            if (current is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr })
+            {
+                return true;
+            }
+
+            if (ReferenceEquals(current, root))
+            {
+                break;
             }
         }
 
@@ -372,6 +582,23 @@ public sealed class QueryTenantFilterAnalyzer : LayerAnalyzer
             if (assigned is not null)
             {
                 yield return assigned;
+            }
+        }
+    }
+
+    /// <summary>Returns the values assigned to a parameter in the member body.</summary>
+    /// <param name="parameter">The parameter symbol under inspection.</param>
+    /// <param name="root">The root operation of the enclosing member body.</param>
+    /// <returns>The assigned value operations.</returns>
+    private static IEnumerable<IOperation> AssignedValuesOf(IParameterSymbol parameter, IOperation root)
+    {
+        foreach (var operation in root.Descendants())
+        {
+            if (operation is ISimpleAssignmentOperation assignment
+                && assignment.Target is IParameterReferenceOperation assignedParameter
+                && SymbolEqualityComparer.Default.Equals(assignedParameter.Parameter, parameter))
+            {
+                yield return assignment.Value;
             }
         }
     }

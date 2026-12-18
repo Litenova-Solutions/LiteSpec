@@ -509,7 +509,7 @@ public sealed class ReactionProcessJobSyncTests
             {
               "title": "Note Borrow",
               "triggeredBy": ["domain-event/loan.loan-borrowed"],
-              "effects": [{"calls": "notification/lending.notice"}]
+              "effects": [{"sends": "notification/lending.notice"}]
             }
             """);
 
@@ -706,7 +706,7 @@ public sealed class ReactionProcessJobSyncTests
         Assert.Equal("Completed", completedOutcome.GetType().Name);
 
         // Refusal on held process -> Held with 5-minute RetryAfter
-        SetRefusalCommandName(mediator, "PlaceHoldCommand", "lending.copy-held", "Copy already held.");
+        SetRefusalCommandName(mediator, "PlaceHoldCommand", "lending.copy-held", "Copy already held.", asDomainException: true);
         var heldOutcome = await InvokeStepDelegate(step1Del, initialState, mediator, CancellationToken.None);
         Assert.Equal("Held", heldOutcome.GetType().Name);
         Assert.Equal("lending.copy-held", (string)heldOutcome.GetType().GetProperty("Reason")!.GetValue(heldOutcome)!);
@@ -930,7 +930,7 @@ public sealed class ReactionProcessJobSyncTests
                         }
                     }
 
-                    partial void CreateRefusalCommand(object? item, DomainException refusal, ref RecordExpiryRefusalCommand? command, ref CommandMediationSettings settings)
+                    partial void CreateRefusalCommand(object? item, LiteBusMessageDeniedException refusal, ref RecordExpiryRefusalCommand? command, ref CommandMediationSettings settings)
                     {
                         if (item is LoanId loanId)
                         {
@@ -1605,7 +1605,7 @@ public sealed class ReactionProcessJobSyncTests
             {
               "title": "Note Borrow",
               "triggeredBy": ["domain-event/loan.loan-borrowed"],
-              "effects": [{"calls": "notification/lending.notice"}]
+              "effects": [{"sends": "notification/lending.notice"}]
             }
             """);
 
@@ -1835,6 +1835,12 @@ public sealed class ReactionProcessJobSyncTests
 
             public sealed record SuppliedIdempotencyKey(string Value);
 
+            public sealed class LiteBusMessageDeniedException : Exception
+            {
+                public LiteBusMessageDeniedException(string code, string message) : base(message) { Code = code; }
+                public string Code { get; }
+            }
+
             [AttributeUsage(AttributeTargets.Class)]
             public sealed class SubscriberNameAttribute(string name) : Attribute
             {
@@ -1911,6 +1917,7 @@ public sealed class ReactionProcessJobSyncTests
                 public string? RefusalCommandName { get; set; }
                 public string RefusalCode { get; set; } = "refusal.code";
                 public string RefusalMessage { get; set; } = "Refused.";
+                public bool RefusalAsDomainException { get; set; }
 
                 public Task SendAsync(ICommand command, CommandMediationSettings settings, CancellationToken cancellationToken = default)
                 {
@@ -1921,7 +1928,12 @@ public sealed class ReactionProcessJobSyncTests
 
                     if (RefusalCommandName is { Length: > 0 } && command.GetType().Name == RefusalCommandName)
                     {
-                        throw new DomainException(RefusalCode, RefusalMessage);
+                        if (RefusalAsDomainException)
+                        {
+                            throw new DomainException(RefusalCode, RefusalMessage);
+                        }
+
+                        throw new LiteBusMessageDeniedException(RefusalCode, RefusalMessage);
                     }
 
                     return Task.CompletedTask;
@@ -1945,12 +1957,13 @@ public sealed class ReactionProcessJobSyncTests
         return mediator;
     }
 
-    private static void SetRefusalCommandName(object mediator, string commandName, string code, string message)
+    private static void SetRefusalCommandName(object mediator, string commandName, string code, string message, bool asDomainException = false)
     {
         var type = mediator.GetType();
         type.GetProperty("RefusalCommandName")!.SetValue(mediator, commandName);
         type.GetProperty("RefusalCode")!.SetValue(mediator, code);
         type.GetProperty("RefusalMessage")!.SetValue(mediator, message);
+        type.GetProperty("RefusalAsDomainException")!.SetValue(mediator, asDomainException);
     }
 
     private static object CreateTypedId(Assembly assembly, string typeName, Guid value) =>
@@ -2051,5 +2064,480 @@ public sealed class ReactionProcessJobSyncTests
         }
 
         protected override Assembly? Load(AssemblyName assemblyName) => null;
+    }
+
+    /// <summary>Notification dispatchers strip the module prefix from notification identifiers before generating the type and field names.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Notification dispatcher strips module prefix before PascalCasing")]
+    public void NotificationEffectStripsModulePrefixFromDispatcherName()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionDispatchSync(temp.Path);
+
+        var approvedEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "domain-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """{"title": "Loan Borrowed", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+
+        var reaction = TestModel.Record(
+            "reaction",
+            "reaction/lending.notify-borrower",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "reactions", "notify-borrower", "notify-borrower.yaml"),
+            """
+            {
+              "title": "Notify Borrower",
+              "triggeredBy": ["domain-event/loan.loan-borrowed"],
+              "effects": [
+                {"sends": "notification/lending.due-reminder"},
+                {"sends": "notification/spending.expense-approved-email"}
+              ]
+            }
+            """);
+
+        var plan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), approvedEvent, reaction));
+
+        Assert.Empty(plan.Errors);
+        var generated = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("NotifyBorrowerOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("DueReminderNotificationDispatcher _dueReminderNotificationDispatcher", generated.Content);
+        Assert.Contains("DueReminderNotificationDispatcher dueReminderNotificationDispatcher", generated.Content);
+        Assert.Contains("ExpenseApprovedEmailNotificationDispatcher _expenseApprovedEmailNotificationDispatcher", generated.Content);
+        Assert.DoesNotContain("_lending.", generated.Content);
+        Assert.DoesNotContain("_spending.", generated.Content);
+        Assert.DoesNotContain("Lending.DueReminder", generated.Content);
+        Assert.DoesNotContain("Spending.ExpenseApproved", generated.Content);
+    }
+
+    /// <summary>A differently-named EventHandler in the trigger folder suppresses duplicate generation and pairs cleanly in SyncAudit.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Differently-named EventHandler in trigger folder suppresses duplicate generation")]
+    public void DifferentlyNamedEventHandlerSuppressesDuplicateAndPairsInAudit()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionDispatchSync(temp.Path);
+
+        var borrowedEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "domain-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """{"title": "Loan Borrowed", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+
+        var reaction = TestModel.Record(
+            "reaction",
+            "reaction/lending.refresh-circulation",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "reactions", "refresh-circulation", "refresh-circulation.yaml"),
+            """
+            {
+              "title": "Refresh Circulation",
+              "triggeredBy": ["domain-event/loan.loan-borrowed"],
+              "effects": [{"sends": "notification/lending.due-reminder"}]
+            }
+            """);
+
+        var handlerDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Reactions", "OnLoanBorrowed");
+        Directory.CreateDirectory(handlerDir);
+        var handPath = Path.Combine(handlerDir, "CirculationReadModelsOnLoanBorrowedEventHandler.cs");
+        File.WriteAllText(
+            handPath,
+            """
+            namespace Library.Lending.Application.Reactions.OnLoanBorrowed;
+
+            /// <implements>reaction/lending.refresh-circulation</implements>
+            internal sealed class CirculationReadModelsOnLoanBorrowedEventHandler
+            {
+            }
+            """);
+
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), borrowedEvent, reaction);
+        var plan = SyncPlan.Build(model);
+
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("RefreshCirculationOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
+
+        var report = SyncAudit.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "reaction-dispatch", FilterModule: "lending", FilterRecord: "reaction/lending.refresh-circulation"));
+        var pair = Assert.Single(report.Suppressed, candidate => candidate.RecordId == "reaction/lending.refresh-circulation");
+        Assert.Equal(Path.GetFullPath(handPath), Path.GetFullPath(pair.SuppressorPath));
+        Assert.EndsWith("RefreshCirculationOnLoanBorrowedEventHandler.generated.cs", pair.GeneratedPath);
+    }
+
+    /// <summary>Reactions without commands or notifications, handlers carrying unrendered attributes, and unmapped command inputs are shape-refused.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Custom projection reactions, DispatchImmediately suppressors, and unmapped commands are shape-refused")]
+    public void CustomProjectionDispatchImmediatelyAndUnmappedCommandAreShapeRefused()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionDispatchSync(temp.Path);
+
+        var borrowedEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "domain-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """{"title": "Loan Borrowed", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+
+        // 1. Reaction with no runs and no sends (custom projection/query effect only)
+        var projectionReaction = TestModel.Record(
+            "reaction",
+            "reaction/lending.project-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "reactions", "project-loan", "project-loan.yaml"),
+            """
+            {
+              "title": "Project Loan",
+              "triggeredBy": ["domain-event/loan.loan-borrowed"],
+              "effects": [{"calls": "external-system/ledger"}]
+            }
+            """);
+
+        // 2. Notification reaction whose hand-written suppressor carries [DispatchImmediately]
+        var immediateReaction = TestModel.Record(
+            "reaction",
+            "reaction/lending.immediate-notice",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "reactions", "immediate-notice", "immediate-notice.yaml"),
+            """
+            {
+              "title": "Immediate Notice",
+              "triggeredBy": ["domain-event/loan.loan-borrowed"],
+              "effects": [{"sends": "notification/lending.due-reminder"}]
+            }
+            """);
+
+        var handlerDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Reactions", "OnLoanBorrowed");
+        Directory.CreateDirectory(handlerDir);
+        var immediateHand = Path.Combine(handlerDir, "ImmediateNoticeOnLoanBorrowedEventHandler.cs");
+        File.WriteAllText(
+            immediateHand,
+            """
+            namespace Library.Lending.Application.Reactions.OnLoanBorrowed;
+
+            /// <implements>reaction/lending.immediate-notice</implements>
+            [DispatchImmediately]
+            internal sealed class ImmediateNoticeOnLoanBorrowedEventHandler
+            {
+            }
+            """);
+
+        // 3. Reaction dispatching a command whose only inputs are origin: derived (would otherwise emit empty new DerivedOnlyCommand())
+        var derivedCmd = TestModel.Record(
+            "use-case",
+            "use-case/lending.record-ledger",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "record-ledger", "record-ledger.yaml"),
+            """
+            {
+              "title": "Record Ledger",
+              "kind": "command",
+              "inputs": [
+                {"name": "entryKey", "meaning": "Derived key.", "type": "text", "required": true, "origin": "derived"}
+              ]
+            }
+            """);
+
+        var derivedCmdReaction = TestModel.Record(
+            "reaction",
+            "reaction/lending.dispatch-derived",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "reactions", "dispatch-derived", "dispatch-derived.yaml"),
+            """
+            {
+              "title": "Dispatch Derived",
+              "triggeredBy": ["domain-event/loan.loan-borrowed"],
+              "effects": [{"runs": "use-case/lending.record-ledger"}]
+            }
+            """);
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            borrowedEvent,
+            derivedCmd,
+            projectionReaction,
+            immediateReaction,
+            derivedCmdReaction);
+
+        var report = SyncAudit.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "reaction-dispatch", FilterModule: "lending"));
+
+        Assert.DoesNotContain(report.Plan.Files, file => file.AbsolutePath.Contains("ProjectLoan", StringComparison.Ordinal));
+        Assert.DoesNotContain(report.Plan.Files, file => file.AbsolutePath.Contains("ImmediateNotice", StringComparison.Ordinal));
+        Assert.DoesNotContain(report.Plan.Files, file => file.AbsolutePath.Contains("DispatchDerived", StringComparison.Ordinal));
+
+        Assert.Contains(report.Entries, entry => entry.RecordId == "reaction/lending.project-loan" && entry.Status == "shape-refused" && entry.Trigger == "shape-gate");
+        Assert.Contains(report.Entries, entry => entry.RecordId == "reaction/lending.immediate-notice" && entry.Status == "shape-refused" && entry.Trigger == "shape-gate");
+        Assert.Contains(report.Entries, entry => entry.RecordId == "reaction/lending.dispatch-derived" && entry.Status == "shape-refused" && entry.Trigger == "shape-gate");
+        Assert.True(File.Exists(immediateHand));
+    }
+
+    /// <summary>
+    ///     A hand-written non-partial reaction handler turns its reaction's <c>from</c> mapping and
+    ///     required-input mapping failures into <c>shape-refused</c> audit entries instead of sync
+    ///     errors, while the same failures without a hand-written handler still fail sync.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Hand-written reaction handlers shape-refuse mapping failures instead of sync errors")]
+    public void HandWrittenReactionHandlersShapeRefuseMappingFailuresInsteadOfSyncErrors()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionDispatchSync(temp.Path);
+
+        var borrowedEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "domain-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """
+            {
+              "title": "Loan Borrowed",
+              "fields": [
+                {"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true}
+              ]
+            }
+            """);
+
+        var extendCmd = TestModel.Record(
+            "use-case",
+            "use-case/lending.extend-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml"),
+            """
+            {
+              "title": "Extend Loan",
+              "kind": "command",
+              "inputs": [
+                {"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller", "meaning": "Loan."},
+                {"name": "days", "type": "integer", "required": true, "origin": "caller", "meaning": "Required days."}
+              ]
+            }
+            """);
+
+        var badFromReaction = TestModel.Record(
+            "reaction",
+            "reaction/lending.bad-from",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "reactions", "bad-from", "bad-from.yaml"),
+            """
+            {
+              "title": "Bad From",
+              "triggeredBy": ["domain-event/loan.loan-borrowed"],
+              "effects": [
+                {
+                  "runs": "use-case/lending.extend-loan",
+                  "from": {"days": "missingField"}
+                }
+              ]
+            }
+            """);
+
+        var missingInputReaction = TestModel.Record(
+            "reaction",
+            "reaction/lending.auto-extend",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "reactions", "auto-extend", "auto-extend.yaml"),
+            """
+            {
+              "title": "Auto Extend",
+              "triggeredBy": ["domain-event/loan.loan-borrowed"],
+              "effects": [{"runs": "use-case/lending.extend-loan"}]
+            }
+            """);
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            borrowedEvent,
+            extendCmd,
+            badFromReaction,
+            missingInputReaction);
+
+        var unsuppressed = SyncPlan.Build(model);
+        Assert.NotEmpty(unsuppressed.Errors);
+        Assert.Contains(unsuppressed.Errors, error => error.Contains("missingField", StringComparison.Ordinal));
+        Assert.Contains(unsuppressed.Errors, error => error.Contains("days", StringComparison.Ordinal) && error.Contains("auto-extend", StringComparison.Ordinal));
+
+        var handlerDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Reactions", "OnLoanBorrowed");
+        Directory.CreateDirectory(handlerDir);
+        File.WriteAllText(
+            Path.Combine(handlerDir, "BadFromOnLoanBorrowedEventHandler.cs"),
+            "namespace Library.Lending.Application.Reactions.OnLoanBorrowed;\ninternal sealed class BadFromOnLoanBorrowedEventHandler { }\n");
+        File.WriteAllText(
+            Path.Combine(handlerDir, "AutoExtendOnLoanBorrowedEventHandler.cs"),
+            "namespace Library.Lending.Application.Reactions.OnLoanBorrowed;\ninternal sealed class AutoExtendOnLoanBorrowedEventHandler { }\n");
+
+        var plan = SyncPlan.Build(model);
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("BadFromOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("AutoExtendOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
+
+        var report = SyncAudit.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "reaction-dispatch", FilterModule: "lending"));
+        Assert.Contains(report.Entries, entry => entry.RecordId == "reaction/lending.bad-from" && entry.Status == "shape-refused" && entry.Trigger == "shape-gate");
+        Assert.Contains(report.Entries, entry => entry.RecordId == "reaction/lending.auto-extend" && entry.Status == "shape-refused" && entry.Trigger == "shape-gate");
+    }
+
+    /// <summary>
+    ///     A hand-written process orchestrator turns the process state mapping failure into a
+    ///     <c>shape-refused</c> audit entry instead of a sync error, while the same failure without
+    ///     the hand-written file still fails sync.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Hand-written process orchestrator shape-refuses state mapping failures instead of sync errors")]
+    public void HandWrittenProcessOrchestratorShapeRefusesStateMappingFailureInsteadOfSyncError()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionDispatchSync(temp.Path);
+
+        var borrowedEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "domain-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """
+            {
+              "title": "Loan Borrowed",
+              "fields": [
+                {"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true}
+              ]
+            }
+            """);
+
+        var extraCmd = TestModel.Record(
+            "use-case",
+            "use-case/lending.extra-step",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "use-cases", "extra-step", "extra-step.yaml"),
+            """
+            {
+              "title": "Extra Step",
+              "kind": "command",
+              "inputs": [
+                {"name": "uncarriedCode", "type": "text", "required": true, "origin": "caller", "meaning": "Code."}
+              ]
+            }
+            """);
+
+        var extendCmd = TestModel.Record(
+            "use-case",
+            "use-case/lending.extend-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml"),
+            """
+            {
+              "title": "Extend Loan",
+              "kind": "command",
+              "inputs": [
+                {"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller", "meaning": "Loan."}
+              ]
+            }
+            """);
+
+        var brokenProcess = TestModel.Record(
+            "process",
+            "process/lending.broken-follow-up",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "processes", "broken-follow-up", "broken-follow-up.yaml"),
+            """
+            {
+              "title": "Broken",
+              "triggeredBy": "domain-event/loan.loan-borrowed",
+              "correlationKey": "loanId",
+              "participants": ["module/lending"],
+              "steps": [{"id": "s1", "runs": "use-case/lending.extra-step"}],
+              "completesWith": {"runs": "use-case/lending.extend-loan"}
+            }
+            """);
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            borrowedEvent,
+            extraCmd,
+            extendCmd,
+            brokenProcess);
+
+        var unsuppressed = SyncPlan.Build(model);
+        Assert.NotEmpty(unsuppressed.Errors);
+        Assert.Contains(unsuppressed.Errors, error => error.Contains("uncarriedCode", StringComparison.Ordinal));
+
+        var processDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Processes", "BrokenFollowUp");
+        Directory.CreateDirectory(processDir);
+        File.WriteAllText(
+            Path.Combine(processDir, "BrokenFollowUpProcessOrchestrator.cs"),
+            "namespace Library.Lending.Application.Processes.BrokenFollowUp;\ninternal sealed class BrokenFollowUpProcessOrchestrator { }\n");
+
+        var plan = SyncPlan.Build(model);
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Contains("BrokenFollowUp", StringComparison.Ordinal));
+
+        var report = SyncAudit.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "reaction-dispatch", FilterModule: "lending"));
+        Assert.Contains(report.Entries, entry => entry.RecordId == "process/lending.broken-follow-up" && entry.Status == "shape-refused" && entry.Trigger == "shape-gate");
+    }
+
+    /// <summary>
+    ///     A signed-in tenant-scoped grant emits the constant form of <c>AccessPolicies.InTenant</c>
+    ///     when the Platform declares it as a constant, wrapped in <c>SystemOr</c> for a system run,
+    ///     and the method form when the Platform declares an <c>InTenant</c> method.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Signed-in tenant grant follows the declared AccessPolicies InTenant form")]
+    public void SignedInTenantGrantFollowsDeclaredAccessPoliciesInTenantForm()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+
+            sync:
+            - kind: pipeline-definitions
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+
+            """);
+
+        var tenantRead = TestModel.Record(
+            "use-case",
+            "use-case/lending.tenant-read",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "tenant-read", "tenant-read.yaml"),
+            """{"title": "Tenant Read", "kind": "query", "access": {"grant": "signed-in", "tenant": "own"}}""");
+
+        var tenantReadSystem = TestModel.Record(
+            "use-case",
+            "use-case/lending.tenant-read-system",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "tenant-read-system", "tenant-read-system.yaml"),
+            """{"title": "Tenant Read System", "kind": "query", "access": {"grant": "signed-in", "tenant": "own", "runsAs": "system"}}""");
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            tenantRead,
+            tenantReadSystem);
+
+        var accessDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Access");
+        Directory.CreateDirectory(accessDir);
+        var accessPath = Path.Combine(accessDir, "AccessPolicies.cs");
+        File.WriteAllText(
+            accessPath,
+            """
+            namespace Library.Platform.Access;
+
+            public static class AccessPolicies
+            {
+                public const string SignedIn = "SignedIn";
+                public const string InTenant = "in-tenant";
+            }
+            """);
+
+        var constantPlan = SyncPlan.Build(model);
+        Assert.Empty(constantPlan.Errors);
+        var constantRead = Assert.Single(constantPlan.Files, file => file.AbsolutePath.EndsWith("TenantReadQueryAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
+        var constantSystem = Assert.Single(constantPlan.Files, file => file.AbsolutePath.EndsWith("TenantReadSystemQueryAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("AuthorizationDeclaration.Authorized(AccessPolicies.InTenant)", constantRead.Content);
+        Assert.DoesNotContain("AccessPolicies.InTenant(", constantRead.Content);
+        Assert.Contains("AuthorizationDeclaration.Authorized(AccessPolicies.SystemOr(AccessPolicies.InTenant))", constantSystem.Content);
+
+        File.WriteAllText(
+            accessPath,
+            """
+            namespace Library.Platform.Access;
+
+            public static class AccessPolicies
+            {
+                public const string SignedIn = "SignedIn";
+
+                public static string InTenant(string innerPolicy) => innerPolicy;
+            }
+            """);
+
+        var methodPlan = SyncPlan.Build(model);
+        Assert.Empty(methodPlan.Errors);
+        var methodRead = Assert.Single(methodPlan.Files, file => file.AbsolutePath.EndsWith("TenantReadQueryAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
+        var methodSystem = Assert.Single(methodPlan.Files, file => file.AbsolutePath.EndsWith("TenantReadSystemQueryAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("AuthorizationDeclaration.Authorized(AccessPolicies.InTenant(AccessPolicies.SignedIn))", methodRead.Content);
+        Assert.Contains("AuthorizationDeclaration.Authorized(AccessPolicies.SystemOr(AccessPolicies.InTenant(AccessPolicies.SignedIn)))", methodSystem.Content);
     }
 }

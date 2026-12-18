@@ -1,5 +1,8 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Standards;
@@ -13,8 +16,9 @@ namespace LiteSpec.Cli.Sync;
 ///     The audit, suppressed-diff and scoped-adopt support behind
 ///     <c>litespec sync --audit</c>, <c>--diff-suppressed</c> and <c>--adopt</c>:
 ///     it builds the scoped sync plan once normally and once with every candidate
-///     hand-written file in the scoped folders held aside, pairs each newly
-///     rendered file with the hand-written file that suppressed it, and adopts a
+///     hand-written file in the scoped folders passed in memory as deleted paths
+///     with suppression bypassed, pairs each newly rendered file with the
+///     hand-written file that suppressed it, and adopts a
 ///     pair only by deleting that verified suppressor and writing the generated
 ///     replacement. A hand-written partial companion is never a verified
 ///     suppressor for deletion: adoption preserves it and skips its pair, so a
@@ -23,14 +27,20 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class SyncAudit
 {
-    /// <summary>The suffix appended to a hand-written file while a discovery build holds it aside.</summary>
-    const string HoldSuffix = ".litespec-adopt-hold";
-
     /// <summary>The file extensions a suppressor candidate may carry.</summary>
     static readonly HashSet<string> CandidateExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".cs", ".ts", ".tsx", ".js", ".mjs", ".svelte",
     };
+
+    /// <summary>Matches candidate LiteSpec record identifiers in rendered source text.</summary>
+    static readonly Regex RecordIdTokenRegex = new(@"[a-z][a-z0-9-]*/[a-z0-9._-]+", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    /// <summary>Caches the known record ID set per loaded <see cref="ProjectModel"/>.</summary>
+    static readonly ConditionalWeakTable<ProjectModel, HashSet<string>> RecordIdsCache = new();
+
+    /// <summary>Caches parsed C# syntax roots by file path and write timestamp so multi-kind adoption parses each candidate once.</summary>
+    static readonly ConcurrentDictionary<(string Path, long Ticks), SyntaxNode?> ParsedCSharpCache = new();
 
     /// <summary>
     ///     One generated file and the hand-written file that suppresses it.
@@ -72,11 +82,13 @@ static class SyncAudit
     /// <param name="Written">The consumer-relative generated paths written, or that a dry run would write.</param>
     /// <param name="Preserved">The consumer-relative partial companion paths adoption preserved.</param>
     /// <param name="Refusals">The refusal lines; non-empty means nothing was deleted or written.</param>
+    /// <param name="Skipped">The skipped shape-refused entry lines reported when adoption skips refused slices.</param>
     public sealed record AdoptResult(
         IReadOnlyList<string> Deleted,
         IReadOnlyList<string> Written,
         IReadOnlyList<string> Preserved,
-        IReadOnlyList<string> Refusals);
+        IReadOnlyList<string> Refusals,
+        IReadOnlyList<string> Skipped);
 
     /// <summary>
     ///     Builds the audit report for the scoped options: the normal plan entries,
@@ -86,12 +98,13 @@ static class SyncAudit
     /// </summary>
     /// <param name="model">The built project model.</param>
     /// <param name="options">The scoped sync build options; an audit sink attached here is honored and enriched.</param>
+    /// <param name="includeAccurateContents">Whether to run the third accuracy pass populating <see cref="SuppressedPair.GeneratedContent" /> for diffs.</param>
     /// <returns>The audit report.</returns>
-    public static AuditReport Build(ProjectModel model, SyncPlan.SyncBuildOptions options)
+    public static AuditReport Build(ProjectModel model, SyncPlan.SyncBuildOptions options, bool includeAccurateContents = true)
     {
         var sink = options.AuditSink ?? [];
 
-        var normal = SyncPlan.Build(model, options with { AuditSink = sink, BypassSuppression = false });
+        var normal = SyncPlan.Build(model, options with { AuditSink = sink, BypassSuppression = false, SkipDeletions = true });
 
         var contentByPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in normal.Files)
@@ -101,6 +114,7 @@ static class SyncAudit
 
         var entries = new List<SyncPlan.SyncAuditEntry>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var generatedPaths = new HashSet<string>(StringComparer.Ordinal);
 
         void Add(SyncPlan.SyncAuditEntry entry)
         {
@@ -108,14 +122,41 @@ static class SyncAudit
             if (seen.Add(key))
             {
                 entries.Add(entry);
+                if (string.Equals(entry.Status, "generated", StringComparison.Ordinal))
+                {
+                    generatedPaths.Add(entry.TargetPath);
+                }
             }
         }
+
+        var (suppressed, bypassRefused) = DiscoverSuppressed(model, options, normal, sink, includeAccurateContents);
+        var refusedTargets = new HashSet<string>(
+            bypassRefused
+                .Where(candidate => candidate.TargetPath.Length > 0)
+                .Select(candidate => candidate.TargetPath),
+            StringComparer.OrdinalIgnoreCase);
+        var refusedRecords = new HashSet<(string Kind, string RecordId)>(
+            bypassRefused
+                .Where(candidate => candidate.Kind.Length > 0 && candidate.RecordId.Length > 0)
+                .Select(candidate => (candidate.Kind, candidate.RecordId)));
+        var verifiedSuppressedTargets = new HashSet<string>(
+            suppressed.Select(pair => PathText.Relative(model.Config.Root, pair.GeneratedPath)),
+            StringComparer.OrdinalIgnoreCase);
 
         foreach (var raw in sink)
         {
             var absolute = Path.GetFullPath(Path.Combine(model.Config.Root, raw.TargetPath.Replace('/', Path.DirectorySeparatorChar)));
             contentByPath.TryGetValue(absolute, out var content);
             var enriched = Enrich(model, options, raw, content);
+
+            if (string.Equals(enriched.Status, "suppressed", StringComparison.Ordinal)
+                && (refusedTargets.Contains(enriched.TargetPath)
+                    || (enriched.Kind.Length > 0 && enriched.RecordId.Length > 0 && refusedRecords.Contains((enriched.Kind, enriched.RecordId)))
+                    || verifiedSuppressedTargets.Contains(enriched.TargetPath)))
+            {
+                continue;
+            }
+
             if (MatchesRecord(options.FilterRecord, enriched, content))
             {
                 Add(enriched);
@@ -125,21 +166,22 @@ static class SyncAudit
         foreach (var file in normal.Files)
         {
             var relative = PathText.Relative(model.Config.Root, file.AbsolutePath);
+            if (generatedPaths.Contains(relative))
+            {
+                continue;
+            }
+
             var entry = new SyncPlan.SyncAuditEntry(
                 KindOfFile(model, options, file.AbsolutePath),
                 ModuleOf(options),
                 RecordIdOf(model, file.Content),
                 relative,
                 "generated");
-            if (!entries.Any(existing => string.Equals(existing.TargetPath, relative, StringComparison.Ordinal)
-                && string.Equals(existing.Status, "generated", StringComparison.Ordinal))
-                && MatchesRecord(options.FilterRecord, entry, file.Content))
+            if (MatchesRecord(options.FilterRecord, entry, file.Content))
             {
                 Add(entry);
             }
         }
-
-        var suppressed = DiscoverSuppressed(model, options, normal);
 
         foreach (var pair in suppressed)
         {
@@ -156,12 +198,29 @@ static class SyncAudit
                     : null));
         }
 
+        foreach (var raw in bypassRefused)
+        {
+            var enriched = Enrich(model, options, raw, null);
+            if (MatchesRecord(options.FilterRecord, enriched, null))
+            {
+                Add(enriched);
+            }
+        }
+
         foreach (var error in normal.Errors)
         {
+            var errorRecordId = options.FilterRecord is { Length: > 0 } explicitRecord
+                ? explicitRecord
+                : RecordIdOf(model, error);
+            var errorModule = options.FilterModule is { Length: > 0 } explicitModule
+                ? explicitModule
+                : (errorRecordId.Length > 0 && LiteSpec.Model.Identifiers.TrySplit(errorRecordId, out _, out var parsedModule, out _) && parsedModule is not null
+                    ? parsedModule
+                    : "");
             var entry = new SyncPlan.SyncAuditEntry(
                 options.FilterKind ?? "",
-                options.FilterModule ?? "",
-                options.FilterRecord ?? "",
+                errorModule,
+                errorRecordId,
                 TargetPathOf(model, options),
                 "shape-refused",
                 null,
@@ -216,22 +275,34 @@ static class SyncAudit
     ///     when a slice is shape-refused or the kind is unconfigured, otherwise
     ///     deletes each verified non-companion suppressor and writes its
     ///     generated replacement from a fresh scoped build with the suppressors
-    ///     gone. Partial companions are preserved and their pairs skipped.
+    ///     gone. Partial companions are preserved and their pairs skipped. When
+    ///     <paramref name="skipRefused" /> is true, adoption refuses only when the
+    ///     kind is unconfigured, adopts every cleanly suppressed pair outside the
+    ///     refused slices, and reports each skipped shape-refused entry.
     /// </summary>
     /// <param name="model">The built project model.</param>
     /// <param name="options">The scoped sync build options naming the kind and module to adopt.</param>
     /// <param name="dryRun">Whether to list the exact files without deleting or writing anything.</param>
+    /// <param name="skipRefused">Whether to skip shape-refused slices and adopt the remaining clean pairs beside them.</param>
     /// <returns>The adoption outcome with consumer-relative paths.</returns>
-    public static AdoptResult Adopt(ProjectModel model, SyncPlan.SyncBuildOptions options, bool dryRun)
+    public static AdoptResult Adopt(ProjectModel model, SyncPlan.SyncBuildOptions options, bool dryRun, bool skipRefused = false)
     {
-        var report = Build(model, options);
+        var report = Build(model, options, includeAccurateContents: false);
+
+        var shapeRefused = report.Entries.Where(entry => entry.Status == "shape-refused").ToList();
+        var skipped = skipRefused
+            ? shapeRefused.Select(SkippedLineOf).ToList()
+            : new List<string>();
 
         var refusals = new List<string>();
-        foreach (var entry in report.Entries.Where(entry => entry.Status == "shape-refused"))
+        if (!skipRefused)
         {
-            refusals.Add(entry.Reason is { Length: > 0 } reason
-                ? $"Refusing to adopt {entry.Kind} for module {entry.Module}: {reason}"
-                : $"Refusing to adopt {entry.Kind} for module {entry.Module}: the target slice is shape-refused.");
+            foreach (var entry in shapeRefused)
+            {
+                refusals.Add(entry.Reason is { Length: > 0 } reason
+                    ? $"Refusing to adopt {entry.Kind} for module {entry.Module}: {reason}"
+                    : $"Refusing to adopt {entry.Kind} for module {entry.Module}: the target slice is shape-refused.");
+            }
         }
 
         foreach (var entry in report.Entries.Where(entry => entry.Status == "unconfigured"))
@@ -243,10 +314,12 @@ static class SyncAudit
 
         if (refusals.Count > 0)
         {
-            return new AdoptResult([], [], [], refusals);
+            return new AdoptResult([], [], [], refusals, skipped);
         }
 
-        var adoptable = report.Suppressed.Where(pair => !pair.PreservesSuppressor).ToList();
+        var adoptable = report.Suppressed
+            .Where(pair => !pair.PreservesSuppressor && !IsRefusedPair(pair, shapeRefused))
+            .ToList();
         var preserved = report.Suppressed
             .Where(pair => pair.PreservesSuppressor)
             .Select(pair => PathText.Relative(model.Config.Root, pair.SuppressorPath))
@@ -273,7 +346,8 @@ static class SyncAudit
                     .OrderBy(path => path, StringComparer.Ordinal)
                     .ToList(),
                 preserved,
-                []);
+                [],
+                skipped);
         }
 
         var deleted = new List<string>();
@@ -287,14 +361,14 @@ static class SyncAudit
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 refusals.Add($"Cannot delete '{PathText.Relative(model.Config.Root, suppressor)}': {exception.Message}");
-                return new AdoptResult(deleted, [], preserved, refusals);
+                return new AdoptResult(deleted, [], preserved, refusals, skipped);
             }
         }
 
         var deletedSet = suppressors
             .Select(Path.GetFullPath)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var final = SyncPlan.Build(model, options with { AuditSink = null, BypassSuppression = false, DeletedPaths = deletedSet });
+        var final = SyncPlan.Build(model, options with { AuditSink = null, BypassSuppression = false, DeletedPaths = deletedSet, SkipDeletions = true });
         var written = new List<string>();
         foreach (var file in final.Files
             .Where(file => generatedSet.Contains(Path.GetFullPath(file.AbsolutePath)))
@@ -317,48 +391,97 @@ static class SyncAudit
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 refusals.Add($"Cannot write '{PathText.Relative(model.Config.Root, file.AbsolutePath)}': {exception.Message}");
-                return new AdoptResult(deleted, written, preserved, refusals);
+                return new AdoptResult(deleted, written, preserved, refusals, skipped);
             }
         }
 
-        return new AdoptResult(deleted, written, preserved, refusals);
+        return new AdoptResult(deleted, written, preserved, refusals, skipped);
     }
 
+    /// <summary>The skipped line reporting one shape-refused entry adoption skipped under <c>--skip-refused</c>.</summary>
+    /// <param name="entry">The shape-refused audit entry.</param>
+    /// <returns>The skipped line naming the kind, module and record with the refusal reason.</returns>
+    static string SkippedLineOf(SyncPlan.SyncAuditEntry entry)
+    {
+        var reason = entry.Reason is { Length: > 0 } text ? text : "the target slice is shape-refused.";
+        return entry.RecordId.Length > 0
+            ? $"Skipped {entry.Kind} for module {entry.Module} record {entry.RecordId}: {reason}"
+            : $"Skipped {entry.Kind} for module {entry.Module}: {reason}";
+    }
+
+    /// <summary>Whether one suppressed pair belongs to a shape-refused slice adoption must skip.</summary>
+    /// <param name="pair">The suppressed pair under test.</param>
+    /// <param name="shapeRefused">The shape-refused audit entries in scope.</param>
+    /// <returns>True when a refused entry names the pair record, or a target with no record in the pair scope.</returns>
+    static bool IsRefusedPair(SuppressedPair pair, IReadOnlyList<SyncPlan.SyncAuditEntry> shapeRefused) =>
+        shapeRefused.Any(entry =>
+            string.Equals(entry.Kind, pair.Kind, StringComparison.OrdinalIgnoreCase)
+            && (entry.RecordId.Length > 0
+                ? string.Equals(entry.RecordId, pair.RecordId, StringComparison.Ordinal)
+                : entry.Module.Length == 0
+                    || pair.Module.Length == 0
+                    || string.Equals(entry.Module, pair.Module, StringComparison.OrdinalIgnoreCase)));
+
     /// <summary>
-    ///     Discovers the suppressed pairs in scope without changing any file at
-    ///     rest: every candidate hand-written file in the scoped folders is held
-    ///     aside for one bypass build, each newly rendered file is paired with
-    ///     the candidate that suppressed it, and a second build holding aside
-    ///     only the deletable suppressors supplies the exact replacement text.
-    ///     Every held file is restored before this method returns.
+    ///     Discovers the suppressed pairs in scope without changing any file: every
+    ///     candidate hand-written file in the scoped folders is passed to one bypass
+    ///     build as an in-memory deleted path, each newly rendered file is paired
+    ///     with the candidate that suppressed it, and a second build passing only
+    ///     the deletable suppressors as deleted paths supplies the exact
+    ///     replacement text. No file is renamed or moved.
     /// </summary>
     /// <param name="model">The built project model.</param>
     /// <param name="options">The scoped sync build options.</param>
     /// <param name="normal">The normal scoped plan rendered with suppression in force.</param>
-    /// <returns>The verified suppressed pairs in generated path order.</returns>
-    static List<SuppressedPair> DiscoverSuppressed(ProjectModel model, SyncPlan.SyncBuildOptions options, SyncPlan.Plan normal)
+    /// <param name="normalSink">The audit entries recorded during the normal scoped build.</param>
+    /// <param name="includeAccurateContents">Whether to rebuild with deletable suppressors removed to compute exact diff content.</param>
+    /// <returns>The verified suppressed pairs in generated path order and any shape-refused entries uncovered when suppression is bypassed.</returns>
+    static (List<SuppressedPair> Pairs, List<SyncPlan.SyncAuditEntry> Refused) DiscoverSuppressed(
+        ProjectModel model,
+        SyncPlan.SyncBuildOptions options,
+        SyncPlan.Plan normal,
+        IReadOnlyList<SyncPlan.SyncAuditEntry> normalSink,
+        bool includeAccurateContents)
     {
-        var candidates = CandidateFiles(model, options, normal);
-        if (candidates.Count == 0)
+        var recordedSuppressors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in normalSink)
         {
-            return [];
+            if (string.Equals(entry.Status, "suppressed", StringComparison.Ordinal)
+                && entry.TargetPath.Length > 0
+                && entry.SuppressorPath is { Length: > 0 } suppressorPath)
+            {
+                var targetAbs = Path.GetFullPath(Path.Combine(model.Config.Root, entry.TargetPath.Replace('/', Path.DirectorySeparatorChar)));
+                var suppressorAbs = Path.GetFullPath(Path.Combine(model.Config.Root, suppressorPath.Replace('/', Path.DirectorySeparatorChar)));
+                recordedSuppressors.TryAdd(targetAbs, suppressorAbs);
+            }
+        }
+
+        var candidates = CandidateFiles(model, options, normal);
+        if (candidates.Count == 0 && recordedSuppressors.Count == 0)
+        {
+            return ([], []);
         }
 
         List<SyncPlan.SyncedFile> bypassFiles;
         var bypassSink = new List<SyncPlan.SyncAuditEntry>();
         try
         {
-            using var hold = HoldScope.Hold(candidates);
             bypassFiles = SyncPlan.Build(model, options with
             {
                 AuditSink = bypassSink,
                 BypassSuppression = true,
+                DeletedPaths = null,
+                SkipDeletions = true,
             }).Files.ToList();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            return [];
+            return ([], []);
         }
+
+        var bypassRefused = bypassSink
+            .Where(entry => string.Equals(entry.Status, "shape-refused", StringComparison.Ordinal))
+            .ToList();
 
         var normalPaths = new HashSet<string>(
             normal.Files.Select(file => file.AbsolutePath),
@@ -377,9 +500,10 @@ static class SyncAudit
 
         var pairs = new List<SuppressedPair>();
         var pairedSuppressors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var candidateIndex = new CandidateIndex(candidates);
         foreach (var file in fresh)
         {
-            var suppressor = BestSuppressor(file, candidates, pairedSuppressors);
+            var suppressor = BestSuppressor(file, candidateIndex, pairedSuppressors, recordedSuppressors);
             if (suppressor is null)
             {
                 continue;
@@ -410,24 +534,26 @@ static class SyncAudit
             pairedSuppressors.Add(suppressor);
         }
 
-        if (pairs.Count == 0)
+        if (pairs.Count == 0 || !includeAccurateContents)
         {
-            return pairs;
+            return (pairs, bypassRefused);
         }
 
         var accurate = AccurateContents(model, options, pairs);
-        return pairs
+        var resolved = pairs
             .Select(pair => accurate.TryGetValue(pair.GeneratedPath, out var content)
                 ? pair with { GeneratedContent = content }
                 : pair)
             .OrderBy(pair => pair.GeneratedPath, StringComparer.Ordinal)
             .ToList();
+        return (resolved, bypassRefused);
     }
 
     /// <summary>
-    ///     Rebuilds the scoped plan holding aside only the deletable suppressors,
-    ///     so the replacement text matches what adoption writes once those files
-    ///     are gone and every companion stands beside it. All held files return.
+    ///     Rebuilds the scoped plan passing only the deletable suppressors as
+    ///     in-memory deleted paths, so the replacement text matches what adoption
+    ///     writes once those files are gone and every companion stands beside it.
+    ///     No file is renamed or moved.
     /// </summary>
     /// <param name="model">The built project model.</param>
     /// <param name="options">The scoped sync build options.</param>
@@ -448,8 +574,10 @@ static class SyncAudit
 
         try
         {
-            using var hold = HoldScope.Hold(suppressors);
-            foreach (var file in SyncPlan.Build(model, options with { AuditSink = null, BypassSuppression = true }).Files)
+            var deletedPaths = suppressors
+                .Select(Path.GetFullPath)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in SyncPlan.Build(model, options with { AuditSink = null, BypassSuppression = true, DeletedPaths = deletedPaths, SkipDeletions = true }).Files)
             {
                 result[file.AbsolutePath] = file.Content;
             }
@@ -501,7 +629,6 @@ static class SyncAudit
                 {
                     if (!CandidateExtensions.Contains(Path.GetExtension(file))
                         || file.Contains(".generated.", StringComparison.OrdinalIgnoreCase)
-                        || file.EndsWith(HoldSuffix, StringComparison.OrdinalIgnoreCase)
                         || SegmentsOf(file).Any(segment => segment is "bin" or "obj" or "node_modules" or ".svelte-kit" or "dist" or "build" or ".git" or ".agents" or "coverage" or ".output"))
                     {
                         continue;
@@ -520,7 +647,7 @@ static class SyncAudit
         return files.OrderBy(file => file, StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>The folders a discovery build may hold candidate files from: the scoped targets' folders with the module placeholder resolved.</summary>
+    /// <summary>The folders a discovery build may scan for candidate files: the scoped targets' folders with the module placeholder resolved.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="options">The scoped sync build options.</param>
     /// <returns>The absolute candidate folders.</returns>
@@ -531,6 +658,12 @@ static class SyncAudit
         {
             if (!string.IsNullOrWhiteSpace(options.FilterKind)
                 && !string.Equals(target.Kind, options.FilterKind, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.FilterModule)
+                && !target.Path.Contains("{Module}", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -592,80 +725,105 @@ static class SyncAudit
         path.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>
-    ///     Holds files aside by renaming each one next to itself with the hold
-    ///     suffix, which no source scan matches, and restores every file on
-    ///     dispose, including when the held build throws.
+    ///     Pre-indexes candidate suppressor files by folder+stem, stem, and (lazily,
+    ///     at most one parse per candidate) declared type name so pairing thousands of
+    ///     generated files runs in linear time.
     /// </summary>
-    sealed class HoldScope : IDisposable
+    sealed class CandidateIndex
     {
-        /// <summary>The held moves, each original path with its held path.</summary>
-        readonly List<(string Original, string Held)> moves = [];
+        /// <summary>Empty string list shared across bucket misses.</summary>
+        static readonly List<string> Empty = [];
 
-        /// <summary>Initializes a new instance of the <see cref="HoldScope"/> class.</summary>
-        /// <param name="moves">The held moves.</param>
-        HoldScope(List<(string Original, string Held)> moves) => this.moves = moves;
+        /// <summary>All candidate suppressor paths in scope.</summary>
+        readonly IReadOnlyList<string> _candidates;
 
-        /// <summary>Holds every file aside and returns the scope that restores them.</summary>
-        /// <param name="files">The absolute file paths to hold.</param>
-        /// <returns>The hold scope; disposing it restores every file.</returns>
-        public static HoldScope Hold(IReadOnlyList<string> files)
+        /// <summary>Candidates indexed by folder and file stem.</summary>
+        readonly Dictionary<string, List<string>> _byFolderAndStem = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Candidates indexed by file stem.</summary>
+        readonly Dictionary<string, List<string>> _byStem = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Lazily populated candidates indexed by declared symbol name.</summary>
+        Dictionary<string, List<string>>? _byDeclaredType;
+
+        /// <summary>Initializes a new instance of the <see cref="CandidateIndex"/> class.</summary>
+        /// <param name="candidates">The candidate suppressor paths in scope.</param>
+        public CandidateIndex(IReadOnlyList<string> candidates)
         {
-            var moves = new List<(string Original, string Held)>();
-            try
+            _candidates = candidates;
+            foreach (var candidate in candidates)
             {
-                foreach (var file in files)
+                var folder = Path.GetDirectoryName(candidate) ?? "";
+                var stem = FileStem(candidate);
+                var folderStemKey = folder + "\0" + stem;
+                if (!_byFolderAndStem.TryGetValue(folderStemKey, out var folderList))
                 {
-                    var held = file + HoldSuffix;
-                    var counter = 0;
-                    while (File.Exists(held))
-                    {
-                        counter++;
-                        held = file + HoldSuffix + counter;
-                    }
-
-                    File.Move(file, held);
-                    moves.Add((file, held));
-                }
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-            {
-                foreach (var (original, held) in moves)
-                {
-                    Restore(original, held);
+                    folderList = [];
+                    _byFolderAndStem[folderStemKey] = folderList;
                 }
 
-                throw;
-            }
+                folderList.Add(candidate);
 
-            return new HoldScope(moves);
-        }
+                if (!_byStem.TryGetValue(stem, out var stemList))
+                {
+                    stemList = [];
+                    _byStem[stem] = stemList;
+                }
 
-        /// <summary>Restores every held file to its original path.</summary>
-        public void Dispose()
-        {
-            foreach (var (original, held) in moves)
-            {
-                Restore(original, held);
+                stemList.Add(candidate);
             }
         }
 
-        /// <summary>Moves one held file back when its original path is still free.</summary>
-        /// <param name="original">The original absolute path.</param>
-        /// <param name="held">The held absolute path.</param>
-        static void Restore(string original, string held)
+        /// <summary>Returns candidate paths matching both folder and file stem.</summary>
+        /// <param name="folder">The directory path.</param>
+        /// <param name="stem">The file stem.</param>
+        /// <returns>Matching candidate paths.</returns>
+        public List<string> ByFolderAndStem(string folder, string stem) =>
+            _byFolderAndStem.TryGetValue(folder + "\0" + stem, out var list) ? list : Empty;
+
+        /// <summary>Returns candidate paths matching the file stem.</summary>
+        /// <param name="stem">The file stem.</param>
+        /// <returns>Matching candidate paths.</returns>
+        public List<string> ByStem(string stem) =>
+            _byStem.TryGetValue(stem, out var list) ? list : Empty;
+
+        /// <summary>Returns candidate paths declaring the given symbol name.</summary>
+        /// <param name="typeName">The declared symbol name.</param>
+        /// <returns>Matching candidate paths.</returns>
+        public List<string> ByDeclaredType(string typeName)
         {
-            try
+            if (string.IsNullOrWhiteSpace(typeName))
             {
-                if (File.Exists(held) && !File.Exists(original))
+                return Empty;
+            }
+
+            _byDeclaredType ??= BuildDeclaredTypeMap(_candidates);
+            return _byDeclaredType.TryGetValue(typeName, out var list) ? list : Empty;
+        }
+
+        /// <summary>Builds the declared symbol map across all candidate files in parallel.</summary>
+        /// <param name="candidates">The candidate suppressor paths.</param>
+        /// <returns>Map from declared symbol name to candidate paths in deterministic order.</returns>
+        static Dictionary<string, List<string>> BuildDeclaredTypeMap(IReadOnlyList<string> candidates)
+        {
+            var concurrent = new ConcurrentDictionary<string, ConcurrentBag<string>>(StringComparer.Ordinal);
+            Parallel.ForEach(candidates, candidate =>
+            {
+                foreach (var declared in DeclaredTypesOf(candidate))
                 {
-                    File.Move(held, original);
+                    concurrent.GetOrAdd(declared, static _ => []).Add(candidate);
                 }
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            });
+
+            var map = new Dictionary<string, List<string>>(concurrent.Count, StringComparer.Ordinal);
+            foreach (var pair in concurrent)
             {
-                // A restore that fails leaves the held file beside its original
-                // name with the hold suffix; the caller reports the failure.
+                var list = pair.Value.ToList();
+                list.Sort(StringComparer.Ordinal);
+                map[pair.Key] = list;
             }
+
+            return map;
         }
     }
 
@@ -676,21 +834,25 @@ static class SyncAudit
     ///     one suppressor shared by several generated files.
     /// </summary>
     /// <param name="generated">The freshly rendered generated file.</param>
-    /// <param name="candidates">The candidate suppressor paths.</param>
+    /// <param name="candidates">The pre-indexed candidate suppressor paths.</param>
     /// <param name="paired">The suppressor paths already paired with an earlier file.</param>
+    /// <param name="recordedSuppressors">Suppressors recorded by target path during the normal build.</param>
     /// <returns>The best suppressor path, or null when no candidate matches.</returns>
-    static string? BestSuppressor(SyncPlan.SyncedFile generated, IReadOnlyList<string> candidates, HashSet<string> paired)
+    static string? BestSuppressor(
+        SyncPlan.SyncedFile generated,
+        CandidateIndex candidates,
+        HashSet<string> paired,
+        Dictionary<string, string> recordedSuppressors)
     {
         var folder = Path.GetDirectoryName(generated.AbsolutePath) ?? "";
         var stem = GeneratedStem(generated.AbsolutePath);
 
-        string? Best(Func<string, bool> matches)
+        string? BestFrom(List<string> bucket)
         {
             string? unpaired = null;
-            foreach (var candidate in candidates)
+            foreach (var candidate in bucket)
             {
-                if (string.Equals(candidate, generated.AbsolutePath, StringComparison.OrdinalIgnoreCase)
-                    || !matches(candidate))
+                if (string.Equals(candidate, generated.AbsolutePath, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -708,10 +870,22 @@ static class SyncAudit
             return unpaired;
         }
 
-        return Best(candidate => string.Equals(Path.GetDirectoryName(candidate), folder, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(FileStem(candidate), stem, StringComparison.OrdinalIgnoreCase))
-            ?? Best(candidate => string.Equals(FileStem(candidate), stem, StringComparison.OrdinalIgnoreCase))
-            ?? Best(candidate => DeclaresType(candidate, stem));
+        var matched = BestFrom(candidates.ByFolderAndStem(folder, stem))
+            ?? BestFrom(candidates.ByStem(stem));
+
+        if (matched is not null)
+        {
+            return matched;
+        }
+
+        if (recordedSuppressors.TryGetValue(generated.AbsolutePath, out var recorded)
+            && !paired.Contains(recorded)
+            && File.Exists(recorded))
+        {
+            return recorded;
+        }
+
+        return BestFrom(candidates.ByDeclaredType(stem));
     }
 
     /// <summary>The type stem a generated file renders: its file name without the generated infix and extension.</summary>
@@ -740,42 +914,81 @@ static class SyncAudit
         return dot > 0 ? name[..dot] : name;
     }
 
-    /// <summary>Whether a hand-written file actually declares the named type.</summary>
-    /// <param name="absolutePath">The hand-written file path.</param>
-    /// <param name="typeName">The generated type name.</param>
-    /// <returns>True when the file declares a matching type, function, or exported constant.</returns>
-    static bool DeclaresType(string absolutePath, string typeName)
+    /// <summary>Parses a C# candidate file once per last-write timestamp and caches its root node.</summary>
+    /// <param name="absolutePath">The C# source path.</param>
+    /// <returns>The cached syntax root, or null when the file cannot be read.</returns>
+    static SyntaxNode? CachedCSharpRootOf(string absolutePath)
     {
-        if (string.IsNullOrWhiteSpace(typeName))
-        {
-            return false;
-        }
-
         try
         {
-            var text = File.ReadAllText(absolutePath);
-
-            if (string.Equals(Path.GetExtension(absolutePath), ".cs", StringComparison.OrdinalIgnoreCase))
+            var ticks = File.GetLastWriteTimeUtc(absolutePath).Ticks;
+            return ParsedCSharpCache.GetOrAdd((absolutePath, ticks), static key =>
             {
-                var root = CSharpSyntaxTree.ParseText(text, path: absolutePath).GetRoot();
-                return root.DescendantNodes()
-                        .OfType<BaseTypeDeclarationSyntax>()
-                        .Any(declaration => string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal))
-                    || root.DescendantNodes()
-                        .OfType<DelegateDeclarationSyntax>()
-                        .Any(declaration => string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal));
-            }
-
-            return Regex.IsMatch(
-                text,
-                $@"\bexport\s+(?:default\s+)?(?:abstract\s+)?(?:declare\s+)?(?:type|interface|class|function|const)\s+{Regex.Escape(typeName)}\b",
-                RegexOptions.CultureInvariant);
+                try
+                {
+                    var text = File.ReadAllText(key.Path);
+                    return CSharpSyntaxTree.ParseText(text, path: key.Path).GetRoot();
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    return null;
+                }
+            });
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return null;
         }
     }
+
+    /// <summary>Extracts every declared type, function, or exported constant name from one hand-written source file.</summary>
+    /// <param name="absolutePath">The hand-written file path.</param>
+    /// <returns>The declared symbol names in the file.</returns>
+    static List<string> DeclaredTypesOf(string absolutePath)
+    {
+        try
+        {
+            if (string.Equals(Path.GetExtension(absolutePath), ".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                var root = CachedCSharpRootOf(absolutePath);
+                if (root is null)
+                {
+                    return [];
+                }
+
+                var names = new List<string>();
+                foreach (var declaration in root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+                {
+                    names.Add(declaration.Identifier.ValueText);
+                }
+
+                foreach (var declaration in root.DescendantNodes().OfType<DelegateDeclarationSyntax>())
+                {
+                    names.Add(declaration.Identifier.ValueText);
+                }
+
+                return names;
+            }
+
+            var text = File.ReadAllText(absolutePath);
+            var exported = new List<string>();
+            foreach (Match match in ExportedSymbolRegex.Matches(text))
+            {
+                exported.Add(match.Groups[1].Value);
+            }
+
+            return exported;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>Matches TypeScript/JavaScript exported declarations in candidate files.</summary>
+    static readonly Regex ExportedSymbolRegex = new(
+        @"\bexport\s+(?:default\s+)?(?:abstract\s+)?(?:declare\s+)?(?:type|interface|class|function|const)\s+([A-Za-z0-9_$]+)\b",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>
     ///     Whether a candidate is a partial companion of the generated type: it
@@ -787,6 +1000,17 @@ static class SyncAudit
     /// <returns>True when the file declares a partial type of that name.</returns>
     static bool IsPartialCompanion(string absolutePath, string typeName)
     {
+        if (string.Equals(Path.GetExtension(absolutePath), ".cs", StringComparison.OrdinalIgnoreCase))
+        {
+            var root = CachedCSharpRootOf(absolutePath);
+            return root is not null
+                && root.DescendantNodes()
+                    .OfType<TypeDeclarationSyntax>()
+                    .Any(declaration =>
+                        declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
+                        && string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal));
+        }
+
         string text;
         try
         {
@@ -795,16 +1019,6 @@ static class SyncAudit
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return false;
-        }
-
-        if (string.Equals(Path.GetExtension(absolutePath), ".cs", StringComparison.OrdinalIgnoreCase))
-        {
-            var root = CSharpSyntaxTree.ParseText(text, path: absolutePath).GetRoot();
-            return root.DescendantNodes()
-                .OfType<TypeDeclarationSyntax>()
-                .Any(declaration =>
-                    declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
-                    && string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal));
         }
 
         var words = WordsOf(text);
@@ -927,15 +1141,25 @@ static class SyncAudit
     /// <returns>The record identifier the content names, or an empty string.</returns>
     static string RecordIdOf(ProjectModel model, string content)
     {
-        foreach (var record in model.Records.OrderByDescending(record => record.Id.Length))
+        if (string.IsNullOrEmpty(content))
         {
-            if (content.Contains(record.Id, StringComparison.Ordinal))
+            return "";
+        }
+
+        var known = RecordIdsCache.GetValue(model, static current =>
+            new HashSet<string>(current.Records.Select(static record => record.Id), StringComparer.Ordinal));
+
+        var best = "";
+        foreach (Match match in RecordIdTokenRegex.Matches(content))
+        {
+            var candidate = match.Value;
+            if (candidate.Length > best.Length && known.Contains(candidate))
             {
-                return record.Id;
+                best = candidate;
             }
         }
 
-        return "";
+        return best;
     }
 
     /// <summary>The module name an audit entry carries: the scope filter when set, otherwise an empty string.</summary>

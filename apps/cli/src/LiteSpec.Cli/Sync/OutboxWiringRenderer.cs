@@ -325,6 +325,11 @@ static class OutboxWiringRenderer
 
             var contractModule = record.Module ?? contractHome ?? ResolveDomainEventModule(model, domainEvent, eventHome) ?? contractNameSegment;
             var domainModule = ResolveDomainEventModule(model, domainEvent, eventHome) ?? contractModule;
+
+            if (!SyncPlan.MatchesModuleFilter(domainModule))
+            {
+                continue;
+            }
             var domainEventType = DomainEventsRenderer.TypeNameOf(eventHome, eventName);
             var domainFields = DomainEventsRenderer.FieldsOf(domainEvent.Objects(RecordFields.Fields), domainEventType);
             var contractModuleNs = SyncNaming.ResolveModule(contractTarget.Namespace, contractModule);
@@ -534,7 +539,12 @@ static class OutboxWiringRenderer
             return;
         }
 
-        var moduleList = modules.ToList();
+        var moduleList = modules.Where(SyncPlan.MatchesModuleFilter).ToList();
+
+        if (moduleList.Count == 0)
+        {
+            return;
+        }
         var servicesByModule = ReadGeneratedServices(model, moduleList, refusalsByModule, categories);
         var refusalTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "refusal-codes" && item.Stack == "dotnet");
         var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet") ?? target;
@@ -1390,6 +1400,11 @@ static class OutboxWiringRenderer
                 continue;
             }
 
+            if (ModuleOfFile(element.File, modules) is not { } elementModule)
+            {
+                continue;
+            }
+
             var (isConcrete, baseTypes) = SyncPlan.InspectConcreteService(model, element.File, element.Class);
             if (!isConcrete)
             {
@@ -1401,11 +1416,11 @@ static class OutboxWiringRenderer
                 var portElement = SyncPlan.MatchAdapterPort(element, ports, baseTypes);
                 if (portElement is not null)
                 {
-                    AddService(ModuleOfFile(element.File, modules), portElement.Class, element.Class, portElement.File, element.File);
+                    AddService(elementModule, portElement.Class, element.Class, portElement.File, element.File);
                 }
                 else
                 {
-                    AddService(ModuleOfFile(element.File, modules), element.Class, element.Class, element.File, element.File);
+                    AddService(elementModule, element.Class, element.Class, element.File, element.File);
                 }
             }
             else if (isReader)
@@ -1414,16 +1429,16 @@ static class OutboxWiringRenderer
                 if (readerInterface is not null)
                 {
                     var faceFile = model.Code.Elements.FirstOrDefault(candidate => !candidate.InTests && candidate.Class == readerInterface)?.File;
-                    AddService(ModuleOfFile(element.File, modules), readerInterface, element.Class, faceFile, element.File);
+                    AddService(elementModule, readerInterface, element.Class, faceFile, element.File);
                 }
                 else
                 {
-                    AddService(ModuleOfFile(element.File, modules), element.Class, element.Class, element.File, element.File);
+                    AddService(elementModule, element.Class, element.Class, element.File, element.File);
                 }
             }
             else if (isService)
             {
-                AddService(ModuleOfFile(element.File, modules), element.Class, element.Class, element.File, element.File);
+                AddService(elementModule, element.Class, element.Class, element.File, element.File);
             }
         }
 

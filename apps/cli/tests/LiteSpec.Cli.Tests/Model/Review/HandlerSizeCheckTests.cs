@@ -6,84 +6,87 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model.Review;
 
-/// <summary>Proves a handler past its line or complexity budget splits, and any other production class past two hundred lines splits.</summary>
+/// <summary>Proves a handler past its line or complexity budget splits, and any other production class past one hundred lines splits.</summary>
 public sealed class HandlerSizeCheckTests
 {
-    /// <summary>Handler Spanning Two Hundred One Lines Reports.</summary>
+    /// <summary>Handler Spanning One Hundred One Lines Reports.</summary>
     [Fact]
-    public void HandlerSpanningTwoHundredOneLinesReports()
+    public void HandlerSpanningOneHundredOneLinesReports()
     {
         using var temp = TestCli.Temp("review");
         WriteProject(temp.Path);
         var model = ModelWithoutRecords(temp.Path);
-        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", FieldsHandler("SubmitExpense", "SubmitExpenseHandler", 198));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", FieldsHandler("SubmitExpense", "SubmitExpenseHandler", 98));
 
         var finding = Assert.Single(Run(model));
+        Assert.Equal("S", finding.Tier);
         Assert.Contains("SubmitExpenseHandler", finding.Message);
-        Assert.Contains("spans 201 lines", finding.Message);
+        Assert.Contains("spans 101 lines", finding.Message);
         Assert.Null(finding.Subject);
     }
 
-    /// <summary>Handler Spanning Two Hundred Lines Passes.</summary>
+    /// <summary>Handler Spanning One Hundred Lines Passes.</summary>
     [Fact]
-    public void HandlerSpanningTwoHundredLinesPasses()
+    public void HandlerSpanningOneHundredLinesPasses()
     {
         using var temp = TestCli.Temp("review");
         WriteProject(temp.Path);
         var model = ModelWithoutRecords(temp.Path);
-        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", FieldsHandler("SubmitExpense", "SubmitExpenseHandler", 197));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", FieldsHandler("SubmitExpense", "SubmitExpenseHandler", 97));
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>Method Spanning Fifty One Lines Reports.</summary>
+    /// <summary>Method Spanning Forty Six Lines Reports.</summary>
     [Fact]
-    public void MethodSpanningFiftyOneLinesReports()
+    public void MethodSpanningFortySixLinesReports()
     {
         using var temp = TestCli.Temp("review");
         WriteProject(temp.Path);
         var model = ModelWithoutRecords(temp.Path);
-        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", MethodHandler("SubmitExpense", "SubmitExpenseHandler", 48));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", MethodHandler("SubmitExpense", "SubmitExpenseHandler", 43));
 
         var finding = Assert.Single(Run(model));
+        Assert.Equal("S", finding.Tier);
         Assert.Contains("SubmitExpenseHandler.Handle", finding.Message);
-        Assert.Contains("spans 51 lines", finding.Message);
+        Assert.Contains("spans 46 lines", finding.Message);
     }
 
-    /// <summary>Method Spanning Fifty Lines Passes.</summary>
+    /// <summary>Method Spanning Forty Five Lines Passes.</summary>
     [Fact]
-    public void MethodSpanningFiftyLinesPasses()
+    public void MethodSpanningFortyFiveLinesPasses()
     {
         using var temp = TestCli.Temp("review");
         WriteProject(temp.Path);
         var model = ModelWithoutRecords(temp.Path);
-        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", MethodHandler("SubmitExpense", "SubmitExpenseHandler", 47));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", MethodHandler("SubmitExpense", "SubmitExpenseHandler", 42));
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>Sixteen Branch Method Reports.</summary>
+    /// <summary>Eleven Branch Method Reports.</summary>
     [Fact]
-    public void SixteenBranchMethodReports()
+    public void ElevenBranchMethodReports()
     {
         using var temp = TestCli.Temp("review");
         WriteProject(temp.Path);
         var model = ModelWithoutRecords(temp.Path);
-        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", BranchHandler("SubmitExpense", "SubmitExpenseHandler", 16, false));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", BranchHandler("SubmitExpense", "SubmitExpenseHandler", 11, false));
 
         var finding = Assert.Single(Run(model));
+        Assert.Equal("S", finding.Tier);
         Assert.Contains("SubmitExpenseHandler.Total", finding.Message);
-        Assert.Contains("cognitive complexity 16", finding.Message);
+        Assert.Contains("cognitive complexity 11", finding.Message);
     }
 
-    /// <summary>Fifteen Branch Method Passes.</summary>
+    /// <summary>Ten Branch Method Passes.</summary>
     [Fact]
-    public void FifteenBranchMethodPasses()
+    public void TenBranchMethodPasses()
     {
         using var temp = TestCli.Temp("review");
         WriteProject(temp.Path);
         var model = ModelWithoutRecords(temp.Path);
-        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", BranchHandler("SubmitExpense", "SubmitExpenseHandler", 15, false));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", BranchHandler("SubmitExpense", "SubmitExpenseHandler", 10, false));
 
         Assert.Empty(Run(model));
     }
@@ -108,38 +111,39 @@ public sealed class HandlerSizeCheckTests
         using var temp = TestCli.Temp("review");
         WriteProject(temp.Path);
         var model = ModelWithoutRecords(temp.Path);
-        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", BranchHandler("SubmitExpense", "SubmitExpenseHandler", 15, true));
+        WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseHandler.cs", BranchHandler("SubmitExpense", "SubmitExpenseHandler", 10, true));
 
         var finding = Assert.Single(Run(model));
-        Assert.Contains("cognitive complexity 16", finding.Message);
+        Assert.Equal("S", finding.Tier);
+        Assert.Contains("cognitive complexity 11", finding.Message);
     }
 
-    /// <summary>Non Handler Spanning Two Hundred One Lines Reports.</summary>
+    /// <summary>Non Handler Spanning One Hundred One Lines Reports.</summary>
     [Fact]
-    public void NonHandlerSpanningTwoHundredOneLinesReports()
+    public void NonHandlerSpanningOneHundredOneLinesReports()
     {
         using var temp = TestCli.Temp("review");
         WriteProject(temp.Path);
         var model = ModelWithoutRecords(temp.Path);
         WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseTotals.cs",
-            FieldsHandler("SubmitExpense", "SubmitExpenseTotals", 198));
+            FieldsHandler("SubmitExpense", "SubmitExpenseTotals", 98));
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("class-size-limit", finding.Code);
         Assert.Contains("SubmitExpenseTotals", finding.Message);
-        Assert.Contains("spans 201 lines", finding.Message);
+        Assert.Contains("spans 101 lines", finding.Message);
         Assert.Null(finding.Subject);
     }
 
-    /// <summary>Non Handler Spanning Two Hundred Lines Passes.</summary>
+    /// <summary>Non Handler Spanning One Hundred Lines Passes.</summary>
     [Fact]
-    public void NonHandlerSpanningTwoHundredLinesPasses()
+    public void NonHandlerSpanningOneHundredLinesPasses()
     {
         using var temp = TestCli.Temp("review");
         WriteProject(temp.Path);
         var model = ModelWithoutRecords(temp.Path);
         WriteSource(temp.Path, Path.Combine("Library.Spending", "Application", "Expenses", "SubmitExpense"), "SubmitExpenseTotals.cs",
-            FieldsHandler("SubmitExpense", "SubmitExpenseTotals", 197));
+            FieldsHandler("SubmitExpense", "SubmitExpenseTotals", 97));
 
         Assert.Empty(Run(model));
     }

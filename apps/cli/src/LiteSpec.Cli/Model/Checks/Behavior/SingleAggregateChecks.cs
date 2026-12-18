@@ -6,11 +6,11 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
-/// <summary>The single-aggregate checks: a command changes one aggregate instance, a command writing one aggregate sits under that aggregate, and a command writing two or more aggregates sits at module level.</summary>
+/// <summary>The single-aggregate checks: a command changes one aggregate instance, a command writing one aggregate sits under that aggregate, an atomic co-writing command may sit under its primary aggregate when its writes include it, and a non-atomic or unowned multi-aggregate command sits at module level.</summary>
 /// <follows>litespec/core/use-cases#change-one-aggregate-in-each-command</follows>
 internal static class SingleAggregateChecks
 {
-    /// <summary>Reports a command writing more than one aggregate without a boundBy rule governing it and naming a decision, a command writing one aggregate at module level, and a command writing two or more aggregates under one aggregate.</summary>
+    /// <summary>Reports a command writing more than one aggregate without a boundBy rule governing it and naming a decision, a command writing one aggregate at module level, and a command under an aggregate whose writes exclude that aggregate or co-write without atomic consistency.</summary>
     /// <param name="model">The loaded project model that holds every use case and decision.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
@@ -53,7 +53,7 @@ internal static class SingleAggregateChecks
             SubjectOf(useCase)));
     }
 
-    /// <summary>Reports a command writing one aggregate at module level, where only commands writing two or more aggregates sit, and a command writing two or more aggregates under one aggregate.</summary>
+    /// <summary>Reports a command writing one aggregate at module level, where only commands writing two or more aggregates sit, and a command under an aggregate whose writes exclude that aggregate or write two or more aggregates without atomic consistency.</summary>
     /// <param name="model">The loaded project model that holds the project configuration.</param>
     /// <param name="useCase">The command whose folder is judged.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -84,15 +84,100 @@ internal static class SingleAggregateChecks
             return;
         }
 
-        if (segments is ["behavior", "modules", _, "aggregates", _, "use-cases", ..] && written.Count >= 2)
+        if (segments is ["behavior", "modules", var module, "aggregates", var aggregateFolder, "use-cases", ..])
         {
+            if (written.Count == 0)
+            {
+                return;
+            }
+
+            var includesPrimary = IncludesPrimaryAggregate(model, module, aggregateFolder, useCase, written);
+
+            if (written.Count == 1)
+            {
+                if (includesPrimary)
+                {
+                    return;
+                }
+
+                findings.Add(new Finding(
+                    "record-placement-invalid",
+                    $"Command '{useCase.Id}' writes '{written[0]}' but sits under aggregate folder '{aggregateFolder}'; a command writing one aggregate sits under that aggregate.",
+                    useCase.File,
+                    useCase.Line,
+                    SubjectOf(useCase)));
+                return;
+            }
+
+            if (includesPrimary && string.Equals(ConsistencyModeOf(useCase), "atomic", StringComparison.Ordinal))
+            {
+                return;
+            }
+
             findings.Add(new Finding(
                 "record-placement-invalid",
-                $"Command '{useCase.Id}' writes {written.Count} aggregates ('{string.Join("', '", written)}') but sits under one aggregate; a command writing two or more aggregates sits at module level.",
+                includesPrimary
+                    ? $"Command '{useCase.Id}' writes {written.Count} aggregates ('{string.Join("', '", written)}') without atomic consistency under one aggregate; a non-atomic command writing two or more aggregates sits at module level."
+                    : $"Command '{useCase.Id}' writes {written.Count} aggregates ('{string.Join("', '", written)}') under aggregate folder '{aggregateFolder}', which does not include its owning aggregate.",
                 useCase.File,
                 useCase.Line,
                 SubjectOf(useCase)));
         }
+    }
+
+    /// <summary>Whether the written aggregates include the primary aggregate whose folder holds the use case.</summary>
+    /// <param name="model">The loaded project model that holds aggregate folder mappings.</param>
+    /// <param name="module">The module folder name containing the use case.</param>
+    /// <param name="aggregateFolder">The aggregate folder name under <c>aggregates/</c>.</param>
+    /// <param name="useCase">The use case record under inspection.</param>
+    /// <param name="written">The resolved written aggregate identifiers.</param>
+    /// <returns>True when the owning primary aggregate appears in <paramref name="written"/>; otherwise false.</returns>
+    private static bool IncludesPrimaryAggregate(
+        ProjectModel model,
+        string module,
+        string aggregateFolder,
+        Record useCase,
+        IReadOnlyList<string> written)
+    {
+        if (AggregateFolderNames.OwnerDirectory(useCase.File) is { } ownerDirectory
+            && model.AggregatesByFolder.TryGetValue(ownerDirectory, out var owner))
+        {
+            return written.Contains(Identifiers.BaseId(owner.Id), StringComparer.Ordinal);
+        }
+
+        foreach (var id in written)
+        {
+            if (!Identifiers.TrySplit(id, out _, out var aggModule, out var aggName)
+                || !string.Equals(aggModule, module, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (string.Equals(Naming.PluralKebab(aggName), aggregateFolder, StringComparison.Ordinal)
+                || string.Equals(aggName, aggregateFolder, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The consistency mode declared on a use case record, or null when omitted.</summary>
+    /// <param name="useCase">The use case record whose consistency mode is read.</param>
+    /// <returns>The mode string when declared; otherwise null.</returns>
+    private static string? ConsistencyModeOf(Record useCase)
+    {
+        if (useCase.Raw.ValueKind != JsonValueKind.Object
+            || !useCase.Raw.TryGetProperty(RecordFields.Consistency, out var consistency)
+            || consistency.ValueKind != JsonValueKind.Object
+            || !consistency.TryGetProperty(RecordFields.Mode, out var mode)
+            || mode.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        return mode.GetString();
     }
 
     /// <summary>The aggregates a command writes that the model holds, in identifier order.</summary>

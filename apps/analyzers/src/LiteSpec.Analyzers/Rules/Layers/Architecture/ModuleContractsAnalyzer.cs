@@ -102,7 +102,12 @@ public sealed class ModuleContractsAnalyzer : LayerAnalyzer
             return IsReactionOrJob(holder);
         }
 
-        return IsHandler(holder) || IsReactionOrJob(holder);
+        if (!type.Name.EndsWith("Query", StringComparison.Ordinal) && IsContextOrMappings(holder))
+        {
+            return true;
+        }
+
+        return IsHandler(holder) || IsContextLoader(holder) || IsReactionOrJob(holder);
     }
 
     /// <summary>Returns why the holder may not name the referenced contract type.</summary>
@@ -167,6 +172,39 @@ public sealed class ModuleContractsAnalyzer : LayerAnalyzer
 
         return false;
     }
+
+    /// <summary>Returns true when the type is a message context loader; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type is a message context loader; otherwise false.</returns>
+    private static bool IsContextLoader(INamedTypeSymbol type)
+    {
+        if (type.TypeKind != TypeKind.Class)
+        {
+            return false;
+        }
+
+        if (type.Name.EndsWith("ContextLoader", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name is "IMessageContextLoader" or "ICommandContextLoader" or "IQueryContextLoader" or "IEventContextLoader")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type is a pre-loaded message context or pure mappings helper; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type carries or maps pre-loaded public query results; otherwise false.</returns>
+    private static bool IsContextOrMappings(INamedTypeSymbol type) =>
+        type.Name.EndsWith("Context", StringComparison.Ordinal)
+        || type.Name.EndsWith("Mappings", StringComparison.Ordinal);
 
     /// <summary>Returns true when the type is a reaction or a job: a type named *Job or *Worker, a type deriving from BackgroundService, or a type implementing IEventHandler; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>

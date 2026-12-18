@@ -168,13 +168,13 @@ A root grows with every business action it owns. A root past 500 lines becomes a
 
 **Applies to:** artifact: aggregate
 
-**Statement:** A file outside an aggregate's `Domain/` folder MUST NOT construct a type from that folder other than the input records of the root's public methods and of the public methods of the module's domain services, typed identifiers, and the types the interfaces its class implements name in their member signatures (a repository building the query result its Domain interface returns, an adapter building the result its port returns), a repository constructing the not-found refusal from its own aggregate's `Exceptions/` folder, and a domain service in `Domain/Services/` constructing a value or a refusal of an aggregate, never its root or an entity.
+**Statement:** A file outside an aggregate's `Domain/` folder MUST NOT construct a type from that folder other than immutable `Domain/Values/*` records, `Domain/Services/*/Models/*` input records, the input records of the root's public methods and of the public methods of the module's domain services, typed identifiers, and the types the interfaces its class implements name in their member signatures (a repository building the query result its Domain interface returns, an adapter building the result its port returns), a repository constructing the not-found refusal from its own aggregate's `Exceptions/` folder, and a domain service in `Domain/Services/` constructing a value or a refusal of an aggregate, never its root or an entity.
 
-**Rationale:** The root factories and methods form the single entry point to the aggregate. A caller that builds an entity or value object bypasses the root's validation, so callers pass plain inputs. A nested value object reachable from an input record is an input, and so is a value a domain service's public method takes: a handler builds it instead of calling a pass-through factory on the root. A domain service holding a rule that spans aggregates returns the values it computes and throws the rule's refusal, so a query handler refuses through it, not through a static refusal on the root. This provision binds `litespec/core/backend-domain#reach-an-aggregate-only-through-its-root` for .NET.
+**Rationale:** The root factories and methods form the single entry point to the aggregate. Application parsers, mappings, and handlers may construct immutable `Domain/Values/*` records and `Domain/Services/*/Models/*` inputs (alongside method input records and typed identifiers) so typed values cross into Domain cleanly, while `Domain/Entities/*`, `AggregateRoot` subclasses, and `DomainException` throws remain strictly inside Domain (aside from a repository constructing its aggregate's not-found refusal). A domain service holding a rule that spans aggregates returns the values it computes and throws the rule's refusal, so a query handler refuses through it rather than through a static refusal on the root. This provision binds `litespec/core/backend-domain#reach-an-aggregate-only-through-its-root` for .NET.
 
-**Example:** In the Claimwick product, the submit-expense handler constructs no expense line and no allocation. It passes the identifiers, the line inputs, and the submitted time to `Expense.Submit`, and the root builds its lines and its allocation inside the factory.
+**Example:** In the Claimwick product, the submit-expense parser or mapping may construct immutable `Domain/Values/*` value objects and `Domain/Services/*/Models/*` inputs to pass into `Expense.Submit`, while constructing no `ExpenseLine` child entity under `Domain/Entities/`, no `AggregateRoot`, and no `DomainException` throw in Application.
 
-**Checked by:** `dotnet build` reports `LS1014` for a file outside an aggregate's `Domain/` folder that constructs a type from that folder other than the input records of the root's public methods and of the public methods of the module's domain services in `Domain/Services/`, the types transitively reachable from them through public properties, constructor parameters, and generic arguments, typed identifiers, and the types named in the member signatures of the interfaces its class implements, a repository's refusal from its own aggregate's `Exceptions/` folder, and a value or refusal a domain service in `Domain/Services/` constructs, never a root or an entity.
+**Checked by:** `dotnet build` reports `LS1014` for a file outside an aggregate's `Domain/` folder that constructs a `Domain/Entities/*` entity, an `AggregateRoot`, a `DomainException` outside a repository's not-found refusal, or any other non-input aggregate type outside immutable `Domain/Values/*` records, `Domain/Services/*/Models/*` inputs, root and service method inputs, typed identifiers, interface signature types, and values or refusals constructed by a `Domain/Services/` domain service.
 
 ### Mark Each State-Changing Root Method with Its Use Case
 
@@ -279,6 +279,22 @@ internal sealed class OrderLine : Entity<OrderLineId>
 **Example:** In Claimwick, the receipt total check lives as a method on the `Money` value object in `Values/`, the receipt categorization rule lives as a stateless sealed class in `Domain/Services/`, and a `Money` formatting helper lives as an extension-method class that only adapts it for display.
 
 **Checked by:** `dotnet build` reports `LS1018` for a class in Domain whose declared members, constructors and nested types aside, are all static, unless they are all extension methods or the class derives from another type, `LS1020` for a `new` of a stateless class declared in the project's own source, in Domain or Application, that only calls a procedure on it, and `LS1021` for a public static method on an aggregate root that returns or throws a Domain exception or delegates to a `Domain/Services/` type.
+
+### Keep Dummy Pass-Through Overloads Out of Aggregate Roots
+
+**ID:** `litespec/packs/dotnet/domain#keep-dummy-pass-through-overloads-out-of-aggregate-roots`
+
+**Strength:** required
+
+**Applies to:** artifact: aggregate
+
+**Statement:** An aggregate root MUST NOT declare a public dummy pass-through overload that only forwards to another overload by casting or wrapping an argument, or declare a public method that takes a type from an Application namespace.
+
+**Rationale:** Adding a pass-through overload on an aggregate root to adapt an Application shape or wrap a value object duplicates the root's entry surface and couples Domain to Application conventions. Callers construct the required immutable Domain value records or method inputs in Application parsers or mappings and invoke the single canonical root method directly.
+
+**Example:** In Claimwick, `Expense.Submit` exposes one canonical method taking Domain value inputs, rather than adding a second overload that wraps raw strings or takes an Application command type only to forward to the real act.
+
+**Checked by:** `dotnet build` reports `LS1027` for an aggregate root declaring a public pass-through overload that forwards by casting or wrapping an argument, or declaring a public method whose signature names an Application type.
 
 ### Keep Asynchronous Reads Out of Domain
 

@@ -68,7 +68,7 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (IsAllowed(created, aggregate, context.Compilation))
+        if (IsAllowed(created, aggregate, context.Compilation, file))
         {
             return;
         }
@@ -151,6 +151,16 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
             return false;
         }
 
+        // An Application handler or a mappings class never constructs a DomainException refusal
+        // itself: the aggregate act or the repository refuses. A repository of the aggregate
+        // keeps throwing its not-found refusal below.
+        if (created.Name.IndexOf("DomainException", StringComparison.Ordinal) >= 0
+            && (builder.Name.EndsWith("Mappings", StringComparison.Ordinal)
+                || (IsMessageHandler(builder) && IsApplicationType(builder, compilation))))
+        {
+            return false;
+        }
+
         if (IsMessageHandler(builder) && IsSameModule(builder, aggregate, compilation))
         {
             return true;
@@ -218,19 +228,99 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
             && declared.Replace('\\', '/').StartsWith(module + "/", StringComparison.Ordinal);
     }
 
+    /// <summary>Returns true when the constructing type sits in an Application folder; otherwise false.</summary>
+    /// <param name="builder">The type that constructs.</param>
+    /// <param name="compilation">The compilation whose source files place the type.</param>
+    /// <returns>True when a declaring file sits under an Application folder.</returns>
+    private static bool IsApplicationType(INamedTypeSymbol builder, Compilation compilation) =>
+        CodeMap.SourceFileOf(builder, compilation) is string declared
+        && IsApplicationFile(declared);
+
+    /// <summary>Returns true when the file sits under an Application folder; otherwise false.</summary>
+    /// <param name="file">The path of the constructing file.</param>
+    /// <returns>True for an Application file.</returns>
+    private static bool IsApplicationFile(string file)
+    {
+        var normalized = file.Replace('\\', '/');
+        return normalized.StartsWith("Application/", StringComparison.Ordinal)
+            || normalized.IndexOf("/Application/", StringComparison.Ordinal) >= 0;
+    }
+
     /// <summary>Returns true when the aggregate type may be constructed outside its folder; otherwise false.</summary>
     /// <param name="created">The constructed type.</param>
     /// <param name="aggregate">The aggregate folder holding the constructed type.</param>
     /// <param name="compilation">The compilation whose source types the input reach follows.</param>
-    /// <returns>True for an input type or a typed id.</returns>
-    private static bool IsAllowed(INamedTypeSymbol created, string aggregate, Compilation compilation)
+    /// <param name="file">The path of the constructing file.</param>
+    /// <returns>True for an input type, a value record an Application file builds, or a typed id.</returns>
+    private static bool IsAllowed(INamedTypeSymbol created, string aggregate, Compilation compilation, string file)
     {
         if (created.Name.EndsWith("Id", StringComparison.Ordinal) || ImplementsStronglyTypedId(created))
         {
             return true;
         }
 
+        if (IsApplicationValueConstruction(created, aggregate, compilation, file))
+        {
+            return true;
+        }
+
         return IsInputType(created, aggregate, compilation);
+    }
+
+    /// <summary>Returns true when an Application handler, parser, or mapping constructs an immutable Domain value record or a Domain service model record; otherwise false.</summary>
+    /// <param name="created">The constructed type.</param>
+    /// <param name="aggregate">The aggregate folder holding the constructed type.</param>
+    /// <param name="compilation">The compilation whose source types the check reads.</param>
+    /// <param name="file">The path of the constructing file.</param>
+    /// <returns>True for an immutable record under the aggregate Values folder or a Domain service Models folder, built from Application.</returns>
+    private static bool IsApplicationValueConstruction(INamedTypeSymbol created, string aggregate, Compilation compilation, string file)
+    {
+        if (!IsApplicationFile(file)
+            || Aggregates.IsRoot(created)
+            || Aggregates.IsEntity(created)
+            || !IsImmutableRecord(created)
+            || CodeMap.SourceFileOf(created, compilation) is not string declared)
+        {
+            return false;
+        }
+
+        var normalized = declared.Replace('\\', '/');
+        if (normalized.StartsWith(aggregate + "/Values/", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var servicesAt = normalized.IndexOf("/Domain/Services/", StringComparison.Ordinal);
+        return servicesAt >= 0 && normalized.IndexOf("/Models/", servicesAt, StringComparison.Ordinal) >= 0;
+    }
+
+    /// <summary>Returns true when the type is a record whose data a caller cannot mutate after construction; otherwise false.</summary>
+    /// <param name="created">The constructed type.</param>
+    /// <returns>True for a record with no settable property and no mutable instance field.</returns>
+    private static bool IsImmutableRecord(INamedTypeSymbol created)
+    {
+        if (!created.IsRecord)
+        {
+            return false;
+        }
+
+        foreach (var member in created.GetMembers())
+        {
+            if (member is IPropertySymbol { IsStatic: false } property
+                && property.SetMethod is not null
+                && !property.SetMethod.IsInitOnly)
+            {
+                return false;
+            }
+
+            if (member is IFieldSymbol { IsStatic: false, IsReadOnly: false } field
+                && field.Name.IndexOf("k__BackingField", StringComparison.Ordinal) < 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Returns true when the type implements the strongly typed identifier contract; otherwise false.</summary>

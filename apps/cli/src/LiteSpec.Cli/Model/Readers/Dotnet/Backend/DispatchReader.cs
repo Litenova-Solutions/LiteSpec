@@ -64,6 +64,122 @@ static class DispatchReader
     }
 
     /// <summary>
+    ///     The dispatch calls reachable from one specific method on a class (such as a single
+    ///     <c>LoadAsync(TMessage, ...)</c> overload on a multi-overload context loader),
+    ///     including intra-class private helpers called by that method and same-folder helpers
+    ///     to which a held receiver is passed.
+    /// </summary>
+    /// <param name="declared">The declaring class.</param>
+    /// <param name="entryMethod">The entry method to trace from.</param>
+    /// <param name="tree">The parsed syntax tree.</param>
+    /// <param name="file">The file.</param>
+    /// <param name="helpers">The helper index of this read.</param>
+    /// <param name="qualified">The namespace-qualified names of this read.</param>
+    /// <returns>The dispatch calls reachable from <paramref name="entryMethod" />, in line order.</returns>
+    public static List<CodeDispatch> DispatchesOfMethod(
+        BaseTypeDeclarationSyntax declared,
+        MethodDeclarationSyntax entryMethod,
+        SyntaxTree tree,
+        string file,
+        Dictionary<string, List<CalledMethod>> helpers,
+        QualifiedKinds qualified)
+    {
+        var receivers = ClassDetailsReader.ReceiverTypes(declared);
+        if (receivers.Count == 0 || declared is not TypeDeclarationSyntax typed)
+        {
+            return [];
+        }
+
+        var classMethodsByName = typed.Members
+            .OfType<MethodDeclarationSyntax>()
+            .Where(candidate => candidate.Identifier.ValueText != "LoadAsync")
+            .GroupBy(candidate => candidate.Identifier.ValueText, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
+
+        var reachableMethods = new List<MethodDeclarationSyntax> { entryMethod };
+        var visitedMethods = new HashSet<MethodDeclarationSyntax> { entryMethod };
+        var methodQueue = new Queue<MethodDeclarationSyntax>();
+        methodQueue.Enqueue(entryMethod);
+
+        while (methodQueue.Count > 0)
+        {
+            var current = methodQueue.Dequeue();
+            var scope = (SyntaxNode?)current.Body ?? current.ExpressionBody;
+            if (scope is null)
+            {
+                continue;
+            }
+
+            foreach (var call in scope.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                var calleeName = call.Expression switch
+                {
+                    IdentifierNameSyntax bare => bare.Identifier.ValueText,
+                    MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } thisAccess => thisAccess.Name.Identifier.ValueText,
+                    MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax typeRef } memberAccess
+                        when string.Equals(typeRef.Identifier.ValueText, typed.Identifier.ValueText, StringComparison.Ordinal) =>
+                        memberAccess.Name.Identifier.ValueText,
+                    _ => null,
+                };
+
+                if (calleeName is null || !classMethodsByName.TryGetValue(calleeName, out var overloads))
+                {
+                    continue;
+                }
+
+                foreach (var targetMethod in overloads)
+                {
+                    if (visitedMethods.Add(targetMethod))
+                    {
+                        reachableMethods.Add(targetMethod);
+                        methodQueue.Enqueue(targetMethod);
+                    }
+                }
+            }
+        }
+
+        var found = new List<CodeDispatch>();
+        foreach (var reachable in reachableMethods)
+        {
+            found.AddRange(ScanDispatches(reachable, receivers, tree, file, qualified).Select(item => item.Dispatch));
+        }
+
+        var allHelperDispatches = CalledMethodDispatchReader.HelperDispatches(declared, tree, file, receivers, helpers, qualified);
+        var allTransitive = TransitiveDispatches(declared, tree, file, receivers, qualified, found);
+        var reachableLineRanges = reachableMethods
+            .Select(m =>
+            {
+                var span = tree.GetLineSpan(m.Span);
+                return (Start: span.StartLinePosition.Line + 1, End: span.EndLinePosition.Line + 1);
+            })
+            .ToList();
+
+        foreach (var candidate in allHelperDispatches.Concat(allTransitive))
+        {
+            if (reachableLineRanges.Any(range => candidate.Line >= range.Start && candidate.Line <= range.End))
+            {
+                found.Add(candidate);
+            }
+        }
+
+        found.Sort((left, right) =>
+        {
+            var line = left.Line.CompareTo(right.Line);
+            if (line != 0)
+            {
+                return line;
+            }
+
+            var target = string.Compare(left.Target, right.Target, StringComparison.Ordinal);
+            return target != 0
+                ? target
+                : string.Compare(left.Via ?? "", right.Via ?? "", StringComparison.Ordinal);
+        });
+
+        return found;
+    }
+
+    /// <summary>
     ///     The dispatches a scope makes through its receivers, each with the receiver name
     ///     that carried it, so a helper's dispatch is attributed only through the receiver
     ///     the caller passes.
@@ -119,28 +235,28 @@ static class DispatchReader
 
             if (kind == "ICommandMediator" && method == "SendAsync")
             {
-                if (MessageTarget(invocation, templateCounts: false) is { } runs)
+                if (MessageTarget(invocation, templateCounts: false, tree, file) is { } runs)
                 {
                     found.Add((receiver, new CodeDispatch("runs", runs.Target, "", file, line)));
                 }
             }
             else if (kind == "IQueryMediator" && method == "QueryAsync")
             {
-                if (MessageTarget(invocation, templateCounts: false) is { } queries)
+                if (MessageTarget(invocation, templateCounts: false, tree, file) is { } queries)
                 {
                     found.Add((receiver, new CodeDispatch("queries", queries.Target, "", file, line)));
                 }
             }
             else if (PublishesThrough(kind))
             {
-                if (MessageTarget(invocation, templateCounts: false) is { } published)
+                if (MessageTarget(invocation, templateCounts: false, tree, file) is { } published)
                 {
                     found.Add((receiver, new CodeDispatch("publishes", published.Target, "", file, line)));
                 }
             }
             else if (SendsThrough(kind))
             {
-                if (MessageTarget(invocation, templateCounts: true) is { } sends)
+                if (MessageTarget(invocation, templateCounts: true, tree, file) is { } sends)
                 {
                     // A message built from a rendered template names that template: the key the
                     // enclosing method passes to Render is the notification the send carries.
@@ -200,7 +316,23 @@ static class DispatchReader
     /// <param name="invocation">The dispatch invocation.</param>
     /// <param name="templateCounts">Whether a template key first names the message.</param>
     /// <returns>The message a dispatch call carries, or null when it names neither.</returns>
-    public static (string Target, string Detail)? MessageTarget(InvocationExpressionSyntax invocation, bool templateCounts)
+    public static (string Target, string Detail)? MessageTarget(InvocationExpressionSyntax invocation, bool templateCounts) =>
+        MessageTarget(invocation, templateCounts, invocation.SyntaxTree, invocation.SyntaxTree.FilePath);
+
+    /// <summary>
+    ///     The message a dispatch call carries: the constructed type, a helper factory return type,
+    ///     or the template key when the call sends through the messenger.
+    /// </summary>
+    /// <param name="invocation">The dispatch invocation.</param>
+    /// <param name="templateCounts">Whether a template key first names the message.</param>
+    /// <param name="tree">The parsed syntax tree holding the invocation.</param>
+    /// <param name="file">The file path holding the invocation.</param>
+    /// <returns>The message a dispatch call carries, or null when it names neither.</returns>
+    public static (string Target, string Detail)? MessageTarget(
+        InvocationExpressionSyntax invocation,
+        bool templateCounts,
+        SyntaxTree tree,
+        string file)
     {
         var args = invocation.ArgumentList.Arguments;
 
@@ -211,12 +343,12 @@ static class DispatchReader
 
         if (args.Count > 1
             && args[0].Expression is LiteralExpressionSyntax
-            && ConstructionOf(args[1].Expression, invocation) is { } second)
+            && ConstructionOf(args[1].Expression, invocation, tree, file) is { } second)
         {
             return (second, "type");
         }
 
-        if (ConstructionOf(args[0].Expression, invocation) is { } first)
+        if (ConstructionOf(args[0].Expression, invocation, tree, file) is { } first)
         {
             return (first, "type");
         }
@@ -264,15 +396,26 @@ static class DispatchReader
     /// <param name="invocation">The dispatch invocation.</param>
     /// <returns>The constructed type an argument carries, or null when it carries none.</returns>
     public static string? ConstructionOf(ExpressionSyntax expression, InvocationExpressionSyntax invocation) =>
+        ConstructionOf(expression, invocation, invocation.SyntaxTree, invocation.SyntaxTree.FilePath);
+
+    /// <summary>The constructed type an argument carries, directly, through a local, or through a same-folder helper return type.</summary>
+    /// <param name="expression">The argument expression.</param>
+    /// <param name="invocation">The dispatch invocation.</param>
+    /// <param name="tree">The parsed syntax tree.</param>
+    /// <param name="file">The file path.</param>
+    /// <returns>The constructed type an argument carries, or null when it carries none.</returns>
+    public static string? ConstructionOf(ExpressionSyntax expression, InvocationExpressionSyntax invocation, SyntaxTree tree, string file) =>
         Unwrap(expression) switch
         {
             ObjectCreationExpressionSyntax creation => DotnetNames.SimpleTypeName(creation.Type),
-            InvocationExpressionSyntax factoryCall => FactoryMessageTypeOf(factoryCall),
+            InvocationExpressionSyntax factoryCall => FactoryMessageTypeOf(factoryCall, tree, file),
             MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Command" } access =>
                 Unwrap(access.Expression) is IdentifierNameSyntax local
-                    ? LocalConstruction(invocation, local.Identifier.ValueText)
-                    : ConstructionOf(access.Expression, invocation),
-            IdentifierNameSyntax variable => LocalConstruction(invocation, variable.Identifier.ValueText),
+                    ? LocalConstruction(invocation, local.Identifier.ValueText, tree, file)
+                    : ConstructionOf(access.Expression, invocation, tree, file),
+            PostfixUnaryExpressionSyntax postfix when postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression) =>
+                ConstructionOf(postfix.Operand, invocation, tree, file),
+            IdentifierNameSyntax variable => LocalConstruction(invocation, variable.Identifier.ValueText, tree, file),
             _ => null,
         };
 
@@ -280,7 +423,16 @@ static class DispatchReader
     /// <param name="invocation">The dispatch invocation.</param>
     /// <param name="name">The local's name.</param>
     /// <returns>The type a local builds or declares before the call, or null when it names none.</returns>
-    public static string? LocalConstruction(InvocationExpressionSyntax invocation, string name)
+    public static string? LocalConstruction(InvocationExpressionSyntax invocation, string name) =>
+        LocalConstruction(invocation, name, invocation.SyntaxTree, invocation.SyntaxTree.FilePath);
+
+    /// <summary>The type a local builds or declares before the call, resolving same-folder helper return types.</summary>
+    /// <param name="invocation">The dispatch invocation.</param>
+    /// <param name="name">The local's name.</param>
+    /// <param name="tree">The parsed syntax tree.</param>
+    /// <param name="file">The file path.</param>
+    /// <returns>The type a local builds or declares before the call, or null when it names none.</returns>
+    public static string? LocalConstruction(InvocationExpressionSyntax invocation, string name, SyntaxTree tree, string file)
     {
         var scope = invocation.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault();
 
@@ -297,7 +449,7 @@ static class DispatchReader
             }
 
             if (declarator.Initializer?.Value is { } initializer
-                && FactoryOrCreationTypeOf(initializer) is { } created)
+                && FactoryOrCreationTypeOf(initializer, tree, file) is { } created)
             {
                 return created;
             }
@@ -306,7 +458,43 @@ static class DispatchReader
             // for example by a factory method on a posting.
             if (declarator.Parent is VariableDeclarationSyntax { Type: { IsVar: false } declaredType })
             {
-                return DotnetNames.SimpleTypeName(declaredType);
+                return UnwrapMessageReturnType(declaredType) ?? DotnetNames.SimpleTypeName(declaredType);
+            }
+        }
+
+        foreach (var pattern in scope.DescendantNodes().OfType<DeclarationPatternSyntax>())
+        {
+            if (pattern.Designation is SingleVariableDesignationSyntax singlePattern
+                && singlePattern.Identifier.ValueText == name)
+            {
+                if (!pattern.Type.IsVar)
+                {
+                    return UnwrapMessageReturnType(pattern.Type) ?? DotnetNames.SimpleTypeName(pattern.Type);
+                }
+
+                if (pattern.Ancestors().OfType<IsPatternExpressionSyntax>().FirstOrDefault() is { } isExpr
+                    && FactoryOrCreationTypeOf(isExpr.Expression, tree, file) is { } patternBuilt)
+                {
+                    return patternBuilt;
+                }
+            }
+        }
+
+        foreach (var recursive in scope.DescendantNodes().OfType<RecursivePatternSyntax>())
+        {
+            if (recursive.Designation is SingleVariableDesignationSyntax singleRec
+                && singleRec.Identifier.ValueText == name)
+            {
+                if (recursive.Type is { IsVar: false } recType)
+                {
+                    return UnwrapMessageReturnType(recType) ?? DotnetNames.SimpleTypeName(recType);
+                }
+
+                if (recursive.Ancestors().OfType<IsPatternExpressionSyntax>().FirstOrDefault() is { } isExpr
+                    && FactoryOrCreationTypeOf(isExpr.Expression, tree, file) is { } recBuilt)
+                {
+                    return recBuilt;
+                }
             }
         }
 
@@ -321,7 +509,7 @@ static class DispatchReader
                 && paren.Variables.Count >= 1
                 && paren.Variables[0] is SingleVariableDesignationSyntax first
                 && first.Identifier.ValueText == name
-                && FactoryOrCreationTypeOf(assignment.Right) is { } tupleMessage)
+                && FactoryOrCreationTypeOf(assignment.Right, tree, file) is { } tupleMessage)
             {
                 return tupleMessage;
             }
@@ -338,14 +526,14 @@ static class DispatchReader
                         return DotnetNames.SimpleTypeName(decl.Type);
                     }
 
-                    if (FactoryOrCreationTypeOf(assignment.Right) is { } declTupleMessage)
+                    if (FactoryOrCreationTypeOf(assignment.Right, tree, file) is { } declTupleMessage)
                     {
                         return declTupleMessage;
                     }
                 }
                 else if (firstArg is IdentifierNameSyntax plain
                     && plain.Identifier.ValueText == name
-                    && FactoryOrCreationTypeOf(assignment.Right) is { } assignedTupleMessage)
+                    && FactoryOrCreationTypeOf(assignment.Right, tree, file) is { } assignedTupleMessage)
                 {
                     return assignedTupleMessage;
                 }
@@ -353,7 +541,7 @@ static class DispatchReader
 
             if (assignment.Left is IdentifierNameSyntax target
                 && target.Identifier.ValueText == name
-                && FactoryOrCreationTypeOf(assignment.Right) is { } assignedMessage)
+                && FactoryOrCreationTypeOf(assignment.Right, tree, file) is { } assignedMessage)
             {
                 return assignedMessage;
             }
@@ -362,58 +550,173 @@ static class DispatchReader
         return null;
     }
 
-    /// <summary>The message type name built by an object creation, a <c>ForSystem</c>/<c>Create</c> dispatch factory call, or a <c>.Command</c> member access on one.</summary>
+    /// <summary>The message type name built by an object creation, a dispatch/helper factory call, or a <c>.Command</c> member access on one.</summary>
     /// <param name="expression">The initializer or right-hand expression.</param>
+    /// <param name="tree">The parsed syntax tree.</param>
+    /// <param name="file">The file path.</param>
     /// <returns>The simple message type name, or null when the expression builds none.</returns>
-    private static string? FactoryOrCreationTypeOf(ExpressionSyntax expression)
+    private static string? FactoryOrCreationTypeOf(ExpressionSyntax expression, SyntaxTree tree, string file)
     {
         var current = Unwrap(expression);
 
-        while (current is AwaitExpressionSyntax awaited)
+        while (true)
         {
-            current = Unwrap(awaited.Expression);
+            if (current is AwaitExpressionSyntax awaited)
+            {
+                current = Unwrap(awaited.Expression);
+                continue;
+            }
+
+            if (current is PostfixUnaryExpressionSyntax postfix && postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+            {
+                current = Unwrap(postfix.Operand);
+                continue;
+            }
+
+            if (current is InvocationExpressionSyntax configured
+                && configured.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ConfigureAwait" } cfgMember)
+            {
+                current = Unwrap(cfgMember.Expression);
+                continue;
+            }
+
+            break;
         }
 
         return current switch
         {
             ObjectCreationExpressionSyntax creation => DotnetNames.SimpleTypeName(creation.Type),
-            InvocationExpressionSyntax factoryCall => FactoryMessageTypeOf(factoryCall),
+            InvocationExpressionSyntax factoryCall => FactoryMessageTypeOf(factoryCall, tree, file),
             MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Command" } access =>
-                FactoryOrCreationTypeOf(access.Expression),
+                FactoryOrCreationTypeOf(access.Expression, tree, file),
             _ => null,
         };
     }
 
-    /// <summary>The message type name returned by a <c>{Message}.ForSystem</c>, <c>{Message}.Create</c>, or <c>{Message}Dispatch.ForSystem</c>/<c>.Create</c> call.</summary>
+    /// <summary>The message type name returned by a <c>{Message}.ForSystem</c>, <c>{Message}.Create</c>, <c>{Message}Dispatch</c> call, or a same-class/same-folder helper method returning a message or tuple.</summary>
     /// <param name="invocation">The factory invocation expression.</param>
-    /// <returns>The message type name, or null when the call is no recognized dispatch factory.</returns>
-    private static string? FactoryMessageTypeOf(InvocationExpressionSyntax invocation)
+    /// <param name="tree">The parsed syntax tree.</param>
+    /// <param name="file">The file path.</param>
+    /// <returns>The message type name, or null when the call is no recognized message factory.</returns>
+    private static string? FactoryMessageTypeOf(InvocationExpressionSyntax invocation, SyntaxTree tree, string file)
     {
-        if (invocation.Expression is not MemberAccessExpressionSyntax member
-            || member.Name.Identifier.ValueText is not ("ForSystem" or "Create"))
+        if (invocation.Expression is MemberAccessExpressionSyntax member
+            && member.Name.Identifier.ValueText is ("ForSystem" or "Create"))
         {
-            return null;
+            var typeName = Unwrap(member.Expression) switch
+            {
+                IdentifierNameSyntax plain => plain.Identifier.ValueText,
+                MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+                GenericNameSyntax generic => generic.Identifier.ValueText,
+                QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+                _ => null,
+            };
+
+            if (typeName is { Length: > 0 } && !typeName.EndsWith("Mappings", StringComparison.Ordinal))
+            {
+                return StripDispatchSuffix(typeName);
+            }
         }
 
-        var typeName = Unwrap(member.Expression) switch
+        var enclosingType = invocation.Ancestors().OfType<TypeDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText ?? "";
+        (string? ReceiverType, string MethodName) target = invocation.Expression switch
         {
-            IdentifierNameSyntax plain => plain.Identifier.ValueText,
-            MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
-            GenericNameSyntax generic => generic.Identifier.ValueText,
-            QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
-            _ => null,
+            IdentifierNameSyntax bare => (enclosingType, bare.Identifier.ValueText),
+            MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } self => (enclosingType, self.Name.Identifier.ValueText),
+            MemberAccessExpressionSyntax access => (Unwrap(access.Expression) switch
+            {
+                IdentifierNameSyntax plain => plain.Identifier.ValueText,
+                MemberAccessExpressionSyntax inner => inner.Name.Identifier.ValueText,
+                QualifiedNameSyntax qual => qual.Right.Identifier.ValueText,
+                _ => null,
+            }, access.Name.Identifier.ValueText),
+            _ => (null, ""),
         };
 
-        if (typeName is not { Length: > 0 })
+        if (target.ReceiverType is not { Length: > 0 } receiver || target.MethodName.Length == 0)
         {
             return null;
         }
 
-        const string dispatchSuffix = "Dispatch";
+        var (pool, _, _) = HelperPool(tree, file);
+        if (!pool.TryGetValue($"{receiver}.{target.MethodName}", out var candidates) || candidates.Count == 0)
+        {
+            return null;
+        }
 
+        foreach (var helper in candidates)
+        {
+            if (UnwrapMessageReturnType(helper.Declaration.ReturnType) is { Length: > 0 } returned)
+            {
+                return StripDispatchSuffix(returned);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Strips a trailing <c>Dispatch</c> suffix from a message factory type name.</summary>
+    /// <param name="typeName">The simple type name.</param>
+    /// <returns>The normalized message type name.</returns>
+    private static string StripDispatchSuffix(string typeName)
+    {
+        const string dispatchSuffix = "Dispatch";
         return typeName.EndsWith(dispatchSuffix, StringComparison.Ordinal) && typeName.Length > dispatchSuffix.Length
             ? typeName[..^dispatchSuffix.Length]
             : typeName;
+    }
+
+    /// <summary>Unwraps task, nullable, and tuple wrappers around a helper return type to recover a message type name.</summary>
+    /// <param name="returnType">The declared return type syntax.</param>
+    /// <returns>The simple message type name, or null when the return type is no message.</returns>
+    private static string? UnwrapMessageReturnType(TypeSyntax? returnType)
+    {
+        var current = returnType;
+        while (current is not null)
+        {
+            if (current is NullableTypeSyntax nullable)
+            {
+                current = nullable.ElementType;
+                continue;
+            }
+
+            var generic = current switch
+            {
+                GenericNameSyntax g => g,
+                QualifiedNameSyntax { Right: GenericNameSyntax g } => g,
+                _ => null,
+            };
+
+            if (generic is { TypeArgumentList.Arguments.Count: 1 }
+                && generic.Identifier.ValueText is "Task" or "ValueTask")
+            {
+                current = generic.TypeArgumentList.Arguments[0];
+                continue;
+            }
+
+            if (current is TupleTypeSyntax { Elements.Count: >= 1 } tuple)
+            {
+                current = tuple.Elements[0].Type;
+                continue;
+            }
+
+            break;
+        }
+
+        if (current is null)
+        {
+            return null;
+        }
+
+        var simple = DotnetNames.SimpleName(DotnetNames.SimpleTypeName(current));
+        return simple.EndsWith("Command", StringComparison.Ordinal)
+            || simple.EndsWith("CommandDispatch", StringComparison.Ordinal)
+            || simple.EndsWith("Query", StringComparison.Ordinal)
+            || simple.EndsWith("QueryDispatch", StringComparison.Ordinal)
+            || simple.EndsWith("Event", StringComparison.Ordinal)
+            || simple.EndsWith("Notification", StringComparison.Ordinal)
+                ? simple
+                : null;
     }
 
     /// <summary>
@@ -1083,6 +1386,8 @@ static class DispatchReader
         }
 
         return type.StartsWith("ILogger", StringComparison.Ordinal)
+            || type.StartsWith("IMessageContext", StringComparison.Ordinal)
+            || type.StartsWith("IParsedMessage", StringComparison.Ordinal)
             || type.EndsWith("DbContext", StringComparison.Ordinal)
             || type.EndsWith("Validator", StringComparison.Ordinal)
             || type.StartsWith("IOptions", StringComparison.Ordinal)

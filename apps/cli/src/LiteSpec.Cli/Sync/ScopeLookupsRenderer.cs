@@ -70,6 +70,18 @@ static class ScopeLookupsRenderer
             .Where(candidate => candidate.Type == RecordTypes.Aggregate && !candidate.Derived && candidate.Module is not null)
             .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
         {
+            if (!Identifiers.TrySplit(record.Id, out _, out var module, out var name)
+                || module is null
+                || name.Length == 0)
+            {
+                continue;
+            }
+
+            if (!SyncPlan.MatchesModuleFilter(module))
+            {
+                continue;
+            }
+
             if (record.Raw.ValueKind != JsonValueKind.Object
                 || !record.Raw.TryGetProperty(RecordFields.OwnedBy, out var ownedByNode))
             {
@@ -77,13 +89,6 @@ static class ScopeLookupsRenderer
             }
 
             if (!TryReadOwnedBy(record.Id, ownedByNode, errors, out var ownedByFields))
-            {
-                continue;
-            }
-
-            if (!Identifiers.TrySplit(record.Id, out _, out var module, out var name)
-                || module is null
-                || name.Length == 0)
             {
                 continue;
             }

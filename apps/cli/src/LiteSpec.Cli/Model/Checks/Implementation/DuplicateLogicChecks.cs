@@ -32,18 +32,36 @@ internal static class DuplicateLogicChecks
     internal const int MinTokens = 80;
 
     /// <summary>
-    ///     The fewest handlers sharing one private helper that still report: a helper repeated
-    ///     across three handlers of one module has outgrown its handler and owes the module a
-    ///     shared home.
+    ///     The fewest handlers sharing one private helper shape that still report: a helper repeated
+    ///     across two handlers of one module has outgrown its handler and owes the module a
+    ///     shared home, whatever each copy calls itself.
     /// </summary>
-    internal const int MinHandlers = 3;
+    internal const int MinHandlers = 2;
+
+    /// <summary>
+    ///     The fewest normalized statements a handler body holds before the structural similarity
+    ///     pass compares it: ten statements carry a setup block worth one home, and shorter
+    ///     handlers repeat their skeleton by design.
+    /// </summary>
+    internal const int NearDuplicateMinStatements = 10;
+
+    /// <summary>
+    ///     The lowest Jaccard similarity of statement trigrams that still reports as near-duplicate
+    ///     logic: at eighty percent the two bodies differ only in renamed members, types or a
+    ///     final step, so the shared setup keeps two homes.
+    /// </summary>
+    internal const double NearDuplicateMinSimilarity = 0.80;
+
+    /// <summary>The statement sequence length one structural n-gram holds.</summary>
+    internal const int StatementNgramSize = 3;
 
     /// <summary>
     ///     Reports each method or local-function body of at least the threshold size whose normalized
     ///     text repeats in two or more different folders: the same logic lives in two slices, so one
     ///     rule keeps two homes. Same-file and same-folder repeats are not reported. Generated code
-    ///     and test projects are left out. Also reports each private helper whose name and normalized
-    ///     shape repeat across three or more handlers of one module.
+    ///     and test projects are left out. Also reports each private helper whose normalized shape
+    ///     repeats across two or more handlers of one module, under one name or several, and each
+    ///     pair of sibling handler bodies whose structural statement sequences are near-duplicates.
     /// </summary>
     /// <param name="model">The loaded project model that holds the consumer configuration.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -57,7 +75,7 @@ internal static class DuplicateLogicChecks
             return;
         }
 
-        var (bodies, helperBodies) = ReadBodies(model, helpers);
+        var (bodies, helperBodies, handlerBodies) = ReadBodies(model, helpers, duplicates);
         var changed = ModelBuilder.ChangedFilesOf(model);
 
         if (duplicates)
@@ -95,13 +113,18 @@ internal static class DuplicateLogicChecks
             }
         }
 
+        if (duplicates)
+        {
+            ReportNearDuplicates(model, handlerBodies, findings);
+        }
+
         if (helpers)
         {
             ReportHelperDuplicates(model, helperBodies, findings);
         }
     }
 
-    /// <summary>Reports each private helper whose name and normalized shape repeat across three or more handlers of one module, in module and name order.</summary>
+    /// <summary>Reports each private helper whose normalized shape repeats across two or more handlers of one module, under one name or several, in module and shape order.</summary>
     /// <param name="model">The loaded project model that holds the consumer root.</param>
     /// <param name="helperBodies">Each private handler helper of at least the threshold size.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -109,9 +132,8 @@ internal static class DuplicateLogicChecks
     {
         var changed = ModelBuilder.ChangedFilesOf(model);
         var groups = helperBodies
-            .GroupBy(entry => (entry.Module, entry.Name, entry.Hash))
+            .GroupBy(entry => (entry.Module, entry.Hash))
             .OrderBy(group => group.Key.Module, StringComparer.Ordinal)
-            .ThenBy(group => group.Key.Name, StringComparer.Ordinal)
             .ThenBy(group => group.Key.Hash, StringComparer.Ordinal);
 
         foreach (var group in groups)
@@ -131,15 +153,118 @@ internal static class DuplicateLogicChecks
 
             var first = places[0];
             var module = PathText.Relative(model.Config.Root, first.Module);
+            var names = string.Join(", ", places.Select(entry => entry.Name).Distinct(StringComparer.Ordinal).OrderBy(name => name, StringComparer.Ordinal));
             var listed = string.Join(", ", places.Select(entry => "'" + entry.Type + "' at '" + PathText.Relative(model.Config.Root, entry.File) + ":" + entry.Line + "'"));
 
             findings.Add(new Finding(
                 "helper-duplicate",
-                $"Private helper '{first.Name}' repeats in {handlers} handlers of module '{module}' ({listed}); move it to its one home (the aggregate, a domain service, or the rulebook model) and call it from each handler.",
+                $"Private helper '{names}' repeats in {handlers} handlers of module '{module}' ({listed}); move it to its one home (the aggregate, a domain service, or the rulebook model) and call it from each handler.",
                 first.File,
                 first.Line,
                 null));
         }
+    }
+
+    /// <summary>Reports each pair of sibling handler bodies whose structural statement sequences share at least the threshold similarity, in module and place order.</summary>
+    /// <param name="model">The loaded project model that holds the consumer root.</param>
+    /// <param name="handlerBodies">Each handler method body of at least the near-duplicate statement threshold.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void ReportNearDuplicates(ProjectModel model, List<HandlerBody> handlerBodies, List<Finding> findings)
+    {
+        var changed = ModelBuilder.ChangedFilesOf(model);
+        var reported = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var module in handlerBodies
+            .GroupBy(entry => entry.Module, StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal))
+        {
+            var places = module.OrderBy(entry => entry.File, StringComparer.Ordinal).ThenBy(entry => entry.Line).ToList();
+
+            for (var left = 0; left < places.Count; left++)
+            {
+                for (var right = left + 1; right < places.Count; right++)
+                {
+                    var first = places[left];
+                    var second = places[right];
+
+                    if (string.Equals(first.File, second.File, StringComparison.Ordinal)
+                        || string.Equals(first.Folder, second.Folder, StringComparison.Ordinal)
+                        || string.Equals(first.Hash, second.Hash, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (changed is not null && !changed.Contains(first.File) && !changed.Contains(second.File))
+                    {
+                        continue;
+                    }
+
+                    var minTrigrams = Math.Min(first.Trigrams.Count, second.Trigrams.Count);
+                    var maxTrigrams = Math.Max(first.Trigrams.Count, second.Trigrams.Count);
+
+                    if (minTrigrams == 0 || minTrigrams < maxTrigrams * NearDuplicateMinSimilarity)
+                    {
+                        continue;
+                    }
+
+                    var similarity = JaccardOf(first.Trigrams, second.Trigrams);
+
+                    if (similarity < NearDuplicateMinSimilarity)
+                    {
+                        continue;
+                    }
+
+                    var pairKey = string.CompareOrdinal(first.Type, second.Type) <= 0
+                        ? first.Type + "|" + second.Type + "|" + first.File + "|" + second.File
+                        : second.Type + "|" + first.Type + "|" + second.File + "|" + first.File;
+
+                    if (!reported.Add(pairKey))
+                    {
+                        continue;
+                    }
+
+                    var percent = (int)Math.Round(similarity * 100);
+                    var statements = Math.Min(first.StatementCount, second.StatementCount);
+                    findings.Add(new Finding(
+                        "logic-duplicate",
+                        $"Near-duplicate handler bodies '{first.Type}.{first.Name}' at '{PathText.Relative(model.Config.Root, first.File)}:{first.Line}' and '{second.Type}.{second.Name}' at '{PathText.Relative(model.Config.Root, second.File)}:{second.Line}' share {percent} percent structural similarity over {statements} statements; move the shared logic to its one home (the aggregate, a domain service, or the rulebook model) and call it from each handler.",
+                        first.File,
+                        first.Line,
+                        null));
+                }
+            }
+        }
+    }
+
+    /// <summary>The Jaccard similarity of two n-gram sets: the shared n-grams over every n-gram either holds.</summary>
+    /// <param name="first">The first n-gram set.</param>
+    /// <param name="second">The second n-gram set.</param>
+    /// <returns>The similarity from zero to one.</returns>
+    private static double JaccardOf(HashSet<string> first, HashSet<string> second)
+    {
+        if (first.Count == 0 || second.Count == 0)
+        {
+            return 0;
+        }
+
+        if (first.Count > second.Count)
+        {
+            (first, second) = (second, first);
+        }
+
+        var shared = 0;
+
+        foreach (var entry in first)
+        {
+            if (second.Contains(entry))
+            {
+                shared++;
+            }
+        }
+
+        var union = first.Count + second.Count - shared;
+
+        return union == 0 ? 0 : (double)shared / union;
     }
 
     /// <summary>One compared body: its hash with the file, folder and line where it sits.</summary>
@@ -160,11 +285,24 @@ internal static class DuplicateLogicChecks
     /// <param name="Line">The 1-based line of the declaration name.</param>
     sealed record HelperBody(string Hash, string Name, string Type, string File, string Module, int Line);
 
-    /// <summary>Every compared body and private handler helper of the backend: each method and local-function body of at least the threshold size that is not generated and sits outside the test projects.</summary>
+    /// <summary>One handler method body held for the structural similarity pass: its exact hash, its statement trigrams, and where it sits.</summary>
+    /// <param name="Hash">The sixteen-hex-character hash of the normalized body text.</param>
+    /// <param name="Name">The simple name of the handler method.</param>
+    /// <param name="Type">The simple name of the handler type holding the method.</param>
+    /// <param name="File">The file holding the method.</param>
+    /// <param name="Folder">The folder holding the file.</param>
+    /// <param name="Module">The module project root holding the file.</param>
+    /// <param name="Line">The 1-based line of the declaration name.</param>
+    /// <param name="StatementCount">How many top-level statements the body holds.</param>
+    /// <param name="Trigrams">The structural statement trigrams of the body.</param>
+    sealed record HandlerBody(string Hash, string Name, string Type, string File, string Folder, string Module, int Line, int StatementCount, HashSet<string> Trigrams);
+
+    /// <summary>Every compared body, private handler helper and long handler body of the backend: each method and local-function body of at least the threshold size that is not generated and sits outside the test projects.</summary>
     /// <param name="model">The loaded project model that holds the parsed backend trees.</param>
     /// <param name="needHelpers">Whether the private handler helpers are read beside the compared bodies.</param>
-    /// <returns>Each compared body and each private handler helper, in file order.</returns>
-    private static (List<ComparedBody> Bodies, List<HelperBody> Helpers) ReadBodies(ProjectModel model, bool needHelpers)
+    /// <param name="needHandlerBodies">Whether the long handler bodies are read beside the compared bodies.</param>
+    /// <returns>Each compared body, each private handler helper and each long handler body, in file order.</returns>
+    private static (List<ComparedBody> Bodies, List<HelperBody> Helpers, List<HandlerBody> HandlerBodies) ReadBodies(ProjectModel model, bool needHelpers, bool needHandlerBodies)
     {
         var sources = ReviewSources.Trees(model);
 
@@ -172,37 +310,44 @@ internal static class DuplicateLogicChecks
         // and the slots join in file order, which keeps the findings stable between runs.
         var bodies = new List<ComparedBody>[sources.Count];
         var helpers = new List<HelperBody>[sources.Count];
+        var handlerBodies = new List<HandlerBody>[sources.Count];
 
         Parallel.For(0, sources.Count, index =>
         {
-            var read = BodiesAndHelpersOf(model.Config, sources[index], needHelpers);
+            var read = BodiesAndHelpersOf(model.Config, sources[index], needHelpers, needHandlerBodies);
             bodies[index] = read.Bodies;
             helpers[index] = read.Helpers;
+            handlerBodies[index] = read.HandlerBodies;
         });
 
-        return ([.. bodies.SelectMany(own => own)], [.. helpers.SelectMany(own => own)]);
+        return (
+            [.. bodies.SelectMany(own => own)],
+            [.. helpers.SelectMany(own => own)],
+            [.. handlerBodies.SelectMany(own => own)]);
     }
 
-    /// <summary>Reads the compared method bodies and the private handler helpers of one backend file.</summary>
+    /// <summary>Reads the compared method bodies, the private handler helpers and the long handler bodies of one backend file.</summary>
     /// <param name="config">The consumer configuration naming the module projects.</param>
     /// <param name="source">The backend file with its parsed tree.</param>
     /// <param name="needHelpers">Whether the private handler helpers are read beside the compared bodies.</param>
-    /// <returns>The bodies long enough to compare with the private handler helpers among them, or none when the file is generated.</returns>
-    private static (List<ComparedBody> Bodies, List<HelperBody> Helpers) BodiesAndHelpersOf(ConsumerConfig config, ReviewSources.ReviewSource source, bool needHelpers)
+    /// <param name="needHandlerBodies">Whether the long handler bodies are read beside the compared bodies.</param>
+    /// <returns>The bodies long enough to compare with the private handler helpers and the long handler bodies among them, or none when the file is generated.</returns>
+    private static (List<ComparedBody> Bodies, List<HelperBody> Helpers, List<HandlerBody> HandlerBodies) BodiesAndHelpersOf(ConsumerConfig config, ReviewSources.ReviewSource source, bool needHelpers, bool needHandlerBodies)
     {
         var bodies = new List<ComparedBody>();
         var helpers = new List<HelperBody>();
+        var handlerBodies = new List<HandlerBody>();
         var file = source.File;
         var tree = source.Tree;
 
         if (GeneratedCode.IsGeneratedFileName(file))
         {
-            return (bodies, helpers);
+            return (bodies, helpers, handlerBodies);
         }
 
         var folder = Path.GetDirectoryName(file) ?? file;
-        var module = needHelpers ? SourceRoots.ModuleProjectOf(config, file) : null;
-        HashSet<(string Type, string Name)>? privates = module is null ? null : new HashSet<(string Type, string Name)>();
+        var module = needHelpers || needHandlerBodies ? SourceRoots.ModuleProjectOf(config, file) : null;
+        HashSet<(string Type, string Name)>? privates = needHelpers && module is not null ? new HashSet<(string Type, string Name)>() : null;
 
         foreach (var node in tree.GetRoot().DescendantNodes())
         {
@@ -215,9 +360,15 @@ internal static class DuplicateLogicChecks
             }
             else if (node is MethodDeclarationSyntax method)
             {
-                if (ReadQualifyingBody(tree, method, method.Identifier, method.ParameterList, BodyOf(method), file, folder) is { } body)
+                var qualifyingBody = ReadQualifyingBody(tree, method, method.Identifier, method.ParameterList, BodyOf(method), file, folder);
+                if (qualifyingBody is not null)
                 {
-                    bodies.Add(body);
+                    bodies.Add(qualifyingBody);
+                }
+
+                if (needHandlerBodies && module is not null && ReadHandlerBody(tree, method, file, folder, module, qualifyingBody?.Hash) is { } handlerBody)
+                {
+                    handlerBodies.Add(handlerBody);
                 }
             }
             else if (node is LocalFunctionStatementSyntax local)
@@ -240,7 +391,131 @@ internal static class DuplicateLogicChecks
             }
         }
 
-        return (bodies, helpers);
+        return (bodies, helpers, handlerBodies);
+    }
+
+    /// <summary>Reads one handler method as a long handler body when its type is a handler, its block holds at least the near-duplicate statements and it sits outside a generated type; only then is its structure normalized.</summary>
+    /// <param name="tree">The syntax tree holding the declaration.</param>
+    /// <param name="method">The method declaration.</param>
+    /// <param name="file">The file holding the method.</param>
+    /// <param name="folder">The folder holding the file.</param>
+    /// <param name="module">The module project root holding the file.</param>
+    /// <param name="precomputedHash">The normalized body hash when already computed, or null.</param>
+    /// <returns>The handler body, or null when the method declares no long handler body.</returns>
+    private static HandlerBody? ReadHandlerBody(SyntaxTree tree, MethodDeclarationSyntax method, string file, string folder, string module, string? precomputedHash = null)
+    {
+        if (method.Parent is not TypeDeclarationSyntax containing
+            || !containing.Identifier.ValueText.EndsWith("Handler", StringComparison.Ordinal)
+            || BodyOf(method) is not BlockSyntax block
+            || block.Statements.Count < NearDuplicateMinStatements
+            || InGeneratedType(method))
+        {
+            return null;
+        }
+
+        var statements = StructuralStatements(method.ParameterList, block);
+
+        if (statements.Count < NearDuplicateMinStatements)
+        {
+            return null;
+        }
+
+        return new HandlerBody(
+            precomputedHash ?? HashOf(Normalize(method.ParameterList, block)),
+            method.Identifier.ValueText,
+            containing.Identifier.ValueText,
+            file,
+            folder,
+            module,
+            tree.GetLineSpan(method.Identifier.Span).StartLinePosition.Line + 1,
+            statements.Count,
+            TrigramsOf(statements));
+    }
+
+    /// <summary>The structural statement trigrams of one normalized statement sequence.</summary>
+    /// <param name="statements">The normalized statements in order.</param>
+    /// <returns>The trigram set of the sequence.</returns>
+    private static HashSet<string> TrigramsOf(List<string> statements)
+    {
+        var trigrams = new HashSet<string>(StringComparer.Ordinal);
+
+        for (var index = 0; index + StatementNgramSize <= statements.Count; index++)
+        {
+            var trigram = StatementNgramSize == 3
+                ? string.Concat(statements[index], "\n", statements[index + 1], "\n", statements[index + 2])
+                : string.Join("\n", statements.Skip(index).Take(StatementNgramSize));
+            trigrams.Add(trigram);
+        }
+
+        return trigrams;
+    }
+
+    /// <summary>Normalizes each top-level statement of one body for structural comparison: locals as positional placeholders, member names as one placeholder and type names as one placeholder, every other token as written.</summary>
+    /// <param name="parameters">The declared parameters, replaced by position.</param>
+    /// <param name="body">The body block.</param>
+    /// <returns>The normalized statement texts in order.</returns>
+    private static List<string> StructuralStatements(ParameterListSyntax parameters, BlockSyntax body)
+    {
+        var map = Placeholders(parameters, body);
+        var statements = new List<string>();
+
+        foreach (var statement in body.Statements)
+        {
+            statements.Add(StructuralStatementText(statement, map));
+        }
+
+        return statements;
+    }
+
+    /// <summary>The structural text of one statement: its tokens joined with single spaces under the structural placeholders.</summary>
+    /// <param name="statement">The statement to normalize.</param>
+    /// <param name="map">The placeholder of each declared local name.</param>
+    /// <returns>The normalized statement text.</returns>
+    private static string StructuralStatementText(StatementSyntax statement, Dictionary<string, string> map)
+    {
+        var builder = new StringBuilder();
+        var first = true;
+
+        foreach (var token in statement.DescendantTokens())
+        {
+            if (!first)
+            {
+                builder.Append(' ');
+            }
+
+            first = false;
+            builder.Append(StructuralTokenText(token, map));
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>The structural text of one statement token: its member or type placeholder, its local placeholder, or its written text.</summary>
+    /// <param name="token">The token to normalize.</param>
+    /// <param name="map">The placeholder of each declared local name.</param>
+    /// <returns>The token text as the structural statement reads it.</returns>
+    private static string StructuralTokenText(SyntaxToken token, Dictionary<string, string> map)
+    {
+        if (token.Parent is IdentifierNameSyntax name)
+        {
+            if (IsMemberName(name))
+            {
+                return "$mem";
+            }
+
+            if (IsTypeName(name))
+            {
+                return "$type";
+            }
+
+            return map.TryGetValue(token.ValueText, out var placeholder) ? placeholder : token.Text;
+        }
+
+        return token.IsKind(SyntaxKind.IdentifierToken)
+            && IsLocalDeclaration(token)
+            && map.TryGetValue(token.ValueText, out var declared)
+                ? declared
+                : token.Text;
     }
 
     /// <summary>Collects the private methods of one handler class into the set, by holding type and name.</summary>

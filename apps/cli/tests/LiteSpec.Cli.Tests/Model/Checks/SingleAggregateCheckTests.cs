@@ -220,6 +220,66 @@ public sealed class SingleAggregateCheckTests
         Assert.Equal(file, finding.Path);
     }
 
+    /// <summary>Atomic Co-Written Command Under Primary Aggregate Passes Placement.</summary>
+    /// <proves>litespec/core/use-cases#change-one-aggregate-in-each-command</proves>
+    [Fact]
+    public void AtomicCoWrittenCommandUnderPrimaryAggregatePassesPlacement()
+    {
+        using var temp = TestCli.Temp("checks");
+        var file = AggregateUseCaseFile(temp.Path, "books", "entries", "post-entry");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("module", "module/books", Path.Combine(temp.Path, "module.yaml"), """{"dependsOn": []}"""),
+            TestModel.Record("aggregate", "aggregate/books.entry", Path.Combine(temp.Path, "entry.yaml"), "{}"),
+            TestModel.Record("aggregate", "aggregate/books.chart-of-accounts", Path.Combine(temp.Path, "chart.yaml"), "{}"),
+            TestModel.Record("use-case", "use-case/books.post-entry", file, """{"kind": "command", "writes": ["aggregate/books.entry", "aggregate/books.chart-of-accounts"], "consistency": {"mode": "atomic", "boundBy": ["rule/books.post-updates-carry"]}}"""),
+            TestModel.Record("rule", "rule/books.post-updates-carry", Path.Combine(temp.Path, "rules.yaml"), """{"kind": "atomicity", "governs": ["use-case/books.post-entry"], "basedOn": ["decision/0002-post-updates-carry"]}"""),
+            TestModel.Record("decision", "decision/0002-post-updates-carry", Path.Combine(temp.Path, "decisions.yaml"), """{"consequences": "Posting writes entry and carry together."}"""));
+
+        Assert.DoesNotContain(Checker.Check(model).Findings, found => found.Code == "record-placement-invalid" && found.Subject == "use-case/books.post-entry");
+    }
+
+    /// <summary>Atomic Co-Written Command Missing Primary Aggregate Reports Placement.</summary>
+    /// <proves>litespec/core/use-cases#change-one-aggregate-in-each-command</proves>
+    [Fact]
+    public void AtomicCoWrittenCommandMissingPrimaryAggregateReportsPlacement()
+    {
+        using var temp = TestCli.Temp("checks");
+        var file = AggregateUseCaseFile(temp.Path, "lending", "loans", "move-copy");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("module", "module/lending", Path.Combine(temp.Path, "module.yaml"), """{"dependsOn": []}"""),
+            TestModel.Record("aggregate", "aggregate/lending.loan", Path.Combine(temp.Path, "loan.yaml"), "{}"),
+            TestModel.Record("aggregate", "aggregate/lending.copy", Path.Combine(temp.Path, "copy.yaml"), "{}"),
+            TestModel.Record("aggregate", "aggregate/lending.hold", Path.Combine(temp.Path, "hold.yaml"), "{}"),
+            TestModel.Record("use-case", "use-case/lending.move-copy", file, """{"kind": "command", "writes": ["aggregate/lending.copy", "aggregate/lending.hold"], "consistency": {"mode": "atomic", "boundBy": ["rule/lending.move-keeps-hold"]}}"""),
+            TestModel.Record("rule", "rule/lending.move-keeps-hold", Path.Combine(temp.Path, "rules.yaml"), """{"kind": "atomicity", "governs": ["use-case/lending.move-copy"], "basedOn": ["decision/0002-move-writes-two-aggregates"]}"""),
+            TestModel.Record("decision", "decision/0002-move-writes-two-aggregates", Path.Combine(temp.Path, "decisions.yaml"), """{"consequences": "Moving writes copy and hold together."}"""));
+
+        var finding = Assert.Single(Checker.Check(model).Findings, found => found.Code == "record-placement-invalid" && found.Subject == "use-case/lending.move-copy");
+
+        Assert.Equal(file, finding.Path);
+    }
+
+    /// <summary>Single Aggregate Command Under Wrong Aggregate Reports Placement.</summary>
+    /// <proves>litespec/core/use-cases#change-one-aggregate-in-each-command</proves>
+    [Fact]
+    public void SingleAggregateCommandUnderWrongAggregateReportsPlacement()
+    {
+        using var temp = TestCli.Temp("checks");
+        var file = AggregateUseCaseFile(temp.Path, "lending", "loans", "retire-copy");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record("module", "module/lending", Path.Combine(temp.Path, "module.yaml"), """{"dependsOn": []}"""),
+            TestModel.Record("aggregate", "aggregate/lending.loan", Path.Combine(temp.Path, "loan.yaml"), "{}"),
+            TestModel.Record("aggregate", "aggregate/lending.copy", Path.Combine(temp.Path, "copy.yaml"), "{}"),
+            TestModel.Record("use-case", "use-case/lending.retire-copy", file, """{"kind": "command", "writes": ["aggregate/lending.copy"]}"""));
+
+        var finding = Assert.Single(Checker.Check(model).Findings, found => found.Code == "record-placement-invalid" && found.Subject == "use-case/lending.retire-copy");
+
+        Assert.Equal(file, finding.Path);
+    }
+
     /// <summary>A module-level use-case file under the record root, with its folders created.</summary>
     /// <param name="root">The consumer root folder.</param>
     /// <param name="module">The module name.</param>

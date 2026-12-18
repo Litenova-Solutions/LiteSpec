@@ -580,4 +580,55 @@ public sealed class ParameterBudgetAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3006 exempts the Platform NotificationEnvelope record carrying seven positional parameters.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 exempts Platform NotificationEnvelope with seven positional parameters")]
+    public Task ExemptsPlatformNotificationEnvelopeWithSevenPositionalParameters() =>
+        Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Platform/Notifications/NotificationEnvelope.cs", """
+                    using System.Collections.Generic;
+
+                    namespace Claimwick.Platform.Notifications;
+
+                    public sealed record NotificationEnvelope(
+                        string TemplateKey,
+                        string[] Channels,
+                        string ConsentRule,
+                        string Locale,
+                        string DeduplicationKey,
+                        string Audience,
+                        Dictionary<string, object?> Parameters);
+                    """),
+            ],
+            assemblyName: "Claimwick.Platform");
+
+    /// <summary>LS3006 still reports another seven-parameter Platform record and a non-Platform NotificationEnvelope.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3006 still reports non-exempt seven-parameter records")]
+    public async Task ReportsNonExemptSevenParameterRecords()
+    {
+        await Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Platform/Notifications/OtherEnvelope.cs", """
+                    namespace Claimwick.Platform.Notifications;
+
+                    public sealed record {|LS3006:OtherEnvelope|}(string One, string Two, string Three, string Four, string Five, string Six, string Seven);
+                    """),
+            ],
+            assemblyName: "Claimwick.Platform");
+
+        await Verify.AnalyzerAsync<ParameterBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Application/Notifications/NotificationEnvelope.cs", """
+                    namespace Claimwick.Spending.Application.Notifications;
+
+                    public sealed record {|LS3006:NotificationEnvelope|}(string One, string Two, string Three, string Four, string Five, string Six, string Seven);
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+    }
 }

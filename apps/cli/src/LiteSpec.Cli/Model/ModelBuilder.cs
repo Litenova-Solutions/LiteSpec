@@ -134,10 +134,15 @@ static partial class ModelBuilder
     /// <param name="config">The consumer configuration.</param>
     /// <param name="onlyModule">The module the backend read is limited to, or null for every project.</param>
     /// <param name="collectTimings">Whether to record the wall-clock milliseconds each load phase took.</param>
+    /// <param name="forSync">Whether to skip frontend, scenario, test-run, and proof-ledger readers unused by sync.</param>
     /// <returns>The built project model.</returns>
-    public static ProjectModel Build(ConsumerConfig config, string? onlyModule = null, bool collectTimings = false)
+    public static ProjectModel Build(ConsumerConfig config, string? onlyModule = null, bool collectTimings = false, bool forSync = false)
     {
-        var model = new ProjectModel { Config = config };
+        var model = new ProjectModel
+        {
+            Config = config,
+            OnlyModule = string.IsNullOrWhiteSpace(onlyModule) ? null : onlyModule,
+        };
         var timings = collectTimings ? TimingsOf(model) : null;
         var buildStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
         var backendMs = 0L;
@@ -156,14 +161,18 @@ static partial class ModelBuilder
             : WideStack.Start(() =>
             {
                 var started = collectTimings ? Stopwatch.GetTimestamp() : 0;
-                var backendRead = onlyModule is { Length: > 0 } && stacks.Backend is DotnetBackendReader
-                    ? DotnetBackendReader.ReadForModule(config, onlyModule)
+                var backendRead = stacks.Backend is DotnetBackendReader
+                    ? onlyModule is { Length: > 0 }
+                        ? DotnetBackendReader.ReadForModule(config, onlyModule, includeSemantics: !forSync)
+                        : forSync
+                            ? DotnetBackendReader.ReadWithoutSemantics(config)
+                            : stacks.Backend.Read(config)
                     : stacks.Backend.Read(config);
                 backendMs = collectTimings ? ElapsedMs(started, Stopwatch.GetTimestamp()) : 0;
 
                 return backendRead;
             });
-        var scenarioRun = stacks is null
+        var scenarioRun = stacks is null || forSync
             ? null
             : WideStack.Start(() => stacks.Scenarios.Read(config));
 
@@ -191,13 +200,16 @@ static partial class ModelBuilder
         // runs, coverage and measure results stay unread and every finding
         // about them stays silent through the claim filter in the checker. The
         // proof ledger still loads, because it states hashes the next build compares.
-        if (stacks is null || backendRun is null || scenarioRun is null)
+        if (stacks is null || backendRun is null)
         {
             model.Code = new CodeFacts();
-            var ledgerStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
-            model.Ledger = ProofLedger.Load(config);
-            otherMs += collectTimings ? ElapsedMs(ledgerStart, Stopwatch.GetTimestamp()) : 0;
-            model.Problems.AddRange(model.Ledger.Problems);
+            if (!forSync)
+            {
+                var ledgerStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
+                model.Ledger = ProofLedger.Load(config);
+                otherMs += collectTimings ? ElapsedMs(ledgerStart, Stopwatch.GetTimestamp()) : 0;
+                model.Problems.AddRange(model.Ledger.Problems);
+            }
         }
         else
         {
@@ -220,45 +232,48 @@ static partial class ModelBuilder
             model.SemanticUnavailableReason = backendRead.SemanticUnavailableReason;
             model.Problems.AddRange(backendRead.Problems);
 
-            var frontendStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
-            var screens = ReadScreens(config, stacks, model.Code);
-
-            if (timings is not null)
+            if (!forSync && scenarioRun is not null)
             {
-                timings.FrontendMs = ElapsedMs(frontendStart, Stopwatch.GetTimestamp());
+                var frontendStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
+                var screens = ReadScreens(config, stacks, model.Code);
+
+                if (timings is not null)
+                {
+                    timings.FrontendMs = ElapsedMs(frontendStart, Stopwatch.GetTimestamp());
+                }
+
+                model.Screens.AddRange(screens.Screens);
+                model.ScreenComments.AddRange(screens.Comments);
+                model.BrowserTests.AddRange(screens.BrowserTests);
+                model.Problems.AddRange(screens.Findings);
+                model.TypeScriptQualified = screens.TypeScriptQualified;
+                FrontendFactsStore.Add(model, new FrontendCodingFacts(
+                    screens.TsConfigFlags,
+                    screens.Invalidations,
+                    screens.PrefetchCatches,
+                    screens.VitestTests,
+                    screens.RefusalSwitches));
+
+                var scenarioRead = scenarioRun();
+                var tests = scenarioRead.Tests;
+
+                model.Problems.AddRange(scenarioRead.Problems);
+                model.Tests.AddRange(tests.Scenarios);
+                model.Code.Elements.AddRange(tests.Elements);
+                model.Code.StrayMarks.AddRange(tests.StrayMarks);
+                var otherStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
+                model.Code.Seeds.AddRange(SeedMarkReader.Read(config));
+                model.StepCalls = tests.StepCalls;
+                model.StepFacts = tests.StepFacts;
+                model.ProbeRoutes = tests.ProbeRoutes;
+                model.TestComments.AddRange(tests.Comments);
+                model.TestRun = stacks.TestRuns.Read(config);
+                model.Ledger = ProofLedger.Load(config);
+                model.Problems.AddRange(model.Ledger.Problems);
+
+                model.Measures.AddRange(MeasureReader.Read(config, model.Problems));
+                otherMs += collectTimings ? ElapsedMs(otherStart, Stopwatch.GetTimestamp()) : 0;
             }
-
-            model.Screens.AddRange(screens.Screens);
-            model.ScreenComments.AddRange(screens.Comments);
-            model.BrowserTests.AddRange(screens.BrowserTests);
-            model.Problems.AddRange(screens.Findings);
-            model.TypeScriptQualified = screens.TypeScriptQualified;
-            FrontendFactsStore.Add(model, new FrontendCodingFacts(
-                screens.TsConfigFlags,
-                screens.Invalidations,
-                screens.PrefetchCatches,
-                screens.VitestTests,
-                screens.RefusalSwitches));
-
-            var scenarioRead = scenarioRun();
-            var tests = scenarioRead.Tests;
-
-            model.Problems.AddRange(scenarioRead.Problems);
-            model.Tests.AddRange(tests.Scenarios);
-            model.Code.Elements.AddRange(tests.Elements);
-            model.Code.StrayMarks.AddRange(tests.StrayMarks);
-            var otherStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
-            model.Code.Seeds.AddRange(SeedMarkReader.Read(config));
-            model.StepCalls = tests.StepCalls;
-            model.StepFacts = tests.StepFacts;
-            model.ProbeRoutes = tests.ProbeRoutes;
-            model.TestComments.AddRange(tests.Comments);
-            model.TestRun = stacks.TestRuns.Read(config);
-            model.Ledger = ProofLedger.Load(config);
-            model.Problems.AddRange(model.Ledger.Problems);
-
-            model.Measures.AddRange(MeasureReader.Read(config, model.Problems));
-            otherMs += collectTimings ? ElapsedMs(otherStart, Stopwatch.GetTimestamp()) : 0;
         }
 
         var computeStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
@@ -267,15 +282,22 @@ static partial class ModelBuilder
         ModelLinks.ComputeFollows(model);
         ComputeCalls(model);
         RefusalCodes.Compute(model);
-        ProofConfirmation.Compute(model);
-        ProbeContractChecks.Run(model, model.Problems);
-        CompletionCalculator.Compute(model);
+        if (!forSync)
+        {
+            ProofConfirmation.Compute(model);
+            ProbeContractChecks.Run(model, model.Problems);
+            CompletionCalculator.Compute(model);
+        }
+
         ComputeReachableStates(model);
         ComputeFlowCitations(model);
         model.RefusalSets.AddRange(RefusalSetReader.Read(config, model.Problems));
         ComputeDerivedRefusals(model);
         Parts.Compute(model);
-        ScreenshotCaptures.Compute(model);
+        if (!forSync)
+        {
+            ScreenshotCaptures.Compute(model);
+        }
         computeMs = collectTimings ? ElapsedMs(computeStart, Stopwatch.GetTimestamp()) : 0;
 
         if (timings is not null)

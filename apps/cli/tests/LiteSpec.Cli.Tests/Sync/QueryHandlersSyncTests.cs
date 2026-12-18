@@ -445,17 +445,18 @@ public sealed class QueryHandlersSyncTests
         Assert.Contains("_queries.Query<Loan>()", file.Content);
     }
 
-    /// <summary>An EF Core query declaring tenant own without a matched tenant filter input refuses with a clear error and writes no file.</summary>
+    /// <summary>An EF Core list query declaring tenant own without a matched tenant filter input refuses with a clear error and writes no file.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact(DisplayName = "EF Core tenancy without a tenant filter input refuses generation")]
     public void EfTenancyWithoutTenantInputRefuses()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
+        DeleteFixtureListLoansFolder(temp.Path);
         var plan = SyncPlan.Build(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
-            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson(withTenant: false))));
+            ListLoansRecord(temp.Path, tenant: "own")));
 
         Assert.Empty(plan.Files);
         Assert.Contains(plan.Errors, error => error.Contains("tenant", StringComparison.OrdinalIgnoreCase)
@@ -567,18 +568,6 @@ public sealed class QueryHandlersSyncTests
             "read-model/lending.loan-summary",
             Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "loan-summary", "loan-summary.yaml"),
             """{"title": "Loan Summary", "summary": "The loan code by loan.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "from": "domain-event/lending.loan-issued#loanId", "classification": "internal"}, {"name": "code", "meaning": "The loan code.", "type": "text", "from": "domain-event/lending.loan-issued#code", "classification": "personal"}], "freshness": {"mode": "immediate"}}""");
-        var parserFolder = UseCaseFolder(temp.Path, "ReadLoanParsed");
-        Directory.CreateDirectory(parserFolder);
-        File.WriteAllText(
-            Path.Combine(parserFolder, "ReadLoanParsedQueryParser.cs"),
-            """
-            namespace Library.Lending.Application.UseCases.Loans.ReadLoanParsed;
-
-            internal sealed class ReadLoanParsedQueryParser : IParsedMessage
-            {
-            }
-            """);
-
         var plan = SyncPlan.Build(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
@@ -589,8 +578,7 @@ public sealed class QueryHandlersSyncTests
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan-rule-table", "read-loan-rule-table", ReadLoanJson(reads: "rule-table/lending.late-fee")),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan-unmapped", "read-loan-unmapped", ReadLoanJson(extraField: "isbn")),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan-drift", "read-loan-drift", ReadLoanJson(withTenant: false, reads: "read-model/lending.loan-summary", tenant: "public", withDueDate: false, withBranch: false)),
-            ListLoansRecord(temp.Path, id: "use-case/lending.list-loans-bad-limits", stem: "list-loans-bad-limits", defaultLimit: 200, maxLimit: 100),
-            ReadLoanRecord(temp.Path, "use-case/lending.read-loan-parsed", "read-loan-parsed", ReadLoanJson())));
+            ListLoansRecord(temp.Path, id: "use-case/lending.list-loans-bad-limits", stem: "list-loans-bad-limits", defaultLimit: 200, maxLimit: 100)));
 
         Assert.Empty(plan.Files);
         Assert.Contains(plan.Errors, error => error.Contains("exactly one aggregate or read-model source", StringComparison.Ordinal));
@@ -600,7 +588,6 @@ public sealed class QueryHandlersSyncTests
         Assert.Contains(plan.Errors, error => error.Contains("isbn", StringComparison.Ordinal) && error.Contains("maps to no member", StringComparison.Ordinal));
         Assert.Contains(plan.Errors, error => error.Contains("classification", StringComparison.Ordinal));
         Assert.Contains(plan.Errors, error => error.Contains("1 <= defaultLimit <= maxLimit", StringComparison.Ordinal));
-        Assert.Contains(plan.Errors, error => error.Contains("parser-backed", StringComparison.Ordinal));
     }
 
     /// <summary>An unsupported persistence dialect refuses the whole target with one error and writes no files.</summary>
@@ -628,16 +615,16 @@ public sealed class QueryHandlersSyncTests
         AppendSyncTarget(temp.Path, "marten-standard");
         DeleteFixtureListLoansFolder(temp.Path);
 
-        var lookupByCode = ReadLoanRecord(
+        var lookupWithoutKey = ReadLoanRecord(
             temp.Path,
             "use-case/lending.read-loan-by-code",
             "read-loan-by-code",
-            """{"title": "Read Loan By Code", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "code", "meaning": "The loan code.", "type": "text", "required": true, "origin": "caller", "classification": "internal"}], "outputs": {"include": {"loan": {"fields": [{"name": "id", "meaning": "The loan identity.", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "code", "meaning": "The loan code.", "type": "text"}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "none", "reason": "Reads one loan by code."}}""");
+            """{"title": "Read Loan By Code", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "note", "meaning": "An unmapped note.", "type": "text", "required": true, "origin": "caller", "classification": "internal"}], "outputs": {"include": {"loan": {"fields": [{"name": "id", "meaning": "The loan identity.", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "code", "meaning": "The loan code.", "type": "text"}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "none", "reason": "Reads one loan by code."}}""");
 
         var plan = SyncPlan.Build(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
-            lookupByCode));
+            lookupWithoutKey));
 
         Assert.Empty(plan.Files);
         Assert.Empty(plan.Errors);
@@ -1581,10 +1568,10 @@ public sealed class QueryHandlersSyncTests
         Assert.DoesNotContain(compiled.Diagnostics, diagnostic => diagnostic.Contains("CS8795", StringComparison.Ordinal));
     }
 
-    /// <summary>Four include groups refuse, and include groups reading different sources refuse, each with a named error and no file.</summary>
+    /// <summary>Four include groups from one source generate, while include groups reading different sources refuse with a named error.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Four include groups and split-source groups refuse generation")]
-    public void FourGroupsAndSplitSourcesRefuse()
+    [Fact(DisplayName = "Four include groups generate and split-source groups refuse generation")]
+    public void FourGroupsGenerateAndSplitSourcesRefuse()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
@@ -1595,10 +1582,12 @@ public sealed class QueryHandlersSyncTests
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan-four", "read-loan-four", MultiGroupLoanJson(groupCount: 4, stemTitle: "Read Loan Four")),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan-split", "read-loan-split", splitJson)));
 
-        Assert.Empty(plan.Files);
-        Assert.Contains(plan.Errors, error => error.Contains("one to three include groups", StringComparison.Ordinal));
-        Assert.Contains(plan.Errors, error => error.Contains("different sources", StringComparison.Ordinal)
-            && error.Contains("single loaded aggregate or read-model source", StringComparison.Ordinal));
+        var fourFile = Assert.Single(plan.Files);
+        Assert.EndsWith("ReadLoanFourQueryHandler.generated.cs", fourFile.AbsolutePath);
+        Assert.Contains("return new ReadLoanFourQueryResult(loan.Id, loan.Code, loan.DueDate, loan.Branch, loan.TenantId);", fourFile.Content);
+        var splitError = Assert.Single(plan.Errors);
+        Assert.Contains("different sources", splitError, StringComparison.Ordinal);
+        Assert.Contains("single loaded aggregate or read-model source", splitError, StringComparison.Ordinal);
     }
 
     /// <summary>A suppressed hand-written handler records a suppressed audit entry, bypassing suppression records a generated entry and writes the file, and a refused shape records a shape-refused entry.</summary>
@@ -1627,7 +1616,7 @@ public sealed class QueryHandlersSyncTests
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson()),
-            ReadLoanRecord(temp.Path, "use-case/lending.read-loan-four", "read-loan-four", MultiGroupLoanJson(groupCount: 4, stemTitle: "Read Loan Four")));
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan-visible", "read-loan-visible", ReadLoanJson(visibleWhen: true)));
 
         var suppressedAudit = new List<SyncPlan.SyncAuditEntry>();
         var suppressedPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: suppressedAudit));
@@ -1638,9 +1627,9 @@ public sealed class QueryHandlersSyncTests
         Assert.Equal("non-partial-type", suppressedEntry.Trigger);
         Assert.EndsWith("ReadLoanQueryHandler.cs", suppressedEntry.SuppressorPath);
         Assert.Equal("query-handlers", suppressedEntry.Kind);
-        var refusedEntry = Assert.Single(suppressedAudit, entry => entry.RecordId == "use-case/lending.read-loan-four");
+        var refusedEntry = Assert.Single(suppressedAudit, entry => entry.RecordId == "use-case/lending.read-loan-visible");
         Assert.Equal("shape-refused", refusedEntry.Status);
-        Assert.Contains("one to three include groups", refusedEntry.Reason);
+        Assert.Contains("visibleWhen", refusedEntry.Reason);
 
         var bypassAudit = new List<SyncPlan.SyncAuditEntry>();
         var bypassPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true, AuditSink: bypassAudit));

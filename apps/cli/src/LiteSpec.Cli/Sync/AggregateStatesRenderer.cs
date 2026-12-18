@@ -409,6 +409,13 @@ static partial class SyncPlan
                 continue;
             }
 
+            var module = record.Module!;
+
+            if (!MatchesModuleFilter(module))
+            {
+                continue;
+            }
+
             var entries = record.Objects(RecordFields.States)
                 .Where(entry => (StateFieldOf(entry, RecordFields.Name) ?? "").Length > 0)
                 .ToList();
@@ -423,7 +430,6 @@ static partial class SyncPlan
                 continue;
             }
 
-            var module = record.Module!;
             var plural = Naming.PluralPascal(name);
             var pascal = SyncNaming.ModulePascal(name);
             var folder = Path.Combine(

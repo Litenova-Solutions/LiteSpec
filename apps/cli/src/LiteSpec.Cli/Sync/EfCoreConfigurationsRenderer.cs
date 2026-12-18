@@ -803,6 +803,11 @@ static partial class SyncPlan
             }
 
             var module = record.Module!;
+
+            if (!MatchesModuleFilter(module))
+            {
+                continue;
+            }
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var plural = Naming.PluralPascal(name);
             var pascal = SyncNaming.ModulePascal(name);
@@ -843,6 +848,11 @@ static partial class SyncPlan
             }
 
             var module = record.Module ?? home ?? name;
+
+            if (!MatchesModuleFilter(module))
+            {
+                continue;
+            }
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var plural = Naming.PluralPascal(name);
             var pascal = SyncNaming.ModulePascal(name);

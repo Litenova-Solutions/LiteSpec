@@ -292,6 +292,9 @@ $defs:
   refusalId:
     type: string
     pattern: '^refusal/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
+  shapeId:
+    type: string
+    pattern: '^shape/[a-z0-9-]+\.[a-z0-9-]+$'
   findingCode:
     type: string
     pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
@@ -640,6 +643,13 @@ $defs:
     - cross
     - public
     - none
+  callerKind:
+    description: The kind of caller a use case admits, by how the caller reaches it.
+    enum:
+    - person
+    - delegated-agent
+    - service
+    - device
   accessObject:
     type: object
     additionalProperties: false
@@ -681,6 +691,25 @@ $defs:
       runsAs:
         enum:
         - system
+      callerKinds:
+        description: The caller kinds admitted to the use case, beside the grant.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/callerKind'
+      deniedCallerKinds:
+        description: The caller kinds the grant refuses even when the grant itself holds.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/callerKind'
+      callerRefusal:
+        description: The refusal a denied caller kind answers with.
+        $ref: '#/$defs/refusalId'
+        x-reads-as: refuses denied caller as
+        x-read-back-as: is the denied-caller refusal for
     allOf:
     - if:
         required:
@@ -855,7 +884,7 @@ $defs:
     items:
       $ref: '#/$defs/contractRowField'
   contractObjectRowField:
-    description: "One object field inside a list row: a named group of two or more scalar fields."
+    description: "One object field inside a list row: a named group of one or more fields, each a scalar, a grouping object or a list."
     type: object
     additionalProperties: false
     required:
@@ -874,7 +903,12 @@ $defs:
       meaning:
         $ref: '#/$defs/nonEmptyString'
       fields:
-        $ref: '#/$defs/contractObjectFields'
+        $ref: '#/$defs/contractRowFields'
+      discriminator:
+        description: The field whose value selects the variant of the object.
+        $ref: '#/$defs/nonEmptyString'
+      variants:
+        $ref: '#/$defs/contractVariants'
   contractScalarItem:
     description: One scalar item of a list value, with its type and the properties that type needs; a list of files holds items of type file.
     type: object
@@ -942,6 +976,86 @@ $defs:
             - contentTypes
           - required:
             - maxSize
+  contractRowListField:
+    description: "One list field inside a list row: a named list of items that travels as one group."
+    type: object
+    additionalProperties: false
+    required:
+    - name
+    - type
+    - required
+    - meaning
+    - items
+    properties:
+      name:
+        $ref: '#/$defs/nonEmptyString'
+      type:
+        const: list
+      required:
+        type: boolean
+      meaning:
+        $ref: '#/$defs/nonEmptyString'
+      items:
+        $ref: '#/$defs/contractListItems'
+      unique:
+        type: boolean
+  contractRowFields:
+    description: "The fields of one list row or of one grouping object inside a row: scalar fields, grouping objects and lists, each bounded by the items or fields it names."
+    type: array
+    minItems: 1
+    items:
+      anyOf:
+      - $ref: '#/$defs/contractRowField'
+      - $ref: '#/$defs/contractObjectRowField'
+      - $ref: '#/$defs/contractRowListField'
+  contractVariant:
+    description: One variant of a discriminated object input, with the value the discriminator carries and the fields that variant holds.
+    type: object
+    additionalProperties: false
+    required:
+    - value
+    - fields
+    properties:
+      value:
+        $ref: '#/$defs/nonEmptyString'
+      fields:
+        $ref: '#/$defs/contractRowFields'
+  contractVariants:
+    description: "The variants of a discriminated object input: the array of its variants, or one object naming the discriminator field and the array."
+    anyOf:
+    - type: array
+      minItems: 1
+      items:
+        $ref: '#/$defs/contractVariant'
+    - type: object
+      additionalProperties: false
+      required:
+      - discriminator
+      properties:
+        discriminator:
+          $ref: '#/$defs/nonEmptyString'
+        variants:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/$defs/contractVariant'
+        cases:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/$defs/contractVariant'
+        options:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/$defs/contractVariant'
+      anyOf:
+      - required:
+        - variants
+      - required:
+        - cases
+      - required:
+        - options
   contractRowItem:
     description: "One row shape of a list value: an object with named fields."
     type: object
@@ -958,6 +1072,12 @@ $defs:
           anyOf:
           - $ref: '#/$defs/contractRowField'
           - $ref: '#/$defs/contractObjectRowField'
+          - $ref: '#/$defs/contractRowListField'
+      discriminator:
+        description: The field whose value selects the variant of the row object.
+        $ref: '#/$defs/nonEmptyString'
+      variants:
+        $ref: '#/$defs/contractVariants'
       unique:
         description: The row fields whose values identify one row, so no two rows share them.
         type: array
@@ -1083,8 +1203,6 @@ $defs:
   outputField:
     type: object
     additionalProperties: false
-    x-rejected-fields:
-      required: "Output fields take no `required` key, except a `type: object` field, which states `required: false` when the whole group is present or absent together. Put `required` on input fields and on row fields under `items`."
     required:
     - name
     - meaning
@@ -1147,16 +1265,6 @@ $defs:
       then:
         required:
         - identifies
-    - if:
-        required:
-        - type
-        properties:
-          type:
-            const: object
-      else:
-        not:
-          required:
-          - required
   outputGroup:
     type: object
     additionalProperties: false
@@ -1580,6 +1688,8 @@ $defs:
         - $ref: '#/$defs/auditTargetFromOutput'
         - $ref: '#/$defs/auditTargetBatch'
         - $ref: '#/$defs/auditTargetPerRecord'
+        - $ref: '#/$defs/auditTargetConditional'
+        - $ref: '#/$defs/auditTargetTemplate'
       targetKind:
         $ref: '#/$defs/nonEmptyString'
       properties:
@@ -1588,6 +1698,21 @@ $defs:
         uniqueItems: true
         items:
           $ref: '#/$defs/nonEmptyString'
+      auditTargetTemplate:
+        description: The audit target as a template over the inputs, each {field} placeholder naming one input.
+        $ref: '#/$defs/auditTargetTemplate'
+      auditTargetConditional:
+        description: The audit target chosen by a boolean input between two inputs.
+        $ref: '#/$defs/auditTargetConditional'
+      auditTargetFromOutput:
+        description: The audit target carried by one outputs field when the handler determines it.
+        $ref: '#/$defs/auditTargetFromOutput'
+      reasonTemplate:
+        description: The audit reason as a template over the inputs, each {field} placeholder naming one input.
+        $ref: '#/$defs/nonEmptyString'
+      reasonFromOutput:
+        description: The audit reason carried by one outputs field when the handler determines it.
+        $ref: '#/$defs/auditReasonFromOutput'
     allOf:
     - if:
         required:
@@ -1613,6 +1738,16 @@ $defs:
             - category
           - required:
             - target
+          - required:
+            - auditTargetTemplate
+          - required:
+            - auditTargetConditional
+          - required:
+            - auditTargetFromOutput
+          - required:
+            - reasonTemplate
+          - required:
+            - reasonFromOutput
   auditTargetFromOutput:
     description: The outputs field carrying the audited record when the handler determines the target.
     type: object
@@ -1624,6 +1759,46 @@ $defs:
       from:
         const: outputs
       field:
+        $ref: '#/$defs/nonEmptyString'
+      template:
+        description: The template the outputs field value fills when the target is stated through it.
+        $ref: '#/$defs/nonEmptyString'
+  auditTargetTemplate:
+    description: The audit target as a template over the inputs, each {field} placeholder naming one input.
+    type: string
+    pattern: '^([^{}]*\{[A-Za-z][A-Za-z0-9]*\})+[^{}]*$'
+  auditTargetConditional:
+    description: 'The audit target chosen by a boolean input: the then input when the when input holds, else the else input.'
+    type: object
+    additionalProperties: false
+    required:
+    - kind
+    - when
+    - then
+    - else
+    properties:
+      kind:
+        const: conditional
+      when:
+        $ref: '#/$defs/nonEmptyString'
+      then:
+        $ref: '#/$defs/nonEmptyString'
+      else:
+        $ref: '#/$defs/nonEmptyString'
+  auditReasonFromOutput:
+    description: The outputs field carrying the audit reason when the handler determines it.
+    type: object
+    additionalProperties: false
+    required:
+    - from
+    - field
+    properties:
+      from:
+        const: outputs
+      field:
+        $ref: '#/$defs/nonEmptyString'
+      template:
+        description: The template the outputs field value fills when the reason is stated through it.
         $ref: '#/$defs/nonEmptyString'
   auditTargetBatch:
     description: The input cutoff or selector field identifying a batch audit target where each execution records against a batch boundary rather than one named aggregate.
@@ -2526,6 +2701,64 @@ $defs:
         description: How many days the stored file is kept before it is deleted.
         type: integer
         minimum: 0
+  inputConstraint:
+    description: One cross-field constraint over the inputs of a use case, with the refusal it answers when the inputs break it.
+    type: object
+    additionalProperties: false
+    required:
+    - kind
+    - fields
+    properties:
+      kind:
+        enum:
+        - all-or-none
+        - exactly-one-of
+        - at-least-one-of
+        - min-items
+        - max-items
+        - format
+      fields:
+        description: The input fields the constraint reads together.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/nonEmptyString'
+      format:
+        description: The format the named fields must hold, for a format constraint.
+        enum:
+        - https-url
+        - hh-mm
+        - iso-currency
+        - date-range
+      min:
+        description: The smallest count a min-items constraint admits, or the first field of a date-range constraint.
+        anyOf:
+        - type: integer
+          minimum: 0
+        - $ref: '#/$defs/nonEmptyString'
+      max:
+        description: The largest count a max-items constraint admits, or the second field of a date-range constraint.
+        anyOf:
+        - type: integer
+          minimum: 0
+        - $ref: '#/$defs/nonEmptyString'
+      code:
+        description: The finding code a broken constraint reports.
+        $ref: '#/$defs/findingCode'
+      message:
+        description: The message a person reads when the constraint refuses the inputs.
+        $ref: '#/$defs/nonEmptyString'
+    allOf:
+    - if:
+        required:
+        - kind
+        properties:
+          kind:
+            const: format
+      then:
+        required:
+        - format
   useCaseInput:
     type: object
     additionalProperties: false
@@ -2593,8 +2826,25 @@ $defs:
         $ref: '#/$defs/classification'
       sign:
         $ref: '#/$defs/amountSign'
+      shape:
+        description: The reusable input shape the input follows, by shape identifier.
+        $ref: '#/$defs/shapeId'
+      discriminator:
+        description: The field whose value selects the variant of an object input.
+        $ref: '#/$defs/nonEmptyString'
+      variants:
+        $ref: '#/$defs/contractVariants'
     allOf:
     - $ref: '#/$defs/contractValueRules'
+    - if:
+        required:
+        - variants
+      then:
+        required:
+        - type
+        properties:
+          type:
+            const: object
     - if:
         required:
         - origin
@@ -4590,6 +4840,21 @@ $defs:
         type: array
         items:
           $ref: '#/$defs/useCaseInput'
+      usesShapes:
+        description: The reusable input shapes the inputs of the use case follow.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/shapeId'
+        x-reads-as: uses shapes
+        x-read-back-as: is used by
+      inputConstraints:
+        description: The cross-field constraints over the inputs of the use case.
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/inputConstraint'
       outputs:
         anyOf:
         - $ref: '#/$defs/queryOutput'
@@ -5201,6 +5466,45 @@ $defs:
             - translates
           - required:
             - requires
+  readModelKeyTuple:
+    description: The composite key of a read model as a tuple of its field names, in key order.
+    type: string
+    pattern: '^\([a-zA-Z][a-zA-Z0-9]*(\s*,\s*[a-zA-Z][a-zA-Z0-9]*)*\)$'
+  readModelCompositeKey:
+    description: 'The composite key of a read model: the aggregate it belongs to and the fields that together key each row.'
+    type: object
+    additionalProperties: false
+    required:
+    - aggregate
+    - fields
+    properties:
+      aggregate:
+        $ref: '#/$defs/aggregateId'
+      fields:
+        description: The fields that together key each row, in key order.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/nonEmptyString'
+  readModelJoin:
+    description: 'The join one read model field takes its value through: the source, the local key field, the foreign key field on the source, and the source field copied.'
+    type: object
+    additionalProperties: false
+    required:
+    - source
+    - localField
+    - foreignField
+    - field
+    properties:
+      source:
+        $ref: '#/$defs/nonEmptyString'
+      localField:
+        $ref: '#/$defs/nonEmptyString'
+      foreignField:
+        $ref: '#/$defs/nonEmptyString'
+      field:
+        $ref: '#/$defs/nonEmptyString'
   readModelPage:
     type: object
     additionalProperties: false
@@ -5222,7 +5526,15 @@ $defs:
       summary:
         $ref: '#/$defs/nonEmptyString'
       keyedBy:
-        $ref: '#/$defs/aggregateId'
+        description: The aggregate keying the read model, or the composite key of fields keying each row together.
+        anyOf:
+        - $ref: '#/$defs/aggregateId'
+        - $ref: '#/$defs/readModelKeyTuple'
+        - $ref: '#/$defs/readModelCompositeKey'
+        - type: array
+          minItems: 2
+          items:
+            $ref: '#/$defs/nonEmptyString'
         x-reads-as: is keyed by
         x-read-back-as: keys
       fields:
@@ -5287,6 +5599,11 @@ $defs:
         - latest
         - sum
         - count
+      each:
+        description: The child collection of the source the field unwinds, one row per child.
+        $ref: '#/$defs/nonEmptyString'
+      joinOn:
+        $ref: '#/$defs/readModelJoin'
       classification:
         $ref: '#/$defs/classification'
       erasedBy:

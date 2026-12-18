@@ -1608,6 +1608,11 @@ static partial class SyncPlan
             }
 
             var module = record.Module ?? home ?? name;
+
+            if (!MatchesModuleFilter(module))
+            {
+                continue;
+            }
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var pascal = SyncNaming.ModulePascal(name);
             var typeName = pascal + "Notification";

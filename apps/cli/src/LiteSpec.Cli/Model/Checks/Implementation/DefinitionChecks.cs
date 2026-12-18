@@ -68,7 +68,411 @@ internal static class DefinitionChecks
             CheckIdempotency(model, handler, record, folder, findings);
         }
 
+        CheckHoldKeys(model, findings);
+        CheckDuplicateDefinitions(model, findings);
         CheckHandPolicies(model, findings);
+    }
+
+    /// <summary>Reports each hand-written non-partial hold definition whose key template differs from its use case record's consistency.holdKey.</summary>
+    /// <param name="model">The loaded project model that holds the parsed syntax trees.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckHoldKeys(ProjectModel model, List<Finding> findings)
+    {
+        foreach (var handler in model.Code.Handlers)
+        {
+            if (handler.UseCaseId.Length == 0 || handler.MessageType.Length == 0)
+            {
+                continue;
+            }
+
+            if (!model.ById.TryGetValue(handler.UseCaseId, out var record)
+                || record.Type != RecordTypes.UseCase
+                || record.Derived
+                || HoldKeyOf(record) is not { Length: > 0 } expectedTemplate)
+            {
+                continue;
+            }
+
+            var folder = Path.GetDirectoryName(handler.File);
+
+            if (folder is null)
+            {
+                continue;
+            }
+
+            var definition = handler.MessageType + "HoldDefinition";
+            string? file = null;
+
+            foreach (var candidate in new[]
+            {
+                Path.Combine(folder, "Definitions", definition + ".cs"),
+                Path.Combine(folder, definition + ".cs"),
+            })
+            {
+                if (File.Exists(candidate))
+                {
+                    file = candidate;
+                    break;
+                }
+            }
+
+            if (file is null
+                || ParseDefinition(model, file, definition) is not { Declaration: { } declaration }
+                || declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+            {
+                continue;
+            }
+
+            var candidates = HoldTemplatesOf(declaration);
+
+            if (candidates.Count == 0)
+            {
+                continue;
+            }
+
+            var expected = EncodeKeyTemplate(SegmentsFromTemplateText(expectedTemplate));
+
+            if (candidates.Any(candidate => candidate.Normalized == expected))
+            {
+                continue;
+            }
+
+            var first = candidates[0];
+            findings.Add(new Finding(
+                "hold-key-drift",
+                $"Hold definition '{definition}' declares hold key '{first.Display}', but '{record.Id}' requires hold key '{expectedTemplate}'.",
+                file,
+                LineOf(first.Node),
+                record.Id));
+        }
+    }
+
+    /// <summary>The consistency.holdKey template the use case record states, or null when it states none.</summary>
+    /// <param name="record">The use case record.</param>
+    /// <returns>The hold key template string, or null.</returns>
+    private static string? HoldKeyOf(Record record)
+    {
+        if (record.Raw.ValueKind != JsonValueKind.Object
+            || !record.Raw.TryGetProperty(RecordFields.Consistency, out var consistency)
+            || consistency.ValueKind != JsonValueKind.Object
+            || !consistency.TryGetProperty(RecordFields.HoldKey, out var holdKey)
+            || holdKey.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        return holdKey.GetString();
+    }
+
+    /// <summary>Reports each non-partial file in a Definitions folder whose generated sibling of the same stem is still present.</summary>
+    /// <param name="model">The loaded project model that holds the parsed syntax trees.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckDuplicateDefinitions(ProjectModel model, List<Finding> findings)
+    {
+        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var handler in model.Code.Handlers)
+        {
+            if (Path.GetDirectoryName(handler.File) is { } folder)
+            {
+                folders.Add(folder);
+            }
+        }
+
+        foreach (var folder in folders.OrderBy(path => path, StringComparer.Ordinal))
+        {
+            var definitions = Path.Combine(folder, "Definitions");
+
+            if (!Directory.Exists(definitions))
+            {
+                continue;
+            }
+
+            foreach (var file in Directory.EnumerateFiles(definitions, "*.cs").OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (file.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var stem = Path.GetFileName(file)[..^".cs".Length];
+                var generated = Path.Combine(definitions, stem + ".generated.cs");
+
+                if (!File.Exists(generated) || IsPartialDefinition(model, file, stem))
+                {
+                    continue;
+                }
+
+                findings.Add(new Finding(
+                    "definition-drift",
+                    $"Definitions file '{PathText.Relative(model.Config.Root, file)}' is a non-partial duplicate of generated file '{PathText.Relative(model.Config.Root, generated)}'; keep one Definitions file per definition.",
+                    file,
+                    1,
+                    null));
+            }
+        }
+    }
+
+    /// <summary>The key templates the hold selector methods of one hold definition declare, each normalized for comparison with its display text and node.</summary>
+    /// <param name="declaration">The hold definition class declaration.</param>
+    /// <returns>The declared key templates in declaration order.</returns>
+    private static List<(string Normalized, string Display, SyntaxNode Node)> HoldTemplatesOf(ClassDeclarationSyntax declaration)
+    {
+        var templates = new List<(string Normalized, string Display, SyntaxNode Node)>();
+
+        foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
+        {
+            if (method.Identifier.ValueText is not ("HoldKeyOf" or "HoldKeysOf"))
+            {
+                continue;
+            }
+
+            templates.AddRange(TemplatesOfMethod(method));
+        }
+
+        return templates;
+    }
+
+    /// <summary>The key templates one hold selector method declares from its returned expression, or from each created key entry of a multiple selector.</summary>
+    /// <param name="method">The hold selector method declaration.</param>
+    /// <returns>The declared key templates of the method.</returns>
+    private static List<(string Normalized, string Display, SyntaxNode Node)> TemplatesOfMethod(MethodDeclarationSyntax method)
+    {
+        var templates = new List<(string Normalized, string Display, SyntaxNode Node)>();
+        var locals = new Dictionary<string, List<KeySegment>>(StringComparer.Ordinal);
+        var parameters = new HashSet<string>(
+            method.ParameterList.Parameters.Select(parameter => parameter.Identifier.ValueText),
+            StringComparer.Ordinal);
+        ExpressionSyntax? returned = method.ExpressionBody?.Expression;
+
+        if (method.Body is { } block)
+        {
+            foreach (var statement in block.Statements)
+            {
+                switch (statement)
+                {
+                    case LocalDeclarationStatementSyntax local:
+                        foreach (var variable in local.Declaration.Variables)
+                        {
+                            if (variable.Initializer is { } initializer
+                                && SegmentsOfExpression(initializer.Value, locals, parameters) is { } declared)
+                            {
+                                locals[variable.Identifier.ValueText] = declared;
+                            }
+                        }
+
+                        break;
+                    case ExpressionStatementSyntax expression
+                        when expression.Expression is AssignmentExpressionSyntax assignment
+                        && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
+                        && assignment.Left is IdentifierNameSyntax target:
+                        if (SegmentsOfExpression(assignment.Right, locals, parameters) is { } assigned)
+                        {
+                            locals[target.Identifier.ValueText] = assigned;
+                        }
+
+                        break;
+                    case ReturnStatementSyntax { Expression: { } value }:
+                        if (SegmentsOfExpression(value, locals, parameters) is { } segments)
+                        {
+                            templates.Add((EncodeKeyTemplate(segments), DisplayOf(segments), value));
+                            return templates;
+                        }
+
+                        returned ??= value;
+                        break;
+                }
+            }
+        }
+
+        if (returned is not null && SegmentsOfExpression(returned, locals, parameters) is { } found)
+        {
+            templates.Add((EncodeKeyTemplate(found), DisplayOf(found), returned));
+            return templates;
+        }
+
+        if (method.Identifier.ValueText == "HoldKeysOf")
+        {
+            foreach (var creation in method.DescendantNodes().Where(node =>
+                node is ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax))
+            {
+                ExpressionSyntax? firstArgument = creation switch
+                {
+                    ObjectCreationExpressionSyntax { ArgumentList.Arguments.Count: > 0 } created
+                        => created.ArgumentList.Arguments[0].Expression,
+                    ImplicitObjectCreationExpressionSyntax { ArgumentList.Arguments.Count: > 0 } implicitCreated
+                        => implicitCreated.ArgumentList.Arguments[0].Expression,
+                    _ => null,
+                };
+
+                if (firstArgument is not null
+                    && SegmentsOfExpression(firstArgument, locals, parameters) is { } entry)
+                {
+                    templates.Add((EncodeKeyTemplate(entry), DisplayOf(entry), creation));
+                }
+            }
+        }
+
+        return templates;
+    }
+
+    /// <summary>The key template segments one expression reads as: literal text and placeholders from a literal, an interpolated string, a member read, a text conversion of a member read, a concatenation, or a local holding one of those.</summary>
+    /// <param name="expression">The expression to read.</param>
+    /// <param name="locals">The segments each earlier local holds.</param>
+    /// <param name="parameters">The selector parameter names, which read as no segment.</param>
+    /// <returns>The template segments, or null when the expression reads as no key template.</returns>
+    private static List<KeySegment>? SegmentsOfExpression(ExpressionSyntax expression, Dictionary<string, List<KeySegment>> locals, HashSet<string> parameters)
+    {
+        switch (expression)
+        {
+            case LiteralExpressionSyntax literal
+                when literal.IsKind(SyntaxKind.StringLiteralExpression) && literal.Token.Value is string text:
+                return SegmentsFromTemplateText(text);
+            case InterpolatedStringExpressionSyntax interpolated:
+            {
+                var segments = new List<KeySegment>();
+
+                foreach (var content in interpolated.Contents)
+                {
+                    switch (content)
+                    {
+                        case InterpolatedStringTextSyntax textPart:
+                            if (textPart.TextToken.ValueText.Length > 0)
+                            {
+                                segments.Add(new KeySegment(false, textPart.TextToken.ValueText));
+                            }
+
+                            break;
+                        case InterpolationSyntax hole:
+                            if (SegmentsOfExpression(hole.Expression, locals, parameters) is not { } inner)
+                            {
+                                return null;
+                            }
+
+                            segments.AddRange(inner);
+                            break;
+                        default:
+                            return null;
+                    }
+                }
+
+                return segments;
+            }
+
+            case MemberAccessExpressionSyntax member:
+                return [new KeySegment(true, NormalizePlaceholder(member.Name.Identifier.ValueText))];
+            case MemberBindingExpressionSyntax binding:
+                return [new KeySegment(true, NormalizePlaceholder(binding.Name.Identifier.ValueText))];
+            case IdentifierNameSyntax identifier:
+                if (locals.TryGetValue(identifier.Identifier.ValueText, out var held))
+                {
+                    return new List<KeySegment>(held);
+                }
+
+                return parameters.Contains(identifier.Identifier.ValueText)
+                    ? null
+                    : [new KeySegment(true, NormalizePlaceholder(identifier.Identifier.ValueText))];
+            case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ToString" } target }:
+                return SegmentsOfExpression(target.Expression, locals, parameters);
+            case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AddExpression):
+                if (SegmentsOfExpression(binary.Left, locals, parameters) is not { } left
+                    || SegmentsOfExpression(binary.Right, locals, parameters) is not { } right)
+                {
+                    return null;
+                }
+
+                left.AddRange(right);
+                return left;
+            case ParenthesizedExpressionSyntax parenthesized:
+                return SegmentsOfExpression(parenthesized.Expression, locals, parameters);
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>The key template segments one template text holds: its literal runs and its placeholders, each placeholder normalized to its input member name.</summary>
+    /// <param name="template">The template text as written.</param>
+    /// <returns>The template segments in order.</returns>
+    private static List<KeySegment> SegmentsFromTemplateText(string template)
+    {
+        var segments = new List<KeySegment>();
+        var index = 0;
+
+        while (index < template.Length)
+        {
+            var open = template.IndexOf('{', index);
+
+            if (open < 0)
+            {
+                if (template[index..].Length > 0)
+                {
+                    segments.Add(new KeySegment(false, template[index..]));
+                }
+
+                break;
+            }
+
+            var close = template.IndexOf('}', open + 1);
+
+            if (close < 0)
+            {
+                segments.Add(new KeySegment(false, template[index..]));
+                break;
+            }
+
+            if (open > index)
+            {
+                segments.Add(new KeySegment(false, template[index..open]));
+            }
+
+            segments.Add(new KeySegment(true, NormalizePlaceholder(template[(open + 1)..close])));
+            index = close + 1;
+        }
+
+        return segments;
+    }
+
+    /// <summary>One template placeholder as its input member name: the last dotted segment in Pascal spelling, so a bare name and a command member read name the same input.</summary>
+    /// <param name="placeholder">The placeholder name as written.</param>
+    /// <returns>The normalized placeholder member name.</returns>
+    private static string NormalizePlaceholder(string placeholder)
+    {
+        var trimmed = placeholder.Trim();
+        var dot = trimmed.LastIndexOf('.');
+        var name = dot >= 0 ? trimmed[(dot + 1)..] : trimmed;
+        var format = name.IndexOf(':');
+
+        return Naming.Pascal(format >= 0 ? name[..format] : name);
+    }
+
+    /// <summary>One key template as its comparison text: each segment encoded so literals and placeholders compare in order.</summary>
+    /// <param name="segments">The template segments.</param>
+    /// <returns>The encoded template text.</returns>
+    private static string EncodeKeyTemplate(List<KeySegment> segments) =>
+        string.Join("\u001f", segments.Select(segment => segment.IsPlaceholder ? "P:" + segment.Text : "L:" + segment.Text));
+
+    /// <summary>One key template as its display text: literal runs as written and each placeholder in braces.</summary>
+    /// <param name="segments">The template segments.</param>
+    /// <returns>The display template text.</returns>
+    private static string DisplayOf(List<KeySegment> segments) =>
+        string.Concat(segments.Select(segment => segment.IsPlaceholder ? "{" + segment.Text + "}" : segment.Text));
+
+    /// <summary>Whether one Definitions file declares its stem type as partial, so it stands beside its generated sibling as a companion.</summary>
+    /// <param name="model">The loaded project model that holds the parsed syntax trees.</param>
+    /// <param name="file">The Definitions file to read.</param>
+    /// <param name="stem">The file stem without its .cs suffix.</param>
+    /// <returns>True when the file declares a partial top-level type of the stem name.</returns>
+    private static bool IsPartialDefinition(ProjectModel model, string file, string stem)
+    {
+        if (!TryReadTree(model, file, out var tree) || tree is null)
+        {
+            return false;
+        }
+
+        return tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>()
+            .Any(declaration => declaration.Parent is not TypeDeclarationSyntax
+                && declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
+                && string.Equals(declaration.Identifier.ValueText, stem, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Reports the missing authorization definition, and the authorization policy that misses the record's grant.</summary>
@@ -304,17 +708,18 @@ internal static class DefinitionChecks
 
         // The handler adds the target it learns while running through the audit
         // scope, so a definition without a target extraction reads beside it.
-        var withTarget = FirstEffectiveInvocation(model, parsed, "WithTargetFrom");
+        var withTarget = FirstEffectiveInvocation(model, parsed, "WithTargetFrom", "WithTargetFromResult");
         var withTargets = FirstEffectiveInvocation(model, parsed, "WithTargetsFrom");
 
         // A helper that wraps the audited declaration carries its target selector inside the
         // helper, so the call site states no selector of its own to judge.
-        var selectorViaHelper = (withTarget is not null && InvocationName(withTarget) != "WithTargetFrom")
+        var selectorViaHelper = (withTarget is not null && InvocationName(withTarget) is not ("WithTargetFrom" or "WithTargetFromResult"))
             || (withTargets is not null && InvocationName(withTargets) != "WithTargetsFrom");
 
         var isQuery = string.Equals(handler.Kind, "query", StringComparison.Ordinal)
             || string.Equals(record.Field(RecordFields.Kind), "query", StringComparison.Ordinal);
-        var requiresTarget = !isQuery || AuditHasDeclaredTarget(record);
+        var requiresTarget = (!isQuery || AuditHasDeclaredTarget(record))
+            && !string.Equals(AuditTargetKindOf(record), "per-record", StringComparison.Ordinal);
 
         if (requiresTarget && withTarget is null && withTargets is null && !HandlerAddsTarget(model, handler))
         {
@@ -523,6 +928,12 @@ internal static class DefinitionChecks
                 .Where(entry => entry.ValueKind == JsonValueKind.String && entry.GetString() is { Length: > 0 })
                 .Select(entry => Naming.Pascal(entry.GetString()!))
                 .ToList(),
+            JsonValueKind.Object when target.TryGetProperty("from", out var from)
+                && from.ValueKind == JsonValueKind.String
+                && from.GetString() == "outputs"
+                && target.TryGetProperty("field", out var field)
+                && field.ValueKind == JsonValueKind.String
+                && field.GetString() is { Length: > 0 } outputField => [Naming.Pascal(outputField)],
             JsonValueKind.Object when target.TryGetProperty(RecordFields.Kind, out var kind)
                 && kind.ValueKind == JsonValueKind.String
                 && kind.GetString() == "batch"
@@ -550,6 +961,11 @@ internal static class DefinitionChecks
             JsonValueKind.Array => string.Join(", ", target.EnumerateArray()
                 .Where(entry => entry.ValueKind == JsonValueKind.String)
                 .Select(entry => entry.GetString() ?? string.Empty)),
+            JsonValueKind.Object when target.TryGetProperty("from", out var from)
+                && from.ValueKind == JsonValueKind.String
+                && from.GetString() == "outputs"
+                && target.TryGetProperty("field", out var field)
+                && field.ValueKind == JsonValueKind.String => field.GetString() ?? string.Empty,
             JsonValueKind.Object when target.TryGetProperty(TargetByField, out var by)
                 && by.ValueKind == JsonValueKind.String => by.GetString() ?? string.Empty,
             _ => string.Empty,
@@ -876,6 +1292,8 @@ internal static class DefinitionChecks
                         && prefix == "permission"
                         && name.Length > 0)
                     {
+                        declared.Add(id);
+                        declared.Add(id["permission/".Length..]);
                         declared.Add(name);
                         declared.Add(Naming.Pascal(name));
                     }
@@ -908,16 +1326,31 @@ internal static class DefinitionChecks
         {
             var permission = grant["permission/".Length..];
 
+            yield return grant;
             yield return permission;
             yield return Naming.Pascal(permission);
+
+            if (Identifiers.TrySplit(grant, out _, out _, out var name) && name.Length > 0)
+            {
+                yield return name;
+                yield return Naming.Pascal(name);
+            }
         }
         else if (grant.StartsWith("self(permission/", StringComparison.Ordinal) && grant.EndsWith(')'))
         {
             var permission = grant["self(permission/".Length..^1];
+            var fullId = "permission/" + permission;
 
             yield return "Self";
+            yield return fullId;
             yield return permission;
             yield return Naming.Pascal(permission);
+
+            if (Identifiers.TrySplit(fullId, out _, out _, out var name) && name.Length > 0)
+            {
+                yield return name;
+                yield return Naming.Pascal(name);
+            }
         }
         else if (grant == "anonymous")
         {
@@ -1965,6 +2398,11 @@ internal static class DefinitionChecks
 
         return key.GetString();
     }
+
+    /// <summary>One segment of a hold key template: a literal run as written, or a placeholder by its normalized input member name.</summary>
+    /// <param name="IsPlaceholder">Whether the segment is a placeholder.</param>
+    /// <param name="Text">The literal text, or the normalized placeholder member name.</param>
+    private sealed record KeySegment(bool IsPlaceholder, string Text);
 
     /// <summary>One parsed definition class: its declaration and the invocations and object creations it holds.</summary>
     /// <param name="Declaration">The definition class declaration, or null when the file declares none under the definition name.</param>

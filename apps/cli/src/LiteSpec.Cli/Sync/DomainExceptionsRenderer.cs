@@ -864,6 +864,11 @@ static class DomainExceptionsRenderer
         List<SyncPlan.SyncedFile> files,
         IReadOnlyDictionary<string, string>? refusalCategories = null)
     {
+        if (!model.RefusalSets.Any(entry => SyncPlan.MatchesModuleFilter(entry.Module)))
+        {
+            return;
+        }
+
         var refusals = new Dictionary<string, RefusalEntry>(StringComparer.Ordinal);
 
         foreach (var entry in model.RefusalSets)
@@ -894,6 +899,7 @@ static class DomainExceptionsRenderer
             if (code is null
                 || !seenCodes.Add(code)
                 || !refusals.TryGetValue(code, out var entry)
+                || !SyncPlan.MatchesModuleFilter(entry.Module)
                 || entry.Aggregate is not { Length: > 0 } aggregate)
             {
                 continue;

@@ -463,11 +463,13 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `refusal` | result, rule | refusal | is refused as | is the refusal for |
 | `access.recentSignInWindow` | use case | setting | is limited by | limits |
 | `access.preconditions` | use case | rule | is authorized under | authorizes |
+| `access.callerRefusal` | use case | refusal | refuses denied caller as | is the denied-caller refusal for |
 | `serves` | use case, reaction, job, screen | flow step | serves | is served by |
 | `fulfills` | use case, reaction, job, notification, screen, setting, rule | requirement | fulfills | is fulfilled by |
 | `computedBy` | use case | rule | is computed by | computes |
 | `via` | use case | entry point, module | is reached via | reaches |
 | `raises` | use case | domain event | raises | is raised by |
+| `usesShapes` | use case | shape | uses shapes | is used by |
 | `writes` | use case | aggregate | writes | is written by |
 | `reads` | use case, reaction, job | aggregate, setting, read model, rule table | reads | is read by |
 | `consistency.boundBy` | use case | rule | is kept by | keeps |

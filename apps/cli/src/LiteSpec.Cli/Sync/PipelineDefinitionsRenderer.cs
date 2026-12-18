@@ -48,6 +48,8 @@ static class PipelineDefinitionsRenderer
     {
         ValidateCompetingHoldKeys(model);
 
+        var inTenantIsMethod = InTenantIsMethodOf(model);
+
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.UseCase && !candidate.Derived)
             .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
@@ -62,6 +64,11 @@ static class PipelineDefinitionsRenderer
             if (!Identifiers.TrySplit(record.Id, out _, out var module, out var useCaseName)
                 || module is null
                 || useCaseName.Length == 0)
+            {
+                continue;
+            }
+
+            if (!SyncPlan.MatchesModuleFilter(module) || !SyncPlan.MatchesRecordFilter(record.Id))
             {
                 continue;
             }
@@ -114,7 +121,7 @@ static class PipelineDefinitionsRenderer
                     continue;
                 }
 
-                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, bypassSuppression ? null : handWrittenHoldMethods, outputsNamespace) is { } content)
+                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, bypassSuppression ? null : handWrittenHoldMethods, outputsNamespace, inTenantIsMethod) is { } content)
                 {
                     files.Add(new SyncPlan.SyncedFile(targetPath, content));
                 }
@@ -148,14 +155,15 @@ static class PipelineDefinitionsRenderer
     /// <param name="handWrittenConcerns">The concerns whose definition class a hand-written file already defines.</param>
     /// <param name="accessPoliciesNamespace">The namespace holding the AccessPolicies helpers, or null to derive the platform access namespace from the definitions namespace root.</param>
     /// <param name="handWrittenHoldMethods">Optional hold selector method names already implemented in a hand-written partial hold definition.</param>
+    /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(Record useCase, string message, string definitionsNamespace, string inputsNamespace, IReadOnlySet<string> handWrittenConcerns, string? accessPoliciesNamespace = null, IReadOnlySet<string>? handWrittenHoldMethods = null)
+    public static string RenderDotnet(Record useCase, string message, string definitionsNamespace, string inputsNamespace, IReadOnlySet<string> handWrittenConcerns, string? accessPoliciesNamespace = null, IReadOnlySet<string>? handWrittenHoldMethods = null, bool inTenantIsMethod = true)
     {
         var blocks = new List<(string Concern, List<string> Lines)>();
 
         foreach (var (concern, render) in new (string Concern, Func<List<string>?> Render)[]
         {
-            ("Authorization", () => AuthorizationBlock(useCase, message)),
+            ("Authorization", () => AuthorizationBlock(useCase, message, inTenantIsMethod)),
             ("Audit", () => AuditBlock(useCase, message)),
             ("Tenancy", () => TenancyBlock(useCase, message)),
             ("Idempotency", () => IdempotencyBlock(useCase, message)),
@@ -228,12 +236,13 @@ static class PipelineDefinitionsRenderer
     /// <param name="accessPoliciesNamespace">The namespace holding the AccessPolicies helpers, or null to derive the platform access namespace from the definitions namespace root.</param>
     /// <param name="handWrittenHoldMethods">Optional hold selector method names already implemented in a hand-written partial hold definition.</param>
     /// <param name="outputsNamespace">Optional resolved namespace holding the result type; defaults to the Outputs sibling of <paramref name="inputsNamespace" /> when null.</param>
+    /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
     /// <returns>The file text with LF line endings, or null when the record declares no such concern.</returns>
-    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, IReadOnlySet<string>? handWrittenHoldMethods = null, string? outputsNamespace = null)
+    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, IReadOnlySet<string>? handWrittenHoldMethods = null, string? outputsNamespace = null, bool inTenantIsMethod = true)
     {
         var block = concern switch
         {
-            "Authorization" => AuthorizationBlock(useCase, message),
+            "Authorization" => AuthorizationBlock(useCase, message, inTenantIsMethod),
             "Audit" => AuditBlock(useCase, message),
             "Tenancy" => TenancyBlock(useCase, message),
             "Idempotency" => IdempotencyBlock(useCase, message),
@@ -563,8 +572,8 @@ static class PipelineDefinitionsRenderer
             {
                 var resolved = placeholders.Count(name =>
                     name.Length > 0
-                    && !name.Any(ch => !char.IsLetterOrDigit(ch) && ch is not ('-' or '_'))
-                    && declared.Contains(Naming.Pascal(name)));
+                    && !name.Any(ch => !char.IsLetterOrDigit(ch) && ch is not ('-' or '_' or '.'))
+                    && declared.Contains(Naming.Pascal(name.Split('.')[0])));
 
                 if (resolved == 0)
                 {
@@ -1211,11 +1220,191 @@ static class PipelineDefinitionsRenderer
         _ => ("", new List<string>()),
     };
 
+    /// <summary>
+    ///     Whether <c>AccessPolicies.InTenant</c> is an invocable method in the consumer's Platform
+    ///     code, read from <see cref="ProjectModel.SourceTrees" /> and from Platform source files on
+    ///     disk. False only when a field, constant, or property named <c>InTenant</c> is declared and
+    ///     no <c>InTenant</c> method is; true when a method is declared, and true by default when no
+    ///     <c>AccessPolicies</c> source declares <c>InTenant</c> at all.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>True when the method form should be emitted; otherwise false.</returns>
+    private static bool InTenantIsMethodOf(ProjectModel model)
+    {
+        var hasMethod = false;
+        var hasConstantForm = false;
+
+        void InspectTree(SyntaxTree tree)
+        {
+            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax
+                    || !string.Equals(declaration.Identifier.ValueText, "AccessPolicies", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
+                {
+                    if (string.Equals(method.Identifier.ValueText, "InTenant", StringComparison.Ordinal))
+                    {
+                        hasMethod = true;
+                    }
+                }
+
+                foreach (var field in declaration.Members.OfType<FieldDeclarationSyntax>())
+                {
+                    foreach (var variable in field.Declaration.Variables)
+                    {
+                        if (string.Equals(variable.Identifier.ValueText, "InTenant", StringComparison.Ordinal))
+                        {
+                            hasConstantForm = true;
+                        }
+                    }
+                }
+
+                foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                {
+                    if (string.Equals(property.Identifier.ValueText, "InTenant", StringComparison.Ordinal))
+                    {
+                        hasConstantForm = true;
+                    }
+                }
+            }
+        }
+
+        if (model.SourceTrees is { Count: > 0 })
+        {
+            foreach (var (_, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            {
+                InspectTree(tree);
+            }
+        }
+
+        if (!hasMethod && !hasConstantForm)
+        {
+            foreach (var root in AccessPoliciesRootsOf(model))
+            {
+                if (hasMethod || hasConstantForm)
+                {
+                    break;
+                }
+
+                IEnumerable<string> diskFiles;
+
+                try
+                {
+                    diskFiles = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (var file in diskFiles.OrderBy(path => path, StringComparer.Ordinal))
+                {
+                    if (model.SourceTrees is not null && model.SourceTrees.ContainsKey(file))
+                    {
+                        continue;
+                    }
+
+                    var relative = Path.GetRelativePath(root, file);
+
+                    if (relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                        .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        continue;
+                    }
+
+                    string text;
+
+                    try
+                    {
+                        text = File.ReadAllText(file);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        continue;
+                    }
+
+                    if (!text.Contains("AccessPolicies", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    InspectTree(CSharpSyntaxTree.ParseText(text));
+
+                    if (hasMethod || hasConstantForm)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        return hasMethod || !hasConstantForm;
+    }
+
+    /// <summary>The existing Platform project directories to search on disk for an <c>AccessPolicies</c> declaration, in deterministic order.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The existing Platform directories.</returns>
+    private static List<string> AccessPoliciesRootsOf(ProjectModel model)
+    {
+        var roots = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddIfExists(string candidate)
+        {
+            if (candidate.Length == 0 || !Directory.Exists(candidate))
+            {
+                return;
+            }
+
+            var full = Path.GetFullPath(candidate);
+
+            if (seen.Add(full))
+            {
+                roots.Add(full);
+            }
+        }
+
+        AddIfExists(model.Config.PlatformRoot);
+
+        if (model.Config.Root.Length > 0)
+        {
+            var apiSrc = Path.Combine(model.Config.Root, "apps", "api", "src");
+
+            if (Directory.Exists(apiSrc))
+            {
+                try
+                {
+                    foreach (var dir in Directory.EnumerateDirectories(apiSrc, "*.Platform")
+                        .OrderBy(path => path, StringComparer.Ordinal))
+                    {
+                        AddIfExists(dir);
+                    }
+
+                    AddIfExists(Path.Combine(apiSrc, "Platform"));
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // Ignore unreadable source directories.
+                }
+            }
+
+            AddIfExists(Path.Combine(model.Config.Root, "Platform"));
+        }
+
+        return roots;
+    }
+
     /// <summary>Renders the authorization definition from the access grant, or null when the record states none.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="message">The message type name.</param>
+    /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
     /// <returns>The class lines, or null.</returns>
-    private static List<string>? AuthorizationBlock(Record useCase, string message)
+    private static List<string>? AuthorizationBlock(Record useCase, string message, bool inTenantIsMethod = true)
     {
         var access = ObjectOf(useCase.Raw, RecordFields.Access);
         var grant = TextOf(access, RecordFields.Grant);
@@ -1225,7 +1414,7 @@ static class PipelineDefinitionsRenderer
             return null;
         }
 
-        var declaration = AuthorizationOf(grant, access);
+        var declaration = AuthorizationOf(grant, access, inTenantIsMethod);
 
         var lines = DefinitionDocs($"Authorizes {useCase.Title} from the {grant} grant.", useCase.Id, "authorization");
         lines.Add($"internal sealed class {message}AuthorizationDefinition : IAuthorizationDefinition<{message}>");
@@ -1240,10 +1429,11 @@ static class PipelineDefinitionsRenderer
     /// <summary>The authorization declaration for one access grant: the one-argument authorized policy of LiteBus 8.2.0, wrapped for the system identity when the record states runsAs system and for the module policy condition when the record states one.</summary>
     /// <param name="grant">The access grant as written.</param>
     /// <param name="access">The access object, or null when the record states none.</param>
+    /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
     /// <returns>The declaration expression.</returns>
-    private static string AuthorizationOf(string grant, JsonElement? access)
+    private static string AuthorizationOf(string grant, JsonElement? access, bool inTenantIsMethod = true)
     {
-        if (PolicyOf(grant, access) is not { } policy)
+        if (PolicyOf(grant, access, inTenantIsMethod) is not { } policy)
         {
             return grant == "anonymous"
                 ? "AuthorizationDeclaration.Exempt(\"Anonymous callers reach this use case.\")"
@@ -1266,17 +1456,23 @@ static class PipelineDefinitionsRenderer
     /// <summary>The access policy expression of one grant, or null when the grant exempts the use case instead: a permission names its permission policy, a self permission its self policy, and a stated recent sign-in window binds the recent sign-in form of the same policy.</summary>
     /// <param name="grant">The access grant as written.</param>
     /// <param name="access">The access object, or null when the record states none.</param>
+    /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
     /// <returns>The policy expression, or null.</returns>
-    private static string? PolicyOf(string grant, JsonElement? access)
+    private static string? PolicyOf(string grant, JsonElement? access, bool inTenantIsMethod = true)
     {
         var window = TextOf(access, RecordFields.RecentSignInWindow);
+        var tenant = TextOf(access, RecordFields.Tenant);
 
-        return grant switch
+        var basePolicy = grant switch
         {
             "system" => "AccessPolicies.System",
             "signed-in" => window is { Length: > 0 }
                 ? $"AccessPolicies.RecentSignIn({RecentSignInWindowOf(window)})"
-                : "AccessPolicies.SignedIn",
+                : tenant == "own"
+                    ? inTenantIsMethod
+                        ? "AccessPolicies.InTenant(AccessPolicies.SignedIn)"
+                        : "AccessPolicies.InTenant"
+                    : "AccessPolicies.SignedIn",
             _ when grant.StartsWith("self(permission/", StringComparison.Ordinal) && grant.EndsWith(')') =>
                 PermissionPolicyOf("SelfPermission", grant["self(permission/".Length..^1], window, self: true),
             _ when grant.StartsWith("permission/", StringComparison.Ordinal) =>
@@ -1287,6 +1483,53 @@ static class PipelineDefinitionsRenderer
                 $"AccessPolicies.InTenant(\"{SyncNaming.EscapeLiteral(grant["in-tenant(permission/".Length..^1])}\")",
             _ => null,
         };
+
+        if (basePolicy is null)
+        {
+            return null;
+        }
+
+        var callerKinds = StringArrayFrom(access, "callerKinds");
+        var deniedCallerKinds = StringArrayFrom(access, "deniedCallerKinds");
+
+        if (callerKinds.Count > 0)
+        {
+            basePolicy = $"AccessPolicies.CallerKinds({basePolicy}, {string.Join(", ", callerKinds.Select(kind => $"\"{SyncNaming.EscapeLiteral(kind)}\""))})";
+        }
+
+        if (deniedCallerKinds.Count > 0)
+        {
+            basePolicy = $"AccessPolicies.DenyCallerKinds({basePolicy}, {string.Join(", ", deniedCallerKinds.Select(kind => $"\"{SyncNaming.EscapeLiteral(kind)}\""))})";
+        }
+
+        return basePolicy;
+    }
+
+    /// <summary>Reads one string array member of a JSON object into a list of trimmed non-empty values.</summary>
+    /// <param name="entry">The entry.</param>
+    /// <param name="name">The name.</param>
+    /// <returns>The values.</returns>
+    private static List<string> StringArrayFrom(JsonElement? entry, string name)
+    {
+        var values = new List<string>();
+
+        if (entry is not JsonElement element
+            || element.ValueKind != JsonValueKind.Object
+            || !element.TryGetProperty(name, out var array)
+            || array.ValueKind != JsonValueKind.Array)
+        {
+            return values;
+        }
+
+        foreach (var item in array.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } value)
+            {
+                values.Add(value);
+            }
+        }
+
+        return values;
     }
 
     /// <summary>The policy expression of one permission: its plain form, or its recent sign-in form when the record states a recent sign-in window.</summary>
@@ -1471,12 +1714,19 @@ static class PipelineDefinitionsRenderer
                 ? $"Audits {useCase.Title} under {category}."
                 : $"Audits {useCase.Title}.";
 
-            var (targets, note, projectorOverride) = AuditTargetOf(useCase, audit);
+            var (targets, note, projectorOverride) = AuditTargetOf(useCase, audit, message);
             comment = note;
 
             if (projectorOverride is { Length: > 0 })
             {
-                declaration += $".WithTargetFrom<{message}>({projectorOverride})";
+                if (projectorOverride.StartsWith("With", StringComparison.Ordinal))
+                {
+                    declaration += "." + projectorOverride;
+                }
+                else
+                {
+                    declaration += $".WithTargetFrom<{message}>({projectorOverride})";
+                }
             }
             else if (targets is { Count: > 0 })
             {
@@ -1601,8 +1851,9 @@ static class PipelineDefinitionsRenderer
     /// </summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="audit">The audit object, or null when the record states none.</param>
+    /// <param name="message">The message type name.</param>
     /// <returns>The target member names or projector expression, or null, with the note for a target the handler records itself.</returns>
-    private static (List<string>? Targets, string? Note, string? Projector) AuditTargetOf(Record useCase, JsonElement? audit)
+    private static (List<string>? Targets, string? Note, string? Projector) AuditTargetOf(Record useCase, JsonElement? audit, string message)
     {
         if (audit is not JsonElement element
             || element.ValueKind != JsonValueKind.Object
@@ -1660,7 +1911,8 @@ static class PipelineDefinitionsRenderer
             && TextOf(target, "from") == "outputs"
             && TextOf(target, "field") is { Length: > 0 } field)
         {
-            return (null, $"The audit target is the {field} output; the handler records it through the audit scope.", null);
+            var resultType = ResultTypeNameOf(message);
+            return (null, null, $"WithTargetFromResult<{message}, {resultType}>((message, result) => result.{Naming.Pascal(field)}.ToString())");
         }
 
         if (target.ValueKind == JsonValueKind.Object
@@ -1967,10 +2219,12 @@ static class PipelineDefinitionsRenderer
             }
 
             var placeholder = template[(open + 1)..close];
-            var property = Naming.Pascal(placeholder);
+            var property = string.Join(".", placeholder.Split('.').Select(segment => Naming.Pascal(segment)));
             builder.Append(template[index..open]);
 
-            if (validate && !declaredInputs.Contains(property))
+            var rootProperty = property.Split('.')[0];
+
+            if (validate && !declaredInputs.Contains(rootProperty))
             {
                 builder.Append("{{");
                 builder.Append(placeholder);

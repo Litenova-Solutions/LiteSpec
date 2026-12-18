@@ -1128,6 +1128,213 @@ public sealed class ActCheckTests
         }
     }
 
+    /// <summary>Handler Delegating Act To Injected Domain Service Reports Nothing.</summary>
+    /// <proves>litespec/core/backend-domain#change-each-aggregate-through-its-marked-act</proves>
+    [Fact]
+    public void HandlerDelegatingActToDomainServiceReportsNothing()
+    {
+        using var temp = WriteDomainServiceConsumer();
+        var uncalled = MarksFixture.WithCode(MarksFixture.Check(temp.Path), "use-case-act-missing");
+
+        Assert.DoesNotContain(uncalled, finding => finding.Subject == "use-case/lending.borrow-copy");
+        Assert.DoesNotContain(uncalled, finding => finding.Subject == "use-case/lending.renew-loan");
+    }
+
+    /// <summary>Handler Calling Domain Service Calculation Without Aggregate Act Still Reports.</summary>
+    /// <proves>litespec/core/backend-domain#change-each-aggregate-through-its-marked-act</proves>
+    [Fact]
+    public void HandlerCallingDomainServiceWithoutAggregateActStillReports()
+    {
+        using var temp = WriteDomainServiceConsumer();
+        var uncalled = MarksFixture.WithCode(MarksFixture.Check(temp.Path), "use-case-act-missing");
+
+        var finding = Assert.Single(uncalled);
+        Assert.Equal("use-case/lending.abandon-loan", finding.Subject);
+    }
+
+    /// <summary>Writes a consumer with a Domain/Services/*DomainService where two handlers delegate aggregate orchestration and one calls only a calculation method.</summary>
+    /// <returns>The temporary folder holding the consumer.</returns>
+    static TempFolder WriteDomainServiceConsumer()
+    {
+        var temp = TestCli.Temp("marks");
+
+        try
+        {
+            Write(temp.Path, ".litespec/project.yaml", """
+                {
+                  "project": {
+                    "name": "Marks Fixture"
+                  },
+                  "size": "small",
+                  "shape": "server",
+                  "stacks": [
+                    "dotnet"
+                  ],
+                  "layers": {"intent": "litespec", "behavior": "litespec", "implementation": "litespec", "proof": "litespec"},
+                  "reviewedLiteSpecVersion": "7.0.0",
+                  "owners": [
+                    "lending-team"
+                  ],
+                  "paths": {
+                    "docs": ".litespec",
+                    "behaviorDocs": ".litespec/behavior",
+                    "glossary": ".litespec/glossary.yaml",
+                    "testRoots": [
+                      "apps/api/tests"
+                    ],
+                    "frontends": []
+                  },
+                  "stackConfig": {
+                    "dotnet": {
+                      "modules": "apps/api/src/Modules/*",
+                      "kernel": "apps/api/src/Library.Kernel",
+                      "platform": "apps/api/src/Library.Platform"
+                    }
+                  },
+                  "vocabulary": {
+                    "verbs": [
+                      "borrow",
+                      "renew",
+                      "abandon"
+                    ]
+                  }
+                }
+                """);
+            Write(temp.Path, ".litespec/glossary.yaml", """
+                schemaVersion: 2
+                terms: []
+                mannered: []
+                """);
+            TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/aggregate.yaml", """
+                {
+                  "type": "aggregate",
+                  "id": "aggregate/lending.loan",
+                  "title": "Loan",
+                  "states": [
+                    {
+                      "name": "Active",
+                      "meaning": "The loan is open."
+                    }
+                  ]
+                }
+                """);
+            TestRecords.Explain(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/aggregate.md", """
+                # Loan
+
+                A loan lends one copy to one reader.
+                """);
+            foreach (var (useCase, title) in new[] { ("borrow-copy", "Borrow copy"), ("renew-loan", "Renew loan"), ("abandon-loan", "Abandon loan") })
+            {
+                TestRecords.Write(temp.Path, $".litespec/behavior/modules/lending/aggregates/loans/{useCase}.yaml", """
+                    {
+                      "type": "use-case",
+                      "id": "use-case/lending.USECASE",
+                      "title": "TITLE",
+                      "owner": "lending-team",
+                      "status": "reviewed",
+                      "kind": "command",
+                      "writes": [
+                        "aggregate/lending.loan"
+                      ],
+                      "results": [
+                        {
+                          "id": "result/USECASE.done",
+                          "title": "Done",
+                          "owner": "lending-team",
+                          "outcome": "success",
+                          "meaning": "The copy is handled."
+                        }
+                      ]
+                    }
+                    """.Replace("USECASE", useCase).Replace("TITLE", title));
+                TestRecords.Explain(temp.Path, $".litespec/behavior/modules/lending/aggregates/loans/{useCase}.md", $"""
+                    # {title}
+
+                    A reader handles a copy.
+                    """);
+            }
+
+            Write(temp.Path, "apps/api/src/Modules/Library.Lending/Domain/Loans/Loan.cs", """
+                namespace Library.Lending.Domain.Loans;
+
+                /// <implements>aggregate/lending.loan</implements>
+                public sealed class Loan : AggregateRoot<LoanId>
+                {
+                    public string State { get; private set; } = "active";
+
+                    public static Loan Borrow(Guid copyId) => new();
+
+                    public void Renew()
+                    {
+                        State = "renewed";
+                    }
+                }
+                """);
+            Write(temp.Path, "apps/api/src/Modules/Library.Lending/Domain/Services/LoanOrchestrationDomainService.cs", """
+                namespace Library.Lending.Domain.Services;
+
+                public sealed class LoanOrchestrationDomainService
+                {
+                    public Loan CreateBorrowedLoan(Guid copyId) => Loan.Borrow(copyId);
+
+                    public void ApplyRenewal(Loan loan) => loan.Renew();
+
+                    public decimal ComputeLateFee(int days) => days * 1.5m;
+                }
+                """);
+            Write(temp.Path, "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs", """
+                namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;
+
+                /// <implements>use-case/lending.borrow-copy</implements>
+                public sealed class BorrowCopyCommandHandler(LoanOrchestrationDomainService domainService)
+                    : ICommandHandler<BorrowCopyCommand, BorrowCopyCommandResult>
+                {
+                    public Task<BorrowCopyCommandResult> HandleAsync(BorrowCopyCommand command, CancellationToken cancellationToken)
+                    {
+                        _ = domainService.CreateBorrowedLoan(command.CopyId);
+                        return Task.FromResult(new BorrowCopyCommandResult(command.CopyId));
+                    }
+                }
+                """);
+            Write(temp.Path, "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/RenewLoan/RenewLoanCommandHandler.cs", """
+                namespace Library.Lending.Application.UseCases.Loans.RenewLoan;
+
+                /// <implements>use-case/lending.renew-loan</implements>
+                public sealed class RenewLoanCommandHandler(ILoanRepository loanRepository, LoanOrchestrationDomainService domainService)
+                    : ICommandHandler<RenewLoanCommand, RenewLoanCommandResult>
+                {
+                    public async Task<RenewLoanCommandResult> HandleAsync(RenewLoanCommand command, CancellationToken cancellationToken)
+                    {
+                        var loan = await loanRepository.FindByIdAsync(command.CopyId, cancellationToken).ConfigureAwait(false);
+                        domainService.ApplyRenewal(loan);
+                        return new RenewLoanCommandResult(command.CopyId);
+                    }
+                }
+                """);
+            Write(temp.Path, "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/AbandonLoan/AbandonLoanCommandHandler.cs", """
+                namespace Library.Lending.Application.UseCases.Loans.AbandonLoan;
+
+                /// <implements>use-case/lending.abandon-loan</implements>
+                public sealed class AbandonLoanCommandHandler(LoanOrchestrationDomainService domainService)
+                    : ICommandHandler<AbandonLoanCommand, AbandonLoanCommandResult>
+                {
+                    public Task<AbandonLoanCommandResult> HandleAsync(AbandonLoanCommand command, CancellationToken cancellationToken)
+                    {
+                        _ = domainService.ComputeLateFee(3);
+                        return Task.FromResult(new AbandonLoanCommandResult(command.CopyId));
+                    }
+                }
+                """);
+
+            return temp;
+        }
+        catch
+        {
+            temp.Dispose();
+            throw;
+        }
+    }
+
     static void Write(string root, string relative, string text)
     {
         var destination = Path.Combine(root, relative);

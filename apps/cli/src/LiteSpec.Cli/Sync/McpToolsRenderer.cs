@@ -90,7 +90,7 @@ static class McpToolsRenderer
                 continue;
             }
 
-            if (!SyncPlan.MatchesRecordFilter(record.Id))
+            if (!SyncPlan.MatchesModuleFilter(module) || !SyncPlan.MatchesRecordFilter(record.Id))
             {
                 continue;
             }

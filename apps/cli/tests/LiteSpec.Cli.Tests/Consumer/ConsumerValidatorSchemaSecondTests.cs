@@ -225,4 +225,29 @@ public sealed class ConsumerValidatorSchemaSecondTests
         ConsumerFixture.MutateMeta(folder.Path, ".litespec/behavior/modules/orders/aggregates/order-claims/use-cases/cancel-order/cancel-order.yaml", meta => ScenarioResult(meta, "result/cancel-order.forbidden"));
         AssertClean(RunConsumer(folder.Path));
     }
+
+    /// <summary>Query-handlers sync target with tenantFilterMode validates against the project schema without project-invalid.</summary>
+    /// <proves>litespec/core/scope#write-every-hand-written-litespec-file-in-yaml</proves>
+    [Fact(DisplayName = "query-handlers sync target tenantFilterMode validates cleanly")]
+    public void QueryHandlersTenantFilterModeValidatesCleanly()
+    {
+        foreach (var mode in new[] { "explicit-input", "ambient-context" })
+        {
+            using var folder = ConsumerFixture.Create();
+            ConsumerFixture.MutateProject(folder.Path, project =>
+            {
+                project["sync"] = new JsonArray(
+                    new JsonObject
+                    {
+                        ["kind"] = "query-handlers",
+                        ["stack"] = "dotnet",
+                        ["path"] = "apps/api/src/Modules/Claimwick.{Module}",
+                        ["namespace"] = "Claimwick.{Module}",
+                        ["tenantFilterMode"] = mode,
+                    });
+            });
+
+            AssertAbsent(RunConsumer(folder.Path), "project-invalid");
+        }
+    }
 }

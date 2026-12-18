@@ -70,8 +70,8 @@ internal static partial class ClosedFolderChecks
     /// <summary>File name suffixes of the invented flat helpers an Application use case folder never holds: each helper moves into Inputs/ or Outputs/ under its use case name.</summary>
     static readonly string[] HelperSuffixes = ["Enrichment.cs", "Figures.cs", "Loads.cs", "Writes.cs", "Maintenance.cs", "Mapper.cs"];
 
-    /// <summary>File name suffixes of the pure files an Application use case folder holds at its root: its message, its result, its handler, its validator, its parser and its mappings.</summary>
-    static readonly string[] ApplicationUseCaseRootSuffixes = ["CommandResult.cs", "QueryResult.cs", "Command.cs", "Query.cs", "Handler.cs", "Validator.cs", "Parser.cs", "Mappings.cs"];
+    /// <summary>File name suffixes of the pure files an Application use case folder holds at its root: its message, its result, its handler, its validator, its parser, its mappings, and its use-case-local context and context loader.</summary>
+    static readonly string[] ApplicationUseCaseRootSuffixes = ["CommandResult.cs", "QueryResult.cs", "Command.cs", "Query.cs", "Handler.cs", "Validator.cs", "Parser.cs", "Mappings.cs", "Context.cs", "ContextLoader.cs"];
 
     /// <summary>The file count past which a folder groups into its allowed grouping folders.</summary>
     const int UngroupedFileLimit = 12;

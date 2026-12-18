@@ -72,6 +72,7 @@ LS1023 | LiteSpec.Domain | Error | Descriptors
 LS1024 | LiteSpec.Domain | Error | Descriptors
 LS1025 | LiteSpec.Domain | Error | Descriptors
 LS1026 | LiteSpec.Domain | Error | Descriptors
+LS1027 | LiteSpec.Domain | Error | Descriptors
 LS2021 | LiteSpec.Layers | Error | Descriptors
 LS2022 | LiteSpec.Layers | Error | Descriptors
 LS2023 | LiteSpec.Layers | Error | Descriptors
@@ -124,12 +125,18 @@ LS2069 | LiteSpec.Layers | Error | Descriptors
 LS2070 | LiteSpec.Layers | Error | Descriptors
 LS2071 | LiteSpec.Layers | Error | Descriptors
 LS2072 | LiteSpec.Layers | Error | Descriptors
+LS2073 | LiteSpec.Layers | Error | Descriptors
+LS2074 | LiteSpec.Layers | Error | Descriptors
+LS2075 | LiteSpec.Layers | Error | Descriptors
+LS2076 | LiteSpec.Layers | Error | Descriptors
+LS2077 | LiteSpec.Layers | Error | Descriptors
 LS3002 | LiteSpec.Style | Error | Descriptors
 LS3003 | LiteSpec.Style | Error | Descriptors
 LS3005 | LiteSpec.Style | Info | Descriptors
 LS3006 | LiteSpec.Style | Warning | Descriptors
 LS3007 | LiteSpec.Style | Warning | Descriptors
 LS3008 | LiteSpec.Style | Warning | Descriptors
+LS3009 | LiteSpec.Style | Error | Descriptors
 LS4002 | LiteSpec.Tests | Error | Descriptors
 LS4003 | LiteSpec.Tests | Error | Descriptors
 LS4004 | LiteSpec.Tests | Error | Descriptors
@@ -143,6 +150,7 @@ LS5013 | LiteSpec.Traceability | Error | GeneratorDiagnostics
 LS5014 | LiteSpec.Traceability | Error | Descriptors
 LS5015 | LiteSpec.Traceability | Error | Descriptors
 LS5016 | LiteSpec.Traceability | Error | Descriptors
+LS5017 | LiteSpec.Traceability | Error | Descriptors
 
 ### Removed Rules
 

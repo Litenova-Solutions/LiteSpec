@@ -42,6 +42,11 @@ static class TelemetryWiringRenderer
             .OrderBy(group => group.Key, StringComparer.Ordinal))
         {
             var module = group.Key;
+
+            if (!SyncPlan.MatchesModuleFilter(module))
+            {
+                continue;
+            }
             var entries = new List<UseCaseTelemetry>();
 
             foreach (var useCase in group)

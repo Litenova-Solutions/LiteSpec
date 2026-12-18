@@ -45,22 +45,30 @@ sealed class DotnetBackendReader : IBackendReader
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "ReadWithProblems is the reader entry point that consumers and tests call through a DotnetBackendReader instance; making it static would break those instance calls without changing behaviour.")]
     public BackendRead ReadWithProblems(ConsumerConfig config) => ReadWithProblems(config, onParsed: null);
 
+    /// <summary>Reads every configured source root without building a semantic compilation, for sync runs that use syntax and code facts only.</summary>
+    /// <param name="config">The consumer configuration naming the source roots.</param>
+    /// <returns>The code model and the reader problems.</returns>
+    public static BackendRead ReadWithoutSemantics(ConsumerConfig config) =>
+        ReadWithProblems(config, onParsed: null, onlyModule: null, includeSemantics: false);
+
     /// <summary>
     ///     Reads only the projects of one module: a parallel worker checks its own slice
     ///     without failing on a sibling edit that left another module unparsable.
     /// </summary>
     /// <param name="config">The consumer configuration naming the source roots.</param>
     /// <param name="module">The module name the read keeps.</param>
+    /// <param name="includeSemantics">Whether to build the Roslyn semantic compilation.</param>
     /// <returns>The code model of the module's projects and the reader problems.</returns>
-    public static BackendRead ReadForModule(ConsumerConfig config, string module) =>
-        ReadWithProblems(config, onParsed: null, onlyModule: module);
+    public static BackendRead ReadForModule(ConsumerConfig config, string module, bool includeSemantics = true) =>
+        ReadWithProblems(config, onParsed: null, onlyModule: module, includeSemantics: includeSemantics);
 
     /// <summary>Reads every configured source root, with its problems and a parse callback.</summary>
     /// <param name="config">The consumer configuration naming the source roots.</param>
     /// <param name="onParsed">Invoked with each file after it parses, or null for no callback.</param>
     /// <param name="onlyModule">The module the read is limited to, or null for every project.</param>
+    /// <param name="includeSemantics">Whether to build the Roslyn semantic compilation.</param>
     /// <returns>The code model and the reader problems.</returns>
-    private static BackendRead ReadWithProblems(ConsumerConfig config, Action<string>? onParsed, string? onlyModule = null)
+    private static BackendRead ReadWithProblems(ConsumerConfig config, Action<string>? onParsed, string? onlyModule = null, bool includeSemantics = true)
     {
         var model = new CodeFacts();
 
@@ -103,12 +111,15 @@ sealed class DotnetBackendReader : IBackendReader
         }
 
         var (trees, summaries, problems) = SyntaxTreeCache.ParseWithSummaries(config, files, onParsed);
-        var semanticsTask = System.Threading.Tasks.Task.Run(() => BackendSemantics.TryCreateWithReason(config, trees));
+        var semanticsTask = includeSemantics
+            ? System.Threading.Tasks.Task.Run(() => BackendSemantics.TryCreateWithReason(config, trees))
+            : System.Threading.Tasks.Task.FromResult<(BackendSemantics? Semantics, string? Reason)>((null, null));
         var holdersTask = System.Threading.Tasks.Task.Run(() => RepositoryImplementationReader.RepositoryHoldersOf(summaries, files));
         var constantsTask = System.Threading.Tasks.Task.Run(() => ConstRefusalCodes.Collect(summaries));
         var (context, qualified) = KindClosure.Of(config, summaries, files, portRoots);
 
         var helpers = CalledMethodIndex.Build(summaries, files, qualified);
+        var contexts = MessageContextIndex.Build(trees, summaries, files, helpers, qualified);
         var aggregateRoots = new HashSet<string>(context.AggregateRoots, StringComparer.Ordinal);
         var holders = holdersTask.GetAwaiter().GetResult();
         var constants = constantsTask.GetAwaiter().GetResult();
@@ -124,7 +135,7 @@ sealed class DotnetBackendReader : IBackendReader
             {
                 if (trees.TryGetValue(file, out var tree) && summaries.TryGetValue(file, out var summary))
                 {
-                    ReadFile(config, file, tree, summary, local, context, qualified, helpers, aggregateRoots, holders, constants, semantics);
+                    ReadFile(config, file, tree, summary, local, context, qualified, helpers, contexts, aggregateRoots, holders, constants, semantics);
                 }
 
                 return local;
@@ -259,6 +270,7 @@ sealed class DotnetBackendReader : IBackendReader
     /// <param name="context">The cross-file names the host collected.</param>
     /// <param name="qualified">The namespace-qualified names of this read.</param>
     /// <param name="helpers">The helper index of this read.</param>
+    /// <param name="contexts">The message-context index of this read.</param>
     /// <param name="aggregateRoots">The simple names of known aggregate roots.</param>
     /// <param name="holders">The classes whose constructor takes a repository.</param>
     /// <param name="constants">The constant string value by declaring type and member.</param>
@@ -272,6 +284,7 @@ sealed class DotnetBackendReader : IBackendReader
         KindContext context,
         QualifiedKinds qualified,
         Dictionary<string, List<CalledMethod>> helpers,
+        MessageContextIndex contexts,
         HashSet<string> aggregateRoots,
         HashSet<string> holders,
         IReadOnlyDictionary<string, string> constants,
@@ -288,7 +301,7 @@ sealed class DotnetBackendReader : IBackendReader
         var readElements = MarkedElementReader.Read(tree, context, project, layer);
         var elements = ElementKindCorrection.CorrectElements(readElements, types, methods, qualified, project, layer);
 
-        ElementReader.ReadElements(file, tree, elements, types, methods, model, helpers, aggregateRoots, holders, qualified, constants, semantics);
+        ElementReader.ReadElements(file, tree, elements, types, methods, model, helpers, aggregateRoots, holders, qualified, constants, semantics, contexts);
         OutboxDecisionReader.ReadOutboxDecisions(file, tree, model);
         EventProducerReader.ReadEventProducers(file, tree, model, semantics);
         AggregateMethodReader.ReadAggregateMethods(file, tree, elements, types, model);

@@ -120,6 +120,22 @@ public sealed class UseCaseLayerFolderCheckTests
         Assert.Null(finding.Subject);
     }
 
+    /// <summary>A single use case folder holding its own context and context loader files beside its handler reports nothing.</summary>
+    /// <proves>litespec/core/backend-application#use-this-use-case-layout</proves>
+    [Fact]
+    public void UseCaseFolderWithContextAndContextLoaderReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = SpendingModel(temp.Path);
+        var useCase = ModuleFolder(temp.Path, "Spending", "Application", "UseCases", "Expenses", "SubmitExpense");
+        Directory.CreateDirectory(useCase);
+        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseCommandHandler.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseCommandHandler\n{\n}\n");
+        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseContext.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseContext\n{\n}\n");
+        File.WriteAllText(Path.Combine(useCase, "SubmitExpenseContextLoader.cs"), "namespace Library.Spending.Application.UseCases.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseContextLoader\n{\n}\n");
+
+        Assert.Empty(Run(model));
+    }
+
     /// <summary>Runs the closed folder check and keeps the code placement findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The code placement findings.</returns>

@@ -7,7 +7,11 @@ using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Cli.Scaffold;
 using LiteSpec.Model;
-
+using LiteSpec.Model.Roslyn;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using SyntaxKind = Microsoft.CodeAnalysis.CSharp.SyntaxKind;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
@@ -50,6 +54,58 @@ static class WebApiTransportRenderer
         string Summary,
         IReadOnlyList<TransportField> Fields);
 
+    /// <summary>One resolved HTTP route binding: the route template placeholder name, any matched YAML input name and node, the C# type, whether it represents an identity, and parameter/property casing.</summary>
+    /// <param name="PlaceholderName">The route placeholder name from the route template.</param>
+    /// <param name="InputName">The matched input field name, or the placeholder name when implicit.</param>
+    /// <param name="CSharpType">The C# type rendered for the route parameter or property.</param>
+    /// <param name="Identifies">The identifies target for typed identifiers, or null.</param>
+    /// <param name="IsIdType">Whether the parameter represents an identity requiring a guid route constraint.</param>
+    /// <param name="InputNode">The matched YAML input element, or null when implicit.</param>
+    /// <param name="Meaning">The documentation summary text.</param>
+    /// <param name="Required">Whether the input is required.</param>
+    private sealed record RouteBinding(
+        string PlaceholderName,
+        string InputName,
+        string CSharpType,
+        string? Identifies,
+        bool IsIdType,
+        JsonElement? InputNode,
+        string Meaning,
+        bool Required)
+    {
+        /// <summary>Gets the camelCase parameter name for <c>HandleAsync</c>.</summary>
+        public string ParameterName => Naming.Camel(PlaceholderName);
+
+        /// <summary>Gets the PascalCase property name for <c>[AsParameters]</c> route records.</summary>
+        public string PropertyName => Naming.Pascal(PlaceholderName);
+    }
+
+    /// <summary>One declared constructor parameter or public property discovered on a C# type via Roslyn syntax inspection.</summary>
+    /// <param name="Name">The parameter or property identifier.</param>
+    /// <param name="TypeName">The declared C# type text.</param>
+    /// <param name="IsConstructorParameter">Whether the member is a positional constructor parameter.</param>
+    /// <param name="IsRequired">Whether the member is required via constructor or <c>required</c> modifier.</param>
+    /// <param name="HasSetter">Whether the property supports init or set assignment.</param>
+    private sealed record DeclaredMember(
+        string Name,
+        string TypeName,
+        bool IsConstructorParameter,
+        bool IsRequired,
+        bool HasSetter);
+
+    /// <summary>The declared constructor/property shape and sibling nested types of a message, result, request, or response type on disk.</summary>
+    /// <param name="TypeName">The simple type identifier.</param>
+    /// <param name="HasPositionalConstructor">Whether the type declares a positional/public parameterized constructor.</param>
+    /// <param name="Members">All declared parameters and public properties.</param>
+    /// <param name="NestedTypes">Sibling nested/companion types inspected in the same folder.</param>
+    /// <param name="UsingNamespaces">All <c>using</c> namespaces imported by the source files declaring the type.</param>
+    private sealed record DeclaredTypeShape(
+        string TypeName,
+        bool HasPositionalConstructor,
+        IReadOnlyList<DeclaredMember> Members,
+        IReadOnlyDictionary<string, DeclaredTypeShape> NestedTypes,
+        IReadOnlyList<string> UsingNamespaces);
+
     /// <summary>
     ///     Collects the generated transport files of every HTTP-reachable use case, in
     ///     identifier order: the request model when a body operation has HTTP-bound
@@ -90,7 +146,7 @@ static class WebApiTransportRenderer
                 continue;
             }
 
-            if (!SyncPlan.MatchesRecordFilter(record.Id))
+            if (!SyncPlan.MatchesModuleFilter(module) || !SyncPlan.MatchesRecordFilter(record.Id))
             {
                 continue;
             }
@@ -111,74 +167,104 @@ static class WebApiTransportRenderer
             var responsesFolder = Path.Combine(webFolder, "Responses");
 
             var typedIdSegment = SyncPlan.TypedIdSegmentOf(SyncPlan.TypedIdsPlacementOf(model, target));
-            var requestSuffix = SuffixOf(target.RequestSuffix, "Request");
-            var responseSuffix = SuffixOf(target.ResponseSuffix, "Response");
+            var requestSuffix = ResolveRequestSuffix(target, requestsFolder, stem);
+            var responseSuffix = ResolveResponseSuffix(target, responsesFolder, stem);
             var requestTypeName = stem + requestSuffix;
             var responseTypeName = stem + responseSuffix;
-            var requestFields = FieldsOf(HttpBoundInputs(record), requestTypeName, defaultRequired: false);
+            var messageName = stem + (kind == "command" ? "Command" : "Query");
+            var messageShape = ReadMessageTypeShape(model, target, module, segment, stem, messageName);
+            var routeBindings = RouteBindingsOf(record, messageShape);
+            var boundInputs = HttpBoundInputs(record, routeBindings);
+            var requestFields = ApplyOnDiskIdTypes(FieldsOf(boundInputs, requestTypeName, defaultRequired: false), messageShape);
             var bodyless = MethodOf(record, kind) is "GET" or "DELETE";
+            string? preservedDtoReason = null;
 
             if (bodyless)
             {
-                var routeFields = FieldsOf(RouteInputs(record), stem + "Route", defaultRequired: true);
+                var routeFields = RouteTransportFieldsOf(routeBindings);
                 var routeHandFile = Path.Combine(requestsFolder, stem + "Route.cs");
+                var routeGeneratedPath = Path.Combine(requestsFolder, stem + "Route.generated.cs");
 
-                if (routeFields.Count > 0 && (bypassSuppression || !File.Exists(routeHandFile)))
+                if (routeFields.Count > 0 && IsHandWrittenDtoPreserved(routeHandFile, stem + "Route", routeFields))
+                {
+                    preservedDtoReason ??= $"Hand-written '{stem}Route' preserves its custom route wire shape.";
+                    RecordShapeRefused(model, target.Kind, module, record.Id, routeGeneratedPath, routeHandFile, $"Hand-written '{stem}Route' preserves its custom route wire shape.");
+                }
+                else if (routeFields.Count > 0 && (bypassSuppression || !File.Exists(routeHandFile)))
                 {
                     files.Add(new SyncPlan.SyncedFile(
-                        Path.Combine(requestsFolder, stem + "Route.generated.cs"),
-                        RenderRouteDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment)));
-                    AddPartFiles(record, routeFields, stem + "Route", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "route", typedIdSegment, bypassSuppression);
+                        routeGeneratedPath,
+                        RenderRouteDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment, model, messageShape)));
+                    AddPartFiles(record, routeFields, stem + "Route", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "route", typedIdSegment, bypassSuppression, model);
                 }
                 else if (routeFields.Count > 0)
                 {
-                    RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(requestsFolder, stem + "Route.generated.cs"), routeHandFile, "file-name");
+                    RecordSuppressed(model, target.Kind, module, record.Id, routeGeneratedPath, routeHandFile, "file-name");
                 }
 
-                var queryFields = FieldsOf(HttpBoundInputs(record), stem + "QueryString", defaultRequired: false);
+                var queryFields = ApplyOnDiskIdTypes(QueryStringFieldsOf(record, boundInputs, stem + "QueryString"), messageShape);
                 var queryHandFile = Path.Combine(requestsFolder, stem + "QueryString.cs");
+                var queryGeneratedPath = Path.Combine(requestsFolder, stem + "QueryString.generated.cs");
 
-                if (queryFields.Count > 0 && (bypassSuppression || !File.Exists(queryHandFile)))
+                if (queryFields.Count > 0 && IsHandWrittenDtoPreserved(queryHandFile, stem + "QueryString", queryFields))
+                {
+                    preservedDtoReason ??= $"Hand-written '{stem}QueryString' preserves its custom query-string wire shape.";
+                    RecordShapeRefused(model, target.Kind, module, record.Id, queryGeneratedPath, queryHandFile, $"Hand-written '{stem}QueryString' preserves its custom query-string wire shape.");
+                }
+                else if (queryFields.Count > 0 && (bypassSuppression || !File.Exists(queryHandFile)))
                 {
                     files.Add(new SyncPlan.SyncedFile(
-                        Path.Combine(requestsFolder, stem + "QueryString.generated.cs"),
-                        RenderQueryStringDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment)));
-                    AddPartFiles(record, queryFields, stem + "QueryString", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "query-string", typedIdSegment, bypassSuppression);
+                        queryGeneratedPath,
+                        RenderQueryStringDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment, model, messageShape: messageShape)));
+                    AddPartFiles(record, queryFields, stem + "QueryString", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "query-string", typedIdSegment, bypassSuppression, model);
                 }
                 else if (queryFields.Count > 0)
                 {
-                    RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(requestsFolder, stem + "QueryString.generated.cs"), queryHandFile, "file-name");
+                    RecordSuppressed(model, target.Kind, module, record.Id, queryGeneratedPath, queryHandFile, "file-name");
                 }
             }
             else
             {
                 var requestHandFile = Path.Combine(requestsFolder, requestTypeName + ".cs");
+                var requestGeneratedPath = Path.Combine(requestsFolder, requestTypeName + ".generated.cs");
 
-                if (requestFields.Count > 0 && (bypassSuppression || !File.Exists(requestHandFile)))
+                if (requestFields.Count > 0 && IsHandWrittenDtoPreserved(requestHandFile, requestTypeName, requestFields))
+                {
+                    preservedDtoReason ??= $"Hand-written '{requestTypeName}' preserves its custom request wire shape.";
+                    RecordShapeRefused(model, target.Kind, module, record.Id, requestGeneratedPath, requestHandFile, $"Hand-written '{requestTypeName}' preserves its custom request wire shape.");
+                }
+                else if (requestFields.Count > 0 && (bypassSuppression || !File.Exists(requestHandFile)))
                 {
                     files.Add(new SyncPlan.SyncedFile(
-                        Path.Combine(requestsFolder, requestTypeName + ".generated.cs"),
-                        RenderRequestDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment, requestSuffix)));
-                    AddPartFiles(record, requestFields, requestTypeName, requestsFolder, webNamespace + ".Requests", target.Namespace, files, "request", typedIdSegment, bypassSuppression);
+                        requestGeneratedPath,
+                        RenderRequestDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment, requestSuffix, model, messageShape: messageShape)));
+                    AddPartFiles(record, requestFields, requestTypeName, requestsFolder, webNamespace + ".Requests", target.Namespace, files, "request", typedIdSegment, bypassSuppression, model);
                 }
                 else if (requestFields.Count > 0)
                 {
-                    RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(requestsFolder, requestTypeName + ".generated.cs"), requestHandFile, "file-name");
+                    RecordSuppressed(model, target.Kind, module, record.Id, requestGeneratedPath, requestHandFile, "file-name");
                 }
             }
-            var responseFields = FieldsOf(OutputNodes(record), responseTypeName, defaultRequired: true);
-            var responseHandFile = Path.Combine(responsesFolder, responseTypeName + ".cs");
 
-            if (responseFields.Count > 0 && (bypassSuppression || !File.Exists(responseHandFile)))
+            var responseFields = ResponseFieldsOf(record, responseTypeName);
+            var responseHandFile = Path.Combine(responsesFolder, responseTypeName + ".cs");
+            var responseGeneratedPath = Path.Combine(responsesFolder, responseTypeName + ".generated.cs");
+
+            if (responseFields.Count > 0 && IsHandWrittenDtoPreserved(responseHandFile, responseTypeName, responseFields))
+            {
+                preservedDtoReason ??= $"Hand-written '{responseTypeName}' preserves its custom response wire shape.";
+                RecordShapeRefused(model, target.Kind, module, record.Id, responseGeneratedPath, responseHandFile, $"Hand-written '{responseTypeName}' preserves its custom response wire shape.");
+            }
+            else if (responseFields.Count > 0 && (bypassSuppression || !File.Exists(responseHandFile)))
             {
                 files.Add(new SyncPlan.SyncedFile(
-                    Path.Combine(responsesFolder, responseTypeName + ".generated.cs"),
-                    RenderResponseDotnet(record, stem, webNamespace + ".Responses", target.Namespace, typedIdSegment, responseSuffix)));
-                AddPartFiles(record, responseFields, responseTypeName, responsesFolder, webNamespace + ".Responses", target.Namespace, files, "response", typedIdSegment, bypassSuppression);
+                    responseGeneratedPath,
+                    RenderResponseDotnet(record, stem, webNamespace + ".Responses", target.Namespace, typedIdSegment, responseSuffix, model)));
+                AddPartFiles(record, responseFields, responseTypeName, responsesFolder, webNamespace + ".Responses", target.Namespace, files, "response", typedIdSegment, bypassSuppression, model);
             }
             else if (responseFields.Count > 0)
             {
-                RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(responsesFolder, responseTypeName + ".generated.cs"), responseHandFile, "file-name");
+                RecordSuppressed(model, target.Kind, module, record.Id, responseGeneratedPath, responseHandFile, "file-name");
             }
 
             var contractHandFile = Path.Combine(webFolder, stem + "EndpointContract.cs");
@@ -194,9 +280,16 @@ static class WebApiTransportRenderer
                 RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(webFolder, stem + "EndpointContract.generated.cs"), contractHandFile, "file-name");
             }
 
-            var handWrittenEndpoint = FindHandWrittenEndpoint(webApiRoot, stem + "Endpoint.cs");
+            var suppressingEndpoint = FindSuppressingEndpoint(webApiRoot, stem);
+            var endpointPath = Path.Combine(webFolder, stem + "Endpoint.generated.cs");
+            var shapeRefusalReason = EndpointShapeRefusalReason(model, target, record, suppressingEndpoint)
+                ?? (suppressingEndpoint is not null ? preservedDtoReason : null);
 
-            if (bypassSuppression || handWrittenEndpoint is null)
+            if (shapeRefusalReason is not null)
+            {
+                RecordShapeRefused(model, target.Kind, module, record.Id, endpointPath, suppressingEndpoint, shapeRefusalReason);
+            }
+            else if (bypassSuppression || suppressingEndpoint is null)
             {
                 var (inputsNamespace, outputsNamespace) = SyncPlan.MessageNamespacesOf(
                     model,
@@ -207,7 +300,7 @@ static class WebApiTransportRenderer
                     stem);
 
                 files.Add(new SyncPlan.SyncedFile(
-                    Path.Combine(webFolder, stem + "Endpoint.generated.cs"),
+                    endpointPath,
                     RenderEndpointDotnet(
                         record,
                         stem,
@@ -222,7 +315,7 @@ static class WebApiTransportRenderer
             }
             else
             {
-                RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(webFolder, stem + "Endpoint.generated.cs"), handWrittenEndpoint, "file-name");
+                RecordSuppressed(model, target.Kind, module, record.Id, endpointPath, suppressingEndpoint, "file-name");
             }
 
             var refusalCodes = RefusalCodesOf(model, record);
@@ -236,8 +329,8 @@ static class WebApiTransportRenderer
                 }
 
                 var fieldNames = new SortedSet<string>(
-                    HttpBoundInputs(record)
-                        .Concat(RouteInputs(record))
+                    boundInputs
+                        .Concat(routeBindings.Where(binding => binding.InputNode is not null).Select(binding => binding.InputNode!.Value))
                         .Select(input => TextOf(input, RecordFields.Name))
                         .Where(name => name is { Length: > 0 })
                         .Select(name => ScaffoldNaming.PropertyName(name!)),
@@ -289,21 +382,189 @@ static class WebApiTransportRenderer
         SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(kind, module, recordId, targetRelative, "suppressed", suppressorRelative, trigger));
     }
 
-    /// <summary>The path of a hand-written endpoint file of the given name anywhere under the module's <c>WebApi/</c> folder, or null when none exists.</summary>
+    /// <summary>Records one shape-refused endpoint in the active sync audit sink.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="recordId">The record identifier the endpoint implements.</param>
+    /// <param name="targetPath">The generated endpoint path.</param>
+    /// <param name="suppressorPath">The optional hand-written endpoint path.</param>
+    /// <param name="reason">The refusal reason.</param>
+    private static void RecordShapeRefused(ProjectModel model, string kind, string module, string recordId, string targetPath, string? suppressorPath, string reason)
+    {
+        var targetRelative = Path.GetRelativePath(model.Config.Root, targetPath).Replace('\\', '/');
+        var suppressorRelative = suppressorPath is null
+            ? null
+            : Path.GetRelativePath(model.Config.Root, suppressorPath).Replace('\\', '/');
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(kind, module, recordId, targetRelative, "shape-refused", suppressorRelative, "shape-gate", reason));
+    }
+
+    /// <summary>Determines whether generating an endpoint for <paramref name="useCase" /> must be shape-refused due to an incompatible session binder claim or a specialized hand-written HTTP endpoint shape.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The active webapi-transport sync target.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="suppressingEndpoint">The existing non-partial or overriding hand-written endpoint path, if any.</param>
+    /// <returns>The human-readable refusal reason, or null when standard endpoint generation applies.</returns>
+    private static string? EndpointShapeRefusalReason(ProjectModel model, SyncTarget target, Record useCase, string? suppressingEndpoint)
+    {
+        var sessionBinder = EffectiveSessionBinderOf(model, target, useCase);
+
+        foreach (var input in useCase.Objects(RecordFields.Inputs))
+        {
+            if (!SyncPlan.IsTopLevelFieldName(TextOf(input, RecordFields.Name))
+                || (TextOf(input, RecordFields.Origin) ?? "caller") != "verified-claim")
+            {
+                continue;
+            }
+
+            var inputName = TextOf(input, RecordFields.Name) ?? "";
+            var (propName, hasMember) = ResolveSessionMember(model, sessionBinder, input);
+
+            if (hasMember == false)
+            {
+                return $"Verified claim input '{inputName}' requires member '{propName}', which '{sessionBinder}' does not declare.";
+            }
+
+            if (hasMember is null && string.Equals(propName, "Session", StringComparison.Ordinal))
+            {
+                return $"Verified claim input '{inputName}' requires a session member on '{sessionBinder}' that cannot be resolved.";
+            }
+        }
+
+        if (suppressingEndpoint is not { Length: > 0 } || !File.Exists(suppressingEndpoint))
+        {
+            return null;
+        }
+
+        string text;
+
+        try
+        {
+            text = File.ReadAllText(suppressingEndpoint);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+
+        foreach (var parameter in root.DescendantNodes().OfType<ParameterSyntax>())
+        {
+            foreach (var attribute in parameter.AttributeLists.SelectMany(list => list.Attributes))
+            {
+                var attributeName = SimpleSyntaxName(attribute.Name);
+
+                if (attributeName is "FromForm" or "FromFormAttribute")
+                {
+                    return $"Hand-written endpoint binds [FromForm] parameter '{parameter.Identifier.ValueText}'.";
+                }
+            }
+
+            if (parameter.Type is null)
+            {
+                continue;
+            }
+
+            var typeName = SimpleSyntaxName(parameter.Type);
+
+            if (typeName is "HttpContext" or "HttpRequest" or "HttpResponse" or "IFormFile" or "IFormFileCollection")
+            {
+                return $"Hand-written endpoint uses specialized HTTP parameter type '{typeName}'.";
+            }
+
+            if ((typeName == "OptionalSession"
+                    || typeName.StartsWith("Verified", StringComparison.Ordinal)
+                    || typeName.EndsWith("Session", StringComparison.Ordinal))
+                && !string.Equals(typeName, sessionBinder, StringComparison.Ordinal))
+            {
+                return $"Hand-written endpoint binds session type '{typeName}' instead of configured '{sessionBinder}'.";
+            }
+        }
+
+        foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            if (invocation.Expression is not MemberAccessExpressionSyntax access)
+            {
+                continue;
+            }
+
+            var methodName = access.Name.Identifier.ValueText;
+
+            if (methodName == "DisableAntiforgery")
+            {
+                return "Hand-written endpoint calls DisableAntiforgery for multipart form handling.";
+            }
+
+            if (methodName is "Redirect" or "RedirectToRoute" or "File" or "Stream")
+            {
+                var receiverName = SimpleSyntaxName(access.Expression);
+
+                if (receiverName is "Results" or "TypedResults")
+                {
+                    return $"Hand-written endpoint returns '{receiverName}.{methodName}'.";
+                }
+            }
+        }
+
+        foreach (var access in root.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
+        {
+            if (access.Name.Identifier.ValueText == "Cookies")
+            {
+                return "Hand-written endpoint reads or sets HTTP cookies.";
+            }
+        }
+
+        foreach (var identifier in root.DescendantNodes().OfType<IdentifierNameSyntax>())
+        {
+            if (identifier.Identifier.ValueText == "RedirectHttpResult")
+            {
+                return "Hand-written endpoint returns RedirectHttpResult.";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Extracts the unqualified simple identifier name from a type or member-access syntax node.</summary>
+    /// <param name="node">The syntax node to inspect.</param>
+    /// <returns>The simple identifier text without generic arguments, nullable markers, or namespace qualifiers.</returns>
+    private static string SimpleSyntaxName(SyntaxNode node)
+    {
+        return node switch
+        {
+            NullableTypeSyntax nullable => SimpleSyntaxName(nullable.ElementType),
+            QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+            AliasQualifiedNameSyntax aliasQualified => aliasQualified.Name.Identifier.ValueText,
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name.Identifier.ValueText,
+            GenericNameSyntax generic => generic.Identifier.ValueText,
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+            _ => "",
+        };
+    }
+
+    /// <summary>The path of a non-generated endpoint file that suppresses <c>{Stem}Endpoint.generated.cs</c>: a non-partial <c>{Stem}Endpoint</c> class, or a partial one defining <c>Map</c>, <c>MapEndpoint</c>, or <c>HandleAsync</c>. A partial companion that only implements <c>OnBeforeSend</c> or <c>OnAfterResult</c> does not suppress generation.</summary>
     /// <param name="webApiRoot">The module's <c>WebApi/</c> directory.</param>
-    /// <param name="fileName">The expected hand-written endpoint file name, such as <c>ListLoansEndpoint.cs</c>.</param>
-    /// <returns>The hand-written endpoint file path, or null.</returns>
-    private static string? FindHandWrittenEndpoint(string webApiRoot, string fileName)
+    /// <param name="stem">The use case stem in PascalCase.</param>
+    /// <returns>The suppressing file path, or null when generation should proceed.</returns>
+    private static string? FindSuppressingEndpoint(string webApiRoot, string stem)
     {
         if (!Directory.Exists(webApiRoot))
         {
             return null;
         }
 
+        var endpointName = stem + "Endpoint";
+
         try
         {
             foreach (var file in Directory.EnumerateFiles(webApiRoot, "*.cs", SearchOption.AllDirectories))
             {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
                 var relative = Path.GetRelativePath(webApiRoot, file);
                 var segments = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
 
@@ -312,9 +573,43 @@ static class WebApiTransportRenderer
                     continue;
                 }
 
-                if (string.Equals(Path.GetFileName(file), fileName, StringComparison.OrdinalIgnoreCase))
+                string text;
+
+                try
                 {
-                    return file;
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (declaration.Parent is TypeDeclarationSyntax)
+                    {
+                        continue;
+                    }
+
+                    if (!string.Equals(declaration.Identifier.ValueText, endpointName, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var isPartial = declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
+
+                    if (!isPartial)
+                    {
+                        return file;
+                    }
+
+                    foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
+                    {
+                        if (method.Identifier.ValueText is "Map" or "MapEndpoint" or "HandleAsync")
+                        {
+                            return file;
+                        }
+                    }
                 }
             }
         }
@@ -333,21 +628,37 @@ static class WebApiTransportRenderer
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
     /// <param name="requestSuffix">The configured request model suffix, or null for the default Request suffix.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted identifiers.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderRequestDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace, string typedIdSegment = "Domain", string? requestSuffix = null)
+    public static string RenderRequestDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace, string typedIdSegment = "Domain", string? requestSuffix = null, ProjectModel? model = null) =>
+        RenderRequestDotnet(useCase, stem, requestNamespace, targetNamespace, typedIdSegment, requestSuffix, model, messageShape: null);
+
+    /// <summary>Renders the request model using an optional inspected message shape for child identifier fields the message declares.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="stem">The use case stem in PascalCase.</param>
+    /// <param name="requestNamespace">The C# namespace of the Requests folder.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
+    /// <param name="requestSuffix">The configured request model suffix, or null for the default Request suffix.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted identifiers.</param>
+    /// <param name="messageShape">Optional inspected message shape resolving child identifier types.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderRequestDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace, string typedIdSegment, string? requestSuffix, ProjectModel? model, DeclaredTypeShape? messageShape)
     {
         var typeName = stem + SuffixOf(requestSuffix, "Request");
         var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
+        var routeBindings = RouteBindingsOf(useCase, messageShape);
 
         return RenderRecordDotnet(
             useCase,
             typeName,
             requestNamespace,
             targetNamespace,
-            FieldsOf(HttpBoundInputs(useCase), typeName, defaultRequired: false),
+            ApplyOnDiskIdTypes(FieldsOf(HttpBoundInputs(useCase, routeBindings), typeName, defaultRequired: false), messageShape),
             title + " over HTTP.",
             "request",
-            typedIdSegment: typedIdSegment);
+            typedIdSegment: typedIdSegment,
+            model: model);
     }
 
     /// <summary>Renders the route model of one bodyless HTTP-reachable use case: its typed route identities, each bound with FromRoute, for the endpoint to bind with AsParameters.</summary>
@@ -356,8 +667,21 @@ static class WebApiTransportRenderer
     /// <param name="requestNamespace">The C# namespace of the Requests folder.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted identifiers.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderRouteDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace, string typedIdSegment = "Domain")
+    public static string RenderRouteDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace, string typedIdSegment = "Domain", ProjectModel? model = null) =>
+        RenderRouteDotnet(useCase, stem, requestNamespace, targetNamespace, typedIdSegment, model, messageShape: null);
+
+    /// <summary>Renders the route model of one bodyless HTTP-reachable use case using an optional inspected message shape for implicit placeholders.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="stem">The use case stem in PascalCase.</param>
+    /// <param name="requestNamespace">The C# namespace of the Requests folder.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted identifiers.</param>
+    /// <param name="messageShape">Optional inspected message shape resolving implicit route placeholders.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderRouteDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace, string typedIdSegment, ProjectModel? model, DeclaredTypeShape? messageShape)
     {
         var typeName = stem + "Route";
         var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
@@ -367,11 +691,12 @@ static class WebApiTransportRenderer
             typeName,
             requestNamespace,
             targetNamespace,
-            FieldsOf(RouteInputs(useCase), typeName, defaultRequired: true),
+            RouteTransportFieldsOf(RouteBindingsOf(useCase, messageShape)),
             title + " route values over HTTP.",
             "route",
             "route",
-            typedIdSegment);
+            typedIdSegment,
+            model);
     }
 
     /// <summary>Renders the query string model of one bodyless HTTP-reachable use case: its caller inputs that are not route identities, each bound with FromQuery under its camelCase name, for the endpoint to bind with AsParameters.</summary>
@@ -380,22 +705,37 @@ static class WebApiTransportRenderer
     /// <param name="requestNamespace">The C# namespace of the Requests folder.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted identifiers.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderQueryStringDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace, string typedIdSegment = "Domain")
+    public static string RenderQueryStringDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace, string typedIdSegment = "Domain", ProjectModel? model = null) =>
+        RenderQueryStringDotnet(useCase, stem, requestNamespace, targetNamespace, typedIdSegment, model, messageShape: null);
+
+    /// <summary>Renders the query string model using an optional inspected message shape for child identifier fields the message declares.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="stem">The use case stem in PascalCase.</param>
+    /// <param name="requestNamespace">The C# namespace of the Requests folder.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted identifiers.</param>
+    /// <param name="messageShape">Optional inspected message shape resolving child identifier types.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderQueryStringDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace, string typedIdSegment, ProjectModel? model, DeclaredTypeShape? messageShape)
     {
         var typeName = stem + "QueryString";
         var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
+        var boundInputs = HttpBoundInputs(useCase, RouteBindingsOf(useCase, messageShape));
 
         return RenderRecordDotnet(
             useCase,
             typeName,
             requestNamespace,
             targetNamespace,
-            FieldsOf(HttpBoundInputs(useCase), typeName, defaultRequired: false),
+            ApplyOnDiskIdTypes(QueryStringFieldsOf(useCase, boundInputs, typeName), messageShape),
             title + " query string over HTTP.",
             "query-string",
             "query-string",
-            typedIdSegment);
+            typedIdSegment,
+            model);
     }
 
     /// <summary>Renders the response model of one HTTP-reachable use case from its outputs: the command output fields, or every query output group flattened in record order.</summary>
@@ -405,8 +745,9 @@ static class WebApiTransportRenderer
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
     /// <param name="responseSuffix">The configured response model suffix, or null for the default Response suffix.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted identifiers.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderResponseDotnet(Record useCase, string stem, string responseNamespace, string targetNamespace, string typedIdSegment = "Domain", string? responseSuffix = null)
+    public static string RenderResponseDotnet(Record useCase, string stem, string responseNamespace, string targetNamespace, string typedIdSegment = "Domain", string? responseSuffix = null, ProjectModel? model = null)
     {
         var typeName = stem + SuffixOf(responseSuffix, "Response");
         var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
@@ -416,10 +757,11 @@ static class WebApiTransportRenderer
             typeName,
             responseNamespace,
             targetNamespace,
-            FieldsOf(OutputNodes(useCase), typeName, defaultRequired: true),
+            ResponseFieldsOf(useCase, typeName),
             title + " answer over HTTP.",
             "response",
-            typedIdSegment: typedIdSegment);
+            typedIdSegment: typedIdSegment,
+            model: model);
     }
 
     /// <summary>
@@ -579,6 +921,50 @@ static class WebApiTransportRenderer
         return trimmed;
     }
 
+    /// <summary>Resolves the request model suffix from configuration, or auto-detects an existing <c>{Stem}RequestModel.cs</c> when <c>{Stem}Request.cs</c> is absent.</summary>
+    /// <param name="target">The sync target, or null.</param>
+    /// <param name="requestsFolder">The endpoint Requests folder, or null.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <returns>The resolved request model suffix.</returns>
+    private static string ResolveRequestSuffix(SyncTarget? target, string? requestsFolder, string stem)
+    {
+        if (!string.IsNullOrWhiteSpace(target?.RequestSuffix))
+        {
+            return SuffixOf(target.RequestSuffix, "Request");
+        }
+
+        if (requestsFolder is { Length: > 0 }
+            && !File.Exists(Path.Combine(requestsFolder, stem + "Request.cs"))
+            && File.Exists(Path.Combine(requestsFolder, stem + "RequestModel.cs")))
+        {
+            return "RequestModel";
+        }
+
+        return "Request";
+    }
+
+    /// <summary>Resolves the response model suffix from configuration, or auto-detects an existing <c>{Stem}ResponseModel.cs</c> when <c>{Stem}Response.cs</c> is absent.</summary>
+    /// <param name="target">The sync target, or null.</param>
+    /// <param name="responsesFolder">The endpoint Responses folder, or null.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <returns>The resolved response model suffix.</returns>
+    private static string ResolveResponseSuffix(SyncTarget? target, string? responsesFolder, string stem)
+    {
+        if (!string.IsNullOrWhiteSpace(target?.ResponseSuffix))
+        {
+            return SuffixOf(target.ResponseSuffix, "Response");
+        }
+
+        if (responsesFolder is { Length: > 0 }
+            && !File.Exists(Path.Combine(responsesFolder, stem + "Response.cs"))
+            && File.Exists(Path.Combine(responsesFolder, stem + "ResponseModel.cs")))
+        {
+            return "ResponseModel";
+        }
+
+        return "Response";
+    }
+
     /// <summary>Renders the generated endpoint of one HTTP-reachable use case as C#: an internal sealed partial class implementing the Platform endpoint contract, mapping its route with the PascalCase operation name and handling the call through the mediator.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="stem">The use case stem in PascalCase.</param>
@@ -595,39 +981,125 @@ static class WebApiTransportRenderer
     {
         var kind = useCase.Field(RecordFields.Kind) ?? "query";
         Identifiers.TrySplit(useCase.Id, out _, out var module, out var useCaseName);
-        var method = MethodOf(useCase, kind);
-        var pattern = PatternOf(useCase, module ?? "", useCaseName);
         var isCommand = kind == "command";
+        var segment = model is not null ? AggregateSegmentOf(model, useCase) ?? "Module" : "Module";
+        var messageName = stem + (isCommand ? "Command" : "Query");
+        var resultName = UseCaseMessagesRenderer.ResultNameOf(stem, kind);
+        var messageShape = ReadMessageTypeShape(model, target, module, segment, stem, messageName);
+        var resultShape = ReadResultTypeShape(model, target, module, segment, stem, resultName);
+        var method = MethodOf(useCase, kind);
+        var pattern = PatternOf(useCase, module ?? "", useCaseName, messageShape);
         var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
         var inputs = useCase.Objects(RecordFields.Inputs)
             .Where(input => SyncPlan.IsTopLevelFieldName(TextOf(input, RecordFields.Name)))
             .ToList();
-        var routeInputs = RouteInputs(useCase);
-        var routeNames = new HashSet<string>(routeInputs.Select(input => TextOf(input, RecordFields.Name) ?? ""), StringComparer.Ordinal);
+        var routeBindings = RouteBindingsOf(useCase, messageShape);
+        var routeNames = new HashSet<string>(
+            routeBindings.Where(binding => binding.InputNode is not null).Select(binding => binding.InputName),
+            StringComparer.Ordinal);
         var bodyless = method is "GET" or "DELETE";
-        var boundInputs = HttpBoundInputs(useCase);
+        var boundInputs = HttpBoundInputs(useCase, routeBindings);
+        string? requestsFolder = null;
+        string? responsesFolder = null;
+
+        if (model is not null && target is not null && module is { Length: > 0 })
+        {
+            var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+            var webFolder = Path.Combine(moduleFolder, "WebApi", segment, stem);
+            requestsFolder = Path.Combine(webFolder, "Requests");
+            responsesFolder = Path.Combine(webFolder, "Responses");
+        }
+
+        var requestSuffix = ResolveRequestSuffix(target, requestsFolder, stem);
+        var responseSuffix = ResolveResponseSuffix(target, responsesFolder, stem);
+        var requestShape = !bodyless && requestsFolder is not null
+            ? ReadFolderTypeShape([requestsFolder], stem + requestSuffix, includeGenerated: false)
+            : null;
+        var queryShape = bodyless && requestsFolder is not null
+            ? ReadFolderTypeShape([requestsFolder], stem + "QueryString", includeGenerated: false)
+            : null;
+        var routeShape = bodyless && requestsFolder is not null
+            ? ReadFolderTypeShape([requestsFolder], stem + "Route", includeGenerated: false)
+            : null;
+        var responseShape = responsesFolder is not null
+            ? ReadFolderTypeShape([responsesFolder], stem + responseSuffix, includeGenerated: false)
+            : null;
+
+        var queryFields = bodyless ? QueryStringFieldsOf(useCase, boundInputs, stem + "QueryString") : [];
         var queryNames = new HashSet<string>(boundInputs.Select(input => TextOf(input, RecordFields.Name) ?? ""), StringComparer.Ordinal);
-        var hasRequest = !bodyless && boundInputs.Count > 0;
-        var hasRoute = bodyless && routeInputs.Count > 0;
-        var hasQuery = bodyless && boundInputs.Count > 0;
-        var hasSession = inputs.Any(input => (TextOf(input, RecordFields.Origin) ?? "caller") == "verified-claim");
-        var emitSessionGuard = target?.NullableSession == true && hasSession;
-        var hasClock = inputs.Any(input => (TextOf(input, RecordFields.Origin) ?? "") == "derived" && (TextOf(input, RecordFields.Type) ?? "") is "date-time" or "date");
+        var hasRequest = !bodyless && (boundInputs.Count > 0 || requestShape is { Members.Count: > 0 });
+        var hasRoute = bodyless && (routeBindings.Count > 0 || routeShape is { Members.Count: > 0 });
+        var hasQuery = bodyless && (queryFields.Count > 0 || queryShape is { Members.Count: > 0 });
+        var messageInputs = MessageInputsOf(model, target, module, segment, stem, messageName, inputs);
+        var hasClock = messageInputs.Any(input =>
+            !routeNames.Contains(TextOf(input, RecordFields.Name) ?? "")
+            && (TextOf(input, RecordFields.Origin) ?? "") == "derived"
+            && (TextOf(input, RecordFields.Type) ?? "") is "date-time" or "date");
         var outputs = OutputNodes(useCase);
-        var hasResponse = outputs.Count > 0;
+        var hasResponse = outputs.Count > 0 || responseShape is not null;
         var createdTemplate = TextOf(ObjectOf(useCase.Raw, RecordFields.Http), RecordFields.Created);
         var creation = hasResponse && isCommand
             && ((method == "POST" && !HasLoadInput(useCase)) || createdTemplate is { Length: > 0 });
         var refusalCodes = RefusalCodesOf(model, useCase);
         var problemStatuses = RefusalStatusesOf(model, useCase, refusalCodes);
         var permission = UseCaseQueries.GrantedPermission(useCase);
-        var sessionBinder = SessionBinderOf(target);
-        var requestSuffix = SuffixOf(target?.RequestSuffix, "Request");
-        var responseSuffix = SuffixOf(target?.ResponseSuffix, "Response");
+        var sessionBinder = EffectiveSessionBinderOf(model, target, useCase);
         var okOnly = string.Equals(target?.ReturnStyle, "ok-only", StringComparison.Ordinal);
         var sessionConversion = target?.SessionIdConversion;
         var mapEndpointStyle = string.Equals(target?.EndpointStyle, "map-endpoint", StringComparison.Ordinal);
-        var messageName = stem + (isCommand ? "Command" : "Query");
+        var root = webNamespace.Split('.')[0];
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "Microsoft.AspNetCore.Builder",
+            "Microsoft.AspNetCore.Http",
+            "Microsoft.AspNetCore.Http.HttpResults",
+            "Microsoft.AspNetCore.Routing",
+            "System",
+            "System.Threading",
+            "System.Threading.Tasks",
+            root + ".Platform.Http",
+            model is not null
+                ? PlatformTypeLocator.ResolveNamespace(model, "LiteSpecEndpointMetadata", $"{root}.Platform.Http")
+                : $"{root}.Platform.Http",
+            model is not null
+                ? PlatformTypeLocator.ResolveNamespace(model, "IEndpoint", $"{root}.Platform.Http.Endpoints")
+                : $"{root}.Platform.Http.Endpoints",
+            isCommand ? "LiteBus.Commands.Abstractions" : "LiteBus.Queries.Abstractions",
+            inputsNamespace,
+            outputsNamespace,
+        };
+        var endpointTypedIdSegment = model is not null
+            ? SyncPlan.TypedIdSegmentOf(SyncPlan.TypedIdsPlacementOf(model, target))
+            : "Domain";
+        var namedInputs = messageInputs.Where(input => SyncPlan.IsTopLevelFieldName(TextOf(input, RecordFields.Name))).ToList();
+        var messageTargetFields = ApplyOnDiskIdTypes(FieldsOf(namedInputs, messageName, defaultRequired: false), messageShape);
+        var responseTargetFields = ResponseFieldsOf(useCase, stem + responseSuffix);
+        var messageInitProperties = IsMessageInitProperties(model, target, module, segment, stem, messageName);
+        var hasSession = inputs.Any(input =>
+            (TextOf(input, RecordFields.Origin) ?? "caller") == "verified-claim"
+            && !routeNames.Contains(TextOf(input, RecordFields.Name) ?? ""));
+        var extraUsingsFromTypes = new SortedSet<string>(StringComparer.Ordinal);
+        var messageValue = BuildMessageValue(
+            model,
+            useCase,
+            namedInputs,
+            routeBindings,
+            routeNames,
+            messageName,
+            messageTargetFields,
+            messageShape,
+            requestShape,
+            queryShape,
+            routeShape,
+            hasRoute,
+            hasQuery,
+            queryNames,
+            sessionBinder,
+            sessionConversion,
+            messageInitProperties,
+            ref hasSession,
+            extraUsingsFromTypes);
+        var emitSessionGuard = target?.NullableSession == true && hasSession;
         var mediator = isCommand ? "ICommandMediator" : "IQueryMediator";
         var mediatorName = isCommand ? "commands" : "queries";
         var parameters = new List<string>();
@@ -640,11 +1112,37 @@ static class WebApiTransportRenderer
         }
         else
         {
-            foreach (var routeInput in routeInputs)
+            foreach (var binding in routeBindings)
             {
-                var routeName = TextOf(routeInput, RecordFields.Name) ?? "id";
-                parameters.Add($"{ScaffoldNaming.IdType(TextOf(routeInput, RecordFields.Identifies))} {routeName}");
-                parameterDocs.Add((routeName, "The route identity."));
+                var routeParam = binding.ParameterName;
+                var needsExplicitRouteName = !string.Equals(routeParam, binding.PlaceholderName, StringComparison.OrdinalIgnoreCase);
+
+                if (needsExplicitRouteName)
+                {
+                    usings.Add("Microsoft.AspNetCore.Mvc");
+                    parameters.Add($"[FromRoute(Name = \"{SyncNaming.EscapeLiteral(binding.PlaceholderName)}\")] {binding.CSharpType} {routeParam}");
+                }
+                else
+                {
+                    parameters.Add($"{binding.CSharpType} {routeParam}");
+                }
+
+                parameterDocs.Add((routeParam, binding.IsIdType ? "The route identity." : "The route parameter."));
+
+                if (model is not null && binding.CSharpType != "Guid")
+                {
+                    var bindingSimple = SimpleTypeNameText(binding.CSharpType);
+                    var bindingYamlId = binding.Identifies is { Length: > 0 } bindingIdentifies
+                        ? ScaffoldNaming.IdType(bindingIdentifies)
+                        : null;
+
+                    if (bindingSimple.EndsWith("Id", StringComparison.Ordinal)
+                        && (bindingYamlId is null || !string.Equals(bindingSimple, bindingYamlId, StringComparison.Ordinal))
+                        && PlatformTypeLocator.ResolveAnyTypeNamespace(model, bindingSimple) is { Length: > 0 } resolvedRouteNs)
+                    {
+                        usings.Add(resolvedRouteNs);
+                    }
+                }
             }
         }
 
@@ -676,42 +1174,22 @@ static class WebApiTransportRenderer
         parameterDocs.Add((mediatorName, "The mediator the endpoint sends through."));
         parameters.Add("CancellationToken cancellationToken");
         parameterDocs.Add(("cancellationToken", "The request cancellation token."));
-        var namedInputs = inputs.Where(input => SyncPlan.IsTopLevelFieldName(TextOf(input, RecordFields.Name))).ToList();
-        var messageTargetFields = FieldsOf(namedInputs, messageName, defaultRequired: false);
-        var responseTargetFields = FieldsOf(outputs, stem + responseSuffix, defaultRequired: true);
-        var messageValue = MessageValueOf(
-            namedInputs,
-            routeNames,
-            messageName,
-            messageTargetFields,
-            hasRoute ? "route" : null,
-            hasQuery ? queryNames : null,
-            sessionConversion);
-        var root = webNamespace.Split('.')[0];
-        var usings = new SortedSet<string>(StringComparer.Ordinal)
+
+        if (hasSession)
         {
-            "Microsoft.AspNetCore.Builder",
-            "Microsoft.AspNetCore.Http.HttpResults",
-            "Microsoft.AspNetCore.Routing",
-            "System",
-            "System.Threading",
-            "System.Threading.Tasks",
-            root + ".Platform.Http",
-            model is not null
-                ? PlatformTypeLocator.ResolveNamespace(model, "IEndpoint", $"{root}.Platform.Http.Endpoints")
-                : $"{root}.Platform.Http.Endpoints",
-            isCommand ? "LiteBus.Commands.Abstractions" : "LiteBus.Queries.Abstractions",
-            inputsNamespace,
-            outputsNamespace,
-        };
+            usings.Add(model is not null
+                ? PlatformTypeLocator.ResolveNamespace(model, sessionBinder, $"{root}.Platform.Http")
+                : $"{root}.Platform.Http");
+        }
 
-        var endpointTypedIdSegment = model is not null
-            ? SyncPlan.TypedIdSegmentOf(SyncPlan.TypedIdsPlacementOf(model, target))
-            : "Domain";
-
-        foreach (var usingName in IdentifierUsingsOf(inputs, webNamespace, targetNamespace, endpointTypedIdSegment))
+        foreach (var usingName in IdentifierUsingsOf(messageInputs, webNamespace, targetNamespace, endpointTypedIdSegment, model, messageShape))
         {
             usings.Add(usingName);
+        }
+
+        foreach (var extraUsing in extraUsingsFromTypes)
+        {
+            usings.Add(extraUsing);
         }
 
         if (hasRequest || hasRoute || hasQuery)
@@ -727,14 +1205,29 @@ static class WebApiTransportRenderer
         if (hasResponse)
         {
             usings.Add(responsesNamespace);
+
+            if (responseShape is not null)
+            {
+                foreach (var responseUsing in responseShape.UsingNamespaces)
+                {
+                    usings.Add(responseUsing);
+                }
+            }
         }
 
-        if (ContainsListPart(messageTargetFields) || ContainsListPart(responseTargetFields))
+        var responseValue = hasResponse
+            ? BuildResponseValue(useCase, stem, responseTargetFields, responseSuffix, responseShape, resultShape, hasQuery, queryShape)
+            : "";
+
+        if (ContainsListPart(messageTargetFields)
+            || ContainsListPart(responseTargetFields)
+            || messageValue.Contains(".Select(", StringComparison.Ordinal)
+            || responseValue.Contains(".Select(", StringComparison.Ordinal))
         {
             usings.Add("System.Linq");
         }
 
-        if (DerivedNeedsMoney(inputs))
+        if (DerivedNeedsMoney(messageInputs))
         {
             usings.Add(webNamespace.Split('.')[0] + ".Kernel.Values");
         }
@@ -773,7 +1266,11 @@ static class WebApiTransportRenderer
             chain.Add($"            .ProducesProblem({StatusCodeNameOf(status)})");
         }
 
-        if (permission is { Length: > 0 })
+        if (UseCaseQueries.Anonymous(useCase))
+        {
+            chain.Add("            .AllowAnonymous()");
+        }
+        else if (permission is { Length: > 0 })
         {
             chain.Add($"            .RequireAuthorization(\"{SyncNaming.EscapeLiteral(permission)}\")");
         }
@@ -852,9 +1349,8 @@ static class WebApiTransportRenderer
         {
             lines.Add($"        var result = await {mediatorName}.{send}(message, cancellationToken).ConfigureAwait(false);");
             lines.Add("        OnAfterResult(result);");
-            var responseValue = ResponseValueOf(stem, responseTargetFields, responseSuffix);
             lines.Add(creation
-                ? $"        return TypedResults.Created({CreatedValueOf(createdTemplate, pattern, outputs, inputs, routeInputs, boundInputs, bodyless, hasRoute, sessionConversion)}, {responseValue});"
+                ? $"        return TypedResults.Created({CreatedValueOf(createdTemplate, pattern, outputs, inputs, routeBindings, boundInputs, bodyless, hasRoute, sessionConversion, queryShape, requestShape, routeShape, model, sessionBinder)}, {responseValue});"
                 : $"        return TypedResults.Ok({responseValue});");
         }
         else
@@ -874,7 +1370,6 @@ static class WebApiTransportRenderer
 
         if (hasResponse)
         {
-            var resultName = UseCaseMessagesRenderer.ResultNameOf(stem, kind);
             lines.Add($"    /// <param name=\"result\">The result the mediator returned.</param>");
             lines.Add($"    static partial void OnAfterResult({resultName} result);");
         }
@@ -912,8 +1407,9 @@ static class WebApiTransportRenderer
     /// <param name="routeSource">The route parameter name on a bodyless operation, or null when route identities bind as separate parameters.</param>
     /// <param name="queryNames">The query string input names on a bodyless operation, or null when caller values ride the request body.</param>
     /// <param name="sessionConversion">The configured session identifier conversion mode, or null for direct.</param>
+    /// <param name="useInitProperties">Whether the target message uses init-property object-initializer construction.</param>
     /// <returns>The message construction expression.</returns>
-    private static string MessageValueOf(IReadOnlyList<JsonElement> inputs, HashSet<string> routeNames, string messageName, IReadOnlyList<TransportField> targetFields, string? routeSource = null, HashSet<string>? queryNames = null, string? sessionConversion = null)
+    private static string MessageValueOf(IReadOnlyList<JsonElement> inputs, HashSet<string> routeNames, string messageName, IReadOnlyList<TransportField> targetFields, string? routeSource = null, HashSet<string>? queryNames = null, string? sessionConversion = null, bool useInitProperties = false)
     {
         var values = inputs.Zip(targetFields, (input, field) =>
         {
@@ -927,10 +1423,15 @@ static class WebApiTransportRenderer
                     ? SessionValueOf(input, sessionConversion)
                     : origin == "derived"
                         ? DerivedValueOf(input)
-                        : PartValueOf((queryNames is not null && queryNames.Contains(name) ? "query." : "request.") + property, field);
+                        : PartValueOf((queryNames is not null && queryNames.Contains(name) ? "query." : "request.") + property, field, useInitProperties: useInitProperties);
         }).ToList();
 
-        if (values.Count > MaxEndpointFields)
+        if (values.Count == 0)
+        {
+            return $"new {messageName}()";
+        }
+
+        if (useInitProperties || values.Count > MaxEndpointFields)
         {
             var assignments = string.Join(", ", inputs.Zip(values, (input, value) => $"{ScaffoldNaming.PropertyName(TextOf(input, RecordFields.Name) ?? "value")} = {value}"));
 
@@ -940,16 +1441,204 @@ static class WebApiTransportRenderer
         return $"new {messageName}({string.Join(", ", values)})";
     }
 
+    /// <summary>Whether the command or query message uses init-property construction rather than a positional constructor.</summary>
+    /// <param name="model">The built project model, or null when rendering standalone.</param>
+    /// <param name="target">The active sync target, or null.</param>
+    /// <param name="module">The owning module name, or null.</param>
+    /// <param name="segment">The aggregate plural folder segment or <c>Module</c>.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <param name="messageName">The message type name.</param>
+    /// <returns>True when the message constructs via init properties; otherwise false.</returns>
+    private static bool IsMessageInitProperties(
+        ProjectModel? model,
+        SyncTarget? target,
+        string? module,
+        string segment,
+        string stem,
+        string messageName)
+    {
+        if (model is null)
+        {
+            return false;
+        }
+
+        if (target is not null && module is { Length: > 0 })
+        {
+            var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+            var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+            string[] candidates =
+            [
+                Path.Combine(moduleFolder, "Application", "UseCases", segment, stem, "Inputs", messageName + ".cs"),
+                Path.Combine(contractsFolder, segment, stem, "Inputs", messageName + ".cs"),
+                Path.Combine(moduleFolder, "Contracts", segment, stem, "Inputs", messageName + ".cs"),
+            ];
+
+            foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!File.Exists(candidate) || SyncPlan.IsDeletedPath(candidate))
+                {
+                    continue;
+                }
+
+                string text;
+                try
+                {
+                    text = File.ReadAllText(candidate);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+                var declaration = root.DescendantNodes()
+                    .OfType<TypeDeclarationSyntax>()
+                    .FirstOrDefault(type => string.Equals(type.Identifier.ValueText, messageName, StringComparison.OrdinalIgnoreCase));
+
+                if (declaration is null)
+                {
+                    continue;
+                }
+
+                if (declaration.ParameterList is { Parameters.Count: > 0 })
+                {
+                    return false;
+                }
+
+                if (declaration.Members.OfType<ConstructorDeclarationSyntax>().Any(ctor => ctor.ParameterList.Parameters.Count > 0))
+                {
+                    return false;
+                }
+
+                if (declaration.Members.OfType<PropertyDeclarationSyntax>().Any(property =>
+                    property.AccessorList is { Accessors: var accessors }
+                    && accessors.Any(accessor => accessor.IsKind(SyntaxKind.InitAccessorDeclaration) || accessor.IsKind(SyntaxKind.SetAccessorDeclaration))))
+                {
+                    return true;
+                }
+            }
+        }
+
+        var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
+        return string.Equals(messagesTarget?.RecordStyle, "init-properties", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Filters message inputs to match what the target command or query type actually declares:
+    ///     when <c>use-case-messages</c> sync is active (or a generated message file exists on disk),
+    ///     <c>origin: derived</c> inputs are excluded unless an existing hand-written or partial
+    ///     declaration on disk explicitly declares the matching property.
+    /// </summary>
+    /// <param name="model">The built project model, or null when rendering standalone.</param>
+    /// <param name="target">The active sync target, or null.</param>
+    /// <param name="module">The owning module name, or null.</param>
+    /// <param name="segment">The aggregate plural folder segment or <c>Module</c>.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <param name="messageName">The message type name.</param>
+    /// <param name="inputs">All named top-level inputs declared by the use case.</param>
+    /// <returns>The inputs aligned with the command or query type.</returns>
+    private static List<JsonElement> MessageInputsOf(
+        ProjectModel? model,
+        SyncTarget? target,
+        string? module,
+        string segment,
+        string stem,
+        string messageName,
+        List<JsonElement> inputs)
+    {
+        if (model is null)
+        {
+            return inputs;
+        }
+
+        var hasMessagesTarget = model.Config.Sync.Any(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
+        var hasGeneratedMessage = false;
+        var declaredProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (target is not null && module is { Length: > 0 })
+        {
+            var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+            var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+            string[] folders =
+            [
+                Path.Combine(moduleFolder, "Application", "UseCases", segment, stem, "Inputs"),
+                Path.Combine(contractsFolder, segment, stem, "Inputs"),
+                Path.Combine(moduleFolder, "Contracts", segment, stem, "Inputs"),
+            ];
+
+            foreach (var folder in folders.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!Directory.Exists(folder))
+                {
+                    continue;
+                }
+
+                var generatedCandidate = Path.Combine(folder, messageName + ".generated.cs");
+                if (File.Exists(generatedCandidate) && !SyncPlan.IsDeletedPath(generatedCandidate))
+                {
+                    hasGeneratedMessage = true;
+                }
+
+                try
+                {
+                    foreach (var file in Directory.EnumerateFiles(folder, messageName + "*.cs", SearchOption.TopDirectoryOnly))
+                    {
+                        if (file.Contains(".generated.", StringComparison.OrdinalIgnoreCase)
+                            || SyncPlan.IsDeletedPath(file))
+                        {
+                            continue;
+                        }
+
+                        var text = File.ReadAllText(file);
+                        var root = CSharpSyntaxTree.ParseText(text, path: file).GetRoot();
+
+                        foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                        {
+                            if (!string.Equals(declaration.Identifier.ValueText, messageName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                continue;
+                            }
+
+                            foreach (var property in MessageProperties.Of(declaration))
+                            {
+                                declaredProperties.Add(property.Name);
+                            }
+                        }
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // Ignore unreadable candidate files.
+                }
+            }
+        }
+
+        if (!hasMessagesTarget && !hasGeneratedMessage)
+        {
+            return inputs;
+        }
+
+        return inputs
+            .Where(input =>
+                !string.Equals(TextOf(input, RecordFields.Origin), "derived", StringComparison.Ordinal)
+                || (TextOf(input, RecordFields.Name) is { Length: > 0 } name
+                    && declaredProperties.Contains(ScaffoldNaming.PropertyName(name))))
+            .ToList();
+    }
+
     /// <summary>The session value of one verified-claim input: the session property itself in direct conversion, or the typed identifier built from it by its <c>From</c> factory in from-method conversion.</summary>
     /// <param name="input">The verified-claim input node as written.</param>
     /// <param name="sessionConversion">The configured conversion mode: direct, from-method, or null for direct.</param>
+    /// <param name="model">Optional built project model resolving fallback aggregate-identified members on the session binder.</param>
+    /// <param name="sessionBinder">Optional session binder type name.</param>
     /// <returns>The session value expression.</returns>
-    private static string SessionValueOf(JsonElement input, string? sessionConversion)
+    private static string SessionValueOf(JsonElement input, string? sessionConversion, ProjectModel? model = null, string? sessionBinder = null)
     {
-        var property = ScaffoldNaming.PropertyName(TextOf(input, RecordFields.Name) ?? "value");
+        var (property, _) = ResolveSessionMember(model, sessionBinder, input);
         var sessionValue = "session." + property;
 
         if (string.Equals(sessionConversion, "from-method", StringComparison.Ordinal)
+            && !IsHeldOpaque(input)
             && (TextOf(input, RecordFields.Type) ?? "") == "id")
         {
             var idType = ScaffoldNaming.IdType(TextOf(input, RecordFields.Identifies));
@@ -963,6 +1652,49 @@ static class WebApiTransportRenderer
         return sessionValue;
     }
 
+    /// <summary>Resolves the member name on <paramref name="sessionBinder" /> supplying a verified-claim input, falling back to the identified aggregate's PascalCase name or <c>{Aggregate}Id</c> when no member matches the input name directly.</summary>
+    /// <param name="model">The built project model, or null when rendering standalone.</param>
+    /// <param name="sessionBinder">The configured session binder type name, or null.</param>
+    /// <param name="input">The verified-claim input node.</param>
+    /// <returns>The resolved member name and whether it exists on the session binder (or null when unverified).</returns>
+    private static (string MemberName, bool? Exists) ResolveSessionMember(ProjectModel? model, string? sessionBinder, JsonElement input)
+    {
+        var inputName = TextOf(input, RecordFields.Name) ?? "value";
+        var propName = ScaffoldNaming.PropertyName(inputName);
+
+        if (model is null || string.IsNullOrWhiteSpace(sessionBinder))
+        {
+            return (propName, null);
+        }
+
+        var hasDirect = PlatformTypeLocator.HasTypeMember(model, sessionBinder, propName);
+
+        if (hasDirect != false)
+        {
+            return (propName, hasDirect);
+        }
+
+        if (SyncNaming.TrySplitAggregateIdentifies(TextOf(input, RecordFields.Identifies), out _, out var identifiedAggregate)
+            && identifiedAggregate is { Length: > 0 })
+        {
+            var aggProp = Naming.Pascal(identifiedAggregate);
+
+            if (PlatformTypeLocator.HasTypeMember(model, sessionBinder, aggProp) == true)
+            {
+                return (aggProp, true);
+            }
+
+            var aggIdProp = aggProp + "Id";
+
+            if (PlatformTypeLocator.HasTypeMember(model, sessionBinder, aggIdProp) == true)
+            {
+                return (aggIdProp, true);
+            }
+        }
+
+        return (propName, false);
+    }
+
     /// <summary>The derived value the generated endpoint mints for one derived input: a fresh identity, the clock moment for a timestamp or a day, and the empty value of every remaining scalar type.</summary>
     /// <param name="input">The derived input node as written.</param>
     /// <returns>The value expression.</returns>
@@ -972,7 +1704,7 @@ static class WebApiTransportRenderer
 
         if (type == "id")
         {
-            var id = ScaffoldNaming.IdType(TextOf(input, RecordFields.Identifies));
+            var id = IsHeldOpaque(input) ? "Guid" : ScaffoldNaming.IdType(TextOf(input, RecordFields.Identifies));
 
             return id == "Guid" ? "Guid.CreateVersion7()" : id + ".New()";
         }
@@ -1027,29 +1759,87 @@ static class WebApiTransportRenderer
     /// <param name="source">The source value expression, such as request.ShelfLabel or result.Copies.</param>
     /// <param name="field">The target field whose part record the construction builds.</param>
     /// <param name="depth">The list projection depth, naming each projection parameter item0, item1 and so on.</param>
+    /// <param name="useInitProperties">Whether nested part records use init-property object initializers when no on-disk nested type states its shape.</param>
+    /// <param name="messageShape">The optional on-disk message shape holding the nested input types in its Inputs folder.</param>
     /// <returns>The mapping expression.</returns>
-    private static string PartValueOf(string source, TransportField field, int depth = 0)
+    private static string PartValueOf(string source, TransportField field, int depth = 0, bool useInitProperties = false, DeclaredTypeShape? messageShape = null)
     {
         if (field.NestedFields is null || field.NestedName is null)
         {
             return source;
         }
 
+        var nestedShape = FindNestedPartShape(messageShape, field.NestedName);
+        var partInit = field.NestedFields.Count > 0 && NestedPartUsesInitProperties(nestedShape, useInitProperties);
+
+        string TargetName(TransportField child) =>
+            nestedShape is not null && FindDeclaredMemberForName(nestedShape, child.Name) is { } member
+                ? member.Name
+                : ScaffoldNaming.PropertyName(child.Name);
+
         if (field.CSharpType.Contains("IReadOnlyList<", StringComparison.Ordinal))
         {
             var itemName = "item" + depth;
-            var itemValues = field.NestedFields.Select(child => PartValueOf(itemName + "." + ScaffoldNaming.PropertyName(child.Name), child, depth + 1));
-            var projection = $"new {field.NestedName}({string.Join(", ", itemValues)})";
+            var projection = partInit
+                ? $"new {field.NestedName} {{ {string.Join(", ", field.NestedFields.Select(child => $"{TargetName(child)} = {PartValueOf(itemName + "." + ScaffoldNaming.PropertyName(child.Name), child, depth + 1, useInitProperties, messageShape)}"))} }}"
+                : $"new {field.NestedName}({string.Join(", ", field.NestedFields.Select(child => PartValueOf(itemName + "." + ScaffoldNaming.PropertyName(child.Name), child, depth + 1, useInitProperties, messageShape)))})";
 
             return field.CSharpType.EndsWith('?')
                 ? $"{source}?.Select({itemName} => {projection}).ToList()"
                 : $"{source}.Select({itemName} => {projection}).ToList()";
         }
 
-        var values = field.NestedFields.Select(child => PartValueOf(source + "." + ScaffoldNaming.PropertyName(child.Name), child, depth));
-        var construction = $"new {field.NestedName}({string.Join(", ", values)})";
+        var construction = partInit
+            ? $"new {field.NestedName} {{ {string.Join(", ", field.NestedFields.Select(child => $"{TargetName(child)} = {PartValueOf(source + "." + ScaffoldNaming.PropertyName(child.Name), child, depth, useInitProperties, messageShape)}"))} }}"
+            : $"new {field.NestedName}({string.Join(", ", field.NestedFields.Select(child => PartValueOf(source + "." + ScaffoldNaming.PropertyName(child.Name), child, depth, useInitProperties, messageShape)))})";
 
         return field.CSharpType.EndsWith('?') ? $"{source} is null ? null : {construction}" : construction;
+    }
+
+    /// <summary>Finds the on-disk nested part type named <paramref name="nestedName" /> among the sibling types of <paramref name="messageShape" />.</summary>
+    /// <param name="messageShape">The optional inspected message shape, or null when no message stands on disk.</param>
+    /// <param name="nestedName">The simple name of the nested part record.</param>
+    /// <returns>The nested type shape, or null when the folder declares no such sibling type.</returns>
+    private static DeclaredTypeShape? FindNestedPartShape(DeclaredTypeShape? messageShape, string nestedName)
+    {
+        if (messageShape is null)
+        {
+            return null;
+        }
+
+        if (messageShape.NestedTypes.TryGetValue(nestedName, out var exact))
+        {
+            return exact;
+        }
+
+        foreach (var (name, shape) in messageShape.NestedTypes)
+        {
+            if (string.Equals(name, nestedName, StringComparison.OrdinalIgnoreCase))
+            {
+                return shape;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether one nested part record constructs through init properties: an on-disk nested type with no positional constructor and at least one settable property does, an on-disk positional type does not, and any other case takes the fallback.</summary>
+    /// <param name="nestedShape">The optional inspected nested type shape.</param>
+    /// <param name="fallback">Whether the target message constructs with init properties when no on-disk nested type states its shape.</param>
+    /// <returns>True when the nested part record constructs through an object initializer.</returns>
+    private static bool NestedPartUsesInitProperties(DeclaredTypeShape? nestedShape, bool fallback)
+    {
+        if (nestedShape is null)
+        {
+            return fallback;
+        }
+
+        if (nestedShape.HasPositionalConstructor)
+        {
+            return false;
+        }
+
+        return nestedShape.Members.Any(member => member.HasSetter) || fallback;
     }
 
     /// <summary>The response construction of the generated endpoint: one positional value per declared output, mapping each result part record onto its response part record, or named assignments past the positional cap.</summary>
@@ -1081,16 +1871,39 @@ static class WebApiTransportRenderer
     /// <param name="webNamespace">The C# namespace of the WebApi use case folder.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted identifiers.</param>
+    /// <param name="messageShape">Optional inspected on-disk message shape resolving child identifier types.</param>
     /// <returns>The using namespace names.</returns>
-    private static SortedSet<string> IdentifierUsingsOf(IEnumerable<JsonElement> inputs, string webNamespace, string targetNamespace, string typedIdSegment = "Domain")
+    private static SortedSet<string> IdentifierUsingsOf(IEnumerable<JsonElement> inputs, string webNamespace, string targetNamespace, string typedIdSegment = "Domain", ProjectModel? model = null, DeclaredTypeShape? messageShape = null)
     {
         var usings = new SortedSet<string>(StringComparer.Ordinal);
 
         foreach (var input in inputs)
         {
-            if (TextOf(input, RecordFields.Identifies) is not { Length: > 0 } identifies
+            if (IsHeldOpaque(input)
+                || TextOf(input, RecordFields.Identifies) is not { Length: > 0 } identifies
                 || ScaffoldNaming.IdType(identifies) == "Guid")
             {
+                continue;
+            }
+
+            var idType = ScaffoldNaming.IdType(identifies);
+
+            if (OnDiskIdTypeOf(messageShape, idType, TextOf(input, RecordFields.Name) ?? "") is { } onDiskIdType)
+            {
+                if (model is not null
+                    && PlatformTypeLocator.ResolveAnyTypeNamespace(model, SimpleTypeNameText(onDiskIdType)) is { Length: > 0 } resolvedNamespace)
+                {
+                    usings.Add(resolvedNamespace);
+                }
+
+                continue;
+            }
+
+            if (model is not null
+                && PlatformTypeLocator.ResolveKernelTypeNamespace(model, idType) is { Length: > 0 } kernelNamespace)
+            {
+                usings.Add(kernelNamespace);
                 continue;
             }
 
@@ -1121,8 +1934,9 @@ static class WebApiTransportRenderer
     /// <param name="facet">The facet the transport mark carries: request or response.</param>
     /// <param name="binding">The binding every field carries: route for FromRoute, query-string for FromQuery under its camelCase name, or null for a body or part record.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted identifiers.</param>
     /// <returns>The file text with LF line endings.</returns>
-    private static string RenderRecordDotnet(Record useCase, string typeName, string @namespace, string targetNamespace, IReadOnlyList<TransportField> fields, string summary, string facet, string? binding = null, string typedIdSegment = "Domain")
+    private static string RenderRecordDotnet(Record useCase, string typeName, string @namespace, string targetNamespace, IReadOnlyList<TransportField> fields, string summary, string facet, string? binding = null, string typedIdSegment = "Domain", ProjectModel? model = null)
     {
         var lines = new List<string>
         {
@@ -1131,7 +1945,7 @@ static class WebApiTransportRenderer
             "#nullable enable",
             "",
         };
-        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment);
+        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model);
 
         if (binding is not null && !usings.Contains("Microsoft.AspNetCore.Mvc"))
         {
@@ -1176,13 +1990,16 @@ static class WebApiTransportRenderer
         {
             var field = fields[index];
             var comma = index + 1 < fields.Count ? "," : ");";
+            var propName = ParamNameOf(field, parameters);
             var attribute = binding switch
             {
-                "route" => "[FromRoute] ",
+                "route" => string.Equals(propName, field.Name, StringComparison.OrdinalIgnoreCase)
+                    ? "[FromRoute] "
+                    : $"[FromRoute(Name = \"{SyncNaming.EscapeLiteral(field.Name)}\")] ",
                 "query-string" => $"[FromQuery(Name = \"{SyncNaming.EscapeLiteral(Naming.Camel(field.Name))}\")] ",
                 _ => "",
             };
-            lines.Add($"    {attribute}{field.CSharpType} {ParamNameOf(field, parameters)}{comma}");
+            lines.Add($"    {attribute}{field.CSharpType} {propName}{comma}");
         }
 
         return string.Join('\n', lines) + "\n";
@@ -1197,9 +2014,10 @@ static class WebApiTransportRenderer
     /// <param name="summary">The part record summary text.</param>
     /// <param name="facet">The facet the transport mark carries: request or response.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted identifiers.</param>
     /// <returns>The file text with LF line endings.</returns>
-    internal static string RenderPartDotnet(Record useCase, string partTypeName, IReadOnlyList<TransportField> fields, string @namespace, string targetNamespace, string summary, string facet, string typedIdSegment = "Domain") =>
-        RenderRecordDotnet(useCase, partTypeName, @namespace, targetNamespace, fields, summary, facet, typedIdSegment: typedIdSegment);
+    internal static string RenderPartDotnet(Record useCase, string partTypeName, IReadOnlyList<TransportField> fields, string @namespace, string targetNamespace, string summary, string facet, string typedIdSegment = "Domain", ProjectModel? model = null) =>
+        RenderRecordDotnet(useCase, partTypeName, @namespace, targetNamespace, fields, summary, facet, typedIdSegment: typedIdSegment, model: model);
 
     /// <summary>Adds one generated file per top-level part record the fields carry, in traversal order, skipping a part a hand-written file already defines.</summary>
     /// <param name="useCase">The use case record the parts implement.</param>
@@ -1212,7 +2030,8 @@ static class WebApiTransportRenderer
     /// <param name="facet">The facet the transport marks carry: request or response.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
     /// <param name="bypassSuppression">Whether to emit parts even when a hand-written part file exists.</param>
-    private static void AddPartFiles(Record useCase, IReadOnlyList<TransportField> fields, string ownerTypeName, string folder, string @namespace, string targetNamespace, List<SyncPlan.SyncedFile> files, string facet, string typedIdSegment = "Domain", bool bypassSuppression = false)
+    /// <param name="model">Optional built project model resolving Kernel-hosted identifiers.</param>
+    private static void AddPartFiles(Record useCase, IReadOnlyList<TransportField> fields, string ownerTypeName, string folder, string @namespace, string targetNamespace, List<SyncPlan.SyncedFile> files, string facet, string typedIdSegment = "Domain", bool bypassSuppression = false, ProjectModel? model = null)
     {
         foreach (var part in PartsOf(fields, ownerTypeName))
         {
@@ -1223,7 +2042,7 @@ static class WebApiTransportRenderer
 
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(folder, part.TypeName + ".generated.cs"),
-                RenderPartDotnet(useCase, part.TypeName, part.Fields, @namespace, targetNamespace, part.Summary, facet, typedIdSegment)));
+                RenderPartDotnet(useCase, part.TypeName, part.Fields, @namespace, targetNamespace, part.Summary, facet, typedIdSegment, model)));
         }
     }
 
@@ -1292,7 +2111,8 @@ static class WebApiTransportRenderer
         var type = TextOf(node, RecordFields.Type) ?? "text";
         var meaning = TextOf(node, RecordFields.Meaning) ?? "";
         var required = FlagOf(node, defaultRequired);
-        var identifies = TextOf(node, RecordFields.Identifies);
+        var opaque = IsHeldOpaque(node);
+        var identifies = opaque ? "" : TextOf(node, RecordFields.Identifies);
 
         if (type == "object" && RowFieldsOf(node) is { } grouped)
         {
@@ -1309,7 +2129,7 @@ static class WebApiTransportRenderer
             var children = FieldsOf(rows, nestedName, defaultRequired: true);
             var body = required ? $"IReadOnlyList<{nestedName}>" : $"IReadOnlyList<{nestedName}>?";
 
-            return new TransportField(name, meaning, body, IdentifiesOf(node), nestedName, children);
+            return new TransportField(name, meaning, body, opaque ? null : IdentifiesOf(node), nestedName, children);
         }
 
         if (type == "list")
@@ -1320,18 +2140,24 @@ static class WebApiTransportRenderer
                 name,
                 meaning,
                 ScaffoldNaming.FieldType("list", required, itemType),
-                IdentifiesOf(node));
+                opaque || (ItemNodeOf(node) is { } elementNode && IsHeldOpaque(elementNode)) ? null : IdentifiesOf(node));
         }
 
         if (type == "id")
         {
-            var id = ScaffoldNaming.IdType(identifies);
+            var id = opaque ? "Guid" : ScaffoldNaming.IdType(identifies);
 
             return new TransportField(name, meaning, required ? id : id + "?", NullIfEmpty(identifies));
         }
 
         return new TransportField(name, meaning, ScaffoldNaming.FieldType(type, required), NullIfEmpty(identifies));
     }
+
+    /// <summary>Whether a field node states <c>held: opaque</c>, keeping its identifier as a raw <see cref="Guid" /> without cross-module typed identifier references.</summary>
+    /// <param name="node">The field node as written.</param>
+    /// <returns>True when the field declares <c>held: opaque</c>.</returns>
+    private static bool IsHeldOpaque(JsonElement node) =>
+        string.Equals(TextOf(node, "held"), "opaque", StringComparison.Ordinal);
 
     /// <summary>The C# type of a scalar list item node: its typed identifier for an identity, and the fixed type of every other scalar.</summary>
     /// <param name="item">The item node as written.</param>
@@ -1342,7 +2168,7 @@ static class WebApiTransportRenderer
 
         if (type == "id")
         {
-            return ScaffoldNaming.IdType(TextOf(item, RecordFields.Identifies));
+            return IsHeldOpaque(item) ? "Guid" : ScaffoldNaming.IdType(TextOf(item, RecordFields.Identifies));
         }
 
         if (type == "list")
@@ -1436,18 +2262,19 @@ static class WebApiTransportRenderer
         return nodes;
     }
 
-    /// <summary>The inputs the request carries: the caller inputs that are not route identities. A verified claim or a derived value never travels in the request.</summary>
+    /// <summary>The inputs the request carries: the caller inputs that are not route bindings. A verified claim or a derived value never travels in the request.</summary>
     /// <param name="useCase">The use case record.</param>
+    /// <param name="routeBindings">Optional resolved route bindings to exclude from the request/query payload.</param>
     /// <returns>The HTTP-bound input nodes, in record order.</returns>
-    private static List<JsonElement> HttpBoundInputs(Record useCase)
+    private static List<JsonElement> HttpBoundInputs(Record useCase, IReadOnlyList<RouteBinding>? routeBindings = null)
     {
         var routeNames = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var routeInput in RouteInputs(useCase))
+        foreach (var binding in routeBindings ?? RouteBindingsOf(useCase))
         {
-            if (TextOf(routeInput, RecordFields.Name) is { Length: > 0 } name)
+            if (binding.InputNode is not null)
             {
-                routeNames.Add(name);
+                routeNames.Add(binding.InputName);
             }
         }
 
@@ -1473,30 +2300,315 @@ static class WebApiTransportRenderer
         return bound;
     }
 
-    /// <summary>The caller identity inputs the endpoint binds from the route through parsable typed identifiers.</summary>
+    /// <summary>Whether the use case is a paged query (<c>paging.mode != "none"</c>).</summary>
     /// <param name="useCase">The use case record.</param>
-    /// <returns>The route identity input nodes, in record order.</returns>
-    private static List<JsonElement> RouteInputs(Record useCase)
+    /// <returns>True when the use case is a paged query.</returns>
+    private static bool IsPagedQuery(Record useCase) =>
+        string.Equals(useCase.Field(RecordFields.Kind), "query", StringComparison.Ordinal)
+        && ObjectOf(useCase.Raw, RecordFields.Paging) is { } paging
+        && TextOf(paging, RecordFields.Mode) is { Length: > 0 } mode
+        && !string.Equals(mode, "none", StringComparison.Ordinal);
+
+    /// <summary>Builds the typed query-string fields for a bodyless use case, adding optional <c>Limit</c> and <c>Cursor</c> inputs when a paged query omits them.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="boundInputs">The HTTP-bound non-route caller input nodes.</param>
+    /// <param name="queryTypeName">The query-string record name.</param>
+    /// <returns>The typed query-string fields.</returns>
+    private static List<TransportField> QueryStringFieldsOf(Record useCase, IReadOnlyList<JsonElement> boundInputs, string queryTypeName)
     {
-        var inputs = new List<JsonElement>();
+        var fields = FieldsOf(boundInputs, queryTypeName, defaultRequired: false);
+
+        if (!IsPagedQuery(useCase))
+        {
+            return fields;
+        }
+
+        if (!fields.Any(field => string.Equals(Naming.Pascal(field.Name), "Limit", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Naming.Pascal(field.Name), "PageSize", StringComparison.OrdinalIgnoreCase)))
+        {
+            fields.Add(new TransportField("limit", "Maximum number of items per page.", "int?"));
+        }
+
+        if (!fields.Any(field => string.Equals(Naming.Pascal(field.Name), "Cursor", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Naming.Pascal(field.Name), "After", StringComparison.OrdinalIgnoreCase)))
+        {
+            fields.Add(new TransportField("cursor", "Opaque pagination cursor.", "string?"));
+        }
+
+        return fields;
+    }
+
+    /// <summary>Builds the typed response fields for a use case, wrapping a paged query's primary row list into <c>Items</c> + <c>Page</c> (<c>Limit</c>, <c>NextCursor</c>, <c>HasMore</c>).</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="responseTypeName">The response record name.</param>
+    /// <returns>The typed response fields.</returns>
+    private static List<TransportField> ResponseFieldsOf(Record useCase, string responseTypeName)
+    {
+        var raw = FieldsOf(OutputNodes(useCase), responseTypeName, defaultRequired: true);
+
+        if (!IsPagedQuery(useCase) || raw.Count == 0)
+        {
+            return raw;
+        }
+
+        var listIndex = raw.FindIndex(field =>
+            field.CSharpType.StartsWith("IReadOnlyList<", StringComparison.Ordinal)
+            && field.NestedFields is not null);
+
+        if (listIndex < 0)
+        {
+            return raw;
+        }
+
+        var primaryList = raw[listIndex];
+        var result = new List<TransportField>();
+
+        for (var index = 0; index < raw.Count; index++)
+        {
+            if (index == listIndex)
+            {
+                result.Add(primaryList with { Name = "items" });
+            }
+            else
+            {
+                result.Add(raw[index]);
+            }
+        }
+
+        var pageTypeName = responseTypeName + "Page";
+        var pageFields = new List<TransportField>
+        {
+            new("limit", "Maximum items requested per page.", "int"),
+            new("nextCursor", "Opaque cursor for the next page, or null when no further page exists.", "string?"),
+            new("hasMore", "Whether more items remain after this page.", "bool"),
+        };
+        result.Add(new TransportField("page", "Pagination metadata for this response.", pageTypeName, NestedName: pageTypeName, NestedFields: pageFields));
+        return result;
+    }
+
+    /// <summary>Converts resolved route bindings into typed <c>TransportField</c> entries keyed by each placeholder name.</summary>
+    /// <param name="routeBindings">The resolved route bindings.</param>
+    /// <returns>The route transport fields.</returns>
+    private static List<TransportField> RouteTransportFieldsOf(IReadOnlyList<RouteBinding> routeBindings) =>
+        routeBindings
+            .Select(binding => new TransportField(binding.PlaceholderName, binding.Meaning, binding.CSharpType, binding.Identifies))
+            .ToList();
+
+    /// <summary>Resolves every route parameter binding of <paramref name="useCase" />, matching any input type or origin to explicit placeholders or falling back to caller identities when no explicit route is declared.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="messageShape">Optional on-disk message type shape resolving implicit placeholder types.</param>
+    /// <returns>The ordered route bindings.</returns>
+    private static List<RouteBinding> RouteBindingsOf(Record useCase, DeclaredTypeShape? messageShape = null)
+    {
+        var declaredRoute = TextOf(ObjectOf(useCase.Raw, RecordFields.Http), RecordFields.Route)?.Trim();
+        var hasExplicitRoute = !string.IsNullOrWhiteSpace(declaredRoute);
+        var placeholders = hasExplicitRoute ? RoutePlaceholdersOf(declaredRoute!) : [];
+
+        if (hasExplicitRoute && placeholders.Count == 0)
+        {
+            return [];
+        }
+
+        var allInputs = useCase.Objects(RecordFields.Inputs)
+            .Where(input => SyncPlan.IsTopLevelFieldName(TextOf(input, RecordFields.Name)))
+            .ToList();
+        var bindings = new List<RouteBinding>();
+
+        if (hasExplicitRoute)
+        {
+            var usedInputIndices = new HashSet<int>();
+
+            foreach (var placeholder in placeholders)
+            {
+                var inputIndex = FindInputForPlaceholder(allInputs, usedInputIndices, placeholder.Name);
+
+                if (inputIndex >= 0)
+                {
+                    usedInputIndices.Add(inputIndex);
+                    var input = allInputs[inputIndex];
+                    var name = TextOf(input, RecordFields.Name)!;
+                    var type = TextOf(input, RecordFields.Type) ?? "text";
+                    var opaque = IsHeldOpaque(input);
+                    var identifies = type == "id" && !opaque ? NullIfEmpty(TextOf(input, RecordFields.Identifies)) : null;
+                    var csharpType = type == "id"
+                        ? (opaque ? "Guid" : ScaffoldNaming.IdType(identifies))
+                        : ScaffoldNaming.FieldType(type, required: true);
+                    var onDiskIdType = OnDiskIdTypeOf(messageShape, csharpType, name, placeholder.Name);
+
+                    if (onDiskIdType is not null)
+                    {
+                        csharpType = onDiskIdType;
+                    }
+
+                    var meaning = TextOf(input, RecordFields.Meaning) ?? "The route parameter.";
+                    bindings.Add(new RouteBinding(
+                        placeholder.Name,
+                        name,
+                        csharpType,
+                        identifies,
+                        type == "id" || onDiskIdType is not null,
+                        input,
+                        meaning,
+                        FlagOf(input, defaultRequired: true)));
+                }
+                else
+                {
+                    var matchedMember = FindDeclaredMemberForName(messageShape, placeholder.Name);
+                    var isIdLike = matchedMember is not null
+                        ? SimpleTypeNameText(matchedMember.TypeName) == "Guid" || SimpleTypeNameText(matchedMember.TypeName).EndsWith("Id", StringComparison.Ordinal)
+                        : placeholder.HasConstraint || placeholder.Name.EndsWith("Id", StringComparison.OrdinalIgnoreCase);
+                    var csharpType = matchedMember is not null
+                        ? matchedMember.TypeName.TrimEnd('?')
+                        : (isIdLike ? "Guid" : "string");
+
+                    bindings.Add(new RouteBinding(
+                        placeholder.Name,
+                        matchedMember?.Name ?? placeholder.Name,
+                        csharpType,
+                        null,
+                        isIdLike,
+                        null,
+                        "The route parameter.",
+                        true));
+                }
+            }
+
+            return bindings;
+        }
+
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var input in useCase.Objects(RecordFields.Inputs))
+        foreach (var input in allInputs)
         {
             if ((TextOf(input, RecordFields.Type) ?? "") != "id"
                 || ((TextOf(input, RecordFields.Origin) ?? "caller") != "caller")
+                || IsHeldOpaque(input)
                 || ScaffoldNaming.IdType(TextOf(input, RecordFields.Identifies)) == "Guid")
             {
                 continue;
             }
 
-            if (TextOf(input, RecordFields.Name) is { } name && SyncPlan.IsTopLevelFieldName(name) && seen.Add(name))
+            var name = TextOf(input, RecordFields.Name)!;
+
+            if (!seen.Add(name))
             {
-                inputs.Add(input);
+                continue;
+            }
+
+            var identifies = NullIfEmpty(TextOf(input, RecordFields.Identifies));
+            var csharpType = ScaffoldNaming.IdType(identifies);
+
+            if (OnDiskIdTypeOf(messageShape, csharpType, name) is { } onDiskIdType)
+            {
+                csharpType = onDiskIdType;
+            }
+
+            var meaning = TextOf(input, RecordFields.Meaning) ?? "The route identity.";
+            bindings.Add(new RouteBinding(name, name, csharpType, identifies, true, input, meaning, FlagOf(input, defaultRequired: true)));
+        }
+
+        return bindings;
+    }
+
+    /// <summary>Finds the best-matching input index in <paramref name="inputs" /> for a route placeholder name.</summary>
+    /// <param name="inputs">The named top-level inputs of the use case.</param>
+    /// <param name="used">Indices already bound to earlier route placeholders.</param>
+    /// <param name="placeholderName">The route placeholder name without constraint or optional markers.</param>
+    /// <returns>The matched index, or -1.</returns>
+    private static int FindInputForPlaceholder(List<JsonElement> inputs, HashSet<int> used, string placeholderName)
+    {
+        var camelPlaceholder = Naming.Camel(placeholderName);
+
+        for (var index = 0; index < inputs.Count; index++)
+        {
+            if (used.Contains(index))
+            {
+                continue;
+            }
+
+            var inputName = TextOf(inputs[index], RecordFields.Name) ?? "";
+
+            if (string.Equals(inputName, placeholderName, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Naming.Camel(inputName), camelPlaceholder, StringComparison.OrdinalIgnoreCase))
+            {
+                return index;
             }
         }
 
-        return inputs;
+        for (var index = 0; index < inputs.Count; index++)
+        {
+            if (used.Contains(index))
+            {
+                continue;
+            }
+
+            var inputName = TextOf(inputs[index], RecordFields.Name) ?? "";
+            var camelInput = Naming.Camel(inputName);
+
+            if (string.Equals(camelPlaceholder + "Id", camelInput, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(camelInput + "Id", camelPlaceholder, StringComparison.OrdinalIgnoreCase))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>Whether an existing hand-written request/query/route/response DTO must be preserved via <c>shape-refused</c> rather than flagged as <c>sync-suppressed</c>.</summary>
+    /// <param name="handFile">The non-generated DTO file path on disk.</param>
+    /// <param name="typeName">The expected DTO simple type name.</param>
+    /// <param name="expectedFields">The fields the generator would emit.</param>
+    /// <returns>True when the file is non-partial or its declared members diverge from <paramref name="expectedFields" />.</returns>
+    private static bool IsHandWrittenDtoPreserved(string handFile, string typeName, List<TransportField> expectedFields)
+    {
+        if (!File.Exists(handFile) || SyncPlan.IsDeletedPath(handFile))
+        {
+            return false;
+        }
+
+        string text;
+
+        try
+        {
+            text = File.ReadAllText(handFile);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+
+        var declaration = CSharpSyntaxTree.ParseText(text, path: handFile).GetRoot()
+            .DescendantNodes()
+            .OfType<TypeDeclarationSyntax>()
+            .FirstOrDefault(candidate => candidate.Parent is not TypeDeclarationSyntax
+                && string.Equals(candidate.Identifier.ValueText, typeName, StringComparison.Ordinal));
+
+        if (declaration is null || !declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+        {
+            return true;
+        }
+
+        var actual = MessageProperties.Of(declaration);
+
+        if (actual.Count != expectedFields.Count)
+        {
+            return true;
+        }
+
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+
+        for (var index = 0; index < expectedFields.Count; index++)
+        {
+            var expectedProp = ParamNameOf(expectedFields[index], taken);
+
+            if (!string.Equals(actual[index].Name, expectedProp, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether the use case loads an aggregate by an identity input: a caller identity first, else any identity.</summary>
@@ -1557,37 +2669,41 @@ static class WebApiTransportRenderer
     /// <param name="useCase">The use case record.</param>
     /// <param name="module">The record module name.</param>
     /// <param name="useCaseName">The name part of the use case id.</param>
+    /// <param name="messageShape">Optional on-disk message type shape resolving implicit placeholder types.</param>
     /// <returns>The route pattern.</returns>
-    private static string PatternOf(Record useCase, string module, string useCaseName)
+    private static string PatternOf(Record useCase, string module, string useCaseName, DeclaredTypeShape? messageShape = null)
     {
-        var route = TextOf(ObjectOf(useCase.Raw, RecordFields.Http), RecordFields.Route);
-
-        if (string.IsNullOrWhiteSpace(route))
-        {
-            route = $"/api/{module}/{useCaseName}";
-        }
+        var declaredRoute = TextOf(ObjectOf(useCase.Raw, RecordFields.Http), RecordFields.Route);
+        var hasExplicitRoute = !string.IsNullOrWhiteSpace(declaredRoute);
+        var route = hasExplicitRoute
+            ? declaredRoute!
+            : $"/api/{module}/{useCaseName}";
 
         var pattern = route.Trim();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var placeholders = RoutePlaceholdersOf(pattern);
+        var hadExplicitPlaceholders = placeholders.Count > 0;
         var usedPlaceholders = new HashSet<int>();
 
-        foreach (var routeInput in RouteInputs(useCase))
+        foreach (var binding in RouteBindingsOf(useCase, messageShape))
         {
-            if (TextOf(routeInput, RecordFields.Name) is not { Length: > 0 } name
-                || !seen.Add(Naming.Camel(name)))
+            if (!seen.Add(binding.ParameterName))
             {
                 continue;
             }
 
-            var matchIndex = FindPlaceholderIndex(placeholders, usedPlaceholders, name);
+            var matchIndex = FindPlaceholderIndex(placeholders, usedPlaceholders, binding.PlaceholderName);
 
             if (matchIndex >= 0)
             {
                 usedPlaceholders.Add(matchIndex);
                 var placeholder = placeholders[matchIndex];
 
-                if (!placeholder.HasConstraint && !placeholder.IsOptional && !placeholder.HasDefault && !placeholder.IsCatchAll)
+                if (binding.IsIdType
+                    && !placeholder.HasConstraint
+                    && !placeholder.IsOptional
+                    && !placeholder.HasDefault
+                    && !placeholder.IsCatchAll)
                 {
                     var replacement = "{" + placeholder.Name + ":guid}";
                     pattern = pattern[..placeholder.Start] + replacement + pattern[placeholder.End..];
@@ -1597,7 +2713,12 @@ static class WebApiTransportRenderer
                 continue;
             }
 
-            pattern = pattern.TrimEnd('/') + "/{" + name + ":guid}";
+            if (hasExplicitRoute || hadExplicitPlaceholders)
+            {
+                continue;
+            }
+
+            pattern = pattern.TrimEnd('/') + "/{" + binding.PlaceholderName + ":guid}";
             placeholders = RoutePlaceholdersOf(pattern);
         }
 
@@ -1774,6 +2895,74 @@ static class WebApiTransportRenderer
         return binder is "VerifiedSession" or "VerifiedWorkspace" or "VerifiedPerson" or "OptionalSession"
             ? binder
             : "VerifiedSession";
+    }
+
+    /// <summary>Resolves the effective session binder for one use case: non-tenant operations on a workspace-configured target select <c>VerifiedPerson</c> or <c>VerifiedSession</c> when declared in Platform and matching every verified-claim input.</summary>
+    /// <param name="model">The built project model, or null in unit tests.</param>
+    /// <param name="target">The validated sync target, or null.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>The effective session binder type name.</returns>
+    private static string EffectiveSessionBinderOf(ProjectModel? model, SyncTarget? target, Record useCase)
+    {
+        var configured = SessionBinderOf(target);
+        if (model is null)
+        {
+            return configured;
+        }
+
+        var claimInputs = useCase.Objects(RecordFields.Inputs)
+            .Where(input => SyncPlan.IsTopLevelFieldName(TextOf(input, RecordFields.Name))
+                && (TextOf(input, RecordFields.Origin) ?? "caller") == "verified-claim")
+            .ToList();
+
+        bool BinderSatisfiesClaims(string candidate, bool requireExplicitDeclaration)
+        {
+            if (requireExplicitDeclaration && PlatformTypeLocator.ResolveAnyTypeNamespace(model, candidate) is null)
+            {
+                return false;
+            }
+
+            foreach (var input in claimInputs)
+            {
+                var (propName, hasMember) = ResolveSessionMember(model, candidate, input);
+                if (hasMember == false || (hasMember is null && string.Equals(propName, "Session", StringComparison.Ordinal)))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        var access = ObjectOf(useCase.Raw, RecordFields.Access);
+        var tenant = TextOf(access, RecordFields.Tenant);
+        if (string.Equals(tenant, "none", StringComparison.Ordinal)
+            && string.Equals(configured, "VerifiedWorkspace", StringComparison.Ordinal))
+        {
+            foreach (var nonTenantCandidate in new[] { "VerifiedPerson", "VerifiedSession" })
+            {
+                if (BinderSatisfiesClaims(nonTenantCandidate, requireExplicitDeclaration: true))
+                {
+                    return nonTenantCandidate;
+                }
+            }
+        }
+
+        if (BinderSatisfiesClaims(configured, requireExplicitDeclaration: false))
+        {
+            return configured;
+        }
+
+        foreach (var fallback in new[] { "VerifiedSession", "VerifiedWorkspace", "VerifiedPerson", "OptionalSession" })
+        {
+            if (!string.Equals(fallback, configured, StringComparison.Ordinal)
+                && BinderSatisfiesClaims(fallback, requireExplicitDeclaration: true))
+            {
+                return fallback;
+            }
+        }
+
+        return configured;
     }
 
     /// <summary>The operation summary the endpoint declares: the summary its http block states, else the record summary, else its title.</summary>
@@ -2137,22 +3326,32 @@ static class WebApiTransportRenderer
     /// <param name="pattern">The route pattern the endpoint answers on.</param>
     /// <param name="outputs">The output field nodes whose result properties substitute the placeholders.</param>
     /// <param name="inputs">All input field nodes, supplying verified-claim properties.</param>
-    /// <param name="routeInputs">The route identity input nodes, supplying route properties or parameters.</param>
+    /// <param name="routeBindings">The resolved route bindings, supplying route properties or parameters.</param>
     /// <param name="boundInputs">The HTTP-bound caller input nodes, supplying request or query properties.</param>
     /// <param name="bodyless">Whether the endpoint answers a bodyless method (GET or DELETE).</param>
     /// <param name="hasRoute">Whether route identities bind through an <c>[AsParameters]</c> route record.</param>
     /// <param name="sessionConversion">The configured session identifier conversion mode, or null for direct.</param>
+    /// <param name="queryShape">Optional on-disk query-string shape overriding property names.</param>
+    /// <param name="requestShape">Optional on-disk request shape overriding property names.</param>
+    /// <param name="routeShape">Optional on-disk route shape overriding property names.</param>
+    /// <param name="model">Optional built project model used to resolve session binder members.</param>
+    /// <param name="sessionBinder">Optional configured session binder type name.</param>
     /// <returns>The location string expression.</returns>
     private static string CreatedValueOf(
         string? template,
         string pattern,
         IReadOnlyList<JsonElement> outputs,
         IReadOnlyList<JsonElement> inputs,
-        IReadOnlyList<JsonElement> routeInputs,
+        IReadOnlyList<RouteBinding> routeBindings,
         IReadOnlyList<JsonElement> boundInputs,
         bool bodyless,
         bool hasRoute,
-        string? sessionConversion = null)
+        string? sessionConversion = null,
+        DeclaredTypeShape? queryShape = null,
+        DeclaredTypeShape? requestShape = null,
+        DeclaredTypeShape? routeShape = null,
+        ProjectModel? model = null,
+        string? sessionBinder = null)
     {
         if (string.IsNullOrWhiteSpace(template))
         {
@@ -2171,23 +3370,29 @@ static class WebApiTransportRenderer
             }
         }
 
-        foreach (var routeInput in routeInputs)
+        foreach (var binding in routeBindings)
         {
-            if (TextOf(routeInput, RecordFields.Name) is { Length: > 0 } name)
+            var routeProp = FindDtoPropertyName(routeShape, binding.PlaceholderName, binding.PropertyName);
+            var expression = hasRoute ? "route." + routeProp : binding.ParameterName;
+            byName.TryAdd(binding.PlaceholderName, expression);
+            byName.TryAdd(Naming.Camel(binding.PlaceholderName), expression);
+
+            if (!string.Equals(binding.InputName, binding.PlaceholderName, StringComparison.Ordinal))
             {
-                var expression = hasRoute ? "route." + ScaffoldNaming.PropertyName(name) : name;
-                byName.TryAdd(name, expression);
-                byName.TryAdd(Naming.Camel(name), expression);
+                byName.TryAdd(binding.InputName, expression);
+                byName.TryAdd(Naming.Camel(binding.InputName), expression);
             }
         }
 
         var boundSource = bodyless ? "query." : "request.";
+        var boundShape = bodyless ? queryShape : requestShape;
 
         foreach (var boundInput in boundInputs)
         {
             if (TextOf(boundInput, RecordFields.Name) is { Length: > 0 } name)
             {
-                var expression = boundSource + ScaffoldNaming.PropertyName(name);
+                var dtoProp = FindDtoPropertyName(boundShape, name, ScaffoldNaming.PropertyName(name));
+                var expression = boundSource + dtoProp;
                 byName.TryAdd(name, expression);
                 byName.TryAdd(Naming.Camel(name), expression);
             }
@@ -2196,9 +3401,10 @@ static class WebApiTransportRenderer
         foreach (var input in inputs)
         {
             if ((TextOf(input, RecordFields.Origin) ?? "") == "verified-claim"
-                && TextOf(input, RecordFields.Name) is { Length: > 0 } name)
+                && TextOf(input, RecordFields.Name) is { Length: > 0 } name
+                && !byName.ContainsKey(name))
             {
-                var expression = SessionValueOf(input, sessionConversion);
+                var expression = SessionValueOf(input, sessionConversion, model, sessionBinder);
                 byName.TryAdd(name, expression);
                 byName.TryAdd(Naming.Camel(name), expression);
             }
@@ -2243,6 +3449,1113 @@ static class WebApiTransportRenderer
         }
 
         return "$\"" + body + "\"";
+    }
+
+    /// <summary>Reads the declared Roslyn shape of a use-case message type from its <c>Inputs/</c> folders on disk.</summary>
+    /// <param name="model">The built project model, or null when rendering standalone.</param>
+    /// <param name="target">The active sync target, or null.</param>
+    /// <param name="module">The owning module name, or null.</param>
+    /// <param name="segment">The aggregate plural folder segment or <c>Module</c>.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <param name="messageName">The message type name.</param>
+    /// <returns>The resolved <see cref="DeclaredTypeShape" />, or null when absent on disk.</returns>
+    private static DeclaredTypeShape? ReadMessageTypeShape(
+        ProjectModel? model,
+        SyncTarget? target,
+        string? module,
+        string segment,
+        string stem,
+        string messageName)
+    {
+        if (model is null || target is null || module is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+        var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+        string[] folders =
+        [
+            Path.Combine(moduleFolder, "Application", "UseCases", segment, stem, "Inputs"),
+            Path.Combine(contractsFolder, segment, stem, "Inputs"),
+            Path.Combine(moduleFolder, "Contracts", segment, stem, "Inputs"),
+        ];
+
+        return ReadFolderTypeShape(folders, messageName, includeGenerated: true);
+    }
+
+    /// <summary>Reads the declared Roslyn shape of a use-case result type from its <c>Outputs/</c> folders on disk.</summary>
+    /// <param name="model">The built project model, or null when rendering standalone.</param>
+    /// <param name="target">The active sync target, or null.</param>
+    /// <param name="module">The owning module name, or null.</param>
+    /// <param name="segment">The aggregate plural folder segment or <c>Module</c>.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <param name="resultName">The result type name.</param>
+    /// <returns>The resolved <see cref="DeclaredTypeShape" />, or null when absent on disk.</returns>
+    private static DeclaredTypeShape? ReadResultTypeShape(
+        ProjectModel? model,
+        SyncTarget? target,
+        string? module,
+        string segment,
+        string stem,
+        string resultName)
+    {
+        if (model is null || target is null || module is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+        var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+        string[] folders =
+        [
+            Path.Combine(moduleFolder, "Application", "UseCases", segment, stem, "Outputs"),
+            Path.Combine(contractsFolder, segment, stem, "Outputs"),
+            Path.Combine(moduleFolder, "Contracts", segment, stem, "Outputs"),
+        ];
+
+        return ReadFolderTypeShape(folders, resultName, includeGenerated: true);
+    }
+
+    /// <summary>Inspects C# files across <paramref name="folders" /> to build a <see cref="DeclaredTypeShape" /> for <paramref name="typeName" /> and sibling nested types in those folders.</summary>
+    /// <param name="folders">Candidate folders on disk.</param>
+    /// <param name="typeName">The target simple type name.</param>
+    /// <param name="includeGenerated">Whether <c>*.generated.cs</c> files should be inspected alongside hand-written <c>*.cs</c> files.</param>
+    /// <returns>The inspected <see cref="DeclaredTypeShape" />, or null when <paramref name="typeName" /> is not declared.</returns>
+    private static DeclaredTypeShape? ReadFolderTypeShape(
+        IEnumerable<string> folders,
+        string typeName,
+        bool includeGenerated)
+    {
+        var allMembers = new Dictionary<string, List<DeclaredMember>>(StringComparer.Ordinal);
+        var hasCtor = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+
+        foreach (var folder in folders.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!Directory.Exists(folder))
+            {
+                continue;
+            }
+
+            IEnumerable<string> files;
+
+            try
+            {
+                files = Directory.EnumerateFiles(folder, "*.cs", SearchOption.TopDirectoryOnly)
+                    .OrderBy(path => path, StringComparer.Ordinal);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var file in files)
+            {
+                if (SyncPlan.IsDeletedPath(file)
+                    || (!includeGenerated && file.Contains(".generated.", StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                var root = CSharpSyntaxTree.ParseText(text, path: file).GetRoot();
+
+                foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
+                {
+                    if (directive.Alias is null && directive.StaticKeyword.IsKind(SyntaxKind.None) && directive.Name is { } nameNode)
+                    {
+                        usings.Add(nameNode.ToString());
+                    }
+                }
+
+                foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (declaration.Parent is TypeDeclarationSyntax)
+                    {
+                        continue;
+                    }
+
+                    var declName = declaration.Identifier.ValueText;
+
+                    if (!allMembers.TryGetValue(declName, out var list))
+                    {
+                        list = [];
+                        allMembers[declName] = list;
+                        hasCtor[declName] = false;
+                    }
+
+                    if (declaration.ParameterList is { Parameters.Count: > 0 } primaryParams)
+                    {
+                        hasCtor[declName] = true;
+
+                        foreach (var parameter in primaryParams.Parameters)
+                        {
+                            if (parameter.Type is null || parameter.Identifier.IsMissing)
+                            {
+                                continue;
+                            }
+
+                            AddOrMergeMember(list, new DeclaredMember(
+                                parameter.Identifier.ValueText,
+                                parameter.Type.ToString(),
+                                IsConstructorParameter: true,
+                                IsRequired: true,
+                                HasSetter: true));
+                        }
+                    }
+
+                    foreach (var ctor in declaration.Members.OfType<ConstructorDeclarationSyntax>())
+                    {
+                        if (ctor.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword))
+                            && ctor.ParameterList.Parameters.Count > 0
+                            && !hasCtor[declName])
+                        {
+                            hasCtor[declName] = true;
+
+                            foreach (var parameter in ctor.ParameterList.Parameters)
+                            {
+                                if (parameter.Type is null || parameter.Identifier.IsMissing)
+                                {
+                                    continue;
+                                }
+
+                                AddOrMergeMember(list, new DeclaredMember(
+                                    parameter.Identifier.ValueText,
+                                    parameter.Type.ToString(),
+                                    IsConstructorParameter: true,
+                                    IsRequired: true,
+                                    HasSetter: true));
+                            }
+                        }
+                    }
+
+                    foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                    {
+                        if (property.ExplicitInterfaceSpecifier is not null
+                            || property.Identifier.IsMissing
+                            || property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword))
+                            || !property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword)))
+                        {
+                            continue;
+                        }
+
+                        var isRequired = property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.RequiredKeyword));
+                        var hasSetter = property.AccessorList is { Accessors: var accessors }
+                            && accessors.Any(accessor => accessor.IsKind(SyntaxKind.InitAccessorDeclaration) || accessor.IsKind(SyntaxKind.SetAccessorDeclaration));
+
+                        AddOrMergeMember(list, new DeclaredMember(
+                            property.Identifier.ValueText,
+                            property.Type.ToString(),
+                            IsConstructorParameter: false,
+                            IsRequired: isRequired,
+                            HasSetter: hasSetter));
+                    }
+                }
+            }
+        }
+
+        if (!allMembers.TryGetValue(typeName, out var mainMembers))
+        {
+            return null;
+        }
+
+        var nested = new Dictionary<string, DeclaredTypeShape>(StringComparer.Ordinal);
+
+        foreach (var (nestedName, nestedMembers) in allMembers)
+        {
+            if (string.Equals(nestedName, typeName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            nested[nestedName] = new DeclaredTypeShape(nestedName, hasCtor[nestedName], nestedMembers, new Dictionary<string, DeclaredTypeShape>(StringComparer.Ordinal), []);
+        }
+
+        return new DeclaredTypeShape(typeName, hasCtor[typeName], mainMembers, nested, [.. usings]);
+    }
+
+    /// <summary>Merges one member into a partial member list without duplicating positional parameter names.</summary>
+    /// <param name="list">The collected member list.</param>
+    /// <param name="candidate">The candidate member to add or merge.</param>
+    private static void AddOrMergeMember(List<DeclaredMember> list, DeclaredMember candidate)
+    {
+        var existingIndex = list.FindIndex(existing => string.Equals(existing.Name, candidate.Name, StringComparison.OrdinalIgnoreCase));
+
+        if (existingIndex < 0)
+        {
+            list.Add(candidate);
+            return;
+        }
+
+        var existing = list[existingIndex];
+        list[existingIndex] = new DeclaredMember(
+            existing.Name,
+            existing.TypeName.Length > 0 ? existing.TypeName : candidate.TypeName,
+            existing.IsConstructorParameter || candidate.IsConstructorParameter,
+            existing.IsRequired || candidate.IsRequired,
+            existing.HasSetter || candidate.HasSetter);
+    }
+
+    /// <summary>Finds a declared member on <paramref name="shape" /> matching <paramref name="name" /> (exact case-insensitive or Id-suffix equivalence).</summary>
+    /// <param name="shape">The optional declared type shape.</param>
+    /// <param name="name">The YAML input or placeholder name.</param>
+    /// <returns>The matched <see cref="DeclaredMember" />, or null.</returns>
+    private static DeclaredMember? FindDeclaredMemberForName(DeclaredTypeShape? shape, string name)
+    {
+        if (shape is null || string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+
+        var pascal = Naming.Pascal(name);
+
+        foreach (var member in shape.Members)
+        {
+            if (string.Equals(member.Name, pascal, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(member.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return member;
+            }
+        }
+
+        var trimmed = pascal.EndsWith("Id", StringComparison.Ordinal) ? pascal[..^2] : pascal + "Id";
+
+        foreach (var member in shape.Members)
+        {
+            if (string.Equals(member.Name, trimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                return member;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The on-disk identifier type of a message member matching one of <paramref name="names" /> when that member declares a strongly-typed identifier different from <paramref name="currentType" />, keeping the member's <c>?</c> nullability.</summary>
+    /// <param name="shape">The optional inspected message shape.</param>
+    /// <param name="currentType">The type the records derive for the input.</param>
+    /// <param name="names">The input and route placeholder names to match against the message members.</param>
+    /// <returns>The exact on-disk identifier type text, or null when no differing identifier member matches.</returns>
+    private static string? OnDiskIdTypeOf(DeclaredTypeShape? shape, string currentType, params string[] names)
+    {
+        if (shape is null)
+        {
+            return null;
+        }
+
+        var currentSimple = SimpleTypeNameText(currentType);
+
+        foreach (var name in names)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                continue;
+            }
+
+            var member = FindDeclaredMemberForName(shape, name);
+
+            if (member is null)
+            {
+                continue;
+            }
+
+            var memberSimple = SimpleTypeNameText(member.TypeName);
+
+            if (!memberSimple.EndsWith("Id", StringComparison.Ordinal)
+                || string.Equals(memberSimple, "Guid", StringComparison.Ordinal)
+                || string.Equals(memberSimple, currentSimple, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            return member.TypeName.TrimEnd().EndsWith('?') ? memberSimple + "?" : memberSimple;
+        }
+
+        return null;
+    }
+
+    /// <summary>Rewrites the scalar identifier fields of one top-level field list to the identifier types the on-disk message declares for them, when those differ from the types the records derive.</summary>
+    /// <param name="fields">The typed fields to rewrite in place.</param>
+    /// <param name="messageShape">The optional inspected on-disk message shape.</param>
+    /// <returns>The same field list, with differing identifier types replaced.</returns>
+    private static List<TransportField> ApplyOnDiskIdTypes(List<TransportField> fields, DeclaredTypeShape? messageShape)
+    {
+        if (messageShape is null)
+        {
+            return fields;
+        }
+
+        for (var index = 0; index < fields.Count; index++)
+        {
+            var field = fields[index];
+
+            if (field.NestedFields is not null || field.CSharpType.Contains('<', StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (OnDiskIdTypeOf(messageShape, field.CSharpType, field.Name) is { } onDiskIdType)
+            {
+                fields[index] = field with { CSharpType = onDiskIdType };
+            }
+        }
+
+        return fields;
+    }
+
+    /// <summary>Resolves the property name on an on-disk request/query/route DTO matching <paramref name="inputName" />, falling back to <paramref name="defaultProperty" />.</summary>
+    /// <param name="dtoShape">The optional inspected DTO shape.</param>
+    /// <param name="inputName">The YAML input or route placeholder name.</param>
+    /// <param name="defaultProperty">The fallback PascalCase property name.</param>
+    /// <returns>The matched property name on the DTO.</returns>
+    private static string FindDtoPropertyName(DeclaredTypeShape? dtoShape, string inputName, string defaultProperty)
+    {
+        if (FindDeclaredMemberForName(dtoShape, inputName) is { } matched)
+        {
+            return matched.Name;
+        }
+
+        if (dtoShape is not null)
+        {
+            if (string.Equals(defaultProperty, "Limit", StringComparison.OrdinalIgnoreCase)
+                && FindDeclaredMemberForName(dtoShape, "PageSize") is { } pageSize)
+            {
+                return pageSize.Name;
+            }
+
+            if (string.Equals(defaultProperty, "Cursor", StringComparison.OrdinalIgnoreCase)
+                && FindDeclaredMemberForName(dtoShape, "After") is { } after)
+            {
+                return after.Name;
+            }
+        }
+
+        return defaultProperty;
+    }
+
+    /// <summary>The unqualified simple type name of a C# type expression (stripping nullability, qualifiers, and generic arguments).</summary>
+    /// <param name="typeText">The C# type text.</param>
+    /// <returns>The simple type name.</returns>
+    private static string SimpleTypeNameText(string typeText)
+    {
+        var trimmed = typeText.Trim().TrimEnd('?', '!');
+
+        if (trimmed.StartsWith("global::", StringComparison.Ordinal))
+        {
+            trimmed = trimmed["global::".Length..];
+        }
+
+        var genericAt = trimmed.IndexOf('<');
+
+        if (genericAt >= 0)
+        {
+            trimmed = trimmed[..genericAt];
+        }
+
+        var dotAt = trimmed.LastIndexOf('.');
+        return dotAt >= 0 ? trimmed[(dotAt + 1)..] : trimmed;
+    }
+
+    /// <summary>Builds the command/query instantiation expression, binding route, query/request, session claims (including required on-disk Workspace/Person properties), and derived values.</summary>
+    /// <param name="model">The optional built project model.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="namedInputs">The named top-level message inputs.</param>
+    /// <param name="routeBindings">The resolved route bindings.</param>
+    /// <param name="routeNames">The input names bound from the route.</param>
+    /// <param name="messageName">The message type name.</param>
+    /// <param name="targetFields">The typed message fields aligned with <paramref name="namedInputs" />.</param>
+    /// <param name="messageShape">The optional inspected on-disk message shape.</param>
+    /// <param name="requestShape">The optional inspected on-disk request DTO shape.</param>
+    /// <param name="queryShape">The optional inspected on-disk query-string DTO shape.</param>
+    /// <param name="routeShape">The optional inspected on-disk route DTO shape.</param>
+    /// <param name="hasRoute">Whether route inputs bind via <c>[AsParameters]</c> route model.</param>
+    /// <param name="hasQuery">Whether caller inputs bind via <c>[AsParameters]</c> query-string model.</param>
+    /// <param name="queryNames">The input names bound from query string.</param>
+    /// <param name="sessionBinder">The configured session binder type name.</param>
+    /// <param name="sessionConversion">The configured session identifier conversion mode.</param>
+    /// <param name="useInitProperties">Whether the target message constructs with init properties.</param>
+    /// <param name="hasSession">Set to true when an unmapped required on-disk claim property binds via session.</param>
+    /// <param name="extraUsings">Receives extra namespaces needed for bound claim types.</param>
+    /// <returns>The C# object construction expression.</returns>
+    private static string BuildMessageValue(
+        ProjectModel? model,
+        Record useCase,
+        List<JsonElement> namedInputs,
+        List<RouteBinding> routeBindings,
+        HashSet<string> routeNames,
+        string messageName,
+        List<TransportField> targetFields,
+        DeclaredTypeShape? messageShape,
+        DeclaredTypeShape? requestShape,
+        DeclaredTypeShape? queryShape,
+        DeclaredTypeShape? routeShape,
+        bool hasRoute,
+        bool hasQuery,
+        HashSet<string> queryNames,
+        string sessionBinder,
+        string? sessionConversion,
+        bool useInitProperties,
+        ref bool hasSession,
+        SortedSet<string> extraUsings)
+    {
+        var exprByProp = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var values = new List<string>(namedInputs.Count);
+        var targetPropNames = new List<string>(namedInputs.Count);
+        var routeBindingByInputName = routeBindings
+            .Where(binding => binding.InputNode is not null)
+            .GroupBy(binding => binding.InputName, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+
+        for (var index = 0; index < namedInputs.Count; index++)
+        {
+            var input = namedInputs[index];
+            var field = targetFields[index];
+            var name = TextOf(input, RecordFields.Name) ?? "value";
+            var origin = TextOf(input, RecordFields.Origin) ?? "caller";
+            var property = ScaffoldNaming.PropertyName(name);
+            string value;
+
+            if (routeNames.Contains(name) && routeBindingByInputName.TryGetValue(name, out var binding))
+            {
+                var routeProp = FindDtoPropertyName(routeShape, binding.PlaceholderName, binding.PropertyName);
+                value = hasRoute ? "route." + routeProp : binding.ParameterName;
+            }
+            else if (origin == "verified-claim")
+            {
+                value = SessionValueOf(input, sessionConversion, model, sessionBinder);
+            }
+            else if (origin == "derived")
+            {
+                value = DerivedValueOf(input);
+            }
+            else
+            {
+                var isQueryInput = hasQuery && queryNames.Contains(name);
+                var dtoShape = isQueryInput ? queryShape : requestShape;
+                var dtoProp = FindDtoPropertyName(dtoShape, name, property);
+                var sourceExpr = (isQueryInput ? "query." : "request.") + dtoProp;
+                value = MapDtoInputValue(sourceExpr, field, dtoShape, dtoProp, useInitProperties, messageShape);
+            }
+
+            var targetProperty = messageShape is not null && FindDeclaredMemberForName(messageShape, name) is { } onDiskMember
+                ? onDiskMember.Name
+                : property;
+            values.Add(value);
+            targetPropNames.Add(targetProperty);
+            exprByProp.TryAdd(targetProperty, value);
+        }
+
+        // Bind any implicit route placeholder (not declared in YAML inputs) that matches a member on the message.
+        foreach (var binding in routeBindings)
+        {
+            if (binding.InputNode is not null)
+            {
+                continue;
+            }
+
+            var routeProp = FindDtoPropertyName(routeShape, binding.PlaceholderName, binding.PropertyName);
+            var routeExpr = hasRoute ? "route." + routeProp : binding.ParameterName;
+
+            if (FindDeclaredMemberForName(messageShape, binding.PlaceholderName) is { } messageMember
+                && !exprByProp.ContainsKey(messageMember.Name))
+            {
+                var targetBase = SimpleTypeNameText(messageMember.TypeName);
+                var converted = binding.CSharpType == "Guid" && targetBase != "Guid" && targetBase.EndsWith("Id", StringComparison.Ordinal)
+                    ? $"{targetBase}.From({routeExpr})"
+                    : routeExpr;
+                exprByProp[messageMember.Name] = converted;
+
+                if (model is not null && targetBase != "Guid" && targetBase.EndsWith("Id", StringComparison.Ordinal))
+                {
+                    AddResolvedTypeUsing(model, messageShape, targetBase, extraUsings);
+                }
+            }
+        }
+
+        // Bind paging Limit/Cursor/Offset when query declares paging and on-disk query expects them.
+        if (IsPagedQuery(useCase) && hasQuery)
+        {
+            if (!exprByProp.ContainsKey("Limit"))
+            {
+                var limitProp = FindDtoPropertyName(queryShape, "limit", "Limit");
+                exprByProp["Limit"] = "query." + limitProp;
+            }
+
+            if (!exprByProp.ContainsKey("Cursor"))
+            {
+                var cursorProp = FindDtoPropertyName(queryShape, "cursor", "Cursor");
+                exprByProp["Cursor"] = "query." + cursorProp;
+            }
+
+            if (!exprByProp.ContainsKey("Offset") && FindDeclaredMemberForName(queryShape, "offset") is { } offsetMember)
+            {
+                exprByProp["Offset"] = "query." + offsetMember.Name;
+            }
+        }
+
+        // Bind any remaining required/constructor Workspace/Person/AccountId claim property on the on-disk message.
+        var extraMessageProps = new List<(string Name, string Expr)>();
+
+        if (messageShape is not null)
+        {
+            foreach (var member in messageShape.Members)
+            {
+                if ((!member.IsRequired && !member.IsConstructorParameter) || exprByProp.ContainsKey(member.Name))
+                {
+                    continue;
+                }
+
+                if (TrySessionClaimExpression(model, sessionBinder, member, sessionConversion, out var sessionExpr, out var targetType))
+                {
+                    hasSession = true;
+                    exprByProp[member.Name] = sessionExpr;
+                    extraMessageProps.Add((member.Name, sessionExpr));
+
+                    if (model is not null && targetType is { Length: > 0 })
+                    {
+                        AddResolvedTypeUsing(model, messageShape, targetType, extraUsings);
+                    }
+                }
+            }
+
+            var ctorMembers = messageShape.Members.Where(member => member.IsConstructorParameter).ToList();
+            var ctorMemberNames = new HashSet<string>(ctorMembers.Select(member => member.Name), StringComparer.OrdinalIgnoreCase);
+            var ctorCoversAllNamedInputs = targetPropNames.All(prop => ctorMemberNames.Contains(prop));
+
+            if (!useInitProperties && messageShape.HasPositionalConstructor && ctorMembers.Count > 0 && ctorCoversAllNamedInputs)
+            {
+                var ctorArgs = new List<string>();
+                var passedInCtor = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var ctorMember in ctorMembers)
+                {
+                    if (exprByProp.TryGetValue(ctorMember.Name, out var argExpr))
+                    {
+                        ctorArgs.Add(argExpr);
+                        passedInCtor.Add(ctorMember.Name);
+                    }
+                }
+
+                if (passedInCtor.Count == ctorMembers.Count)
+                {
+                    var requiredRemaining = messageShape.Members
+                        .Where(member => member.IsRequired && !passedInCtor.Contains(member.Name) && exprByProp.ContainsKey(member.Name))
+                        .Select(member => $"{member.Name} = {exprByProp[member.Name]}")
+                        .ToList();
+
+                    var ctorCall = $"new {messageName}({string.Join(", ", ctorArgs)})";
+                    return requiredRemaining.Count > 0
+                        ? $"{ctorCall} {{ {string.Join(", ", requiredRemaining)} }}"
+                        : ctorCall;
+                }
+            }
+
+            if (useInitProperties)
+            {
+                var orderedAssignments = new List<string>();
+                var emitted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                for (var index = 0; index < targetPropNames.Count; index++)
+                {
+                    var prop = targetPropNames[index];
+
+                    if (emitted.Add(prop))
+                    {
+                        orderedAssignments.Add($"{prop} = {values[index]}");
+                    }
+                }
+
+                foreach (var member in messageShape.Members)
+                {
+                    if (exprByProp.TryGetValue(member.Name, out var extraExpr) && emitted.Add(member.Name))
+                    {
+                        orderedAssignments.Add($"{member.Name} = {extraExpr}");
+                    }
+                }
+
+                return orderedAssignments.Count == 0
+                    ? $"new {messageName}()"
+                    : $"new {messageName} {{ {string.Join(", ", orderedAssignments)} }}";
+            }
+        }
+
+        if (values.Count == 0 && extraMessageProps.Count == 0)
+        {
+            return $"new {messageName}()";
+        }
+
+        if (useInitProperties || values.Count > MaxEndpointFields)
+        {
+            var assignments = new List<string>();
+
+            for (var index = 0; index < targetPropNames.Count; index++)
+            {
+                assignments.Add($"{targetPropNames[index]} = {values[index]}");
+            }
+
+            foreach (var (extraName, extraExpr) in extraMessageProps)
+            {
+                assignments.Add($"{extraName} = {extraExpr}");
+            }
+
+            return $"new {messageName} {{ {string.Join(", ", assignments)} }}";
+        }
+
+        return $"new {messageName}({string.Join(", ", values)})";
+    }
+
+    /// <summary>Maps an HTTP DTO input expression onto a message input field, preserving direct collections when an on-disk DTO shares the exact element row type.</summary>
+    /// <param name="sourceExpr">The source property access expression.</param>
+    /// <param name="targetField">The target message field descriptor.</param>
+    /// <param name="dtoShape">The optional inspected DTO shape.</param>
+    /// <param name="dtoProp">The matched DTO property name.</param>
+    /// <param name="useInitProperties">Whether nested part records use init properties when no on-disk nested type states its shape.</param>
+    /// <param name="messageShape">The optional inspected on-disk message shape holding the nested input types.</param>
+    /// <returns>The mapped C# argument expression.</returns>
+    private static string MapDtoInputValue(
+        string sourceExpr,
+        TransportField targetField,
+        DeclaredTypeShape? dtoShape,
+        string dtoProp,
+        bool useInitProperties,
+        DeclaredTypeShape? messageShape = null)
+    {
+        if (targetField.NestedFields is not null
+            && dtoShape is not null
+            && FindDeclaredMemberForName(dtoShape, dtoProp) is { } dtoMember)
+        {
+            var sourceType = SimpleTypeNameText(dtoMember.TypeName);
+            var targetType = SimpleTypeNameText(targetField.CSharpType);
+
+            if (string.Equals(sourceType, targetType, StringComparison.Ordinal))
+            {
+                if (dtoMember.TypeName.Contains('<', StringComparison.Ordinal)
+                    && ExtractGenericTypeArgument(dtoMember.TypeName) is { } srcArg
+                    && ExtractGenericTypeArgument(targetField.CSharpType) is { } dstArg
+                    && string.Equals(SimpleTypeNameText(srcArg), SimpleTypeNameText(dstArg), StringComparison.Ordinal))
+                {
+                    return sourceExpr;
+                }
+            }
+        }
+
+        return PartValueOf(sourceExpr, targetField, useInitProperties: useInitProperties, messageShape: messageShape);
+    }
+
+    /// <summary>Resolves a session-binder expression for an unmapped on-disk message claim property such as <c>Workspace</c>, <c>WorkspaceId</c>, <c>Person</c>, <c>PersonId</c>, <c>AccountId</c>, or <c>ActingAccountId</c>.</summary>
+    /// <param name="model">The optional built project model.</param>
+    /// <param name="sessionBinder">The configured session binder type name.</param>
+    /// <param name="member">The unmapped declared message member.</param>
+    /// <param name="sessionConversion">The configured session identifier conversion mode.</param>
+    /// <param name="expression">The resolved session expression when matched.</param>
+    /// <param name="requiredTypeName">The optional typed-ID type name needing a namespace import.</param>
+    /// <returns>True when the member maps cleanly from the session binder.</returns>
+    private static bool TrySessionClaimExpression(
+        ProjectModel? model,
+        string sessionBinder,
+        DeclaredMember member,
+        string? sessionConversion,
+        out string expression,
+        out string? requiredTypeName)
+    {
+        expression = "";
+        requiredTypeName = null;
+
+        string[]? candidates = member.Name switch
+        {
+            "Workspace" or "WorkspaceId" => [member.Name, "Workspace", "WorkspaceId"],
+            "Person" or "PersonId" => [member.Name, "PersonId", "Person"],
+            "AccountId" or "ActingAccountId" => [member.Name, "ActingAccountId", "AccountId", "PersonId", "Person"],
+            _ => null,
+        };
+
+        if (candidates is null)
+        {
+            return false;
+        }
+
+        string? matchedSessionMember = null;
+        string? matchedSessionType = null;
+        var foundBinderType = false;
+
+        if (model is not null)
+        {
+            foreach (var candidate in candidates.Distinct(StringComparer.Ordinal))
+            {
+                var lookup = PlatformTypeLocator.InspectTypeMember(model, sessionBinder, candidate);
+
+                if (lookup.FoundType)
+                {
+                    foundBinderType = true;
+                }
+
+                if (lookup.MemberName is { Length: > 0 } foundName)
+                {
+                    matchedSessionMember = foundName;
+                    matchedSessionType = lookup.MemberType;
+                    break;
+                }
+            }
+
+            if (foundBinderType && matchedSessionMember is null)
+            {
+                return false;
+            }
+        }
+
+        var sessionProp = matchedSessionMember ?? member.Name;
+        var targetBase = SimpleTypeNameText(member.TypeName);
+        var sourceBase = matchedSessionType is not null ? SimpleTypeNameText(matchedSessionType) : null;
+
+        if (targetBase != "Guid" && targetBase.EndsWith("Id", StringComparison.Ordinal))
+        {
+            requiredTypeName = targetBase;
+        }
+
+        if (sourceBase is not null && string.Equals(sourceBase, targetBase, StringComparison.Ordinal))
+        {
+            expression = $"session.{sessionProp}";
+            return true;
+        }
+
+        if (targetBase == "Guid" && sourceBase is not null && sourceBase != "Guid")
+        {
+            expression = $"session.{sessionProp}.Value";
+            return true;
+        }
+
+        if (targetBase != "Guid" && (sourceBase == "Guid" || string.Equals(sessionConversion, "from-method", StringComparison.Ordinal) || targetBase.EndsWith("Id", StringComparison.Ordinal)))
+        {
+            expression = $"{targetBase}.From(session.{sessionProp})";
+            return true;
+        }
+
+        expression = $"session.{sessionProp}";
+        return true;
+    }
+
+    /// <summary>Adds the resolved namespace of <paramref name="typeName" /> to <paramref name="usings" />, preferring Kernel/model resolution and falling back to imports already present on <paramref name="sourceShape" />.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="sourceShape">The optional inspected type shape holding existing imports.</param>
+    /// <param name="typeName">The simple type identifier to resolve.</param>
+    /// <param name="usings">The target using set.</param>
+    private static void AddResolvedTypeUsing(
+        ProjectModel model,
+        DeclaredTypeShape? sourceShape,
+        string typeName,
+        SortedSet<string> usings)
+    {
+        if (PlatformTypeLocator.ResolveAnyTypeNamespace(model, typeName) is { Length: > 0 } resolved)
+        {
+            usings.Add(resolved);
+            return;
+        }
+
+        if (sourceShape is not null)
+        {
+            foreach (var candidateUsing in sourceShape.UsingNamespaces)
+            {
+                if (candidateUsing.Contains(".Identifiers", StringComparison.Ordinal)
+                    || candidateUsing.EndsWith(".Values", StringComparison.Ordinal))
+                {
+                    usings.Add(candidateUsing);
+                }
+            }
+        }
+    }
+
+    /// <summary>Constructs the endpoint's response instantiation expression, honoring preserved hand-written <c>Responses/*</c> DTO shapes and paged <c>Items</c> + <c>Page</c> contracts.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <param name="responseTargetFields">The typed response fields.</param>
+    /// <param name="responseSuffix">The response type suffix.</param>
+    /// <param name="responseShape">The optional inspected hand-written response DTO shape.</param>
+    /// <param name="resultShape">The optional inspected on-disk query/command result shape.</param>
+    /// <param name="hasQuery">Whether a query-string parameter is bound.</param>
+    /// <param name="queryShape">The optional inspected hand-written query-string DTO shape.</param>
+    /// <returns>The response construction expression.</returns>
+    private static string BuildResponseValue(
+        Record useCase,
+        string stem,
+        List<TransportField> responseTargetFields,
+        string responseSuffix,
+        DeclaredTypeShape? responseShape,
+        DeclaredTypeShape? resultShape,
+        bool hasQuery,
+        DeclaredTypeShape? queryShape)
+    {
+        var responseTypeName = stem + responseSuffix;
+
+        if (responseShape is not null)
+        {
+            var membersToPopulate = responseShape.HasPositionalConstructor
+                ? responseShape.Members.Where(member => member.IsConstructorParameter).ToList()
+                : responseShape.Members.Where(member => member.HasSetter).ToList();
+
+            var mapped = new List<(string Name, string Expr)>();
+            var resultListMember = resultShape?.Members.FirstOrDefault(member => member.TypeName.Contains("IReadOnlyList<", StringComparison.Ordinal));
+            var defaultLimit = NumberOf(ObjectOf(useCase.Raw, RecordFields.Paging), RecordFields.DefaultLimit) ?? 50;
+
+            foreach (var member in membersToPopulate)
+            {
+                var expr = MapResponseMemberExpression(
+                    useCase,
+                    member,
+                    responseShape,
+                    resultShape,
+                    resultListMember,
+                    hasQuery,
+                    queryShape,
+                    defaultLimit);
+
+                if (expr is not null)
+                {
+                    mapped.Add((member.Name, expr));
+                }
+            }
+
+            if (mapped.Count == membersToPopulate.Count && mapped.Count > 0)
+            {
+                return responseShape.HasPositionalConstructor
+                    ? $"new {responseTypeName}({string.Join(", ", mapped.Select(item => item.Expr))})"
+                    : $"new {responseTypeName} {{ {string.Join(", ", mapped.Select(item => $"{item.Name} = {item.Expr}"))} }}";
+            }
+        }
+
+        if (IsPagedQuery(useCase))
+        {
+            var defaultLimit = NumberOf(ObjectOf(useCase.Raw, RecordFields.Paging), RecordFields.DefaultLimit) ?? 50;
+            var values = new List<string>(responseTargetFields.Count);
+            var names = new List<string>(responseTargetFields.Count);
+            var resultListMember = resultShape?.Members.FirstOrDefault(member => member.TypeName.Contains("IReadOnlyList<", StringComparison.Ordinal));
+            var rawOutputListField = FieldsOf(OutputNodes(useCase), responseTypeName, defaultRequired: true)
+                .FirstOrDefault(field => field.CSharpType.StartsWith("IReadOnlyList<", StringComparison.Ordinal));
+
+            foreach (var field in responseTargetFields)
+            {
+                var propName = ScaffoldNaming.PropertyName(field.Name);
+                names.Add(propName);
+
+                if (string.Equals(propName, "Items", StringComparison.Ordinal))
+                {
+                    var resultListProp = resultListMember?.Name
+                        ?? (rawOutputListField is not null ? ScaffoldNaming.PropertyName(rawOutputListField.Name) : "Items");
+                    values.Add(PartValueOf("result." + resultListProp, field));
+                }
+                else if (string.Equals(propName, "Page", StringComparison.Ordinal) && field.NestedName is { } pageTypeName)
+                {
+                    var pageArgs = PagedEnvelopeArgumentsOf(resultShape, hasQuery, queryShape, defaultLimit);
+                    values.Add($"new {pageTypeName}({string.Join(", ", pageArgs)})");
+                }
+                else
+                {
+                    values.Add(PartValueOf("result." + propName, field));
+                }
+            }
+
+            if (names.Count > MaxEndpointFields)
+            {
+                var assignments = string.Join(", ", names.Zip(values, (name, value) => $"{name} = {value}"));
+                return $"new {responseTypeName} {{ {assignments} }}";
+            }
+
+            return $"new {responseTypeName}({string.Join(", ", values)})";
+        }
+
+        return ResponseValueOf(stem, responseTargetFields, responseSuffix);
+    }
+
+    /// <summary>Maps one member of an existing on-disk response type from <paramref name="resultShape" /> and paging context.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="member">The response member to populate.</param>
+    /// <param name="responseShape">The inspected hand-written response shape.</param>
+    /// <param name="resultShape">The optional inspected result shape.</param>
+    /// <param name="resultListMember">The primary list member on <paramref name="resultShape" />, if any.</param>
+    /// <param name="hasQuery">Whether a query-string parameter is bound.</param>
+    /// <param name="queryShape">The optional inspected query-string shape.</param>
+    /// <param name="defaultLimit">The configured default page limit.</param>
+    /// <returns>The mapped C# expression, or null when unmapped.</returns>
+    private static string? MapResponseMemberExpression(
+        Record useCase,
+        DeclaredMember member,
+        DeclaredTypeShape responseShape,
+        DeclaredTypeShape? resultShape,
+        DeclaredMember? resultListMember,
+        bool hasQuery,
+        DeclaredTypeShape? queryShape,
+        int defaultLimit)
+    {
+        if (string.Equals(member.Name, "Page", StringComparison.Ordinal))
+        {
+            var pageTypeName = SimpleTypeNameText(member.TypeName);
+
+            if (resultShape is not null
+                && FindDeclaredMemberForName(resultShape, "Page") is { } resultPageMember)
+            {
+                if (string.Equals(SimpleTypeNameText(resultPageMember.TypeName), pageTypeName, StringComparison.Ordinal))
+                {
+                    return "result." + resultPageMember.Name;
+                }
+
+                if (responseShape.NestedTypes.TryGetValue(pageTypeName, out var pageShape))
+                {
+                    var pageExprs = new List<string>();
+                    var pageMembers = pageShape.HasPositionalConstructor
+                        ? pageShape.Members.Where(m => m.IsConstructorParameter).ToList()
+                        : pageShape.Members.Where(m => m.HasSetter).ToList();
+
+                    foreach (var pm in pageMembers)
+                    {
+                        var val = pm.Name switch
+                        {
+                            "Limit" => $"result.{resultPageMember.Name}.Limit",
+                            "NextCursor" => $"result.{resultPageMember.Name}.NextCursor",
+                            "HasMore" => $"result.{resultPageMember.Name}.HasMore",
+                            _ => $"result.{resultPageMember.Name}.{pm.Name}",
+                        };
+                        pageExprs.Add(pageShape.HasPositionalConstructor ? val : $"{pm.Name} = {val}");
+                    }
+
+                    return pageShape.HasPositionalConstructor
+                        ? $"new {pageTypeName}({string.Join(", ", pageExprs)})"
+                        : $"new {pageTypeName} {{ {string.Join(", ", pageExprs)} }}";
+                }
+            }
+
+            if (responseShape.NestedTypes.TryGetValue(pageTypeName, out var fallbackPageShape))
+            {
+                var args = PagedEnvelopeArgumentsOf(resultShape, hasQuery, queryShape, defaultLimit);
+
+                if (fallbackPageShape.HasPositionalConstructor && fallbackPageShape.Members.Count(m => m.IsConstructorParameter) == 3)
+                {
+                    return $"new {pageTypeName}({string.Join(", ", args)})";
+                }
+
+                return $"new {pageTypeName} {{ Limit = {args[0]}, NextCursor = {args[1]}, HasMore = {args[2]} }}";
+            }
+
+            if (resultShape is not null && FindDeclaredMemberForName(resultShape, "Page") is { } directPage)
+            {
+                return "result." + directPage.Name;
+            }
+
+            var defaultArgs = PagedEnvelopeArgumentsOf(resultShape, hasQuery, queryShape, defaultLimit);
+            return $"new {pageTypeName}({string.Join(", ", defaultArgs)})";
+        }
+
+        if (member.TypeName.Contains("IReadOnlyList<", StringComparison.Ordinal))
+        {
+            var sourceListName = FindDeclaredMemberForName(resultShape, member.Name)?.Name
+                ?? resultListMember?.Name;
+
+            if (sourceListName is null)
+            {
+                var firstListOutput = OutputNodes(useCase)
+                    .FirstOrDefault(node => (TextOf(node, RecordFields.Type) ?? "") == "list");
+                sourceListName = firstListOutput.ValueKind == JsonValueKind.Object && TextOf(firstListOutput, RecordFields.Name) is { Length: > 0 } rawListName
+                    ? ScaffoldNaming.PropertyName(rawListName)
+                    : null;
+            }
+
+            if (sourceListName is null)
+            {
+                return null;
+            }
+
+            var targetElem = ExtractGenericTypeArgument(member.TypeName);
+            var targetElemSimple = targetElem is not null ? SimpleTypeNameText(targetElem) : null;
+            var sourceElem = resultListMember is not null ? ExtractGenericTypeArgument(resultListMember.TypeName) : null;
+            var sourceElemSimple = sourceElem is not null ? SimpleTypeNameText(sourceElem) : null;
+
+            if (targetElemSimple is not null
+                && sourceElemSimple is not null
+                && string.Equals(targetElemSimple, sourceElemSimple, StringComparison.Ordinal))
+            {
+                return "result." + sourceListName;
+            }
+
+            if (targetElemSimple is not null && responseShape.NestedTypes.TryGetValue(targetElemSimple, out var rowShape))
+            {
+                var rowMembers = rowShape.HasPositionalConstructor
+                    ? rowShape.Members.Where(m => m.IsConstructorParameter).ToList()
+                    : rowShape.Members.Where(m => m.HasSetter).ToList();
+                var rowExprs = rowMembers.Select(rm =>
+                    rowShape.HasPositionalConstructor
+                        ? "item0." + rm.Name
+                        : $"{rm.Name} = item0.{rm.Name}");
+                var ctor = rowShape.HasPositionalConstructor
+                    ? $"new {targetElemSimple}({string.Join(", ", rowExprs)})"
+                    : $"new {targetElemSimple} {{ {string.Join(", ", rowExprs)} }}";
+
+                return $"result.{sourceListName}.Select(item0 => {ctor}).ToList()";
+            }
+
+            return "result." + sourceListName;
+        }
+
+        if (FindDeclaredMemberForName(resultShape, member.Name) is { } directMatch)
+        {
+            return "result." + directMatch.Name;
+        }
+
+        return "result." + member.Name;
+    }
+
+    /// <summary>Computes the <c>(Limit, NextCursor, HasMore)</c> constructor argument expressions for a paged envelope.</summary>
+    /// <param name="resultShape">The optional inspected result shape.</param>
+    /// <param name="hasQuery">Whether a query-string parameter is bound.</param>
+    /// <param name="queryShape">The optional inspected query-string shape.</param>
+    /// <param name="defaultLimit">The configured default page limit.</param>
+    /// <returns>The three argument expressions in <c>(Limit, NextCursor, HasMore)</c> order.</returns>
+    private static string[] PagedEnvelopeArgumentsOf(
+        DeclaredTypeShape? resultShape,
+        bool hasQuery,
+        DeclaredTypeShape? queryShape,
+        int defaultLimit)
+    {
+        if (resultShape is not null && FindDeclaredMemberForName(resultShape, "Page") is { } pageMember)
+        {
+            return
+            [
+                $"result.{pageMember.Name}.Limit",
+                $"result.{pageMember.Name}.NextCursor",
+                $"result.{pageMember.Name}.HasMore",
+            ];
+        }
+
+        var limitExpr = hasQuery
+            ? $"query.{FindDtoPropertyName(queryShape, "limit", "Limit")} ?? {defaultLimit}"
+            : defaultLimit.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var hasNextCursor = resultShape is not null && FindDeclaredMemberForName(resultShape, "NextCursor") is not null;
+        var hasMore = resultShape is not null && FindDeclaredMemberForName(resultShape, "HasMore") is not null;
+        var nextCursorExpr = hasNextCursor ? "result.NextCursor" : "null";
+        var hasMoreExpr = hasMore ? "result.HasMore" : (hasNextCursor ? "result.NextCursor is not null" : "false");
+
+        return [limitExpr, nextCursorExpr, hasMoreExpr];
+    }
+
+    /// <summary>Extracts the first generic type argument text from a generic type syntax string.</summary>
+    /// <param name="typeText">The generic type expression text.</param>
+    /// <returns>The first type argument text, or null.</returns>
+    private static string? ExtractGenericTypeArgument(string typeText)
+    {
+        var open = typeText.IndexOf('<');
+        var close = typeText.LastIndexOf('>');
+
+        return open >= 0 && close > open
+            ? typeText[(open + 1)..close].Trim()
+            : null;
     }
 
     /// <summary>The placeholder names a route template declares, in declaration order without duplicates, without inline constraints.</summary>
@@ -2321,8 +4634,9 @@ static class WebApiTransportRenderer
     /// <param name="namespace">The C# namespace of the synced record.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted identifiers.</param>
     /// <returns>The using namespace names in sorted order.</returns>
-    private static List<string> UsingsOf(IReadOnlyList<TransportField> fields, string @namespace, string targetNamespace, string typedIdSegment = "Domain")
+    private static List<string> UsingsOf(IReadOnlyList<TransportField> fields, string @namespace, string targetNamespace, string typedIdSegment = "Domain", ProjectModel? model = null)
     {
         var root = @namespace.Split('.')[0];
         var usings = new SortedSet<string>(StringComparer.Ordinal);
@@ -2352,14 +4666,39 @@ static class WebApiTransportRenderer
                     || identifies.StartsWith("actor/", StringComparison.Ordinal)))
             {
                 var name = NameOfIdentifies(identifies);
+                var idType = ScaffoldNaming.IdType(identifies);
 
-                if (name.Length > 0 && HoldsType(field.CSharpType, ScaffoldNaming.IdType(identifies)))
+                if (name.Length > 0 && HoldsType(field.CSharpType, idType))
                 {
-                    var module = ModuleOf(identifies);
-                    var moduleNamespace = module.Length > 0
-                        ? SyncNaming.ResolveModule(targetNamespace, module)
-                        : ModuleNamespaceOf(@namespace);
-                    usings.Add(moduleNamespace + "." + typedIdSegment + "." + Naming.PluralPascal(name) + ".Identifiers");
+                    if (model is not null
+                        && PlatformTypeLocator.ResolveKernelTypeNamespace(model, idType) is { Length: > 0 } kernelNamespace)
+                    {
+                        usings.Add(kernelNamespace);
+                    }
+                    else
+                    {
+                        var module = ModuleOf(identifies);
+                        var moduleNamespace = module.Length > 0
+                            ? SyncNaming.ResolveModule(targetNamespace, module)
+                            : ModuleNamespaceOf(@namespace);
+                        usings.Add(moduleNamespace + "." + typedIdSegment + "." + Naming.PluralPascal(name) + ".Identifiers");
+                    }
+                }
+            }
+
+            if (model is not null && !field.CSharpType.Contains('<', StringComparison.Ordinal))
+            {
+                var fieldSimple = SimpleTypeNameText(field.CSharpType);
+                var fieldYamlId = field.Identifies is { Length: > 0 } fieldIdentifies
+                    ? ScaffoldNaming.IdType(fieldIdentifies)
+                    : null;
+
+                if (fieldSimple.EndsWith("Id", StringComparison.Ordinal)
+                    && !string.Equals(fieldSimple, "Guid", StringComparison.Ordinal)
+                    && (fieldYamlId is null || !string.Equals(fieldSimple, fieldYamlId, StringComparison.Ordinal))
+                    && PlatformTypeLocator.ResolveAnyTypeNamespace(model, fieldSimple) is { Length: > 0 } resolvedFieldNamespace)
+                {
+                    usings.Add(resolvedFieldNamespace);
                 }
             }
         }

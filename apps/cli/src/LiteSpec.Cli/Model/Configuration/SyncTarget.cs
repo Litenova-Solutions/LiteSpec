@@ -53,6 +53,7 @@ namespace LiteSpec.Cli.Model.Configuration;
 /// <param name="McpCallType">Optional MCP call parameter type for mcp-tools (default McpToolCall).</param>
 /// <param name="McpResultStyle">Optional MCP result style for mcp-tools: ok or json-error.</param>
 /// <param name="ConnectionContextFields">Whether mcp-tools binds workspace/business fields from connection context.</param>
+/// <param name="TenantFilterMode">Optional tenant filter mode for query-handlers: explicit-input (default) or ambient-context.</param>
 sealed record SyncTarget(
     string Kind,
     string Stack,
@@ -101,4 +102,67 @@ sealed record SyncTarget(
     string? FloorplanImport = null,
     string? McpCallType = null,
     string? McpResultStyle = null,
-    bool ConnectionContextFields = false);
+    bool ConnectionContextFields = false,
+    string? TenantFilterMode = null)
+{
+    /// <summary>Every supported <c>sync[].kind</c> value in schema order.</summary>
+    internal static readonly IReadOnlyList<string> AllowedKinds =
+    [
+        "refusal-codes",
+        "permissions",
+        "event-decisions",
+        "closed-sets",
+        "module-wiring",
+        "cast",
+        "typed-ids",
+        "aggregate-states",
+        "domain-events",
+        "domain-exceptions",
+        "marten-repositories",
+        "efcore-repositories",
+        "pipeline-definitions",
+        "use-case-messages",
+        "webapi-transport",
+        "svelte-use-case-hooks",
+        "calculation-examples",
+        "aggregate-transitions",
+        "scenario-harness",
+        "efcore-configurations",
+        "marten-configurations",
+        "read-models",
+        "contract-events",
+        "rule-tables",
+        "persistence-registry",
+        "validators",
+        "parsers",
+        "settings-accessors",
+        "aggregate-transition-guards",
+        "mcp-tools",
+        "scope-lookups",
+        "read-model-projectors",
+        "cross-module-readers",
+        "outbox-wiring",
+        "reaction-dispatch",
+        "recurring-jobs",
+        "telemetry-wiring",
+        "scenario-tests",
+        "browser-scenario-harness",
+        "command-handlers",
+        "query-handlers",
+        "external-systems",
+        "notifications",
+        "screen-data-slices",
+        "screen-forms",
+        "screen-shells",
+        "withheld-tests",
+        "stored-contracts",
+    ];
+
+    /// <summary>The allowed sync kinds set for fast lookup.</summary>
+    private static readonly HashSet<string> AllowedKindSet = new(AllowedKinds, StringComparer.Ordinal);
+
+    /// <summary>Whether <paramref name="kind"/> names a supported sync target kind.</summary>
+    /// <param name="kind">The candidate sync target kind.</param>
+    /// <returns>True when the kind is supported; otherwise false.</returns>
+    internal static bool IsKnownKind(string kind) => AllowedKindSet.Contains(kind);
+}

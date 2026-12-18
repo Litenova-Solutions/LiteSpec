@@ -1615,6 +1615,300 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("    Guid IActingAccountMessage.ActingAccountGuid => ActingAccountId.Value;", rendered);
     }
 
+    /// <summary>A cross-module message emitted into a separate Contracts project implements only the Kernel acting-account interface instead of referencing Platform.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Separate Contracts project uses Kernel acting-account interface without Platform")]
+    public void SeparateContractsProjectUsesKernelActingAccountInterfaceWithoutPlatform()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeleteHandWrittenBorrowCopyMessage(temp.Path);
+        File.Delete(Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending",
+            "Application", "UseCases", "Loans", "ExtendLoan", "Inputs", "ExtendLoanCommand.cs"));
+        Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts"));
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+
+            sync:
+            - kind: use-case-messages
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              recordStyle: init-properties
+              actingAccountInterface: Library.Platform.Access.Contracts.IActingAccount
+              actingAccountClaimInput: actingAccountId
+              actingAccountGuidMember: Library.Kernel.Domain.IActingAccountMessage.ActingAccountGuid
+
+            """);
+        var crossModule = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "via": ["module/reporting"], "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}, {"name": "actingAccountId", "meaning": "The acting account.", "type": "id", "identifies": "actor/reader", "required": true, "origin": "verified-claim"}], "outputs": "none"}""");
+        var internalCommand = TestModel.Record(
+            "use-case",
+            "use-case/lending.extend-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml"),
+            """{"title": "Extend loan", "kind": "command", "inputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller"}, {"name": "actingAccountId", "meaning": "The acting account.", "type": "id", "identifies": "actor/reader", "required": true, "origin": "verified-claim"}], "outputs": "none"}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), crossModule, internalCommand);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var contractsMessage = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("Library.Lending.Contracts", contractsMessage.AbsolutePath);
+        Assert.Contains("using Library.Kernel.Domain;", contractsMessage.Content);
+        Assert.DoesNotContain("Library.Platform", contractsMessage.Content);
+        Assert.Contains("public sealed partial record BorrowCopyCommand : ICommand<BorrowCopyCommandResult>, IActingAccountMessage", contractsMessage.Content);
+        Assert.Contains("Guid IActingAccountMessage.ActingAccountGuid => ActingAccountId.Value;", contractsMessage.Content);
+
+        var internalMessage = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExtendLoanCommand.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Platform.Access.Contracts;", internalMessage.Content);
+        Assert.Contains("internal sealed partial record ExtendLoanCommand : ICommand<ExtendLoanCommandResult>, IActingAccountCommand", internalMessage.Content);
+    }
+
+    /// <summary>A command declaring list and object outputs emits both its result record and every companion row and detail record.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Command with list and object outputs emits companion row and detail records")]
+    public void CommandWithListAndObjectOutputsEmitsCompanionRowAndPartFiles()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendUseCaseMessagesTarget(temp.Path);
+        DeleteHandWrittenBorrowCopyMessage(temp.Path);
+        var command = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "summary", "meaning": "The loan summary.", "type": "object", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}, {"name": "items", "meaning": "The borrowed items.", "type": "list", "items": {"fields": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true}, {"name": "title", "meaning": "The title.", "type": "text", "required": true}]}}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), command);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var result = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("BorrowCopyCommandResultSummary Summary", result.Content);
+        Assert.Contains("IReadOnlyList<BorrowCopyCommandResultItemRow> Items", result.Content);
+        var summaryPart = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResultSummary.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("LoanId LoanId", summaryPart.Content);
+        var itemRow = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResultItemRow.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("CopyId CopyId", itemRow.Content);
+    }
+
+    /// <summary>An identifier input declaring held: opaque emits raw Guid or Guid? without cross-module typed identifier usings in both the message and its dispatch factory.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "held: opaque emits raw Guid without cross-module identifier usings")]
+    public void HeldOpaqueOnCrossModuleIdentifierEmitsRawGuidWithoutCrossModuleUsings()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendUseCaseMessagesTarget(temp.Path);
+        DeleteHandWrittenBorrowCopyMessage(temp.Path);
+        var record = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "via": ["module/reporting"], "inputs": [{"name": "expenseId", "meaning": "The opaque cross-module expense.", "type": "id", "identifies": "aggregate/spending.expense", "held": "opaque", "required": true, "origin": "caller"}, {"name": "workspaceId", "meaning": "The optional opaque workspace.", "type": "id", "identifies": "aggregate/tenancy.workspace", "held": "opaque", "required": false, "origin": "caller"}], "outputs": "none"}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using System;", message.Content);
+        Assert.DoesNotContain("Library.Spending", message.Content);
+        Assert.DoesNotContain("Library.Tenancy", message.Content);
+        Assert.DoesNotContain("Identifiers;", message.Content);
+        Assert.Contains("Guid ExpenseId,\n    Guid? WorkspaceId) : ICommand<BorrowCopyCommandResult>;", message.Content);
+
+        var dispatch = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandDispatch.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain("Library.Spending", dispatch.Content);
+        Assert.DoesNotContain("Library.Tenancy", dispatch.Content);
+        Assert.DoesNotContain("ExpenseId", dispatch.Content.Replace("expenseId", "", StringComparison.Ordinal));
+        Assert.Contains("Guid expenseId", dispatch.Content);
+        Assert.Contains("Guid? workspaceId)", dispatch.Content);
+    }
+
+    /// <summary>A non-partial hand-written message declaring derived properties omitted by the generated message is shape-refused during audit and adoption and raises no sync-suppressed finding.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Non-partial hand-written message with omitted derived property is shape-refused")]
+    public void NonPartialHandWrittenMessageWithOmittedDerivedPropertyIsShapeRefusedInAuditAndAdopt()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendUseCaseMessagesTarget(temp.Path);
+        var handPath = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending",
+            "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.cs");
+        File.WriteAllText(
+            handPath,
+            """
+            using System;
+            using LiteBus.Commands.Abstractions;
+
+            namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;
+
+            internal sealed record BorrowCopyCommand(Guid CopyId, Guid? ReaderId, DateTimeOffset BorrowedAt) : ICommand<BorrowCopyCommandResult>;
+            """);
+        var model = TestModel.Model(TestModel.Config(temp.Path), [LoanAggregateRecord(temp.Path), .. BorrowCopyRecords(temp.Path)]);
+
+        var report = SyncAudit.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages", FilterModule: "lending", FilterRecord: "use-case/lending.borrow-copy"));
+
+        Assert.Contains(report.Entries, entry =>
+            entry.RecordId == "use-case/lending.borrow-copy"
+            && entry.Status == "shape-refused"
+            && entry.Trigger == "shape-gate"
+            && entry.Reason is not null
+            && entry.Reason.Contains("BorrowedAt", StringComparison.Ordinal));
+        Assert.DoesNotContain(report.Suppressed, pair => pair.RecordId == "use-case/lending.borrow-copy");
+
+        var adopt = SyncAudit.Adopt(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages", FilterModule: "lending", FilterRecord: "use-case/lending.borrow-copy"), dryRun: false, skipRefused: false);
+        Assert.NotEmpty(adopt.Refusals);
+        Assert.True(File.Exists(handPath));
+
+        var findings = new List<LiteSpec.Model.Finding>();
+        LiteSpec.Cli.Model.Checks.Implementation.SyncFileChecks.Run(model, findings);
+        Assert.DoesNotContain(findings, finding => finding.Code == "sync-suppressed" && finding.Path.EndsWith("BorrowCopyCommand.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A non-partial hand-written result file whose constructor style, property set, or custom nested DTO types diverge from the generated result is shape-refused cleanly without sync-suppressed findings.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Non-partial hand-written result with mismatched constructor style, extra properties, or custom types is shape-refused")]
+    public void NonPartialHandWrittenResultWithShapeDivergenceIsShapeRefusedWithoutSyncSuppressed()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+
+            sync:
+            - kind: use-case-messages
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              recordStyle: init-properties
+            """);
+
+        var outputsDir = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending",
+            "Application", "UseCases", "Loans", "BorrowCopy", "Outputs");
+        Directory.CreateDirectory(outputsDir);
+        var resultPath = Path.Combine(outputsDir, "BorrowCopyCommandResult.cs");
+        File.WriteAllText(
+            resultPath,
+            """
+            using System;
+            using Library.Lending.Domain.Loans.Identifiers;
+
+            namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs;
+
+            internal sealed record BorrowCopyCommandResult(LoanId LoanId);
+            """);
+
+        var model = TestModel.Model(TestModel.Config(temp.Path), [LoanAggregateRecord(temp.Path), .. BorrowCopyRecords(temp.Path)]);
+        var report = SyncAudit.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages", FilterModule: "lending", FilterRecord: "use-case/lending.borrow-copy"));
+
+        Assert.Contains(report.Entries, entry =>
+            entry.RecordId == "use-case/lending.borrow-copy"
+            && entry.TargetPath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal)
+            && entry.Status == "shape-refused"
+            && entry.Trigger == "shape-gate");
+        Assert.DoesNotContain(report.Suppressed, pair =>
+            pair.RecordId == "use-case/lending.borrow-copy"
+            && pair.GeneratedPath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
+
+        var adopt = SyncAudit.Adopt(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages", FilterModule: "lending", FilterRecord: "use-case/lending.borrow-copy"), dryRun: false, skipRefused: true);
+        Assert.Empty(adopt.Refusals);
+        Assert.True(File.Exists(resultPath));
+
+        var findings = new List<LiteSpec.Model.Finding>();
+        LiteSpec.Cli.Model.Checks.Implementation.SyncFileChecks.Run(model, findings);
+        Assert.DoesNotContain(findings, finding => finding.Code == "sync-suppressed" && finding.Path.EndsWith("BorrowCopyCommandResult.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A dispatch factory whose tenant and field identifiers are declared in the Kernel project emits the Kernel namespace and no module identifier-folder using for either type, while a non-Kernel field keeps its Contracts identifier folder.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DispatchFactoryUsesKernelNamespaceForKernelHostedTenantAndFieldIdentifiers()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        WriteKernelTypedId(temp.Path, "TenantId");
+        WriteKernelTypedId(temp.Path, "AccountHolderId");
+        var model = TestModel.Model(TestModel.Config(temp.Path));
+
+        var text = UseCaseMessagesRenderer.RenderDispatchDotnet(
+            "BorrowCopyCommand",
+            [
+                new("accountHolderId", "The account holder.", "AccountHolderId?", "aggregate/identity.account-holder"),
+                new("copyId", "The copy.", "CopyId", "aggregate/lending.copy"),
+            ],
+            "Library.Lending.Contracts.Loans.BorrowCopy.Inputs",
+            "Library.{Module}",
+            typedIdSegment: "Contracts",
+            tenantIdType: "TenantId",
+            tenantIdNamespace: "Library.Tenancy.Contracts.Tenants.Identifiers",
+            model: model);
+
+        Assert.Contains("using Library.Kernel.Values;", text);
+        Assert.DoesNotContain("Library.Tenancy.Contracts.Tenants.Identifiers", text);
+        Assert.DoesNotContain("Library.Identity.Contracts.AccountHolders.Identifiers", text);
+        Assert.Contains("using Library.Lending.Contracts.Copies.Identifiers;", text);
+        Assert.Contains("TenantId tenantId,", text);
+        Assert.Contains("AccountHolderId? accountHolderId,", text);
+    }
+
+    /// <summary>A parsed record whose nullable field type is a Kernel-hosted typed identifier declared by a hand-written message emits the Kernel namespace in both the parsed record and the parser.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ParsedRecordUsesKernelNamespaceForKernelHostedNullableTypedIdentifier()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        WriteKernelTypedId(temp.Path, "AccountHolderId");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+
+            sync:
+            - kind: parsers
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+
+            """);
+        var inputs = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending",
+            "Application", "UseCases", "Loans", "BorrowCopy", "Inputs");
+        Directory.CreateDirectory(inputs);
+        File.WriteAllText(
+            Path.Combine(inputs, "BorrowCopyCommand.cs"),
+            """
+            using System;
+            using Library.Kernel.Values;
+
+            namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;
+
+            internal sealed record BorrowCopyCommand(AccountHolderId? AccountHolderId, DateOnly IncurredOn);
+            """);
+        var record = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "inputs": [{"name": "accountHolderId", "meaning": "The account holder.", "type": "text", "required": false, "origin": "caller"}, {"name": "incurredOn", "meaning": "The day it was incurred.", "type": "date", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var parsed = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyParsed.generated.cs", StringComparison.Ordinal));
+        var parser = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyParser.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Kernel.Values;", parsed.Content);
+        Assert.Contains("AccountHolderId? AccountHolderId", parsed.Content);
+        Assert.DoesNotContain("Identifiers;", parsed.Content);
+        Assert.Contains("using Library.Kernel.Values;", parser.Content);
+    }
+
+    /// <summary>Writes one Kernel-hosted typed identifier declaration under the fixture Kernel project.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    /// <param name="typeName">The typed identifier type name, such as TenantId.</param>
+    private static void WriteKernelTypedId(string root, string typeName)
+    {
+        var folder = Path.Combine(root, "apps", "api", "src", "Library.Kernel", "Values");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, typeName + ".cs"),
+            $"namespace Library.Kernel.Values;\n\npublic readonly record struct {typeName}(System.Guid Value);\n");
+    }
+
     /// <summary>One derived copy of a record, as the builder derives a record rather than reading it.</summary>
     /// <param name="record">The record to derive.</param>
     /// <returns>The derived record.</returns>

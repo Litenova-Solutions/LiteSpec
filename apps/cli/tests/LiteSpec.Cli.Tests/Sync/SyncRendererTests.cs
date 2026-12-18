@@ -472,7 +472,7 @@ public sealed class SyncRendererTests
         using var temp = TestCli.Temp("sync");
         var record = TestModel.Record(
             "use-case", "use-case/lending.read-loan", Path.Combine(temp.Path, "use-cases.yaml"),
-            """{"title": "Read Loan", "summary": "Reads one loan.", "kind": "query", "http": {"method": "GET", "route": "/api/lending/loans"}, "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "loanId", "meaning": "The loan to read.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller"}, {"name": "status", "meaning": "The loan status filter.", "type": "choice", "required": false, "origin": "caller"}], "outputs": {"include": {"rows": {"fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}}}}""");
+            """{"title": "Read Loan", "summary": "Reads one loan.", "kind": "query", "http": {"method": "GET", "route": "/api/lending/loans/{loanId}"}, "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "loanId", "meaning": "The loan to read.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller"}, {"name": "status", "meaning": "The loan status filter.", "type": "choice", "required": false, "origin": "caller"}], "outputs": {"include": {"rows": {"fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}}}}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
 
         var route = WebApiTransportRenderer.RenderRouteDotnet(record, "ReadLoan", "Library.Lending.WebApi.Loans.ReadLoan.Requests", "Library.{Module}");
@@ -514,7 +514,7 @@ public sealed class SyncRendererTests
         using var temp = TestCli.Temp("sync");
         var record = TestModel.Record(
             "use-case", "use-case/lending.borrow-copy", Path.Combine(temp.Path, "use-cases.yaml"),
-            """{"title": "Borrow Copy", "kind": "command", "http": {"method": "POST", "route": "/api/lending/loans"}, "access": {"grant": "permission/borrow-copy", "tenant": "own"}, "inputs": [{"name": "copyId", "meaning": "The copy to borrow.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}, {"name": "note", "meaning": "A note on the borrowing.", "type": "text", "required": false, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The loan that was made.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+            """{"title": "Borrow Copy", "kind": "command", "http": {"method": "POST", "route": "/api/lending/loans/{copyId}"}, "access": {"grant": "permission/borrow-copy", "tenant": "own"}, "inputs": [{"name": "copyId", "meaning": "The copy to borrow.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}, {"name": "note", "meaning": "A note on the borrowing.", "type": "text", "required": false, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The loan that was made.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
 
         var endpoint = WebApiTransportRenderer.RenderEndpointDotnet(
@@ -571,6 +571,7 @@ public sealed class SyncRendererTests
             "Library.Lending.WebApi.Loans.ListLoans.Responses",
             "Library.{Module}", bareModel);
 
+        Assert.Contains(".AllowAnonymous()", bare);
         Assert.DoesNotContain(".RequireAuthorization(", bare);
         Assert.DoesNotContain(".ProducesProblem(", bare);
         Assert.Contains("Task<Ok<ListLoansResponse>>", bare);
@@ -636,7 +637,7 @@ public sealed class SyncRendererTests
 
         var postWithRequestInput = TestModel.Record(
             "use-case", "use-case/lending.register-loan", Path.Combine(temp.Path, "use-cases.yaml"),
-            """{"title": "Register Loan", "kind": "command", "http": {"method": "POST", "route": "/api/lending/shelves/{shelf}/loans", "created": "/api/lending/shelves/{shelf}/loans/{loanId}"}, "inputs": [{"name": "shelf", "meaning": "The shelf code.", "type": "text", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The registered loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+            """{"title": "Register Loan", "kind": "command", "http": {"method": "POST", "route": "/api/lending/loans", "created": "/api/lending/shelves/{shelf}/loans/{loanId}"}, "inputs": [{"name": "shelf", "meaning": "The shelf code.", "type": "text", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The registered loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
 
         var postRequestEndpoint = WebApiTransportRenderer.RenderEndpointDotnet(
             postWithRequestInput, "RegisterLoan", "Library.Lending.WebApi.Loans.RegisterLoan",

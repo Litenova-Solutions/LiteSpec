@@ -794,6 +794,11 @@ static class ReadModelProjectorsRenderer
                 ?? RecordPlacement.ModuleOf(record.File, model.Config)
                 ?? home
                 ?? name;
+
+            if (!SyncPlan.MatchesModuleFilter(module))
+            {
+                continue;
+            }
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var rootNamespace = moduleNamespace.Split('.')[0];
             var plural = Naming.PluralPascal(name);

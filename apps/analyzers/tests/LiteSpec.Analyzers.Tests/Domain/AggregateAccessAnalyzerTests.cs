@@ -1005,11 +1005,11 @@ public sealed class AggregateAccessAnalyzerTests
             ],
             assemblyName: "Claimwick.Spending");
 
-    /// <summary>LS1014 reports a handler building a value a Domain service takes only through its constructor.</summary>
+    /// <summary>LS1014 accepts a handler building an immutable Domain/Values record even without a dummy root overload.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
-    [Fact(DisplayName = "LS1014 reports a handler building a value no root or service method takes")]
-    public Task ReportsAHandlerBuildingAValueNoMethodTakes() =>
+    [Fact(DisplayName = "LS1014 accepts a handler building an immutable Domain/Values record")]
+    public Task AcceptsAHandlerBuildingAnImmutableValuesRecord() =>
         Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
             [
                 ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
@@ -1046,7 +1046,7 @@ public sealed class AggregateAccessAnalyzerTests
                     {
                         internal bool Handle(SpendingLimitService limits, decimal claimed)
                         {
-                            return limits.Exceeds(new {|LS1014:ClaimedAmount|}(claimed).Amount);
+                            return limits.Exceeds(new ClaimedAmount(claimed).Amount);
                         }
                     }
                     """),

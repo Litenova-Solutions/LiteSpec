@@ -166,7 +166,7 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.Contains("public TenancyDeclaration Tenancy => TenancyDeclaration.None(\"public request carries no tenant\");", text);
     }
 
-    /// <summary>Audit targets render one projector per listed input, and an outputs target renders no projector.</summary>
+    /// <summary>Audit targets render one projector per listed input, and an outputs target renders WithTargetFromResult.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void AuditTargetsRenderProjectorsPerListedInput()
@@ -193,9 +193,8 @@ public sealed class PipelineDefinitionsSyncTests
             ".WithTargetFrom<AttachReceiptCommand>(static command => $\"{command.Expense}:{command.Receipt}\")",
             Render(listed, "AttachReceiptCommand"));
         Assert.Contains(
-            "public AuditDeclaration Audit => AuditDeclaration.Audited(\"use-case/spending.submit-expense\");",
+            ".WithTargetFromResult<SubmitExpenseCommand, SubmitExpenseCommandResult>((message, result) => result.ExpenseId.ToString())",
             Render(fromOutputs, "SubmitExpenseCommand"));
-        Assert.DoesNotContain("WithTargetFrom", Render(fromOutputs, "SubmitExpenseCommand"));
     }
 
     /// <summary>A use case that declares no pipeline position renders no definition class.</summary>

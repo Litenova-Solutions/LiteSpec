@@ -496,5 +496,67 @@ public sealed class DefinitionChecksTests
             Path.Combine(folder, file),
             $"internal sealed class {className} : {baseType}\n{{\n    public {declarationType} {property} => ({declaration});\n}}\n");
     }
+
+    /// <summary>A generated endpoint calling RequireAuthorization with the full permission/&lt;slug&gt; policy passes without policy-undeclared.</summary>
+    /// <proves>litespec/packs/dotnet/application#bind-the-pipeline-to-the-pinned-litebus-apis</proves>
+    [Fact]
+    public void EndpointRequireAuthorizationWithFullPermissionPrefixPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "permission/lending.borrow-copy", "tenant": "own"}}""");
+        model.Records.Add(TestModel.Record(
+            RecordTypes.PermissionSet,
+            "permission-set/lending.loans",
+            Path.Combine(temp.Path, ".litespec", "permissions.yaml"),
+            """{"permissions": [{"id": "permission/lending.borrow-copy", "title": "Borrow copy"}]}"""));
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "IAuthorizationDefinition<BorrowCopyCommand>", "AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"lending.borrow-copy\"))");
+
+        var webFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "BorrowCopy");
+        Directory.CreateDirectory(webFolder);
+        var endpointFile = Path.Combine(webFolder, "BorrowCopyEndpoint.generated.cs");
+        File.WriteAllText(
+            endpointFile,
+            """
+            internal sealed partial class BorrowCopyEndpoint
+            {
+                public void Map(IEndpointRouteBuilder group)
+                {
+                    group.MapPost("/api/lending/loans", HandleAsync).RequireAuthorization("permission/lending.borrow-copy");
+                }
+            }
+            """);
+        model.Code.Endpoints.Add(new EndpointOperation("BorrowCopy", "use-case/lending.borrow-copy", "POST", "/api/lending/loans", endpointFile));
+
+        var findings = new List<Finding>();
+        DefinitionChecks.Run(model, findings);
+
+        Assert.DoesNotContain(findings, finding => finding.Code == "policy-undeclared");
+    }
+
+    /// <summary>An audit declaration using WithTargetFromResult matches audit.target with from: outputs and flags wrong output properties.</summary>
+    /// <proves>litespec/packs/dotnet/application#bind-the-pipeline-to-the-pinned-litebus-apis</proves>
+    [Fact]
+    public void AuditWithTargetFromResultPassesAndDetectsWrongOutputField()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        const string recordJson = """{"access": {"grant": "permission/approve-expense", "tenant": "own"}, "audit": {"level": "required", "category": "monetary-action", "targetKind": "loan", "target": {"from": "outputs", "field": "loanId"}}}""";
+
+        var validModel = DefinitionModel(temp.Path, folder, recordJson);
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "IAuthorizationDefinition<BorrowCopyCommand>", "AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"approve-expense\"))");
+        WriteDefinition(folder, "BorrowCopyCommandAuditDefinition.cs", "IAuditDefinition<BorrowCopyCommand>", "AuditDeclaration.Audited(\"use-case/lending.borrow-copy\", \"monetary-action\", \"loan\").WithTargetFromResult<BorrowCopyCommandResult>(result => result.LoanId.ToString())");
+
+        Assert.Empty(Run(validModel));
+
+        var driftModel = DefinitionModel(temp.Path, folder, recordJson);
+        WriteDefinition(folder, "BorrowCopyCommandAuditDefinition.cs", "IAuditDefinition<BorrowCopyCommand>", "AuditDeclaration.Audited(\"use-case/lending.borrow-copy\", \"monetary-action\", \"loan\").WithTargetFromResult<BorrowCopyCommandResult>(result => result.OtherId.ToString())");
+
+        var finding = Assert.Single(Run(driftModel));
+        Assert.Equal("definition-drift", finding.Code);
+        Assert.Contains("declares no target 'loanId'", finding.Message);
+    }
 }
 

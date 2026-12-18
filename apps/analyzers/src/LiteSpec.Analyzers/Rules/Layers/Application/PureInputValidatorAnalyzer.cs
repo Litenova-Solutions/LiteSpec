@@ -292,8 +292,10 @@ public sealed class PureInputValidatorAnalyzer : LayerAnalyzer
     /// <returns>True for a repository, write session or context, mediator, rulebook, or port named directly.</returns>
     private static bool IsDirectlyForbidden(ITypeSymbol type)
     {
+        var isServiceShape = !type.IsRecord && !type.IsValueType && type.TypeKind != TypeKind.Enum;
+
         if (type.Name.EndsWith("Repository", StringComparison.Ordinal)
-            || type.Name.EndsWith("Session", StringComparison.Ordinal)
+            || (isServiceShape && type.Name.EndsWith("Session", StringComparison.Ordinal))
             || type.Name.EndsWith("Mediator", StringComparison.Ordinal)
             || type.Name.Equals("IReadDbContext", StringComparison.Ordinal)
             || type.Name.EndsWith("DbContext", StringComparison.Ordinal)
@@ -314,7 +316,7 @@ public sealed class PureInputValidatorAnalyzer : LayerAnalyzer
         }
 
         var namespaceName = type.ContainingNamespace.ToDisplayString();
-        return namespaceName.Split('.').Contains("Ports")
+        return (isServiceShape && namespaceName.Split('.').Contains("Ports"))
             || namespaceName.Split('.').Contains("Rulebooks");
     }
 

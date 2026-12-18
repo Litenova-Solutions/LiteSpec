@@ -17,12 +17,14 @@ static class AggregateCallReader
     /// <param name="tree">The parsed syntax tree.</param>
     /// <param name="file">The file.</param>
     /// <param name="aggregateRoots">The simple names of known aggregate roots.</param>
+    /// <param name="contexts">The message-context index of this read, or null.</param>
     /// <returns>The calls the class makes on a held aggregate root, in line order.</returns>
     public static List<CodeCall> AggregateCallsOf(
         BaseTypeDeclarationSyntax declared,
         SyntaxTree tree,
         string file,
-        HashSet<string> aggregateRoots)
+        HashSet<string> aggregateRoots,
+        MessageContextIndex? contexts = null)
     {
         var found = new List<CodeCall>();
 
@@ -34,6 +36,7 @@ static class AggregateCallReader
         var receivers = ClassDetailsReader.ReceiverTypes(declared);
         var fields = FieldTypes(declared);
         var aliases = UsingAliases(tree);
+        var localContexts = contexts ?? BuildLocalContextFallback(file, tree, receivers);
 
         foreach (var invocation in declared.DescendantNodes().OfType<InvocationExpressionSyntax>())
         {
@@ -42,35 +45,38 @@ static class AggregateCallReader
                 continue;
             }
 
-            var receiver = member.Expression switch
+            var receiverLabel = member.Expression switch
             {
                 IdentifierNameSyntax plain => plain.Identifier.ValueText,
                 MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } access => access.Name.Identifier.ValueText,
+                MemberAccessExpressionSyntax chain => chain.Name.Identifier.ValueText,
                 _ => null,
             };
 
-            // A name the class neither injects, holds nor declares is a static call on a
-            // type rather than a call on a held aggregate.
-            if (receiver is null)
+            if (receiverLabel is null)
             {
                 continue;
             }
 
-            if (!receivers.TryGetValue(receiver, out var type)
-                && !fields.TryGetValue(receiver, out type))
-            {
-                if (AggregateLocalType(invocation, receiver, receivers, aliases, aggregateRoots) is not { } local)
-                {
-                    continue;
-                }
+            var type = ResolveReceiverType(
+                member.Expression,
+                invocation,
+                receivers,
+                fields,
+                aliases,
+                aggregateRoots,
+                localContexts,
+                []);
 
-                type = local;
+            if (type is null)
+            {
+                continue;
             }
 
             if (aggregateRoots.Contains(ResolveAlias(aliases, DotnetNames.SimpleName(type))))
             {
                 found.Add(new CodeCall(
-                    receiver,
+                    receiverLabel,
                     member.Name.Identifier.ValueText,
                     file,
                     tree.GetLineSpan(invocation.Span).StartLinePosition.Line + 1));
@@ -123,17 +129,29 @@ static class AggregateCallReader
             // aggregate; only a bare root type name is a static factory call.
             if (receivers.ContainsKey(name)
                 || fields.ContainsKey(name)
-                || AggregateLocalType(invocation, name, receivers, aliases, aggregateRoots) is not null
-                || !aggregateRoots.Contains(ResolveAlias(aliases, name)))
+                || AggregateLocalType(invocation, name, receivers, aliases, aggregateRoots) is not null)
             {
                 continue;
             }
 
-            found.Add(new CodeCall(
-                ResolveAlias(aliases, name),
-                member.Name.Identifier.ValueText,
-                file,
-                tree.GetLineSpan(invocation.Span).StartLinePosition.Line + 1));
+            if (aggregateRoots.Contains(ResolveAlias(aliases, name)))
+            {
+                found.Add(new CodeCall(
+                    ResolveAlias(aliases, name),
+                    member.Name.Identifier.ValueText,
+                    file,
+                    tree.GetLineSpan(invocation.Span).StartLinePosition.Line + 1));
+                continue;
+            }
+
+            if (name.EndsWith("Mappings", StringComparison.Ordinal))
+            {
+                var line = tree.GetLineSpan(invocation.Span).StartLinePosition.Line + 1;
+                foreach (var delegated in SiblingMappingsFactoryCalls(file, name, member.Name.Identifier.ValueText, aggregateRoots))
+                {
+                    found.Add(new CodeCall(delegated.Receiver, delegated.Method, file, line));
+                }
+            }
         }
 
         found.Sort((left, right) => left.Line.CompareTo(right.Line));
@@ -182,7 +200,7 @@ static class AggregateCallReader
         InvocationExpressionSyntax invocation,
         string name,
         Dictionary<string, string> receivers) =>
-        AggregateLocalType(invocation, name, receivers, new Dictionary<string, string>(), new HashSet<string>(), []);
+        AggregateLocalType(invocation, name, receivers, new Dictionary<string, string>(), new HashSet<string>(), null, []);
 
     /// <summary>
     ///     The type a local holds: what it builds with <c>new</c>, its declared type, the
@@ -202,14 +220,123 @@ static class AggregateCallReader
         Dictionary<string, string> receivers,
         Dictionary<string, string> aliases,
         HashSet<string> aggregateRoots) =>
-        AggregateLocalType(invocation, name, receivers, aliases, aggregateRoots, []);
+        AggregateLocalType(invocation, name, receivers, aliases, aggregateRoots, null, []);
 
-    /// <summary>The type a local holds, following loop variables through what they enumerate.</summary>
+    /// <summary>Resolves the receiver type of an invocation target through fields, locals, and context property chains.</summary>
+    /// <param name="expression">The receiver expression.</param>
+    /// <param name="invocation">The invocation being analyzed.</param>
+    /// <param name="receivers">The injected constructor receivers.</param>
+    /// <param name="fields">The declared fields and properties of the class.</param>
+    /// <param name="aliases">The file's using aliases.</param>
+    /// <param name="aggregateRoots">The simple names of known aggregate roots.</param>
+    /// <param name="contexts">The message-context index, or null.</param>
+    /// <param name="seen">The visited local names guarding against cycles.</param>
+    /// <returns>The resolved type name, or null.</returns>
+    static string? ResolveReceiverType(
+        ExpressionSyntax expression,
+        InvocationExpressionSyntax invocation,
+        Dictionary<string, string> receivers,
+        Dictionary<string, string> fields,
+        Dictionary<string, string> aliases,
+        HashSet<string> aggregateRoots,
+        MessageContextIndex? contexts,
+        HashSet<string> seen)
+    {
+        var current = UnwrapReceiverExpression(expression);
+
+        switch (current)
+        {
+            case IdentifierNameSyntax plain:
+                var name = plain.Identifier.ValueText;
+                if (receivers.TryGetValue(name, out var injected))
+                {
+                    return injected;
+                }
+
+                if (fields.TryGetValue(name, out var field))
+                {
+                    return field;
+                }
+
+                return AggregateLocalType(invocation, name, receivers, aliases, aggregateRoots, contexts, seen);
+
+            case MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } thisAccess:
+                var memberName = thisAccess.Name.Identifier.ValueText;
+                return receivers.TryGetValue(memberName, out var thisInjected)
+                    ? thisInjected
+                    : fields.TryGetValue(memberName, out var thisField)
+                        ? thisField
+                        : null;
+
+            case MemberAccessExpressionSyntax access:
+                var parentType = ResolveReceiverType(
+                    access.Expression,
+                    invocation,
+                    receivers,
+                    fields,
+                    aliases,
+                    aggregateRoots,
+                    contexts,
+                    seen);
+                if (parentType is null)
+                {
+                    return null;
+                }
+
+                var propertyName = access.Name.Identifier.ValueText;
+                if (propertyName == "Value"
+                    && DotnetNames.KindOf(parentType) is "IMessageContext" or "IParsedMessage"
+                    && MessageContextIndex.ExtractFirstGenericArgument(parentType) is { Length: > 0 } unwrapped)
+                {
+                    return unwrapped;
+                }
+
+                return contexts?.PropertyTypeOf(parentType, propertyName);
+
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>Unwraps parentheses, null-forgiving operators, and null-coalescing guards around a receiver expression.</summary>
+    /// <param name="expression">The expression to unwrap.</param>
+    /// <returns>The inner receiver expression.</returns>
+    static ExpressionSyntax UnwrapReceiverExpression(ExpressionSyntax expression)
+    {
+        var current = expression;
+        while (true)
+        {
+            if (current is ParenthesizedExpressionSyntax paren)
+            {
+                current = paren.Expression;
+                continue;
+            }
+
+            if (current is PostfixUnaryExpressionSyntax postfix && postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+            {
+                current = postfix.Operand;
+                continue;
+            }
+
+            if (current is BinaryExpressionSyntax coalesce && coalesce.IsKind(SyntaxKind.CoalesceExpression))
+            {
+                current = coalesce.Left;
+                continue;
+            }
+
+            break;
+        }
+
+        return current;
+    }
+
+    /// <summary>The type a local holds, following loop variables, context properties, and LINQ lambdas.</summary>
     /// <param name="invocation">The invocation on the local.</param>
     /// <param name="name">The local's name.</param>
     /// <param name="receivers">The injected names the class may call, each with its type.</param>
     /// <param name="aliases">The file's using aliases, each with the simple name it names.</param>
     /// <param name="aggregateRoots">The simple names of known aggregate roots.</param>
+    /// <param name="contexts">The message-context index, or null.</param>
     /// <param name="seen">The names already followed, so a loop enumerating itself ends.</param>
     /// <returns>The type the local holds, or null when it holds none the reader names.</returns>
     static string? AggregateLocalType(
@@ -218,11 +345,33 @@ static class AggregateCallReader
         Dictionary<string, string> receivers,
         Dictionary<string, string> aliases,
         HashSet<string> aggregateRoots,
+        MessageContextIndex? contexts,
         HashSet<string> seen)
     {
         if (!seen.Add(name))
         {
             return null;
+        }
+
+        foreach (var lambda in invocation.Ancestors().OfType<LambdaExpressionSyntax>())
+        {
+            var matchesParam = lambda switch
+            {
+                SimpleLambdaExpressionSyntax simple => simple.Parameter.Identifier.ValueText == name,
+                ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters.Count: 1 } paren =>
+                    paren.ParameterList.Parameters[0].Identifier.ValueText == name,
+                _ => false,
+            };
+
+            if (matchesParam
+                && lambda.Parent is ArgumentSyntax
+                && lambda.Parent.Parent is ArgumentListSyntax
+                && lambda.Parent.Parent.Parent is InvocationExpressionSyntax linqCall
+                && linqCall.Expression is MemberAccessExpressionSyntax linqMember
+                && ResolveReceiverType(linqMember.Expression, invocation, receivers, new Dictionary<string, string>(), aliases, aggregateRoots, contexts, seen) is { } collectionType)
+            {
+                return ElementType(collectionType);
+            }
         }
 
         var scope = invocation.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault();
@@ -275,15 +424,36 @@ static class AggregateCallReader
             {
                 return ResolveAlias(aliases, factoryType.Identifier.ValueText);
             }
+
+            if (declarator.Initializer?.Value is InvocationExpressionSyntax linqInit
+                && linqInit.Expression is MemberAccessExpressionSyntax linqInitMember
+                && linqInitMember.Name.Identifier.ValueText is "FirstOrDefault" or "First" or "SingleOrDefault" or "Single" or "LastOrDefault" or "Last" or "MaxBy" or "MinBy"
+                && ResolveReceiverType(linqInitMember.Expression, invocation, receivers, new Dictionary<string, string>(), aliases, aggregateRoots, contexts, seen) is { } sourceCollection)
+            {
+                return ElementType(sourceCollection);
+            }
+
+            if (declarator.Initializer?.Value is { } initExpr
+                && ResolveReceiverType(initExpr, invocation, receivers, new Dictionary<string, string>(), aliases, aggregateRoots, contexts, seen) is { } resolvedInit)
+            {
+                return resolvedInit;
+            }
         }
 
         foreach (var loop in scope.DescendantNodes().OfType<ForEachStatementSyntax>())
         {
-            if (loop.Identifier.ValueText == name
-                && loop.Expression is IdentifierNameSyntax enumerated
-                && AggregateLocalType(invocation, enumerated.Identifier.ValueText, receivers, aliases, aggregateRoots, seen) is { } element)
+            if (loop.Identifier.ValueText == name)
             {
-                return ElementType(element);
+                if (loop.Expression is IdentifierNameSyntax enumerated
+                    && AggregateLocalType(invocation, enumerated.Identifier.ValueText, receivers, aliases, aggregateRoots, contexts, seen) is { } element)
+                {
+                    return ElementType(element);
+                }
+
+                if (ResolveReceiverType(loop.Expression, invocation, receivers, new Dictionary<string, string>(), aliases, aggregateRoots, contexts, seen) is { } chainElement)
+                {
+                    return ElementType(chainElement);
+                }
             }
         }
 
@@ -299,6 +469,128 @@ static class AggregateCallReader
         }
 
         return null;
+    }
+
+    /// <summary>Builds a local property-only context index from sibling files and the module <c>Contexts</c> folder when no global index was supplied.</summary>
+    /// <param name="file">The file path being read.</param>
+    /// <param name="tree">The parsed syntax tree of the file.</param>
+    /// <param name="receivers">The injected receivers of the class.</param>
+    /// <returns>A local property-only context index, or null.</returns>
+    static MessageContextIndex? BuildLocalContextFallback(string file, SyntaxTree tree, Dictionary<string, string> receivers)
+    {
+        if (!receivers.Values.Any(type => DotnetNames.KindOf(type) == "IMessageContext")
+            && string.IsNullOrWhiteSpace(file))
+        {
+            return null;
+        }
+
+        try
+        {
+            var fullFile = System.IO.Path.GetFullPath(file);
+            var folder = System.IO.Path.GetDirectoryName(fullFile);
+            if (folder is null || !System.IO.Directory.Exists(folder))
+            {
+                return null;
+            }
+
+            var candidateFiles = new List<string>();
+            candidateFiles.AddRange(System.IO.Directory.GetFiles(folder, "*.cs"));
+            var dir = new System.IO.DirectoryInfo(folder);
+            for (var step = 0; step < 4 && dir is not null; step++, dir = dir.Parent)
+            {
+                var contextsDir = System.IO.Path.Combine(dir.FullName, "Contexts");
+                if (System.IO.Directory.Exists(contextsDir))
+                {
+                    candidateFiles.AddRange(System.IO.Directory.GetFiles(contextsDir, "*.cs"));
+                    break;
+                }
+            }
+
+            var roots = new List<SyntaxNode>();
+            foreach (var candidate in candidateFiles.Distinct(StringComparer.Ordinal))
+            {
+                var parsed = string.Equals(candidate, fullFile, StringComparison.Ordinal)
+                    ? tree
+                    : CSharpSyntaxTree.ParseText(System.IO.File.ReadAllText(candidate), path: candidate);
+                roots.Add(parsed.GetRoot());
+            }
+
+            return MessageContextIndex.BuildPropertiesOnly(roots);
+        }
+        catch (Exception exception) when (exception is System.IO.IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Finds static aggregate factory calls delegated to a sibling <c>*Mappings</c> class in the same folder.</summary>
+    /// <param name="file">The handler file path.</param>
+    /// <param name="mappingsTypeName">The sibling mappings class simple name.</param>
+    /// <param name="mappingsMethodName">The called static method name on the mappings class.</param>
+    /// <param name="aggregateRoots">The simple names of known aggregate roots.</param>
+    /// <returns>The delegated aggregate root static calls.</returns>
+    static List<(string Receiver, string Method)> SiblingMappingsFactoryCalls(
+        string file,
+        string mappingsTypeName,
+        string mappingsMethodName,
+        HashSet<string> aggregateRoots)
+    {
+        var results = new List<(string Receiver, string Method)>();
+        if (string.IsNullOrWhiteSpace(file))
+        {
+            return results;
+        }
+
+        try
+        {
+            var folder = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(file));
+            if (folder is null)
+            {
+                return results;
+            }
+
+            var mappingsFile = System.IO.Path.Combine(folder, mappingsTypeName + ".cs");
+            if (!System.IO.File.Exists(mappingsFile))
+            {
+                return results;
+            }
+
+            var tree = CSharpSyntaxTree.ParseText(System.IO.File.ReadAllText(mappingsFile), path: mappingsFile);
+            var aliases = UsingAliases(tree);
+            foreach (var type in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (!string.Equals(type.Identifier.ValueText, mappingsTypeName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
+                {
+                    if (!string.Equals(method.Identifier.ValueText, mappingsMethodName, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    foreach (var call in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                    {
+                        if (call.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax target } access)
+                        {
+                            var resolved = ResolveAlias(aliases, target.Identifier.ValueText);
+                            if (aggregateRoots.Contains(resolved))
+                            {
+                                results.Add((resolved, access.Name.Identifier.ValueText));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is System.IO.IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return results;
+        }
+
+        return results;
     }
 
     /// <summary>The using aliases the file declares, each with the simple name it names.</summary>

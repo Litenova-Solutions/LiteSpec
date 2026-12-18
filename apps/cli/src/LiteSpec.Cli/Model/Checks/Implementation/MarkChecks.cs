@@ -8,6 +8,7 @@ using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Screens;
 using LiteSpec.Cli.Rules;
 using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
 using LiteSpec.Standards;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -1029,6 +1030,8 @@ internal static class MarkChecks
             }
         }
 
+        (Dictionary<string, List<DomainServiceEntry>> ByType, HashSet<string> KnownTypes)? domainServices = null;
+
         foreach (var handler in model.Code.Handlers)
         {
             if (handler.Kind != "command" || handler.UseCaseId.Length == 0)
@@ -1057,9 +1060,540 @@ internal static class MarkChecks
 
             if (!called)
             {
+                domainServices ??= BuildDomainServiceIndex(model);
+                called = HandlerDelegatesToDomainService(model, handler, useCase, actsByCall, roots, domainServices.Value);
+            }
+
+            if (!called)
+            {
                 findings.Add(new Finding("use-case-act-missing", $"Use case '{handler.UseCaseId}' has no handler calling an aggregate method marked with the use case.", handler.File, handler.Line, handler.UseCaseId));
             }
         }
+    }
+
+    /// <summary>One Domain Service declaration indexed from the backend trees or Domain types.</summary>
+    /// <param name="Declaration">The Domain Service type declaration.</param>
+    /// <param name="Tree">The syntax tree declaring the type.</param>
+    /// <param name="File">The file path holding the declaration.</param>
+    private sealed record DomainServiceEntry(TypeDeclarationSyntax Declaration, SyntaxTree Tree, string File);
+
+    /// <summary>Trivial <see cref="object"/> method names that never count as domain service delegation.</summary>
+    private static readonly HashSet<string> TrivialObjectMethods = new(StringComparer.Ordinal)
+    {
+        "ToString", "Equals", "GetHashCode", "GetType",
+    };
+
+    /// <summary>
+    ///     Whether the handler invokes a non-trivial method on an injected <c>*DomainService</c>
+    ///     or a type under <c>Domain/Services/</c> that calls into a written aggregate or marked act.
+    /// </summary>
+    /// <param name="model">The loaded project model holding source trees and marked elements.</param>
+    /// <param name="handler">The command handler under inspection.</param>
+    /// <param name="useCase">The use case record the handler implements.</param>
+    /// <param name="actsByCall">The aggregate methods by method name and marked use case.</param>
+    /// <param name="roots">The aggregate root class names known to the code scan.</param>
+    /// <param name="domainServices">The indexed Domain Service declarations and known service type names.</param>
+    /// <returns>True when the handler delegates to a qualifying Domain Service method; otherwise false.</returns>
+    private static bool HandlerDelegatesToDomainService(
+        ProjectModel model,
+        CodeHandler handler,
+        Record useCase,
+        Dictionary<(string Method, string UseCase), List<AggregateMethod>> actsByCall,
+        HashSet<string> roots,
+        (Dictionary<string, List<DomainServiceEntry>> ByType, HashSet<string> KnownTypes) domainServices)
+    {
+        var handlerTrees = HandlerTreesOf(model, handler);
+
+        if (handlerTrees.Count == 0)
+        {
+            return false;
+        }
+
+        var writtenRoots = WrittenAggregateRoots(model, useCase);
+        var allRoots = new HashSet<string>(roots, StringComparer.Ordinal);
+        allRoots.UnionWith(writtenRoots);
+        var visited = new HashSet<(string Class, string Method)>();
+
+        foreach (var (tree, file) in handlerTrees)
+        {
+            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (handler.Class.Length > 0
+                    && !string.Equals(declaration.Identifier.ValueText, handler.Class, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (ScopeDelegatesToDomainService(
+                    declaration,
+                    declaration,
+                    writtenRoots,
+                    allRoots,
+                    roots,
+                    actsByCall,
+                    handler.UseCaseId,
+                    domainServices,
+                    visited))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Whether a syntax scope inside a handler or Domain Service invokes a method on an
+    ///     injected or static Domain Service that reaches a written aggregate or marked act.
+    /// </summary>
+    /// <param name="owner">The enclosing type declaration whose constructor parameters and fields resolve receivers.</param>
+    /// <param name="scope">The type or method syntax node whose invocations are scanned.</param>
+    /// <param name="writtenRoots">The aggregate root class names written by the use case.</param>
+    /// <param name="allRoots">The union of known and written aggregate root class names.</param>
+    /// <param name="roots">The marked aggregate root class names.</param>
+    /// <param name="actsByCall">The aggregate methods by method name and marked use case.</param>
+    /// <param name="useCaseId">The use case identifier.</param>
+    /// <param name="domainServices">The indexed Domain Service declarations and known service type names.</param>
+    /// <param name="visited">Visited <c>(Class, Method)</c> pairs preventing recursion cycles.</param>
+    /// <returns>True when any qualifying Domain Service call is found; otherwise false.</returns>
+    private static bool ScopeDelegatesToDomainService(
+        TypeDeclarationSyntax owner,
+        SyntaxNode scope,
+        HashSet<string> writtenRoots,
+        HashSet<string> allRoots,
+        HashSet<string> roots,
+        Dictionary<(string Method, string UseCase), List<AggregateMethod>> actsByCall,
+        string useCaseId,
+        (Dictionary<string, List<DomainServiceEntry>> ByType, HashSet<string> KnownTypes) domainServices,
+        HashSet<(string Class, string Method)> visited)
+    {
+        var receivers = ClassDetailsReader.ReceiverTypes(owner);
+        var fields = AggregateCallReader.FieldTypes(owner);
+
+        foreach (var invocation in scope.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            if (invocation.Expression is not MemberAccessExpressionSyntax member)
+            {
+                continue;
+            }
+
+            var methodName = member.Name.Identifier.ValueText;
+
+            if (methodName.Length == 0 || TrivialObjectMethods.Contains(methodName))
+            {
+                continue;
+            }
+
+            var serviceType = ResolveReceiverType(invocation, member.Expression, receivers, fields);
+
+            if (serviceType is null || !IsDomainServiceType(serviceType, domainServices.KnownTypes))
+            {
+                continue;
+            }
+
+            if (!domainServices.ByType.TryGetValue(serviceType, out var entries) || entries.Count == 0)
+            {
+                return true;
+            }
+
+            var concreteEntries = entries
+                .Where(entry => entry.Declaration is not InterfaceDeclarationSyntax)
+                .ToList();
+
+            if (concreteEntries.Count == 0)
+            {
+                return true;
+            }
+
+            foreach (var entry in concreteEntries)
+            {
+                if (DomainServiceMethodTouchesAggregate(
+                    entry,
+                    methodName,
+                    writtenRoots,
+                    allRoots,
+                    roots,
+                    actsByCall,
+                    useCaseId,
+                    domainServices,
+                    visited))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Whether the named method on a Domain Service (including private/internal helper methods
+    ///     in the same class or chained Domain Service calls) invokes a method, factory, or
+    ///     constructor on a written aggregate, or a marked act of the use case.
+    /// </summary>
+    /// <param name="entry">The Domain Service entry.</param>
+    /// <param name="methodName">The invoked method name on the Domain Service.</param>
+    /// <param name="writtenRoots">The aggregate root class names written by the use case.</param>
+    /// <param name="allRoots">The union of known and written aggregate root class names.</param>
+    /// <param name="roots">The marked aggregate root class names.</param>
+    /// <param name="actsByCall">The aggregate methods by method name and marked use case.</param>
+    /// <param name="useCaseId">The use case identifier.</param>
+    /// <param name="domainServices">The indexed Domain Service declarations and known service type names.</param>
+    /// <param name="visited">Visited <c>(Class, Method)</c> pairs preventing recursion cycles.</param>
+    /// <returns>True when the Domain Service method reaches a written aggregate or marked act; otherwise false.</returns>
+    private static bool DomainServiceMethodTouchesAggregate(
+        DomainServiceEntry entry,
+        string methodName,
+        HashSet<string> writtenRoots,
+        HashSet<string> allRoots,
+        HashSet<string> roots,
+        Dictionary<(string Method, string UseCase), List<AggregateMethod>> actsByCall,
+        string useCaseId,
+        (Dictionary<string, List<DomainServiceEntry>> ByType, HashSet<string> KnownTypes) domainServices,
+        HashSet<(string Class, string Method)> visited)
+    {
+        var className = entry.Declaration.Identifier.ValueText;
+
+        if (!visited.Add((className, methodName)))
+        {
+            return false;
+        }
+
+        var reachableMethods = ReachableMethodsInClass(entry.Declaration, methodName);
+        var lineSpans = reachableMethods
+            .Select(method => entry.Tree.GetLineSpan(method.Span))
+            .Select(span => (Start: span.StartLinePosition.Line + 1, End: span.EndLinePosition.Line + 1))
+            .ToList();
+
+        bool InReachableLines(int line) =>
+            lineSpans.Count == 0 || lineSpans.Any(span => line >= span.Start && line <= span.End);
+
+        var writtenCalls = AggregateCallReader.AggregateCallsOf(entry.Declaration, entry.Tree, entry.File, writtenRoots)
+            .Concat(AggregateCallReader.FactoryCallsOf(entry.Declaration, entry.Tree, entry.File, writtenRoots));
+
+        if (writtenCalls.Any(call => InReachableLines(call.Line)))
+        {
+            return true;
+        }
+
+        var markedCalls = AggregateCallReader.AggregateCallsOf(entry.Declaration, entry.Tree, entry.File, allRoots)
+            .Concat(AggregateCallReader.FactoryCallsOf(entry.Declaration, entry.Tree, entry.File, allRoots));
+
+        if (markedCalls.Any(call => InReachableLines(call.Line) && ActCarries(actsByCall, roots, call, useCaseId)))
+        {
+            return true;
+        }
+
+        IEnumerable<SyntaxNode> scopes = reachableMethods.Count > 0 ? reachableMethods : [entry.Declaration];
+
+        foreach (var scope in scopes)
+        {
+            foreach (var creation in scope.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
+            {
+                var created = DotnetNames.SimpleName(DotnetNames.SimpleTypeName(creation.Type));
+
+                if (writtenRoots.Contains(created))
+                {
+                    return true;
+                }
+            }
+
+            if (ScopeDelegatesToDomainService(
+                entry.Declaration,
+                scope,
+                writtenRoots,
+                allRoots,
+                roots,
+                actsByCall,
+                useCaseId,
+                domainServices,
+                visited))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Collects the named methods on a type declaration plus any same-class helper methods they transitively invoke.</summary>
+    /// <param name="declaration">The declaring type.</param>
+    /// <param name="methodName">The entry method name.</param>
+    /// <returns>The reachable method declarations in the type.</returns>
+    private static List<MethodDeclarationSyntax> ReachableMethodsInClass(TypeDeclarationSyntax declaration, string methodName)
+    {
+        var methodsByName = declaration.Members
+            .OfType<MethodDeclarationSyntax>()
+            .GroupBy(method => method.Identifier.ValueText, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
+
+        var collected = new List<MethodDeclarationSyntax>();
+        var queue = new Queue<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        queue.Enqueue(methodName);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+
+            if (!seen.Add(current) || !methodsByName.TryGetValue(current, out var methods))
+            {
+                continue;
+            }
+
+            foreach (var method in methods)
+            {
+                collected.Add(method);
+
+                foreach (var invocation in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                {
+                    var callee = invocation.Expression switch
+                    {
+                        IdentifierNameSyntax plain => plain.Identifier.ValueText,
+                        MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } access => access.Name.Identifier.ValueText,
+                        _ => null,
+                    };
+
+                    if (callee is not null && methodsByName.ContainsKey(callee))
+                    {
+                        queue.Enqueue(callee);
+                    }
+                }
+            }
+        }
+
+        return collected;
+    }
+
+    /// <summary>Resolves the simple type name of an invocation receiver expression, or the identifier itself for static calls.</summary>
+    /// <param name="invocation">The enclosing invocation expression.</param>
+    /// <param name="expression">The receiver expression before the member dot.</param>
+    /// <param name="receivers">Constructor parameter and assigned member types.</param>
+    /// <param name="fields">Declared field and property types.</param>
+    /// <returns>The resolved simple type name, or null when the receiver shape is unrecognized.</returns>
+    private static string? ResolveReceiverType(
+        InvocationExpressionSyntax invocation,
+        ExpressionSyntax expression,
+        Dictionary<string, string> receivers,
+        Dictionary<string, string> fields)
+    {
+        var receiver = expression switch
+        {
+            IdentifierNameSyntax plain => plain.Identifier.ValueText,
+            MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } access => access.Name.Identifier.ValueText,
+            _ => null,
+        };
+
+        if (receiver is null)
+        {
+            return null;
+        }
+
+        if (receivers.TryGetValue(receiver, out var type)
+            || fields.TryGetValue(receiver, out type))
+        {
+            return DotnetNames.SimpleName(type);
+        }
+
+        var local = AggregateCallReader.AggregateLocalType(invocation, receiver, receivers);
+
+        if (local is not null)
+        {
+            return DotnetNames.SimpleName(local);
+        }
+
+        return receiver;
+    }
+
+    /// <summary>Whether a simple type name names a Domain Service or a type declared under <c>Domain/Services/</c>.</summary>
+    /// <param name="typeName">The simple type name.</param>
+    /// <param name="knownTypes">The type names indexed from <c>Domain/Services/</c> and <c>*DomainService</c> files.</param>
+    /// <returns>True when the type is a Domain Service; otherwise false.</returns>
+    private static bool IsDomainServiceType(string typeName, HashSet<string> knownTypes) =>
+        typeName.EndsWith("DomainService", StringComparison.Ordinal) || knownTypes.Contains(typeName);
+
+    /// <summary>Collects the syntax trees holding the handler and any same-folder partial companion parts.</summary>
+    /// <param name="model">The loaded project model holding cached syntax trees.</param>
+    /// <param name="handler">The handler whose file is read.</param>
+    /// <returns>The syntax trees and file paths for the handler.</returns>
+    private static List<(SyntaxTree Tree, string File)> HandlerTreesOf(ProjectModel model, CodeHandler handler)
+    {
+        var trees = new List<(SyntaxTree Tree, string File)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddTree(string file)
+        {
+            if (file.Length == 0 || !seen.Add(file))
+            {
+                return;
+            }
+
+            if (model.SourceTrees.TryGetValue(file, out var cached))
+            {
+                trees.Add((cached, file));
+            }
+            else if (File.Exists(file))
+            {
+                trees.Add((Placement.ClosedFolderChecks.TreeOf(model, file), file));
+            }
+        }
+
+        AddTree(handler.File);
+
+        var folder = Path.GetDirectoryName(handler.File);
+
+        if (folder is not null && handler.Class.Length > 0 && Directory.Exists(folder))
+        {
+            foreach (var candidate in Placement.ClosedFolderChecks.CsFilesUnder(model, folder))
+            {
+                if (Path.GetFileName(candidate).StartsWith(handler.Class, StringComparison.Ordinal))
+                {
+                    AddTree(candidate);
+                }
+            }
+        }
+
+        return trees;
+    }
+
+    /// <summary>Resolves the aggregate root class names corresponding to a use case's <c>writes</c> identifiers.</summary>
+    /// <param name="model">The loaded project model holding marked aggregate root elements.</param>
+    /// <param name="useCase">The use case record whose <c>writes</c> are read.</param>
+    /// <returns>The aggregate root class names written by the use case.</returns>
+    private static HashSet<string> WrittenAggregateRoots(ProjectModel model, Record useCase)
+    {
+        var writtenIds = useCase.Ids(RecordFields.Writes)
+            .Select(Identifiers.BaseId)
+            .ToHashSet(StringComparer.Ordinal);
+        var roots = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var element in model.Code.Elements)
+        {
+            if (element.Kind != CodeKind.AggregateRoot)
+            {
+                continue;
+            }
+
+            if (element.Marks.Any(mark => writtenIds.Contains(Identifiers.BaseId(mark.RecordId))))
+            {
+                roots.Add(element.Class);
+            }
+        }
+
+        foreach (var id in writtenIds)
+        {
+            if (Identifiers.TrySplit(id, out _, out _, out var name) && name.Length > 0)
+            {
+                roots.Add(Naming.Pascal(name));
+            }
+        }
+
+        return roots;
+    }
+
+    /// <summary>Builds an index of Domain Service types from <c>Domain/Services/</c> files and <c>*DomainService</c> declarations.</summary>
+    /// <param name="model">The loaded project model holding source trees and Domain types.</param>
+    /// <returns>The declarations keyed by concrete and implemented interface names, plus all known Domain Service type names.</returns>
+    private static (Dictionary<string, List<DomainServiceEntry>> ByType, HashSet<string> KnownTypes) BuildDomainServiceIndex(ProjectModel model)
+    {
+        var byType = new Dictionary<string, List<DomainServiceEntry>>(StringComparer.Ordinal);
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void IndexTree(string file, SyntaxTree tree)
+        {
+            if (!seenFiles.Add(file))
+            {
+                return;
+            }
+
+            var inServicesFolder = IsInDomainServicesFolder(file);
+
+            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax)
+                {
+                    continue;
+                }
+
+                if (GeneratedCode.IsGeneratedFileName(file) || GeneratedCode.HasGeneratedCodeAttribute(declaration))
+                {
+                    continue;
+                }
+
+                var name = declaration.Identifier.ValueText;
+
+                if (!inServicesFolder && !name.EndsWith("DomainService", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var entry = new DomainServiceEntry(declaration, tree, file);
+                AddEntry(name, entry);
+
+                if (declaration.BaseList is not null)
+                {
+                    foreach (var baseType in declaration.BaseList.Types)
+                    {
+                        var baseName = DotnetNames.SimpleName(DotnetNames.BaseName(baseType.Type));
+
+                        if (baseName.Length > 0
+                            && (inServicesFolder || baseName.EndsWith("DomainService", StringComparison.Ordinal)))
+                        {
+                            AddEntry(baseName, entry);
+                        }
+                    }
+                }
+            }
+        }
+
+        void AddEntry(string key, DomainServiceEntry entry)
+        {
+            known.Add(key);
+
+            if (!byType.TryGetValue(key, out var list))
+            {
+                list = [];
+                byType[key] = list;
+            }
+
+            list.Add(entry);
+        }
+
+        foreach (var (file, tree) in model.SourceTrees)
+        {
+            IndexTree(file, tree);
+        }
+
+        foreach (var domainType in model.Code.DomainTypes)
+        {
+            if (!seenFiles.Contains(domainType.File) && File.Exists(domainType.File))
+            {
+                IndexTree(domainType.File, Placement.ClosedFolderChecks.TreeOf(model, domainType.File));
+            }
+        }
+
+        return (byType, known);
+    }
+
+    /// <summary>Whether a file path sits under a <c>Domain/Services/</c> folder.</summary>
+    /// <param name="file">The file path.</param>
+    /// <returns>True when the path contains a <c>Domain</c> segment immediately followed by <c>Services</c>; otherwise false.</returns>
+    private static bool IsInDomainServicesFolder(string file)
+    {
+        var segments = file.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+        for (var index = 0; index + 1 < segments.Length; index++)
+        {
+            if (string.Equals(segments[index], "Domain", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(segments[index + 1], "Services", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether the use case changes an aggregate: one <c>writes</c> entry.</summary>

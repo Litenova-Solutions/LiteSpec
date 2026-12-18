@@ -433,6 +433,11 @@ static partial class SyncPlan
             }
 
             var module = record.Module!;
+
+            if (!MatchesModuleFilter(module))
+            {
+                continue;
+            }
             var moduleFolder = ResolveDotnetFolder(model.Config.Root, target, module);
             var plural = Naming.PluralPascal(aggregate);
             var folder = Path.Combine(

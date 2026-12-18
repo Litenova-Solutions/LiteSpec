@@ -507,9 +507,14 @@ static class PersistenceRegistryRenderer
             .OrderBy(group => group.Key, StringComparer.Ordinal))
         {
             var module = group.Key;
+
+            if (!SyncPlan.MatchesModuleFilter(module))
+            {
+                continue;
+            }
             var entries = group;
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
-            var registry = RegistryOf(module, entries, moduleNamespace, typedIdSegment);
+            var registry = RegistryOf(module, entries, moduleNamespace, typedIdSegment, model);
 
             if (registry.TypedIds.Count == 0
                 && registry.ValueWrappers.Count == 0
@@ -576,8 +581,9 @@ static class PersistenceRegistryRenderer
     /// <param name="aggregates">The aggregate records of the module, in identifier order.</param>
     /// <param name="moduleNamespace">The namespace of the module.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
     /// <returns>The module registry.</returns>
-    private static Registry RegistryOf(string module, IEnumerable<Record> aggregates, string moduleNamespace, string typedIdSegment = "Domain")
+    private static Registry RegistryOf(string module, IEnumerable<Record> aggregates, string moduleNamespace, string typedIdSegment = "Domain", ProjectModel? model = null)
     {
         var typedIds = new List<StoredType>();
         var wrappers = new List<StoredType>();
@@ -594,8 +600,13 @@ static class PersistenceRegistryRenderer
             var pascal = SyncNaming.ModulePascal(name);
             var plural = Naming.PluralPascal(name);
             var domainNamespace = moduleNamespace + ".Domain." + plural;
+            var idName = pascal + "Id";
+            var idNamespace = model is not null
+                && PlatformTypeLocator.ResolveKernelTypeNamespace(model, idName) is { Length: > 0 } kernelNamespace
+                    ? kernelNamespace
+                    : moduleNamespace + "." + typedIdSegment + "." + plural + ".Identifiers";
 
-            typedIds.Add(new StoredType(pascal + "Id", moduleNamespace + "." + typedIdSegment + "." + plural + ".Identifiers"));
+            typedIds.Add(new StoredType(idName, idNamespace));
 
             foreach (var part in record.Objects(RecordFields.Parts))
             {

@@ -898,7 +898,7 @@
       "trace": false,
       "strength": "required",
       "statement": "Every command use case MUST declare its audit position in its \u0060audit\u0060 field, or declare an exemption with its justification.",
-      "rationale": "A selection living in code stays invisible. The \u0060audit\u0060 field turns each omission into a visible statement, so a reader tells an unaudited command from an audited one with a missing call. The target ties the record to the data the command changes, whether that is one input, a composite target, a handler-produced output, a batch boundary, or the aggregate identity carried by each processed record.",
+      "rationale": "A selection living in code stays invisible. The \u0060audit\u0060 field turns each omission into a visible statement, so a reader tells an unaudited command from an audited one with a missing call. The target and reason fields (\u0060target\u0060, \u0060auditTargetTemplate\u0060, \u0060auditTargetConditional\u0060, \u0060auditTargetFromOutput\u0060, \u0060reasonTemplate\u0060, \u0060reasonFromOutput\u0060) tie the record to the data the command changes, whether that is one input, a composite target, a template, a conditional branch, a handler-produced output, a batch boundary, or the aggregate identity carried by each processed record.",
       "example": "A Claimwick command listing public help pages carries an exemption with its justification. Reading public text is outside the sensitive set, and the exemption says so on the record. The erase-expired-data job names its batch cutoff through \u0060{ kind: batch, by: cutoffDate }\u0060."
     },
     {
@@ -2529,6 +2529,24 @@
       "example": "A Claimwick reimbursement command asks spending for the current expense through spending\u0027s public read-expense query, instead of reading a whole event profile through a general reader."
     },
     {
+      "id": "litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets",
+      "heading": "Bound Handlers to Thin Orchestration Budgets",
+      "page": "docs/core/backend-application.md",
+      "anchor": "bound-handlers-to-thin-orchestration-budgets",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060dotnet build\u0060 reports \u0060LS2074\u0060 for a handler exceeding its size budget, \u0060LS2075\u0060 for a large inline mapping in a handler, \u0060LS2076\u0060 for an Application service locator or imperative leak, and \u0060LS2077\u0060 for a command handler taking a read context or a list query paging in memory.",
+      "stack": "any",
+      "concern": "application",
+      "artifact": "command-handler, query-handler",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A command or query handler MUST stay within its thin orchestration budget, with zero \u0060DomainException\u0060 throws in Application, zero \u0060IReadDbContext\u0060 or \u0060IQuerySession\u0060 dependencies in command handlers, zero \u0060IServiceProvider\u0060 service locators, and zero manual \u0060IAuditScope.WithTarget\u0060 calls when \u0060WithTargetFromResult\u0060 applies.",
+      "rationale": "Oversized handlers hide business invariants, query shaping, and imperative service lookups in Application code where Domain rules and pipeline stages cannot guard them. Keeping handlers thin forces domain rules onto aggregates or Domain services, raw input conversion onto parsers, pure shaping onto \u0060{UseCase}Mappings\u0060, and result-derived audit targets onto \u0060WithTargetFromResult\u0060.",
+      "example": "The Claimwick submit-expense command handler injects only its repository and parsed message, delegates invariants to \u0060Expense.Submit\u0060, and relies on \u0060WithTargetFromResult\u0060 on \u0060SubmitExpenseCommandAuditDefinition\u0060 instead of calling \u0060IAuditScope.WithTarget\u0060."
+    },
+    {
       "id": "litespec/core/backend-application#build-collaborators-through-the-container",
       "heading": "Build Collaborators Through the Container",
       "page": "docs/core/backend-application.md",
@@ -2654,7 +2672,7 @@
       "when": "command",
       "strength": "required",
       "statement": "Each audited command MUST declare beside the message the audit target and reason that the message carries, leaving the handler to add only the values it learns while running.",
-      "rationale": "Values from the message exist before the handler runs, so the pipeline records them on every outcome, including a denial. The target can name one input, a composite input, a handler-produced output, a batch boundary through \u0060{ kind: batch, by: \u003CinputField\u003E }\u0060, or each processed aggregate through \u0060{ kind: per-record, aggregate: \u003CaggregateId\u003E }\u0060. The handler adds a generated identity or a reason composed from loaded state alone.",
+      "rationale": "Values from the message exist before the handler runs, so the pipeline records them on every outcome, including a denial. The target can name one input, a composite input, a handler-produced output via \u0060WithTargetFromResult\u0060 (eliminating manual \u0060IAuditScope.WithTarget\u0060 calls), a batch boundary through \u0060{ kind: batch, by: \u003CinputField\u003E }\u0060, or each processed aggregate through \u0060{ kind: per-record, aggregate: \u003CaggregateId\u003E }\u0060. The handler adds only a generated identity or a reason composed from loaded state when \u0060WithTargetFromResult\u0060 does not cover it.",
       "example": "The Claimwick approve-expense command declares its expense id as the audit target with the reason the message carries, and the handler adds the approval reference it learns while running. The erase-expired-data job declares \u0060{ kind: batch, by: cutoffDate }\u0060, so its audit rows name the selected batch without treating the cutoff as one expense identity."
     },
     {
@@ -2743,8 +2761,8 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A command handler MUST load or create the aggregate its use case changes, call one domain method on it, stage it through its repository, and return the result, and send no command or event.",
-      "rationale": "Validation, authorization, idempotency, audit, the timestamp, holds, the commit, and fault classification each have an owner in the pipeline. A handler doing more widens the unit of work, so one failing step rolls back work with no reason to fail with it. A handler sending a command nests one use case inside another, with the inner commit surviving an outer failure, and a handler publishing an event announces state its act left undescribed.",
+      "statement": "A command handler MUST load or create the aggregate its use case changes, call one domain method on it, stage it through its repository, and return the result, staying within thin orchestration budgets and sending no command or event.",
+      "rationale": "Validation, authorization, idempotency, audit, the timestamp, holds, parsing, context loading, the commit, and fault classification each have an owner in the pipeline. A handler doing more widens the unit of work, throws \u0060DomainException\u0060 in Application, reads through \u0060IReadDbContext\u0060 or \u0060IQuerySession\u0060, resolves services through \u0060IServiceProvider\u0060, or calls \u0060IAuditScope.WithTarget\u0060 when \u0060WithTargetFromResult\u0060 applies. A handler sending a command nests one use case inside another, with the inner commit surviving an outer failure, and a handler publishing an event announces state its act left undescribed.",
       "example": "In Claimwick, the approve-expense command flows from the endpoint through validation and the guard to a handler loading the expense, calling Approve, staging it, and returning. The pipeline commits once after the handler.\n\n![An HTTP request reaches the endpoint, which maps it to a command and dispatches it through the command mediator. Validation checks structural input, then the authorization guard checks the permission and the target. The handler loads or creates one aggregate through its repository, calls one domain method, and stages it. The repository stages the aggregate, and exactly one commit post-handler commits the session once.](../assets/diagrams/backend-command-pipeline.svg)"
     },
     {
@@ -2802,6 +2820,24 @@
       "example": ""
     },
     {
+      "id": "litespec/core/backend-application#load-shared-context-with-read-only-context-loaders",
+      "heading": "Load Shared Context with Read-Only Context Loaders",
+      "page": "docs/core/backend-application.md",
+      "anchor": "load-shared-context-with-read-only-context-loaders",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060dotnet build\u0060 reports \u0060LS2073\u0060 for a handler injecting an Application dependency bag, and \u0060LS5017\u0060 for an Application type outside recognized roles and folders.",
+      "stack": "any",
+      "concern": "application",
+      "artifact": "command-handler, query-handler",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "Shared multi-aggregate context loaded for a command or query MUST live in a strictly read-only context loader under \u0060Application/Contexts/{Context}ContextLoader.cs\u0060 executing in \u0060PreStage.ContextLoad\u0060 strictly after holds and parsing, with zero repository-bag interfaces.",
+      "rationale": "Repeating multi-aggregate loading across handlers duplicates orchestration, while bundling repositories or sessions into a repository-bag interface hides constructor dependencies and bypasses pipeline order. Running a dedicated read-only context loader in \u0060PreStage.ContextLoad\u0060 after holds acquire and parsers run keeps handler constructors focused and snapshots consistent without mutating state.",
+      "example": "Claimwick places shared approval context loading in \u0060Application/Contexts/ExpenseApprovalContextLoader.cs\u0060, loading the employee and policy snapshot in \u0060PreStage.ContextLoad\u0060 after the period hold succeeds."
+    },
+    {
       "id": "litespec/core/backend-application#organize-application-by-use-case",
       "heading": "Organize Application by Use Case",
       "page": "docs/core/backend-application.md",
@@ -2815,7 +2851,7 @@
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "Each command or query MUST own one folder named for its use case inside the plural aggregate folder of its aggregate in the \u0060Application/UseCases/\u0060 folder of its module, or under the \u0060Module/\u0060 segment in \u0060Application/UseCases/Module/{UseCase}/\u0060 when its record is module-level, holding its message, result, validator, handler, optional parser, mapping, and definition of pipeline-read values, with complex message sub-types in a mandatory \u0060Inputs/\u0060 subfolder, complex result sub-types in a mandatory \u0060Outputs/\u0060 subfolder, and pipeline definition classes in an optional \u0060Definitions/\u0060 subfolder, one top-level type per file.",
+      "statement": "Each command or query MUST own one folder named for its use case inside the plural aggregate folder of its aggregate in the \u0060Application/UseCases/\u0060 folder of its module, or under the \u0060Module/\u0060 segment in \u0060Application/UseCases/Module/{UseCase}/\u0060 when its record is module-level, holding its message, result, validator, handler, optional parser, mapping, and definition of pipeline-read values, with shared read-only context loaders in \u0060Application/Contexts/\u0060, complex message sub-types in a mandatory \u0060Inputs/\u0060 subfolder, complex result sub-types in a mandatory \u0060Outputs/\u0060 subfolder, and pipeline definition classes in an optional \u0060Definitions/\u0060 subfolder, one top-level type per file.",
       "rationale": "Scattered behavior turns one change into edits across many folders, and review misses one of them. One folder per use case keeps the message, the checks, the handling, and the mapping together, so a reviewer judges the whole behavior from that folder.",
       "example": "In Claimwick, \u0060use-case/spending.approve-expense\u0060 keeps its command, result, validator, and handler in \u0060Application/UseCases/Expenses/ApproveExpense/\u0060, with its message sub-types in \u0060Inputs/\u0060, its result sub-types in \u0060Outputs/\u0060, and its pipeline definitions in \u0060Definitions/\u0060, and its endpoint in \u0060WebApi/Expenses/ApproveExpense/\u0060."
     },
@@ -2833,27 +2869,27 @@
       "layer": "implementation",
       "trace": false,
       "strength": "advisory",
-      "statement": "A use case that parses raw primitives into Domain values SHOULD carry a pure parser beside its handler that turns the message into its parsed shape, leaving stores, ports, and invariants to the handler and Domain.",
-      "rationale": "Raw strings, page tokens, and filter text are structural concerns: parsing them beside the message keeps the handler reading values instead of text. A parser that reads a store or calls a port judges state the record left to Domain, and a parsing rule copied per caller drifts the way a copied domain rule does.",
+      "statement": "A use case that parses raw primitives into Domain values SHOULD carry a pure \u0060ICommandParser\u0060 or \u0060IQueryParser\u0060 beside its handler that owns all raw primitive conversion into its parsed shape, leaving handlers free of raw text parsing and leaving stores, ports, and invariants to the handler and Domain.",
+      "rationale": "Raw strings, page tokens, and filter text are structural concerns: owning their conversion completely in \u0060ICommandParser\u0060 or \u0060IQueryParser\u0060 keeps handlers reading typed \u0060IParsedMessage\u0060 values instead of re-parsing raw text. A parser that reads a store or calls a port judges state the record left to Domain, and a parsing rule copied per caller drifts the way a copied domain rule does.",
       "example": "The Claimwick list-expenses parser turns the raw page token into its pagination cursor value, and the handler reads the parsed cursor without touching the raw token."
     },
     {
       "id": "litespec/core/backend-application#project-non-trivial-results-with-a-pure-use-case-mapping",
-      "heading": "Project Non-Trivial Results with a Pure Use Case Mapping",
+      "heading": "Map Inbound Inputs and Outbound Results with Pure Mappings",
       "page": "docs/core/backend-application.md",
-      "anchor": "project-non-trivial-results-with-a-pure-use-case-mapping",
+      "anchor": "map-inbound-inputs-and-outbound-results-with-pure-mappings",
       "kind": "rule",
       "mark": "guidance",
-      "evidence": "Does any handler carry a long result projection its mapping should own, and does any mapping read a store, call a port, or throw a Domain refusal? Look at each mapping beside its handler.",
+      "evidence": "Does any handler carry a large mapping its \u0060{UseCase}Mappings\u0060 should own, and does any mapping throw, perform I/O, render XML/CSV/JS, or filter/aggregate collections? Look at each mapping beside its handler.",
       "stack": "any",
       "concern": "application",
       "artifact": "command-handler, query-handler",
       "layer": "implementation",
       "trace": false,
       "strength": "advisory",
-      "statement": "A use case with a non-trivial outbound result projection SHOULD carry a pure mapping beside its handler that turns loaded state into the result, leaving simple one-line constructions inline in the handler.",
-      "rationale": "A long projection inside the handler buries the load, call, and stage steps under formatting code that changes for presentation reasons. A pure mapping beside the handler keeps the projection with the use case it serves and the handler at its steps.",
-      "example": "The Claimwick list-expenses mapping turns each stored row into its result item, and the handler returns the mapped rows without formatting them itself."
+      "statement": "A use case with non-trivial inbound command-to-domain-input mapping or outbound result projection SHOULD carry a pure \u0060{UseCase}Mappings\u0060 class beside its handler, staying strictly synchronous with zero throws, zero file rendering (such as XML, CSV, or JS generation), and zero filtering or aggregation, while leaving simple one-line constructions inline in the handler.",
+      "rationale": "Long mapping blocks inside the handler bury load, call, and stage steps under shape translation. Keeping \u0060{UseCase}Mappings\u0060 strictly synchronous, pure, and free of throws, rendering, filtering, or aggregation keeps presentation and format work behind ports and Domain rules inside Domain.",
+      "example": "The Claimwick list-expenses mapping turns each stored row into its result item, and the submit-expense mapping translates inbound line items into Domain value inputs, while the handler stays at its three steps."
     },
     {
       "id": "litespec/core/backend-application#project-queries-directly",
@@ -3033,9 +3069,9 @@
       "layer": "implementation",
       "trace": false,
       "strength": "default",
-      "statement": "Place each use case in one folder per serving layer inside its plural aggregate folder, and each module-level use case under the \u0060Module/\u0060 segment of that layer: \u0060Application/UseCases/{Aggregates}/{UseCase}/\u0060 and \u0060Application/UseCases/Module/{UseCase}/\u0060 hold the message, result, handler, validator, optional parser, mapping, and definitions, with mandatory \u0060Inputs/\u0060 and \u0060Outputs/\u0060 subfolders and an optional \u0060Definitions/\u0060 subfolder (one top-level type per file, no nested DTO records); \u0060Contracts/{Aggregates}/{UseCase}/\u0060 and \u0060Contracts/Module/{UseCase}/\u0060 follow the same shape with mandatory \u0060Inputs/\u0060 and \u0060Outputs/\u0060; \u0060WebApi/{Aggregates}/{UseCase}/\u0060 and \u0060WebApi/Module/{UseCase}/\u0060 hold the endpoint with mandatory \u0060Requests/\u0060 and \u0060Responses/\u0060; each port lives in \u0060Ports/{Port}/\u0060 with its adapter in \u0060Infrastructure/{Port}/\u0060, each reaction lives in \u0060Application/Reactions/On{Fact}/\u0060, each job lives in \u0060Application/Jobs/{Job}/\u0060, and each read model lives in \u0060ReadModels/{Plural}/\u0060.",
+      "statement": "Place each use case in one folder per serving layer inside its plural aggregate folder, and each module-level use case under the \u0060Module/\u0060 segment of that layer: \u0060Application/UseCases/{Aggregates}/{UseCase}/\u0060 and \u0060Application/UseCases/Module/{UseCase}/\u0060 hold the message, result, handler, validator, optional parser, mapping, and definitions, with mandatory \u0060Inputs/\u0060 and \u0060Outputs/\u0060 subfolders and an optional \u0060Definitions/\u0060 subfolder (one top-level type per file, no nested DTO records); shared context loaders live in \u0060Application/Contexts/{Context}ContextLoader.cs\u0060; \u0060Contracts/{Aggregates}/{UseCase}/\u0060 and \u0060Contracts/Module/{UseCase}/\u0060 follow the same shape with mandatory \u0060Inputs/\u0060 and \u0060Outputs/\u0060; \u0060WebApi/{Aggregates}/{UseCase}/\u0060 and \u0060WebApi/Module/{UseCase}/\u0060 hold the endpoint with mandatory \u0060Requests/\u0060 and \u0060Responses/\u0060; each port lives in \u0060Ports/{Port}/\u0060 with its adapter in \u0060Infrastructure/{Port}/\u0060, each reaction lives in \u0060Application/Reactions/On{Fact}/\u0060, each job lives in \u0060Application/Jobs/{Job}/\u0060, and each read model lives in \u0060ReadModels/{Plural}/\u0060.",
       "rationale": "One folder per use case inside the plural aggregate folder in each serving layer holds everything a reviewer needs in one set of folders. The module tree moves a reader from a handler to its endpoint without a map, and the \u0060Ports/\u0060 folder lists every outside dependency with its adapter. Reactions sit in \u0060Reactions/\u0060 and jobs in \u0060Jobs/\u0060, so the use-case folder shows the behavior while the trigger folders show every way the use case starts.",
-      "example": "The layout reads as follows:\n\n\u0060\u0060\u0060text\n{Product}/\n  Application/                            product layer folder: pipeline positions and pipeline stages, and nothing else\n  Posts/                                  one aggregate: every layer holds the plural aggregate folder\n    Contracts/\n      Posts/          PostId, OnPostPublished/PostPublishedModuleEvent, ReadPost/ (query and result with Inputs/ and Outputs/ subfolders)\n    Domain/\n      Posts/                              Post, PostState, and the post repository contract\n    Application/\n      UseCases/\n        Posts/\n          CreateDraft/                    Command, Result, Handler, Validator, Parser, mapping\n            Definitions/                  one file per pipeline definition class\n            Inputs/                       one file per message sub-type\n            Outputs/                      one file per result sub-type\n          GetPost/\n          ListPosts/\n            Outputs/\n              ListPostsQueryResultItem   a result part named after its result\n          ArchiveStalePost/               no WebApi folder: no endpoint reaches this use case\n          ExportPosts/                    query, handler, definitions, result\n      Reactions/\n        OnPostReported/\n          ArchiveStalePostOnPostReportedEventHandler   a reaction that runs the archive use case\n        OnPostPublished/\n          NotifySubscribersOnPostPublishedEventHandler   a reaction that only sends the new-post notification\n      Jobs/\n        ArchiveStalePosts/\n          ArchiveStalePostsJob.cs            the job that runs the archive use case once per stale post\n          ArchiveStalePostsSchedule.cs\n          ArchiveStalePostsSelection.cs\n    Ports/\n      PostsArchive/                       IPostsArchive with its signature types in Models/\n    Infrastructure/\n      Persistence/                        module-wide store setup, with one folder per aggregate\n        Posts/                            PostRepository with its stored documents and mapping\n      PostsArchive/                       PostsArchiveWriter, one writer per section\n    WebApi/\n      Posts/\n        CreateDraft/                      Endpoint, Request, Response, mandatory Requests/ and Responses/\n        GetPost/\n        ListPosts/\n        ExportPosts/                      endpoint\n  Customers/                              two aggregates: Domain holds one plural folder per aggregate\n    Contracts/\n      CustomerAccounts/  CustomerAccountId, one On{Fact}/ folder per fact, and the public queries and public commands of the account aggregate\n      Consents/          ConsentId, one On{Fact}/ folder per fact, and the public queries and public commands of the consent aggregate\n    Domain/\n      CustomerAccounts/\n      Consents/\n    Application/\n      UseCases/\n        CustomerAccounts/\n          RestrictAccount/\n        Consents/\n          GrantConsent/\n    ReadModels/\n      OrderHistories/                     a read model of another module\u0027s published facts\n    WebApi/\n      CustomerAccounts/\n        RestrictAccount/\n      Consents/\n        GrantConsent/\n\u0060\u0060\u0060\n\nModule, aggregate, and use case order follows \u0060litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case\u0060. A use case own models stay in its folder, and any other type sits in the layer folder owning it, as \u0060litespec/core/backend-architecture#place-a-type-at-the-lowest-folder-that-holds-its-consumers\u0060 states. An event handler sits in the \u0060Reactions/\u0060 folder named for the fact it answers and a job sits in its \u0060Jobs/\u0060 folder, and each carries the mark naming its reaction. Only \u0060Inputs/\u0060, \u0060Outputs/\u0060, and \u0060Definitions/\u0060 subfolders sit inside an \u0060Application/\u0060 use-case folder, only \u0060Inputs/\u0060 and \u0060Outputs/\u0060 sit inside a \u0060Contracts/\u0060 use-case folder, and only \u0060Requests/\u0060 and \u0060Responses/\u0060 sit inside a \u0060WebApi/\u0060 use-case folder."
+      "example": "The layout reads as follows:\n\n\u0060\u0060\u0060text\n{Product}/\n  Application/                            product layer folder: pipeline positions and pipeline stages, and nothing else\n  Posts/                                  one aggregate: every layer holds the plural aggregate folder\n    Contracts/\n      Posts/          PostId, OnPostPublished/PostPublishedModuleEvent, ReadPost/ (query and result with Inputs/ and Outputs/ subfolders)\n    Domain/\n      Posts/                              Post, PostState, and the post repository contract\n    Application/\n      Contexts/\n        PostPublishContextLoader.cs       read-only PreStage.ContextLoad loader\n      UseCases/\n        Posts/\n          CreateDraft/                    Command, Result, Handler, Validator, Parser, mapping\n            Definitions/                  one file per pipeline definition class\n            Inputs/                       one file per message sub-type\n            Outputs/                      one file per result sub-type\n          GetPost/\n          ListPosts/\n            Outputs/\n              ListPostsQueryResultItem   a result part named after its result\n          ArchiveStalePost/               no WebApi folder: no endpoint reaches this use case\n          ExportPosts/                    query, handler, definitions, result\n      Reactions/\n        OnPostReported/\n          ArchiveStalePostOnPostReportedEventHandler   a reaction that runs the archive use case\n        OnPostPublished/\n          NotifySubscribersOnPostPublishedEventHandler   a reaction that only sends the new-post notification\n      Jobs/\n        ArchiveStalePosts/\n          ArchiveStalePostsJob.cs            the job that runs the archive use case once per stale post\n          ArchiveStalePostsSchedule.cs\n          ArchiveStalePostsSelection.cs\n    Ports/\n      PostsArchive/                       IPostsArchive with its signature types in Models/\n    Infrastructure/\n      Persistence/                        module-wide store setup, with one folder per aggregate\n        Posts/                            PostRepository with its stored documents and mapping\n      PostsArchive/                       PostsArchiveWriter, one writer per section\n    WebApi/\n      Posts/\n        CreateDraft/                      Endpoint, Request, Response, mandatory Requests/ and Responses/\n        GetPost/\n        ListPosts/\n        ExportPosts/                      endpoint\n  Customers/                              two aggregates: Domain holds one plural folder per aggregate\n    Contracts/\n      CustomerAccounts/  CustomerAccountId, one On{Fact}/ folder per fact, and the public queries and public commands of the account aggregate\n      Consents/          ConsentId, one On{Fact}/ folder per fact, and the public queries and public commands of the consent aggregate\n    Domain/\n      CustomerAccounts/\n      Consents/\n    Application/\n      Contexts/\n        PostPublishContextLoader.cs       read-only PreStage.ContextLoad loader\n      UseCases/\n        CustomerAccounts/\n          RestrictAccount/\n        Consents/\n          GrantConsent/\n    ReadModels/\n      OrderHistories/                     a read model of another module\u0027s published facts\n    WebApi/\n      CustomerAccounts/\n        RestrictAccount/\n      Consents/\n        GrantConsent/\n\u0060\u0060\u0060\n\nModule, aggregate, and use case order follows \u0060litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case\u0060. A use case own models stay in its folder, and any other type sits in the layer folder owning it, as \u0060litespec/core/backend-architecture#place-a-type-at-the-lowest-folder-that-holds-its-consumers\u0060 states. An event handler sits in the \u0060Reactions/\u0060 folder named for the fact it answers and a job sits in its \u0060Jobs/\u0060 folder, and each carries the mark naming its reaction. Only \u0060Inputs/\u0060, \u0060Outputs/\u0060, and \u0060Definitions/\u0060 subfolders sit inside an \u0060Application/\u0060 use-case folder, only \u0060Inputs/\u0060 and \u0060Outputs/\u0060 sit inside a \u0060Contracts/\u0060 use-case folder, and only \u0060Requests/\u0060 and \u0060Responses/\u0060 sit inside a \u0060WebApi/\u0060 use-case folder."
     },
     {
       "id": "litespec/core/backend-application#validate-query-input",
@@ -10369,7 +10405,7 @@
       "anchor": "change-one-aggregate-in-each-command",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060litespec model check\u0060 reports \u0060use-case-writes-invalid\u0060 for a command whose \u0060writes\u0060 names more than one aggregate without a \u0060boundBy\u0060 rule that governs the use case and names a decision in \u0060basedOn\u0060, \u0060record-placement-invalid\u0060 for a command writing one aggregate at module level, and \u0060record-placement-invalid\u0060 for a command writing two or more aggregates under one aggregate.",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060use-case-writes-invalid\u0060 for a command whose \u0060writes\u0060 names more than one aggregate without a \u0060boundBy\u0060 rule that governs the use case and names a decision in \u0060basedOn\u0060, \u0060record-placement-invalid\u0060 for a command writing one aggregate at module level or under another aggregate, and \u0060record-placement-invalid\u0060 for a command writing two or more aggregates under one aggregate without \u0060consistency.mode: atomic\u0060 or without that aggregate in \u0060writes\u0060.",
       "stack": "any",
       "concern": "records",
       "artifact": "record:use-case",
@@ -10377,7 +10413,7 @@
       "trace": false,
       "when": "command",
       "strength": "required",
-      "statement": "Each command MUST name its written aggregates in \u0060writes\u0060, change one instance, and live under the aggregate it writes when it writes one, or at module level when a rule that governs the use case is named in its consistency \u0060boundBy\u0060 and names in \u0060basedOn\u0060 the decision recording the invariant needing more than one aggregate in one transaction; its record states \u0060consistency: per-record\u0060 for independent instances, and it declares \u0060writes: []\u0060 where it changes no aggregate.",
+      "statement": "Each command MUST name its written aggregates in \u0060writes\u0060, change one instance, and live under the aggregate it writes when it writes one, or under its primary aggregate when \u0060consistency.mode\u0060 is \u0060atomic\u0060 and \u0060writes\u0060 includes that primary aggregate, or at module level when a rule that governs the use case is named in its consistency \u0060boundBy\u0060 and names in \u0060basedOn\u0060 the decision recording the invariant needing more than one aggregate in one transaction; its record states \u0060consistency: per-record\u0060 for independent instances, and it declares \u0060writes: []\u0060 where it changes no aggregate.",
       "rationale": "A command changing two aggregate types in one transaction couples their consistency boundaries: one failing part rolls back work with no reason to fail with it. One aggregate type per command keeps each transaction on one boundary. A command writing two or more aggregates spans them, so it sits at the lowest scope node holding all of them, the module, instead of under one aggregate it only partly changes. A command changing nothing, because it verifies or reports and raises a fact, declares \u0060writes: []\u0060.",
       "example": "The reimburse-expense command names \u0060aggregate/spending.expense\u0060 in \u0060writes\u0060 and lives under the expenses aggregate. The reporting reaction to its reimbursed fact answers in its own transaction instead of joining the write. The attach-receipt command names two aggregates with its atomicity rule in \u0060boundBy\u0060 naming the decision recording the invariant, and sits at module level."
     },
@@ -10399,6 +10435,24 @@
       "statement": "Each command MUST cite every invariant rule that governs an aggregate it writes when most commands writing that aggregate cite the rule.",
       "rationale": "A command writing an aggregate meets every invariant governing it, and the sibling commands writing the same aggregate show which invariants those writes meet. Where most of them cite an invariant, the outlier posts without the checks the others apply. Settled by decision/0101-check-rule-citations.",
       "example": "Three library commands write the loan aggregate. Two cite the one-hold-per-copy invariant, and the third is reported."
+    },
+    {
+      "id": "litespec/core/use-cases#declare-allowed-and-denied-caller-kinds-on-access",
+      "heading": "Declare Allowed and Denied Caller Kinds on Access",
+      "page": "docs/core/use-cases.md",
+      "anchor": "declare-allowed-and-denied-caller-kinds-on-access",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060record-invalid\u0060 for an invalid or overlapping caller kind in \u0060access.callerKinds\u0060 or \u0060access.deniedCallerKinds\u0060.",
+      "stack": "any",
+      "concern": "records",
+      "artifact": "record:use-case",
+      "layer": "behavior",
+      "trace": false,
+      "strength": "required",
+      "statement": "Each use case MUST declare permitted caller kinds in \u0060access.callerKinds\u0060 and any explicitly refused caller kinds in \u0060access.deniedCallerKinds\u0060 without overlap.",
+      "rationale": "A permission string alone leaves unclear whether human users, service accounts, or background system callers may invoke the operation. Declaring \u0060callerKinds\u0060 and \u0060deniedCallerKinds\u0060 on \u0060access\u0060 keeps caller-kind enforcement explicit at both entry points and the authorization pipeline.",
+      "example": "Claimwick\u0027s approve-expense use case allows \u0060person\u0060 in \u0060access.callerKinds\u0060 and lists \u0060service\u0060 in \u0060access.deniedCallerKinds\u0060 so only an interactive approver can clear an expense."
     },
     {
       "id": "litespec/core/use-cases#declare-consistency-on-multi-aggregate-commands",
@@ -10728,6 +10782,25 @@
       "example": "\u0060use-case/lending.list-loans\u0060 is a query and passes. The name \u0060use-case/lending.answer-inquiry\u0060 opens either kind on an either verb and passes. The name \u0060use-case/lending.read-overdue-count\u0060 declared as a command is reported, and so is \u0060use-case/lending.change-copy\u0060 declared as a query."
     },
     {
+      "id": "litespec/core/use-cases#keep-reads-only-and-guarded-aggregates-free-of-mutations",
+      "heading": "Keep Reads-Only and Guarded Aggregates Free of Mutations",
+      "page": "docs/core/use-cases.md",
+      "anchor": "keep-reads-only-and-guarded-aggregates-free-of-mutations",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060write-undeclared\u0060 for a handler that writes or stages an aggregate outside \u0060writes\u0060.",
+      "stack": "any",
+      "concern": "records",
+      "artifact": "record:use-case",
+      "layer": "behavior",
+      "trace": false,
+      "when": "command",
+      "strength": "required",
+      "statement": "A command MUST NOT mutate or stage a write to an aggregate listed only in \u0060reads\u0060 or \u0060consistency.guards\u0060, or issue a fake store call for concurrency locking when \u0060consistency.guards\u0060 applies.",
+      "rationale": "Listing an aggregate in \u0060reads\u0060 or \u0060consistency.guards\u0060 declares that the command observes it without modifying it. Calling \u0060Store\u0060 on a read-only aggregate to bump a version or lock a row hides an undeclared mutation and subverts the consistency model; cross-aggregate concurrency belongs in \u0060consistency.guards\u0060 and the command\u0027s hold definition.",
+      "example": "The Claimwick submit-expense command reads the report in \u0060reads\u0060 and names it in \u0060consistency.guards\u0060, so it takes a hold on the report without calling \u0060Store\u0060 on the report repository."
+    },
+    {
       "id": "litespec/core/use-cases#list-the-consumer-modules-of-a-public-query",
       "heading": "List the Consumer Modules of a Public Query",
       "page": "docs/core/use-cases.md",
@@ -11001,6 +11074,24 @@
       "example": "Claimwick\u0027s approve-expense command takes \u0060expense\u0060 identifying \u0060aggregate/spending.expense\u0060 from the caller. The list-expenses query through the same entry point returns \u0060expenseId\u0060 identifying the same aggregate, so the manager picks the expense from the list and approves it. A command taking an identifier no query through its entry point returns is reported."
     },
     {
+      "id": "litespec/core/use-cases#reuse-input-shapes-and-bound-nested-inputs-and-variants",
+      "heading": "Reuse Input Shapes and Bound Nested Inputs and Variants",
+      "page": "docs/core/use-cases.md",
+      "anchor": "reuse-input-shapes-and-bound-nested-inputs-and-variants",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060record-invalid\u0060 for an unbounded or malformed nested input, variant, or constraint in \u0060inputConstraints\u0060, and \u0060reference-unknown\u0060 for a \u0060shape\u0060 or \u0060usesShapes\u0060 reference naming no declared \u0060input-shape\u0060.",
+      "stack": "any",
+      "concern": "records",
+      "artifact": "record:use-case",
+      "layer": "behavior",
+      "trace": false,
+      "strength": "required",
+      "statement": "A use case MUST declare shared input references through \u0060usesShapes\u0060 or field \u0060shape\u0060 citations, bound nested \u0060list\u0060 and \u0060object\u0060 inputs, and close polymorphic inputs as discriminated \u0060variants\u0060 with explicit \u0060inputConstraints\u0060 (\u0060all-or-none\u0060, \u0060exactly-one-of\u0060, \u0060min-items\u0060, or \u0060format\u0060).",
+      "rationale": "Duplicated nested input blocks drift across sibling commands, while unbounded nesting and untyped polymorphic inputs hide shape rules from validators and generated clients. Reusing \u0060input-shape\u0060 records, bounding nested \u0060list\u0060 and \u0060object\u0060 shapes, naming closed \u0060variants\u0060, and stating cross-field \u0060inputConstraints\u0060 keep every input rule declarative and testable.",
+      "example": "Claimwick shares line-item fields through an \u0060input-shape\u0060 cited in \u0060usesShapes\u0060, bounds nested receipt lines with \u0060minItems: 1\u0060, discriminates payout destination \u0060variants\u0060 by payment method, and pairs optional fields with an \u0060all-or-none\u0060 constraint in \u0060inputConstraints\u0060."
+    },
+    {
       "id": "litespec/core/use-cases#run-follow-on-work-only-from-reactions-and-jobs",
       "heading": "Run Follow-On Work Only from Reactions and Jobs",
       "page": "docs/core/use-cases.md",
@@ -11070,7 +11161,7 @@
       "when": "command",
       "strength": "required",
       "statement": "Each command MUST declare its audit level and target kind, or its exemption with its justification in \u0060exemptBecause\u0060.",
-      "rationale": "An unaudited change with no exemption is a gap nobody admitted: money moves, holds lapse, and no record says who asked. Declaring the level with its target kind, or the exemption with its justification, states the audit beside the change.",
+      "rationale": "An unaudited change with no exemption is a gap nobody admitted: money moves, holds lapse, and no record says who asked. Declaring the level with its target kind (referencing inputs, handler \u0060outputs\u0060, or formatted templates), or the exemption with its justification, states the audit beside the change.",
       "example": ""
     },
     {
@@ -11809,7 +11900,7 @@
       "trace": false,
       "strength": "required",
       "statement": "An Application MUST compose its command pipeline through the selected persistence provider\u0027s pinned LiteBus APIs for commit, authorization, audit, idempotency, fault classification, delivery, event staging, immediate dispatch, and the timestamp.",
-      "rationale": "One pinned binding per provider and position keeps every project pipeline identical. A Marten project commits through \u0060commands.UseMartenUnitOfWork()\u0060, registered at \u0060HandlerPriorities.UnitOfWork\u0060, so the pipeline commits once. An EF Core project commits the scoped \u0060DbContext\u0060 through the manifest-pinned EF Core storage APIs and uses the same declaration classes. Authorization emits 1-argument \u0060AuthorizationDeclaration.Authorized(string)\u0060 matching LiteBus \u00608.2.0\u0060 through \u0060AccessPolicies\u0060 (\u0060Permission\u0060, \u0060RecentSignIn\u0060, \u0060SelfPermission\u0060, \u0060RecentSignInSelf\u0060, \u0060When\u0060 for \u0060access.condition\u0060, \u0060SystemOr\u0060 for \u0060runsAs: system\u0060, \u0060AnyPermission\u0060, and \u0060InTenant\u0060), reading \u0060accessPoliciesNamespace\u0060 (default \u0060\u003CRoot\u003E.Platform.Access\u0060). The project answers \u0060AuthorizeAsync(policy, message, cancellationToken)\u0060 for the declared policy. Audit runs through \u0060AuditDeclaration.Audited(...).WithTargetFrom\u003CTCommand\u003E(...).WithReasonFrom\u003CTCommand\u003E(...)\u0060 in the message \u0060{Message}AuditDefinition\u0060 from \u0060LiteBus.Messaging.Abstractions.Auditing\u0060, with \u0060IAuditDefinition\u003CT\u003E\u0060 and \u0060IAuditTargetDefinition\u003CT\u003E\u0060 kept separate so a hand-written target never suppresses \u0060IAuditDefinition\u003CT\u003E\u0060. A Marten project runs the chain through \u0060AddAuditing(auditing =\u003E auditing.UseMartenStore().UseHashChain(chain =\u003E ...))\u0060, writing its records in the Marten session of the business unit of work. A SQLite project uses the pinned SQLite audit store and its append-only triggers. In both providers, a captured success record commits or rolls back with the change. \u0060StoreAs\u003CTDocument, TMapper\u003E()\u0060 names the stored document and its \u0060IAuditRecordMapper\u003CTDocument\u003E\u0060, with \u0060SegmentBy\u0060, \u0060SignCheckpointsWith\u0060, \u0060CheckpointWhen\u0060, \u0060PublishCheckpointsTo\u0060, and \u0060VerifyAgainst\u0060 filling the remaining positions, and the Marten store registers its \u0060IAuditCanonicalizer\u003CTDocument\u003E\u0060 as a replaceable default. Idempotency runs through \u0060{Message}IdempotencyDefinition\u0060, declaring mode \u0060key\u0060 via \u0060IdempotencyDeclaration.KeyedBy\u003CT\u003E(...)\u0060 with \u0060{ ReplayResult = true }\u0060 for \u0060replay: returns-first-result\u0060, or \u0060IdempotencyDeclaration.Exempt(rationale)\u0060 for \u0060state\u0060 or \u0060none\u0060. A keyed message declares \u0060idempotency.releaseWhen\u0060 (a list of result boolean properties) to emit \u0060.ReleaseClaimWhen\u003CTResult\u003E(...)\u0060, and a handler may call \u0060IExecutionContext.ReleaseIdempotencyClaim()\u0060. The system identity for a nested run is \u0060ExecutionIdentity.System with { TenantId = ... }\u0060. The pinned LiteBus floor is \u00608.2.0\u0060 or later, and \u0060dotnet build\u0060 reports \u0060LB1032\u0060 for a lowered declaration and \u0060LS2071\u0060 for a tenantless system identity dispatching a tenant-required message. Fault classification maps each provider\u0027s constraint and concurrency faults to its refusal: a Marten project uses \u0060UseFaultRefusalClassifierInstance(new PostgreSqlConstraintRefusalClassifier(map))\u0060, and an EF Core project registers the classifier for its \u0060DbUpdateException\u0060 and provider exception. Delivery runs through \u0060outbox.EnablePerHandlerDelivery()\u0060, reaching each handler separately. Event staging runs through \u0060outbox.StageCollectedEvents()\u0060, draining the facts \u0060IDomainEventCollector\u0060 holds into the same commit as the aggregate change. Harvesting moves the raised domain events into that collector: \u0060outbox.HarvestDomainEvents(...)\u0060 on the outbox builder names the aggregate root base, and the Marten harvester registers on the storage builder through \u0060postgres.UseDataSource(dataSource).UseMartenTransactionalOutbox().HarvestDomainEvents()\u0060. An EF Core project uses the pinned EF Core or SQLite outbox storage and harvests the same collector inside its unit of work. Each domain event type takes one decision: \u0060TranslateDomainEvent\u003CTEvent\u003E(...)\u0060 stages the module and integration events it translates, \u0060IgnoreDomainEvent\u003CTEvent\u003E()\u0060 drops it, and \u0060RequireDomainEventDecision()\u0060 fails staging before the commit when a harvested event has no decision. Each translation builds its module event by its static \u0060From\u0060 method from the domain event alone. In-process dispatch runs through \u0060outbox.UseInProcessDispatch()\u0060 with \u0060outbox.EnableOutboxProcessor()\u0060, against the selected product database, with transport dispatchers toward the external system the record names in \u0060through\u0060. The WebApi host or a separate Worker host can run the processor. Immediate dispatch runs through \u0060outbox.EnableImmediateDispatch(...)\u0060, and the timestamp through \u0060IExecutionContext.HandledAt\u0060. Each message declares its pipeline positions in definition classes in the optional \u0060Definitions/\u0060 subfolder of its use case \u0060Application/\u0060 folder: \u0060{Message}AuthorizationDefinition\u0060, \u0060{Message}AuditDefinition\u0060, \u0060{Message}TenancyDefinition\u0060, and \u0060{Message}IdempotencyDefinition\u0060, each in its own file and implementing exactly one typed definition interface (\u0060IAuthorizationDefinition\u003CT\u003E\u0060, \u0060IAuditDefinition\u003CT\u003E\u0060, \u0060ITenancyDefinition\u003CT\u003E\u0060, \u0060IIdempotencyDefinition\u003CT\u003E\u0060), with zero raw \u0060IMessageDefinition\u003CT\u003E\u0060 definitions. LiteBus verifies at composition through \u0060RequireDeclaration\u0060 that every message carries them, and the project declares authorization, audit, tenancy, and idempotency through definitions alone.",
+      "rationale": "One pinned binding per provider and position keeps every project pipeline identical. A Marten project commits through \u0060commands.UseMartenUnitOfWork()\u0060, registered at \u0060HandlerPriorities.UnitOfWork\u0060, so the pipeline commits once. An EF Core project commits the scoped \u0060DbContext\u0060 through the manifest-pinned EF Core storage APIs and uses the same declaration classes. Authorization emits 1-argument \u0060AuthorizationDeclaration.Authorized(string)\u0060 matching LiteBus \u00608.3.0\u0060 through \u0060AccessPolicies\u0060 (\u0060Permission\u0060, \u0060RecentSignIn\u0060, \u0060SelfPermission\u0060, \u0060RecentSignInSelf\u0060, \u0060When\u0060 for \u0060access.condition\u0060, \u0060SystemOr\u0060 for \u0060runsAs: system\u0060, \u0060AnyPermission\u0060, and \u0060InTenant\u0060), reading \u0060accessPoliciesNamespace\u0060 (default \u0060\u003CRoot\u003E.Platform.Access\u0060). The project answers \u0060AuthorizeAsync(policy, message, cancellationToken)\u0060 for the declared policy. Context loaders run via \u0060IMessageContextLoader\u003CTMessage, TContext\u003E\u0060 registered at \u0060PreStage.ContextLoad\u0060 strictly after holds and parsing, exposing \u0060IMessageContext\u003CTContext\u003E\u0060 to handlers while staying strictly read-only. Enriched read-model projections implement \u0060IEnrichedProjection\u0060, and recurring job batch selection uses \u0060IRecurringCommandBatchSource\u003CTCommand\u003E\u0060. Audit runs through \u0060AuditDeclaration.Audited(...).WithTargetFrom\u003CTCommand\u003E(...).WithReasonFrom\u003CTCommand\u003E(...)\u0060 or \u0060AuditedDeclaration.WithTargetFromResult\u003CTMessage, TResult\u003E(...)\u0060 in the message \u0060{Message}AuditDefinition\u0060 from \u0060LiteBus.Messaging.Abstractions.Auditing\u0060, with \u0060IAuditDefinition\u003CT\u003E\u0060 and \u0060IAuditTargetDefinition\u003CT\u003E\u0060 kept separate so a hand-written target never suppresses \u0060IAuditDefinition\u003CT\u003E\u0060. A Marten project runs the chain through \u0060AddAuditing(auditing =\u003E auditing.UseMartenStore().UseHashChain(chain =\u003E ...))\u0060, writing its records in the Marten session of the business unit of work. A SQLite project uses the pinned SQLite audit store and its append-only triggers. In both providers, a captured success record commits or rolls back with the change. \u0060StoreAs\u003CTDocument, TMapper\u003E()\u0060 names the stored document and its \u0060IAuditRecordMapper\u003CTDocument\u003E\u0060, with \u0060SegmentBy\u0060, \u0060SignCheckpointsWith\u0060, \u0060CheckpointWhen\u0060, \u0060PublishCheckpointsTo\u0060, and \u0060VerifyAgainst\u0060 filling the remaining positions, and the Marten store registers its \u0060IAuditCanonicalizer\u003CTDocument\u003E\u0060 as a replaceable default. Idempotency runs through \u0060{Message}IdempotencyDefinition\u0060, declaring mode \u0060key\u0060 via \u0060IdempotencyDeclaration.KeyedBy\u003CT\u003E(...)\u0060 with \u0060{ ReplayResult = true }\u0060 for \u0060replay: returns-first-result\u0060, or \u0060IdempotencyDeclaration.Exempt(rationale)\u0060 for \u0060state\u0060 or \u0060none\u0060. A keyed message declares \u0060idempotency.releaseWhen\u0060 (a list of result boolean properties) to emit \u0060.ReleaseClaimWhen\u003CTResult\u003E(...)\u0060, and a handler may call \u0060IExecutionContext.ReleaseIdempotencyClaim()\u0060. The system identity for a nested run is \u0060ExecutionIdentity.System with { TenantId = ... }\u0060. The pinned LiteBus floor is \u00608.3.0\u0060 or later, and \u0060dotnet build\u0060 reports \u0060LB1032\u0060 through \u0060LB1035\u0060 for lowered, malformed, or out-of-stage declarations (including \u0060PreStage.ContextLoad\u0060 and result audit selectors) and \u0060LS2071\u0060 for a tenantless system identity dispatching a tenant-required message. Fault classification maps each provider\u0027s constraint and concurrency faults to its refusal: a Marten project uses \u0060UseFaultRefusalClassifierInstance(new PostgreSqlConstraintRefusalClassifier(map))\u0060, and an EF Core project registers the classifier for its \u0060DbUpdateException\u0060 and provider exception. Delivery runs through \u0060outbox.EnablePerHandlerDelivery()\u0060, reaching each handler separately. Event staging runs through \u0060outbox.StageCollectedEvents()\u0060, draining the facts \u0060IDomainEventCollector\u0060 holds into the same commit as the aggregate change. Harvesting moves the raised domain events into that collector: \u0060outbox.HarvestDomainEvents(...)\u0060 on the outbox builder names the aggregate root base, and the Marten harvester registers on the storage builder through \u0060postgres.UseDataSource(dataSource).UseMartenTransactionalOutbox().HarvestDomainEvents()\u0060. An EF Core project uses the pinned EF Core or SQLite outbox storage and harvests the same collector inside its unit of work. Each domain event type takes one decision: \u0060TranslateDomainEvent\u003CTEvent\u003E(...)\u0060 stages the module and integration events it translates, \u0060IgnoreDomainEvent\u003CTEvent\u003E()\u0060 drops it, and \u0060RequireDomainEventDecision()\u0060 fails staging before the commit when a harvested event has no decision. Each translation builds its module event by its static \u0060From\u0060 method from the domain event alone. In-process dispatch runs through \u0060outbox.UseInProcessDispatch()\u0060 with \u0060outbox.EnableOutboxProcessor()\u0060, against the selected product database, with transport dispatchers toward the external system the record names in \u0060through\u0060. The WebApi host or a separate Worker host can run the processor. Immediate dispatch runs through \u0060outbox.EnableImmediateDispatch(...)\u0060, and the timestamp through \u0060IExecutionContext.HandledAt\u0060. Each message declares its pipeline positions in definition classes in the optional \u0060Definitions/\u0060 subfolder of its use case \u0060Application/\u0060 folder: \u0060{Message}AuthorizationDefinition\u0060, \u0060{Message}AuditDefinition\u0060, \u0060{Message}TenancyDefinition\u0060, and \u0060{Message}IdempotencyDefinition\u0060, each in its own file and implementing exactly one typed definition interface (\u0060IAuthorizationDefinition\u003CT\u003E\u0060, \u0060IAuditDefinition\u003CT\u003E\u0060, \u0060ITenancyDefinition\u003CT\u003E\u0060, \u0060IIdempotencyDefinition\u003CT\u003E\u0060), with zero raw \u0060IMessageDefinition\u003CT\u003E\u0060 definitions. LiteBus verifies at composition through \u0060RequireDeclaration\u0060 that every message carries them, and the project declares authorization, audit, tenancy, and idempotency through definitions alone.",
       "example": "A Marten project composes its pipeline as follows:\n\n\u0060\u0060\u0060csharp\ncommands.UseMartenUnitOfWork();\noutbox.UsePostgreSqlStorage(postgres =\u003E postgres\n    .UseDataSource(dataSource)\n    .UseMartenTransactionalOutbox()\n    .HarvestDomainEvents());\noutbox.UseInProcessDispatch();\noutbox.EnableOutboxProcessor();\noutbox.EnablePerHandlerDelivery();\noutbox.StageCollectedEvents();\n\u0060\u0060\u0060\n\nAn EF Core project keeps the same definition classes and pipeline order, and binds commit, audit, idempotency, outbox storage, and fault classification to its scoped \u0060DbContext\u0060 and selected database provider.\n\nClaimwick reimburse-expense command carries \u0060ReimburseExpenseCommandAuthorizationDefinition\u0060, \u0060ReimburseExpenseCommandAuditDefinition\u0060, \u0060ReimburseExpenseCommandTenancyDefinition\u0060, and \u0060ReimburseExpenseCommandIdempotencyDefinition\u0060 in the \u0060Definitions/\u0060 subfolder of its use case folder, each implementing its one definition interface."
     },
     {
@@ -11837,7 +11928,7 @@
       "anchor": "declare-each-hold-beside-its-guarded-command",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060litespec model check\u0060 reports \u0060definition-missing\u0060 for a command declaring \u0060consistency.guards\u0060 with no matching \u0060{Message}HoldDefinition\u0060 in its use-case \u0060Definitions/\u0060 folder.",
+      "evidence": "\u0060litespec model check\u0060 reports \u0060definition-missing\u0060 for a command declaring \u0060consistency.guards\u0060 with no matching \u0060{Message}HoldDefinition\u0060 in its use-case \u0060Definitions/\u0060 folder, and \u0060hold-key-drift\u0060 for a hold key that drifts from the declared hold specification.",
       "stack": "dotnet",
       "concern": "application",
       "artifact": "command-handler",
@@ -11886,6 +11977,24 @@
       "example": "\u0060\u0060\u0060csharp\n// The commit step stores the changed aggregate and stages the facts it raised in one transaction.\noutbox.StageCollectedEvents();\n\n// Claimwick.Spending.Contracts/Expenses/Events/ExpenseReimbursedModuleEvent.cs: built from its domain event alone.\npublic sealed record ExpenseReimbursedModuleEvent(ExpenseId ExpenseId, EmployeeId EmployeeId, Money Amount, DateTimeOffset ReimbursedAt)\n{\n    public static ExpenseReimbursedModuleEvent From(ExpenseReimbursedDomainEvent fact) =\u003E\n        new(fact.ExpenseId, fact.EmployeeId, fact.Amount, fact.ReimbursedAt);\n}\n\u0060\u0060\u0060"
     },
     {
+      "id": "litespec/packs/dotnet/application#enforce-handler-budgets-read-boundaries-and-sync-parity",
+      "heading": "Enforce Handler Budgets, Read Boundaries, and Sync Parity",
+      "page": "docs/packs/dotnet/application.md",
+      "anchor": "enforce-handler-budgets-read-boundaries-and-sync-parity",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060dotnet build\u0060 reports \u0060LS2011\u0060 for a query handler taking a repository, \u0060LS2043\u0060 for exceeding the constructor dependency budget, \u0060LS2063\u0060 for a tenant-scoped query omitting a tenant filter, \u0060LS2074\u0060 for exceeding the handler size budget, \u0060LS2076\u0060 for an Application service locator or imperative leak, and \u0060LS2077\u0060 for a command handler using a read context or a list query paging in memory; \u0060litespec model check\u0060 reports \u0060write-undeclared\u0060, \u0060handler-size-limit\u0060 (level S), and \u0060helper-duplicate\u0060 (level S), and \u0060litespec model review\u0060 reports \u0060sync-suppressed\u0060 (level R).",
+      "stack": "dotnet",
+      "concern": "application",
+      "artifact": "command-handler, query-handler",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "A .NET handler MUST respect constructor and size budgets, query only through tenant-filtered read contexts without repositories or in-memory paging, keep command handlers free of \u0060IReadDbContext\u0060 and \u0060IQuerySession\u0060, avoid \u0060IServiceProvider\u0060 service locators and Application \u0060DomainException\u0060 throws, and match declared \u0060writes\u0060 and sync targets.",
+      "rationale": "Handlers that bypass constructor budgets, pull in read contexts on the write path, locate services at run time, or page lists in memory move business rules and query boundaries out of Domain and persistence. Enforcing these limits at build and model-check time keeps handlers thin, prevents undeclared mutations, and keeps generated and hand-written handlers synchronized.",
+      "example": "The Claimwick list-expenses query handler projects directly through \u0060IReadDbContext\u0060 with a tenant filter and store-level paging, while the submit-expense command handler uses its repository without \u0060IReadDbContext\u0060 or \u0060IServiceProvider\u0060."
+    },
+    {
       "id": "litespec/packs/dotnet/application#inject-the-execution-context-instead-of-reading-ambient-state",
       "heading": "Inject the Execution Context Instead of Reading Ambient State",
       "page": "docs/packs/dotnet/application.md",
@@ -11909,8 +12018,8 @@
       "page": "docs/packs/dotnet/application.md",
       "anchor": "keep-nested-types-in-inputs-outputs-and-definitions-folders",
       "kind": "rule",
-      "mark": "guidance",
-      "evidence": "Does every use-case folder hold its top-level message with its message sub-types in \u0060Inputs/\u0060, its top-level result with its result sub-types in \u0060Outputs/\u0060, and its pipeline definitions in \u0060Definitions/\u0060, with one top-level type per file, no nested DTO records, and an actor-only root? Look at each use-case folder and its namespaces.",
+      "mark": "checkable",
+      "evidence": "\u0060dotnet build\u0060 reports \u0060LS3009\u0060 for a message part record under \u0060Inputs/\u0060 or \u0060Outputs/\u0060 that declares behavior or injects services, and \u0060LS5017\u0060 for a type in Application without a recognized role suffix or exempt folder.",
       "stack": "dotnet",
       "concern": "application",
       "artifact": "use-case",
@@ -11920,6 +12029,24 @@
       "statement": "A use case MUST keep only \u0060*Handler.cs\u0060, \u0060*Validator.cs\u0060, and optional \u0060*Mappings.cs\u0060 and \u0060*Parser.cs\u0060 at its root, placing its top-level message and input sub-types in \u0060Inputs/\u0060, its top-level result and output sub-types in \u0060Outputs/\u0060, and its pipeline definitions (including the hold definition) in \u0060Definitions/\u0060, with one top-level type per file, no nested DTO records, and each subfolder created only when it holds a part.",
       "rationale": "A nested record hides a type the reviewer never opens: the message file grows while the sub-type answers to no record of its own. One file per type puts each sub-type where the use-case layout says it lives, and the \u0060.Inputs\u0060, \u0060.Outputs\u0060, and \u0060.Definitions\u0060 namespaces mirror the folders holding them. The closed set of part subfolders keeps every use-case folder shaped alike, so a reviewer finds the definitions and the sub-types in the same place each time. The top-level message and result live with their parts so each \u0060Inputs/\u0060 and \u0060Outputs/\u0060 folder shows the complete input and output contract of its use case.",
       "example": "Claimwick list-expenses keeps its result item as one file in its \u0060Outputs/\u0060 subfolder, and reimburse-expense keeps its four pipeline definitions as one file each in its \u0060Definitions/\u0060 subfolder:\n\n\u0060\u0060\u0060text\nApplication/UseCases/Expenses/ListExpenses/Outputs/ListExpensesQueryResultItem.cs\nApplication/UseCases/Expenses/ReimburseExpense/Definitions/ReimburseExpenseCommandIdempotencyDefinition.cs\n\u0060\u0060\u0060\n\nThe result item declares namespace \u0060Claimwick.Spending.Application.UseCases.Expenses.ListExpenses.Outputs\u0060, and each definition declares the matching \u0060.Definitions\u0060 namespace."
+    },
+    {
+      "id": "litespec/packs/dotnet/application#load-shared-handler-context-via-prestage-context-loaders",
+      "heading": "Load Shared Handler Context via PreStage Context Loaders",
+      "page": "docs/packs/dotnet/application.md",
+      "anchor": "load-shared-handler-context-via-prestage-context-loaders",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060dotnet build\u0060 reports \u0060LS2073\u0060 for a handler injecting an Application dependency bag, \u0060LS2046\u0060 for an asynchronous read inside a loop, and \u0060LS5017\u0060 for an unrecognized Application type outside recognized roles and folders.",
+      "stack": "dotnet",
+      "concern": "application",
+      "artifact": "command-handler, query-handler",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "Shared multi-aggregate context loaded for a .NET handler MUST implement \u0060IMessageContextLoader\u003CTMessage, TContext\u003E\u0060 in \u0060Application/Contexts/{Context}ContextLoader.cs\u0060, execute read-only in \u0060PreStage.ContextLoad\u0060 strictly after holds and parsing, inject into handlers via \u0060IMessageContext\u003CTContext\u003E\u0060, and use zero repository-bag interfaces.",
+      "rationale": "Repeating multi-aggregate read calls across handlers duplicates orchestration, while bundling repositories or sessions into a repository-bag interface hides constructor dependencies and breaks stage ordering. Registering \u0060IMessageContextLoader\u003CTMessage, TContext\u003E\u0060 in \u0060PreStage.ContextLoad\u0060 strictly after holds and parsing keeps reads consistent and read-only, while \u0060IMessageContext\u003CTContext\u003E\u0060 hands the loaded snapshot directly to the handler.",
+      "example": "Claimwick places shared approval context loading in \u0060Application/Contexts/ExpenseApprovalContextLoader.cs\u0060 implementing \u0060IMessageContextLoader\u003CApproveExpenseCommand, ExpenseApprovalContext\u003E\u0060, and the handler reads \u0060IMessageContext\u003CExpenseApprovalContext\u003E\u0060 after the hold and parser run."
     },
     {
       "id": "litespec/packs/dotnet/application#parse-raw-input-with-a-pure-message-parser",
@@ -11935,8 +12062,8 @@
       "layer": "implementation",
       "trace": false,
       "strength": "advisory",
-      "statement": "A use case that parses raw primitives into Domain values SHOULD carry a \u0060{Message}Parser\u0060 beside its handler implementing \u0060ICommandParser\u003CTCommand, TParsed\u003E\u0060 or \u0060IQueryParser\u003CTQuery, TParsed\u003E\u0060 with the parsed shape in \u0060Parsed{UseCase}\u0060, keeping the parser free of repositories, read contexts, mediators, rulebooks, and ports, with no invariant decisions.",
-      "rationale": "Raw strings, page tokens, and filter text are structural concerns: parsing them beside the message keeps the handler reading values instead of text. A parser that reads a store or calls a port judges state the record left to Domain, and a parsing rule copied per caller drifts the way a copied domain rule does.",
+      "statement": "A use case that parses raw primitives into Domain values SHOULD carry a \u0060{Message}Parser\u0060 beside its handler implementing \u0060ICommandParser\u003CTCommand, TParsed\u003E\u0060 or \u0060IQueryParser\u003CTQuery, TParsed\u003E\u0060 with the parsed shape in \u0060Parsed{UseCase}\u0060, owning all raw primitive conversion so the handler reads \u0060IParsedMessage\u003CTParsed\u003E\u0060 without re-parsing raw text, and keeping the parser free of repositories, read contexts, mediators, rulebooks, and ports, with no invariant decisions.",
+      "rationale": "Raw strings, page tokens, and filter text are structural concerns: owning their conversion completely in \u0060ICommandParser\u003CTCommand, TParsed\u003E\u0060 or \u0060IQueryParser\u003CTQuery, TParsed\u003E\u0060 keeps handlers reading typed \u0060IParsedMessage\u003CTParsed\u003E\u0060 values instead of re-parsing raw text. A parser that reads a store or calls a port judges state the record left to Domain, and a parsing rule copied per caller drifts the way a copied domain rule does.",
       "example": "The Claimwick list-expenses query carries \u0060ListExpensesQueryParser\u0060 turning the raw page token and filter text into the parsed cursor and filter values, and the handler pages the store with the parsed cursor:\n\n\u0060\u0060\u0060csharp\ninternal sealed class ListExpensesQueryParser\n    : IQueryParser\u003CListExpensesQuery, ParsedListExpenses\u003E\n{\n    public ParsedListExpenses Parse(ListExpensesQuery query) =\u003E\n        new(ExpenseCursor.Parse(query.PageToken), ExpenseFilters.Parse(query.FilterText));\n}\n\u0060\u0060\u0060"
     },
     {
@@ -11959,21 +12086,21 @@
     },
     {
       "id": "litespec/packs/dotnet/application#project-non-trivial-results-with-a-pure-use-case-mapping",
-      "heading": "Project Non-Trivial Results with a Pure Use Case Mapping",
+      "heading": "Map Inbound Inputs and Outbound Results with a Pure Use Case Mapping",
       "page": "docs/packs/dotnet/application.md",
-      "anchor": "project-non-trivial-results-with-a-pure-use-case-mapping",
+      "anchor": "map-inbound-inputs-and-outbound-results-with-a-pure-use-case-mapping",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060dotnet build\u0060 reports \u0060LS2049\u0060 for a \u0060{UseCase}Mappings\u0060 class that declares a task return, takes a repository, session, or mediator parameter, or throws a Domain exception.",
+      "evidence": "\u0060dotnet build\u0060 reports \u0060LS2049\u0060 for a \u0060{UseCase}Mappings\u0060 class that declares a task return, takes a repository, session, or mediator parameter, renders formats, filters or aggregates collections, or throws a Domain exception, and \u0060LS2075\u0060 for a handler building a large inline mapping.",
       "stack": "dotnet",
       "concern": "application",
       "artifact": "command-handler, query-handler",
       "layer": "implementation",
       "trace": false,
       "strength": "advisory",
-      "statement": "A use case with a non-trivial outbound result projection SHOULD carry a \u0060{UseCase}Mappings\u0060 class beside its handler that turns loaded state into the result, keeping outbound mapping out of the handler body and out of the message pipeline, with the mapping free of task returns, store, session, and mediator parameters, and Domain refusal throws.",
-      "rationale": "A long projection inside the handler buries the load, call, and stage steps under formatting code that changes for presentation reasons. A pure mapping beside the handler keeps the projection with the use case it serves and the handler at its steps, while the pipeline stays free of result shaping.",
-      "example": "The Claimwick list-expenses query carries \u0060ListExpensesMappings\u0060 turning each stored row into its result item, and the handler returns the mapped rows without formatting them itself."
+      "statement": "A use case with non-trivial inbound command-to-domain-input mapping or outbound result projection SHOULD carry a \u0060{UseCase}Mappings\u0060 class beside its handler, staying strictly synchronous with zero task returns, zero repository, session, or mediator parameters, zero Domain refusal throws, zero file rendering (such as XML, CSV, or JS generation), and zero filtering or aggregation, while keeping simple one-line constructions inline in the handler.",
+      "rationale": "Long mapping blocks inside the handler bury load, call, and stage steps under shape translation. Keeping \u0060{UseCase}Mappings\u0060 strictly synchronous, pure, and free of throws, rendering, filtering, or aggregation keeps presentation and format work behind ports and Domain rules inside Domain.",
+      "example": "The Claimwick list-expenses query carries \u0060ListExpensesMappings\u0060 turning each stored row into its result item, and the submit-expense command carries \u0060SubmitExpenseMappings\u0060 turning inbound line inputs into Domain value inputs, leaving handlers at their three steps."
     },
     {
       "id": "litespec/packs/dotnet/application#stage-aggregates-through-single-capability-repository-verbs",
@@ -12486,16 +12613,16 @@
       "anchor": "construct-aggregate-parts-only-inside-the-root",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060dotnet build\u0060 reports \u0060LS1014\u0060 for a file outside an aggregate\u0027s \u0060Domain/\u0060 folder that constructs a type from that folder other than the input records of the root\u0027s public methods and of the public methods of the module\u0027s domain services in \u0060Domain/Services/\u0060, the types transitively reachable from them through public properties, constructor parameters, and generic arguments, typed identifiers, and the types named in the member signatures of the interfaces its class implements, a repository\u0027s refusal from its own aggregate\u0027s \u0060Exceptions/\u0060 folder, and a value or refusal a domain service in \u0060Domain/Services/\u0060 constructs, never a root or an entity.",
+      "evidence": "\u0060dotnet build\u0060 reports \u0060LS1014\u0060 for a file outside an aggregate\u0027s \u0060Domain/\u0060 folder that constructs a \u0060Domain/Entities/*\u0060 entity, an \u0060AggregateRoot\u0060, a \u0060DomainException\u0060 outside a repository\u0027s not-found refusal, or any other non-input aggregate type outside immutable \u0060Domain/Values/*\u0060 records, \u0060Domain/Services/*/Models/*\u0060 inputs, root and service method inputs, typed identifiers, interface signature types, and values or refusals constructed by a \u0060Domain/Services/\u0060 domain service.",
       "stack": "dotnet",
       "concern": "domain",
       "artifact": "aggregate",
       "layer": "implementation",
       "trace": false,
       "strength": "required",
-      "statement": "A file outside an aggregate\u0027s \u0060Domain/\u0060 folder MUST NOT construct a type from that folder other than the input records of the root\u0027s public methods and of the public methods of the module\u0027s domain services, typed identifiers, and the types the interfaces its class implements name in their member signatures (a repository building the query result its Domain interface returns, an adapter building the result its port returns), a repository constructing the not-found refusal from its own aggregate\u0027s \u0060Exceptions/\u0060 folder, and a domain service in \u0060Domain/Services/\u0060 constructing a value or a refusal of an aggregate, never its root or an entity.",
-      "rationale": "The root factories and methods form the single entry point to the aggregate. A caller that builds an entity or value object bypasses the root\u0027s validation, so callers pass plain inputs. A nested value object reachable from an input record is an input, and so is a value a domain service\u0027s public method takes: a handler builds it instead of calling a pass-through factory on the root. A domain service holding a rule that spans aggregates returns the values it computes and throws the rule\u0027s refusal, so a query handler refuses through it, not through a static refusal on the root. This provision binds \u0060litespec/core/backend-domain#reach-an-aggregate-only-through-its-root\u0060 for .NET.",
-      "example": "In the Claimwick product, the submit-expense handler constructs no expense line and no allocation. It passes the identifiers, the line inputs, and the submitted time to \u0060Expense.Submit\u0060, and the root builds its lines and its allocation inside the factory."
+      "statement": "A file outside an aggregate\u0027s \u0060Domain/\u0060 folder MUST NOT construct a type from that folder other than immutable \u0060Domain/Values/*\u0060 records, \u0060Domain/Services/*/Models/*\u0060 input records, the input records of the root\u0027s public methods and of the public methods of the module\u0027s domain services, typed identifiers, and the types the interfaces its class implements name in their member signatures (a repository building the query result its Domain interface returns, an adapter building the result its port returns), a repository constructing the not-found refusal from its own aggregate\u0027s \u0060Exceptions/\u0060 folder, and a domain service in \u0060Domain/Services/\u0060 constructing a value or a refusal of an aggregate, never its root or an entity.",
+      "rationale": "The root factories and methods form the single entry point to the aggregate. Application parsers, mappings, and handlers may construct immutable \u0060Domain/Values/*\u0060 records and \u0060Domain/Services/*/Models/*\u0060 inputs (alongside method input records and typed identifiers) so typed values cross into Domain cleanly, while \u0060Domain/Entities/*\u0060, \u0060AggregateRoot\u0060 subclasses, and \u0060DomainException\u0060 throws remain strictly inside Domain (aside from a repository constructing its aggregate\u0027s not-found refusal). A domain service holding a rule that spans aggregates returns the values it computes and throws the rule\u0027s refusal, so a query handler refuses through it rather than through a static refusal on the root. This provision binds \u0060litespec/core/backend-domain#reach-an-aggregate-only-through-its-root\u0060 for .NET.",
+      "example": "In the Claimwick product, the submit-expense parser or mapping may construct immutable \u0060Domain/Values/*\u0060 value objects and \u0060Domain/Services/*/Models/*\u0060 inputs to pass into \u0060Expense.Submit\u0060, while constructing no \u0060ExpenseLine\u0060 child entity under \u0060Domain/Entities/\u0060, no \u0060AggregateRoot\u0060, and no \u0060DomainException\u0060 throw in Application."
     },
     {
       "id": "litespec/packs/dotnet/domain#declare-shared-domain-contracts-once-in-the-kernel",
@@ -12622,6 +12749,24 @@
       "statement": "Domain code MUST NOT declare a \u0060double\u0060 or \u0060float\u0060 for a monetary amount, a rate applied to one, or a quantity compared for exact equality.",
       "rationale": "\u0060double\u0060 and \u0060float\u0060 render most decimal fractions approximately, so two amounts that read as equal compare as different. The shared \u0060Money\u0060 object holds a \u0060decimal\u0060, and a rate applied to a \u0060Money\u0060 amount is a \u0060decimal\u0060 too. The analyzer reports the Domain declaration that breaks this form. This provision binds \u0060litespec/core/backend-domain#keep-binary-floating-point-out-of-exact-quantities\u0060 for .NET.",
       "example": "\u0060\u0060\u0060csharp\n// A rate applied to a Money amount is a decimal.\npublic Money ApplyRate(decimal rate) =\u003E Create(Amount * rate, Currency);\n\u0060\u0060\u0060"
+    },
+    {
+      "id": "litespec/packs/dotnet/domain#keep-dummy-pass-through-overloads-out-of-aggregate-roots",
+      "heading": "Keep Dummy Pass-Through Overloads Out of Aggregate Roots",
+      "page": "docs/packs/dotnet/domain.md",
+      "anchor": "keep-dummy-pass-through-overloads-out-of-aggregate-roots",
+      "kind": "rule",
+      "mark": "checkable",
+      "evidence": "\u0060dotnet build\u0060 reports \u0060LS1027\u0060 for an aggregate root declaring a public pass-through overload that forwards by casting or wrapping an argument, or declaring a public method whose signature names an Application type.",
+      "stack": "dotnet",
+      "concern": "domain",
+      "artifact": "aggregate",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "An aggregate root MUST NOT declare a public dummy pass-through overload that only forwards to another overload by casting or wrapping an argument, or declare a public method that takes a type from an Application namespace.",
+      "rationale": "Adding a pass-through overload on an aggregate root to adapt an Application shape or wrap a value object duplicates the root\u0027s entry surface and couples Domain to Application conventions. Callers construct the required immutable Domain value records or method inputs in Application parsers or mappings and invoke the single canonical root method directly.",
+      "example": "In Claimwick, \u0060Expense.Submit\u0060 exposes one canonical method taking Domain value inputs, rather than adding a second overload that wraps raw strings or takes an Application command type only to forward to the real act."
     },
     {
       "id": "litespec/packs/dotnet/domain#keep-repository-interfaces-in-domain",

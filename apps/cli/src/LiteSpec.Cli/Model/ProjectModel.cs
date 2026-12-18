@@ -22,6 +22,12 @@ sealed partial class ProjectModel
 {
     /// <summary>Gets the consumer configuration the model was built from.</summary>
     public ConsumerConfig Config { get; init; } = null!;
+    /// <summary>Gets the module filter passed when building the model, or null when all modules were built.</summary>
+    public string? OnlyModule { get; init; }
+    /// <summary>Gets or sets the single module inferred from <c>--only-paths</c> for sync scoping, or null.</summary>
+    public string? SyncFilterModule { get; set; }
+    /// <summary>Gets or sets a value indicating whether sync file checks should run only <c>dotnet</c> targets when <c>--only-paths</c> stays out of frontends.</summary>
+    public bool SyncDotnetOnly { get; set; }
     /// <summary>Gets the problems found while building the model, such as files that do not parse.</summary>
     public List<Finding> Problems { get; } = [];
 

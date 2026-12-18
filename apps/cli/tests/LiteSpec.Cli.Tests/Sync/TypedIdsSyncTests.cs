@@ -449,6 +449,138 @@ public sealed class TypedIdsSyncTests
         return new ProbeContext().LoadFromStream(new MemoryStream(stream.ToArray()));
     }
 
+    /// <summary>When an aggregate typed identifier already lives in Kernel, TypedIdsRenderer skips duplicate Contracts/Domain generation and downstream renderers import the Kernel namespace.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Kernel-hosted typed identifier skips duplicate generation and imports Kernel namespace")]
+    public void KernelHostedTypedIdSkipsDuplicateEmissionAndImportsKernelNamespace()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var kernelValuesDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Kernel", "Values");
+        Directory.CreateDirectory(kernelValuesDir);
+        File.WriteAllText(
+            Path.Combine(kernelValuesDir, "AccountHolderId.cs"),
+            """
+            using System;
+
+            namespace Library.Kernel.Values;
+
+            public readonly record struct AccountHolderId(Guid Value)
+            {
+                public static AccountHolderId New() => new(Guid.CreateVersion7());
+                public static AccountHolderId From(Guid value) => new(value);
+            }
+            """);
+
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: typed-ids
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              placement: contracts
+            - kind: use-case-messages
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: parsers
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: validators
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: webapi-transport
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: persistence-registry
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var accountHolderAggregate = new Record
+        {
+            Type = RecordTypes.Aggregate,
+            Id = "aggregate/lending.account-holder",
+            Title = "Account Holder",
+            Module = "lending",
+            File = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "account-holders", "account-holders.yaml"),
+            Raw = JsonElement.Parse("""{"parts":[{"name":"status","meaning":"Status.","type":"choice","choices":["active","closed"]}]}"""),
+        };
+        var loanAggregate = AggregateRecord("aggregate/lending.loan", "lending");
+        var useCase = TestModel.Record(
+            "use-case",
+            "use-case/lending.open-account",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "account-holders", "use-cases", "open-account", "open-account.yaml"),
+            """
+            {
+              "title": "Open Account",
+              "kind": "command",
+              "http": { "method": "POST", "route": "/api/lending/accounts" },
+              "inputs": [
+                { "name": "accountHolderId", "meaning": "The Kernel-hosted account holder.", "type": "id", "identifies": "aggregate/lending.account-holder", "required": true, "origin": "caller" },
+                { "name": "loanId", "meaning": "The local loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": false, "origin": "caller" },
+                { "name": "allocations", "meaning": "Unique holder rows.", "type": "list", "items": { "unique": ["holderId"], "fields": [ { "name": "holderId", "meaning": "Holder.", "type": "id", "identifies": "aggregate/lending.account-holder", "required": true } ] }, "required": false, "origin": "caller" }
+              ],
+              "outputs": [
+                { "name": "accountHolderId", "meaning": "The created account holder.", "type": "id", "identifies": "aggregate/lending.account-holder", "required": true }
+              ]
+            }
+            """);
+
+        var openAccountInputsDir = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending",
+            "Application", "UseCases", "AccountHolders", "OpenAccount", "Inputs");
+        Directory.CreateDirectory(openAccountInputsDir);
+        File.WriteAllText(
+            Path.Combine(openAccountInputsDir, "OpenAccountCommand.Partial.cs"),
+            """
+            namespace Library.Lending.Application.UseCases.AccountHolders.OpenAccount.Inputs;
+
+            internal sealed partial record OpenAccountCommand;
+            """);
+
+        var model = TestModel.Model(ConsumerConfig.Load(temp.Path), accountHolderAggregate, loanAggregate, useCase);
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("AccountHolderId.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("LoanId.generated.cs", StringComparison.Ordinal));
+
+        var command = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("OpenAccountCommand.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Kernel.Values;", command.Content);
+        Assert.DoesNotContain("AccountHolders.Identifiers", command.Content);
+        Assert.Contains("LoanId?", command.Content);
+
+        var parser = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("OpenAccountParser.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Kernel.Values;", parser.Content);
+        Assert.DoesNotContain("AccountHolders.Identifiers", parser.Content);
+
+        var validator = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("OpenAccountCommandValidator.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Kernel.Values;", validator.Content);
+        Assert.DoesNotContain("AccountHolders.Identifiers", validator.Content);
+
+        var request = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("OpenAccountRequest.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Kernel.Values;", request.Content);
+        Assert.DoesNotContain("AccountHolders.Identifiers", request.Content);
+
+        var response = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("OpenAccountResponse.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Kernel.Values;", response.Content);
+        Assert.DoesNotContain("AccountHolders.Identifiers", response.Content);
+
+        var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("OpenAccountEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Kernel.Values;", endpoint.Content);
+        Assert.DoesNotContain("AccountHolders.Identifiers", endpoint.Content);
+
+        var registry = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LendingPersistenceRegistry.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("\"Library.Kernel.Values\"", registry.Content);
+        Assert.DoesNotContain("AccountHolders.Identifiers", registry.Content);
+    }
+
     /// <summary>The identifier files of one sync plan, in plan order.</summary>
     /// <param name="model">The built project model the plan renders from.</param>
     /// <returns>The typed identifier files the plan renders.</returns>

@@ -3,10 +3,9 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
-using LiteSpec.Analyzers.Records;
 using LiteSpec.Model;
-using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
@@ -30,25 +29,21 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
 
     /// <summary>
     ///     Registers the analysis actions for the single aggregate act analyzer rule with the compilation
-    ///     context. The records load once per compilation, on the first handler the rule reports on.
+    ///     context.
     /// </summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     private protected override void Register(CompilationStartAnalysisContext context)
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
-        var options = context.Options;
-        var cancellationToken = context.CancellationToken;
         var hasAggregateBase = HasAggregateRootBase(context.Compilation);
-        var records = new Lazy<CompilationRecords?>(() => CompilationRecords.Load(options, cancellationToken));
-        context.RegisterOperationAction(c => AnalyzeBody(c, scope, hasAggregateBase, records), OperationKind.MethodBody);
+        context.RegisterOperationAction(c => AnalyzeBody(c, scope, hasAggregateBase), OperationKind.MethodBody);
     }
 
     /// <summary>Analyzes the method body for multiple acts on one root and for duplicated state guards.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
     /// <param name="hasAggregateBase">True when the compilation or its references declare an AggregateRoot base type.</param>
-    /// <param name="records">The consumer's records, loaded once per compilation on the first violation the rule reports.</param>
-    private static void AnalyzeBody(OperationAnalysisContext context, FileScope scope, bool hasAggregateBase, Lazy<CompilationRecords?> records)
+    private static void AnalyzeBody(OperationAnalysisContext context, FileScope scope, bool hasAggregateBase)
     {
         if (context.ContainingSymbol is not IMethodSymbol method
             || method.MethodKind != MethodKind.Ordinary
@@ -60,6 +55,13 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
 
         var handler = method.ContainingType;
         if (handler is null || !IsCommandHandler(handler))
+        {
+            return;
+        }
+
+        // A private helper is analyzed through the handler entry point that calls it,
+        // so its acts and guards report once at the expanded call.
+        if (method.DeclaredAccessibility == Accessibility.Private)
         {
             return;
         }
@@ -88,28 +90,29 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
         CollectActViolations(context.Operation, method, rootMap, context.Compilation, actViolations);
 
         var guardViolations = new List<(Location Location, string Clause)>();
+        var guardSeen = new HashSet<string>(StringComparer.Ordinal);
+        CollectOperationGuards(
+            context.Operation, handler, rootMap, context.Compilation,
+            new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default) { method.OriginalDefinition },
+            guardViolations, guardSeen);
         CollectGuardViolations(
-            declaration, model, new HashSet<ISymbol>(rootMap.Keys, SymbolEqualityComparer.Default), guardViolations);
+            declaration, model, new HashSet<ISymbol>(rootMap.Keys, SymbolEqualityComparer.Default), guardViolations, guardSeen);
 
         foreach (var (location, clause) in guardViolations)
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS2065, location, handler.Name, clause));
         }
 
-        // An atomic group command may call several acts in one transaction, but it never
-        // exempts a duplicated state guard: the guard stays in the aggregate either way.
-        if (actViolations.Count == 0 || IsAtomicGroupCommand(handler, records.Value))
-        {
-            return;
-        }
-
+        // No consistency mode exempts a repeated act on the same root instance or a
+        // duplicated state guard: an atomic group may act once on each distinct
+        // aggregate instance, and each act group here already holds one root.
         foreach (var (location, clause) in actViolations)
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS2065, location, handler.Name, clause));
         }
     }
 
-    /// <summary>Collects a violation for each act after the first on one root.</summary>
+    /// <summary>Collects a violation for each act after the first on one root, and for each separate guard call before an act.</summary>
     /// <param name="operation">The operation supplied for the check, or null when the compilation does not provide it.</param>
     /// <param name="method">The handler method under inspection.</param>
     /// <param name="rootMap">The receiver symbols mapped to the canonical root each one aliases.</param>
@@ -119,8 +122,28 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
         IOperation operation, IMethodSymbol method, Dictionary<ISymbol, ISymbol> rootMap, Compilation compilation, List<(Location, string)> violations)
     {
         var actsByRoot = new Dictionary<ISymbol, List<IInvocationOperation>>(SymbolEqualityComparer.Default);
+        var ordered = new List<(ISymbol Root, IInvocationOperation Call, bool IsGuard)>();
         var visited = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default) { method.OriginalDefinition };
-        CollectActs(operation, method.ContainingType, rootMap, actsByRoot, compilation, visited);
+        CollectActs(operation, method.ContainingType, rootMap, actsByRoot, ordered, compilation, visited);
+
+        for (var index = 0; index < ordered.Count; index++)
+        {
+            var entry = ordered[index];
+            if (!entry.IsGuard)
+            {
+                continue;
+            }
+
+            var hasLaterAct = ordered.Skip(index + 1).Any(later => !later.IsGuard
+                && SymbolEqualityComparer.Default.Equals(later.Root, entry.Root));
+            if (hasLaterAct)
+            {
+                var rootTypeName = TypeOfRoot(entry.Root)?.Name ?? entry.Root.Name;
+                violations.Add((
+                    MemberLocation(entry.Call),
+                    $"calls guard '{entry.Call.TargetMethod.Name}' on '{rootTypeName}' before its act instead of leaving the guard to the act"));
+            }
+        }
 
         foreach (var pair in actsByRoot)
         {
@@ -142,16 +165,19 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
         }
     }
 
-    /// <summary>Collects the domain acts on root receivers, grouped by canonical root symbol.</summary>
+    /// <summary>Collects the domain acts and separate guard calls on root receivers, grouped by canonical root symbol.</summary>
     /// <param name="operation">The operation supplied for the check, or null when the compilation does not provide it.</param>
     /// <param name="handler">The handler type holding the method under inspection.</param>
     /// <param name="rootMap">The receiver symbols mapped to the canonical root each one aliases.</param>
     /// <param name="actsByRoot">The acts collected so far, grouped by root symbol.</param>
+    /// <param name="ordered">The acts and guard calls in traversal order.</param>
     /// <param name="compilation">The compilation whose semantic models resolve helper bodies.</param>
     /// <param name="visited">The helper methods on the current expansion stack, by original definition.</param>
     private static void CollectActs(
         IOperation? operation, INamedTypeSymbol? handler, Dictionary<ISymbol, ISymbol> rootMap,
-        Dictionary<ISymbol, List<IInvocationOperation>> actsByRoot, Compilation compilation, HashSet<IMethodSymbol> visited)
+        Dictionary<ISymbol, List<IInvocationOperation>> actsByRoot,
+        List<(ISymbol Root, IInvocationOperation Call, bool IsGuard)> ordered,
+        Compilation compilation, HashSet<IMethodSymbol> visited)
     {
         if (operation is null || operation is ILocalFunctionOperation)
         {
@@ -161,20 +187,38 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
         if (operation is IInvocationOperation invocation)
         {
             if (ReceiverSymbol(invocation.Instance) is { } receiver
-                && rootMap.TryGetValue(receiver, out var canonical)
-                && IsAct(invocation.TargetMethod))
+                && rootMap.TryGetValue(receiver, out var canonical))
             {
-                AddAct(actsByRoot, canonical, invocation);
+                if (IsAct(invocation.TargetMethod))
+                {
+                    AddAct(actsByRoot, canonical, invocation);
+                    ordered.Add((canonical, invocation, IsGuard: false));
+                }
+                else if (IsSeparateGuard(invocation.TargetMethod))
+                {
+                    ordered.Add((canonical, invocation, IsGuard: true));
+                }
             }
 
-            ExpandHelperCall(invocation, handler, rootMap, actsByRoot, compilation, visited);
+            ExpandHelperCall(invocation, handler, rootMap, actsByRoot, ordered, compilation, visited);
         }
 
         foreach (var child in operation.ChildOperations)
         {
-            CollectActs(child, handler, rootMap, actsByRoot, compilation, visited);
+            CollectActs(child, handler, rootMap, actsByRoot, ordered, compilation, visited);
         }
     }
+
+    /// <summary>Returns true when the method is a separate state guard call on a root; otherwise false.</summary>
+    /// <param name="method">The invoked method under inspection.</param>
+    /// <returns>True for a Validate, Check, Require, or Ensure call.</returns>
+    private static bool IsSeparateGuard(IMethodSymbol method) =>
+        method.MethodKind == MethodKind.Ordinary
+        && !method.IsStatic
+        && (method.Name.StartsWith("Validate", StringComparison.Ordinal)
+            || method.Name.StartsWith("Check", StringComparison.Ordinal)
+            || method.Name.StartsWith("Require", StringComparison.Ordinal)
+            || method.Name.StartsWith("Ensure", StringComparison.Ordinal));
 
     /// <summary>Returns the symbol an instance operation reads, or null when it reads no local, parameter, field, or property.</summary>
     /// <param name="instance">The receiver operation under inspection, or null when the call has none.</param>
@@ -239,19 +283,55 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
     /// <param name="handler">The handler type holding the method under inspection.</param>
     /// <param name="rootMap">The receiver symbols mapped to the canonical root each one aliases.</param>
     /// <param name="actsByRoot">The acts collected so far, grouped by root symbol.</param>
+    /// <param name="ordered">The acts and guard calls in traversal order.</param>
     /// <param name="compilation">The compilation whose semantic models resolve helper bodies.</param>
     /// <param name="visited">The helper methods on the current expansion stack, by original definition.</param>
     private static void ExpandHelperCall(
         IInvocationOperation invocation, INamedTypeSymbol? handler, Dictionary<ISymbol, ISymbol> rootMap,
-        Dictionary<ISymbol, List<IInvocationOperation>> actsByRoot, Compilation compilation, HashSet<IMethodSymbol> visited)
+        Dictionary<ISymbol, List<IInvocationOperation>> actsByRoot,
+        List<(ISymbol Root, IInvocationOperation Call, bool IsGuard)> ordered,
+        Compilation compilation, HashSet<IMethodSymbol> visited)
     {
         var target = invocation.TargetMethod;
         if (handler is null
             || target.MethodKind is not (MethodKind.Ordinary or MethodKind.LocalFunction)
             || visited.Contains(target.OriginalDefinition)
-            || !IsHandlerHelper(target, invocation, handler))
+            || !IsHandlerHelper(target, invocation, handler)
+            || !TryGetHelperExpansion(invocation, handler, rootMap, compilation, out var helperOperation, out var helperMap))
         {
             return;
+        }
+
+        visited.Add(target.OriginalDefinition);
+        try
+        {
+            CollectActs(helperOperation, handler, helperMap, actsByRoot, ordered, compilation, visited);
+        }
+        finally
+        {
+            visited.Remove(target.OriginalDefinition);
+        }
+    }
+
+    /// <summary>Returns the body operation and root map of a handler helper call the handler itself declares.</summary>
+    /// <param name="invocation">The invocation operation whose target the check reads.</param>
+    /// <param name="handler">The handler type holding the method under inspection.</param>
+    /// <param name="rootMap">The receiver symbols mapped to the canonical root each one aliases.</param>
+    /// <param name="compilation">The compilation whose semantic models resolve helper bodies.</param>
+    /// <param name="helperOperation">The helper body operation, when the expansion resolves one.</param>
+    /// <param name="helperMap">The root map extended with the roots the call passes, when the expansion resolves one.</param>
+    /// <returns>True when the call targets a helper of the handler with a readable body.</returns>
+    private static bool TryGetHelperExpansion(
+        IInvocationOperation invocation, INamedTypeSymbol handler, Dictionary<ISymbol, ISymbol> rootMap,
+        Compilation compilation, out IOperation helperOperation, out Dictionary<ISymbol, ISymbol> helperMap)
+    {
+        helperOperation = null!;
+        helperMap = new Dictionary<ISymbol, ISymbol>(SymbolEqualityComparer.Default);
+        var target = invocation.TargetMethod;
+        if (target.MethodKind is not (MethodKind.Ordinary or MethodKind.LocalFunction)
+            || !IsHandlerHelper(target, invocation, handler))
+        {
+            return false;
         }
 
         foreach (var reference in target.DeclaringSyntaxReferences)
@@ -268,39 +348,33 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
                 continue;
             }
 
-            var helperMap = new Dictionary<ISymbol, ISymbol>(rootMap, SymbolEqualityComparer.Default);
+            var map = new Dictionary<ISymbol, ISymbol>(rootMap, SymbolEqualityComparer.Default);
             foreach (var argument in invocation.Arguments)
             {
                 if (argument.Parameter is { } parameter
                     && ReceiverSymbol(argument.Value) is { } passed
                     && rootMap.TryGetValue(passed, out var canonical))
                 {
-                    helperMap[parameter] = canonical;
+                    map[parameter] = canonical;
                 }
             }
 
 #pragma warning disable RS1030 // The expansion reads only the handler own helper bodies.
             var model = compilation.GetSemanticModel(syntax.SyntaxTree);
 #pragma warning restore RS1030
-            var helperOperation = model.GetOperation(body);
-            if (helperOperation is null)
+            var operation = model.GetOperation(body);
+            if (operation is null)
             {
-                return;
+                return false;
             }
 
-            visited.Add(target.OriginalDefinition);
-            try
-            {
-                MapRootAliases(helperOperation, helperMap);
-                CollectActs(helperOperation, handler, helperMap, actsByRoot, compilation, visited);
-            }
-            finally
-            {
-                visited.Remove(target.OriginalDefinition);
-            }
-
-            return;
+            MapRootAliases(operation, map);
+            helperOperation = operation;
+            helperMap = map;
+            return true;
         }
+
+        return false;
     }
 
     /// <summary>Returns true when the target is a method the handler type declares and the call runs on the handler itself; otherwise false.</summary>
@@ -348,11 +422,17 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
     /// <param name="model">The semantic model of the declaration tree.</param>
     /// <param name="roots">The root symbols whose state the handler must not branch on.</param>
     /// <param name="violations">The violations collected so far, as location and clause pairs.</param>
+    /// <param name="seen">The guard locations already reported, so the operation and syntax walks report each guard once.</param>
     private static void CollectGuardViolations(
-        MethodDeclarationSyntax declaration, SemanticModel model, HashSet<ISymbol> roots, List<(Location, string)> violations)
+        MethodDeclarationSyntax declaration, SemanticModel model, HashSet<ISymbol> roots, List<(Location, string)> violations, HashSet<string> seen)
     {
         foreach (var branch in declaration.DescendantNodes().OfType<IfStatementSyntax>())
         {
+            if (violations.Any(v => v.Item1.SourceTree == branch.SyntaxTree && branch.Condition.Span.Contains(v.Item1.SourceSpan)))
+            {
+                continue;
+            }
+
             foreach (var access in branch.Condition.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>())
             {
                 var accessed = model.GetSymbolInfo(access).Symbol;
@@ -365,13 +445,406 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
                     continue;
                 }
 
-                violations.Add((
-                    access.GetLocation(),
-                    $"branches on '{accessed.ContainingType?.Name}' state '{accessed.Name}' instead of leaving the guard to the aggregate act"));
+                AddGuardViolation(
+                    violations, seen, access.GetLocation(),
+                    $"branches on '{accessed.ContainingType?.Name}' state '{accessed.Name}' instead of leaving the guard to the aggregate act");
                 break;
             }
         }
     }
+
+    /// <summary>Adds a guard violation once per location.</summary>
+    /// <param name="violations">The violations collected so far, as location and clause pairs.</param>
+    /// <param name="seen">The guard locations already reported.</param>
+    /// <param name="location">The location of the guard.</param>
+    /// <param name="clause">The clause describing the guard.</param>
+    private static void AddGuardViolation(List<(Location, string)> violations, HashSet<string> seen, Location location, string clause)
+    {
+        var key = (location.SourceTree?.FilePath ?? string.Empty) + "|" + location.SourceSpan.Start + ":" + location.SourceSpan.Length;
+        if (seen.Add(key))
+        {
+            violations.Add((location, clause));
+        }
+    }
+
+    /// <summary>Walks the handler body and its helpers for branches on root-reachable state.</summary>
+    /// <param name="operation">The operation under inspection, or null when the compilation does not provide it.</param>
+    /// <param name="handler">The handler type holding the method under inspection.</param>
+    /// <param name="rootMap">The receiver symbols mapped to the canonical root each one aliases.</param>
+    /// <param name="compilation">The compilation whose semantic models resolve helper bodies.</param>
+    /// <param name="visited">The helper methods on the current expansion stack, by original definition.</param>
+    /// <param name="violations">The violations collected so far, as location and clause pairs.</param>
+    /// <param name="seen">The guard locations already reported.</param>
+    private static void CollectOperationGuards(
+        IOperation? operation, INamedTypeSymbol handler, Dictionary<ISymbol, ISymbol> rootMap, Compilation compilation,
+        HashSet<IMethodSymbol> visited, List<(Location, string)> violations, HashSet<string> seen)
+    {
+        if (operation is null || operation is ILocalFunctionOperation)
+        {
+            return;
+        }
+
+        CheckBranch(operation, rootMap, violations, seen);
+
+        if (operation is IInvocationOperation invocation
+            && !visited.Contains(invocation.TargetMethod.OriginalDefinition)
+            && TryGetHelperExpansion(invocation, handler, rootMap, compilation, out var helperOperation, out var helperMap))
+        {
+            visited.Add(invocation.TargetMethod.OriginalDefinition);
+            try
+            {
+                CollectOperationGuards(helperOperation, handler, helperMap, compilation, visited, violations, seen);
+            }
+            finally
+            {
+                visited.Remove(invocation.TargetMethod.OriginalDefinition);
+            }
+        }
+
+        foreach (var child in operation.ChildOperations)
+        {
+            CollectOperationGuards(child, handler, rootMap, compilation, visited, violations, seen);
+        }
+    }
+
+    /// <summary>Reports a branch on root-reachable state when an arm throws, returns, or acts.</summary>
+    /// <param name="operation">The branch operation under inspection.</param>
+    /// <param name="rootMap">The receiver symbols mapped to the canonical root each one aliases.</param>
+    /// <param name="violations">The violations collected so far, as location and clause pairs.</param>
+    /// <param name="seen">The guard locations already reported.</param>
+    private static void CheckBranch(
+        IOperation operation, Dictionary<ISymbol, ISymbol> rootMap, List<(Location, string)> violations, HashSet<string> seen)
+    {
+        switch (operation)
+        {
+            case IConditionalOperation conditional:
+                ReportGuard(
+                    conditional.Condition, conditional, rootMap, violations, seen,
+                    ArmsQualify(conditional.WhenTrue, rootMap) || ArmsQualify(conditional.WhenFalse, rootMap));
+                break;
+            case ISwitchOperation switchOperation:
+                ReportGuard(
+                    switchOperation.Value, switchOperation, rootMap, violations, seen,
+                    ArmsQualify(switchOperation, rootMap));
+                break;
+            case ISwitchExpressionOperation switchExpression:
+                ReportGuard(
+                    switchExpression.Value, switchExpression, rootMap, violations, seen,
+                    ArmsQualify(switchExpression, rootMap));
+                break;
+            case IIsPatternOperation pattern:
+                ReportPatternGuard(pattern, rootMap, violations, seen);
+                break;
+            case ICoalesceOperation coalesce:
+                ReportGuard(
+                    coalesce.Value, coalesce, rootMap, violations, seen,
+                    ArmsQualify(coalesce.WhenNull, rootMap));
+                break;
+        }
+    }
+
+    /// <summary>Reports the first root-reachable state reference in a branch condition when its arms qualify.</summary>
+    /// <param name="condition">The branch condition or tested value operation.</param>
+    /// <param name="branch">The whole branch operation, whose pattern members count too.</param>
+    /// <param name="rootMap">The receiver symbols mapped to the canonical root each one aliases.</param>
+    /// <param name="violations">The violations collected so far, as location and clause pairs.</param>
+    /// <param name="seen">The guard locations already reported.</param>
+    /// <param name="qualifies">Whether an arm throws, returns, or acts.</param>
+    private static void ReportGuard(
+        IOperation condition, IOperation branch, Dictionary<ISymbol, ISymbol> rootMap,
+        List<(Location, string)> violations, HashSet<string> seen, bool qualifies)
+    {
+        if (!qualifies || IsNullOnlyCondition(condition))
+        {
+            return;
+        }
+
+        foreach (var reference in RootStateReferences(condition, branch, rootMap))
+        {
+            AddGuardViolation(
+                violations, seen, reference.Location,
+                $"branches on '{reference.TypeName}' state '{reference.MemberName}' instead of leaving the guard to the aggregate act");
+            return;
+        }
+    }
+
+    /// <summary>Reports a pattern on root-reachable state when the enclosing conditional arms qualify.</summary>
+    /// <param name="pattern">The pattern operation under inspection.</param>
+    /// <param name="rootMap">The receiver symbols mapped to the canonical root each one aliases.</param>
+    /// <param name="violations">The violations collected so far, as location and clause pairs.</param>
+    /// <param name="seen">The guard locations already reported.</param>
+    private static void ReportPatternGuard(
+        IIsPatternOperation pattern, Dictionary<ISymbol, ISymbol> rootMap, List<(Location, string)> violations, HashSet<string> seen)
+    {
+        if (IsNullPattern(pattern))
+        {
+            return;
+        }
+
+        for (IOperation? current = pattern.Parent; current is not null; current = current.Parent)
+        {
+            if (current is IConditionalOperation conditional)
+            {
+                ReportGuard(
+                    pattern, conditional, rootMap, violations, seen,
+                    ArmsQualify(conditional.WhenTrue, rootMap) || ArmsQualify(conditional.WhenFalse, rootMap));
+                return;
+            }
+        }
+    }
+
+    /// <summary>Returns the root-reachable state references in a condition or tested value.</summary>
+    /// <param name="condition">The condition operation under inspection.</param>
+    /// <param name="branch">The whole branch operation, whose pattern members count too.</param>
+    /// <param name="rootMap">The receiver symbols mapped to the canonical root each one aliases.</param>
+    /// <returns>The member references whose receiver chain bottoms at a root.</returns>
+    private static List<(Location Location, string MemberName, string TypeName)> RootStateReferences(
+        IOperation condition, IOperation branch, Dictionary<ISymbol, ISymbol> rootMap)
+    {
+        var references = new List<(Location, string, string)>();
+        foreach (var node in condition.DescendantsAndSelf())
+        {
+            if (node is IPropertyReferenceOperation property
+                && !property.Property.IsStatic
+                && !property.Property.Name.Equals("Id", StringComparison.Ordinal)
+                && !IsIntermediateMemberReceiver(property, condition)
+                && ReceiverBottomsAtRoot(property.Instance, rootMap))
+            {
+                references.Add((node.Syntax.GetLocation(), property.Property.Name, property.Property.ContainingType?.Name ?? string.Empty));
+            }
+            else if (node is IFieldReferenceOperation field
+                && !field.Field.IsStatic
+                && !field.Field.Name.Equals("Id", StringComparison.Ordinal)
+                && !IsIntermediateMemberReceiver(field, condition)
+                && ReceiverBottomsAtRoot(field.Instance, rootMap))
+            {
+                references.Add((node.Syntax.GetLocation(), field.Field.Name, field.Field.ContainingType?.Name ?? string.Empty));
+            }
+        }
+
+        foreach (var node in branch.DescendantsAndSelf().OfType<IPropertySubpatternOperation>())
+        {
+            var patternMember = (node.Member as IMemberReferenceOperation)?.Member;
+            if (patternMember is null || patternMember.Name.Equals("Id", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!PatternTestsRoot(node, condition, rootMap))
+            {
+                continue;
+            }
+
+            Location location = node.Syntax is SubpatternSyntax subpattern && subpattern.ExpressionColon is not null
+                ? subpattern.ExpressionColon.Expression.GetLocation()
+                : node.Syntax.GetLocation();
+            references.Add((location, patternMember.Name, patternMember.ContainingType?.Name ?? string.Empty));
+        }
+
+        return references;
+    }
+
+    /// <summary>Returns true when the member reference serves only as the receiver of a longer member reference in the same condition; otherwise false.</summary>
+    /// <param name="member">The member reference operation under inspection.</param>
+    /// <param name="condition">The enclosing condition operation.</param>
+    /// <returns>True when an enclosing property or field reference in the condition reads through this member.</returns>
+    private static bool IsIntermediateMemberReceiver(IOperation member, IOperation condition)
+    {
+        var child = member;
+        for (var parent = member.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (parent is IConversionOperation or IParenthesizedOperation)
+            {
+                child = parent;
+                continue;
+            }
+
+            if (parent is IPropertyReferenceOperation outerProperty && ReferenceEquals(outerProperty.Instance, child))
+            {
+                if (outerProperty.Property.IsIndexer)
+                {
+                    child = parent;
+                    continue;
+                }
+
+                return !outerProperty.Property.IsStatic && !outerProperty.Property.Name.Equals("Id", StringComparison.Ordinal);
+            }
+
+            if (parent is IArrayElementReferenceOperation arrayElement && ReferenceEquals(arrayElement.ArrayReference, child))
+            {
+                child = parent;
+                continue;
+            }
+
+            if (parent is IImplicitIndexerReferenceOperation implicitIndexer && ReferenceEquals(implicitIndexer.Instance, child))
+            {
+                child = parent;
+                continue;
+            }
+
+            if (parent is IFieldReferenceOperation outerField && ReferenceEquals(outerField.Instance, child))
+            {
+                return !outerField.Field.IsStatic && !outerField.Field.Name.Equals("Id", StringComparison.Ordinal);
+            }
+
+            return false;
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when a property pattern tests a value reachable from a root; otherwise false.</summary>
+    /// <param name="pattern">The property subpattern operation under inspection.</param>
+    /// <param name="condition">The branch condition holding the pattern.</param>
+    /// <param name="rootMap">The receiver symbols mapped to the canonical root each one aliases.</param>
+    /// <returns>True when the enclosing pattern tests a root-reachable value.</returns>
+    private static bool PatternTestsRoot(IPropertySubpatternOperation pattern, IOperation condition, Dictionary<ISymbol, ISymbol> rootMap)
+    {
+        for (IOperation? current = pattern.Parent; current is not null; current = current.Parent)
+        {
+            if (current is IIsPatternOperation tested)
+            {
+                return ReceiverBottomsAtRoot(tested.Value, rootMap);
+            }
+
+            if (current is ISwitchExpressionOperation switchExpr)
+            {
+                return ReceiverBottomsAtRoot(switchExpr.Value, rootMap);
+            }
+
+            if (current is ISwitchOperation switchOp)
+            {
+                return ReceiverBottomsAtRoot(switchOp.Value, rootMap);
+            }
+
+            if (ReferenceEquals(current, condition))
+            {
+                break;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when a receiver chain bottoms at a root symbol; otherwise false.</summary>
+    /// <param name="instance">The receiver operation under inspection, or null when the call has none.</param>
+    /// <param name="rootMap">The receiver symbols mapped to the canonical root each one aliases.</param>
+    /// <returns>True when the chain reaches a root local, parameter, field, or property.</returns>
+    private static bool ReceiverBottomsAtRoot(IOperation? instance, Dictionary<ISymbol, ISymbol> rootMap)
+    {
+        var current = instance;
+        while (current is not null)
+        {
+            current = UnwrapOperation(current);
+            switch (current)
+            {
+                case IPropertyReferenceOperation property:
+                    if (property.Instance is null)
+                    {
+                        return rootMap.ContainsKey(property.Property);
+                    }
+
+                    current = property.Instance;
+                    break;
+                case IFieldReferenceOperation field:
+                    if (field.Instance is null)
+                    {
+                        return rootMap.ContainsKey(field.Field);
+                    }
+
+                    current = field.Instance;
+                    break;
+                case IArrayElementReferenceOperation arrayElement:
+                    current = arrayElement.ArrayReference;
+                    break;
+                case IImplicitIndexerReferenceOperation implicitIndexer:
+                    current = implicitIndexer.Instance;
+                    break;
+                case IInvocationOperation invocation:
+                    current = invocation.Instance;
+                    break;
+                default:
+                    return ReceiverSymbol(current) is { } symbol && rootMap.ContainsKey(symbol);
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns the underlying operation after stripping conversions and parentheses.</summary>
+    /// <param name="operation">The operation to unwrap.</param>
+    /// <returns>The unwrapped operation, or null.</returns>
+    private static IOperation? UnwrapOperation(IOperation? operation)
+    {
+        while (operation is IConversionOperation or IParenthesizedOperation)
+        {
+            operation = operation is IConversionOperation conversion
+                ? conversion.Operand
+                : ((IParenthesizedOperation)operation).Operand;
+        }
+
+        return operation;
+    }
+
+    /// <summary>Returns true when an arm subtree throws, returns, or acts on a root; otherwise false.</summary>
+    /// <param name="operation">The arm operation under inspection.</param>
+    /// <param name="rootMap">The receiver symbols mapped to the canonical root each one aliases.</param>
+    /// <returns>True when the arm holds a throw, a return, or a root act.</returns>
+    private static bool ArmsQualify(IOperation? operation, Dictionary<ISymbol, ISymbol> rootMap)
+    {
+        if (operation is null)
+        {
+            return false;
+        }
+
+        foreach (var node in operation.DescendantsAndSelf())
+        {
+            if (node is IThrowOperation or IReturnOperation)
+            {
+                return true;
+            }
+
+            if (node is IInvocationOperation invocation
+                && IsAct(invocation.TargetMethod)
+                && ReceiverBottomsAtRoot(invocation.Instance, rootMap))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the condition only tests for null; otherwise false.</summary>
+    /// <param name="condition">The condition operation under inspection.</param>
+    /// <returns>True for a null equality, a null pattern, or a composition of null tests.</returns>
+    private static bool IsNullOnlyCondition(IOperation condition)
+    {
+        var unwrapped = UnwrapOperation(condition);
+        return unwrapped switch
+        {
+            IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } binary
+                => IsNullConstant(binary.LeftOperand) || IsNullConstant(binary.RightOperand),
+            IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } binary
+                => IsNullOnlyCondition(binary.LeftOperand) && IsNullOnlyCondition(binary.RightOperand),
+            IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } unary => IsNullOnlyCondition(unary.Operand),
+            IIsPatternOperation pattern => IsNullPattern(pattern),
+            _ => false,
+        };
+    }
+
+    /// <summary>Returns true when the operation is a null literal; otherwise false.</summary>
+    /// <param name="operation">The operation under inspection.</param>
+    /// <returns>True for a null constant.</returns>
+    private static bool IsNullConstant(IOperation operation) =>
+        UnwrapOperation(operation)?.Syntax is LiteralExpressionSyntax literal
+        && literal.IsKind(SyntaxKind.NullLiteralExpression);
+
+    /// <summary>Returns true when the pattern only matches null; otherwise false.</summary>
+    /// <param name="pattern">The pattern operation under inspection.</param>
+    /// <returns>True for a constant null pattern.</returns>
+    private static bool IsNullPattern(IIsPatternOperation pattern) =>
+        pattern.Pattern is IConstantPatternOperation { Value: { } value } && IsNullConstant(value);
 
     /// <summary>Returns the root symbols a handler method loads or receives as its aggregate root.</summary>
     /// <param name="method">The handler method under inspection.</param>
@@ -622,48 +1095,6 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
         IPropertySymbol property => property.Type,
         _ => null,
     };
-
-    /// <summary>Whether the handler's use case declares an atomic multi-step group, which may call several acts in one transaction.</summary>
-    /// <param name="handler">The command handler type whose marks name its use case.</param>
-    /// <param name="records">The consumer's records, or null when no project file is in reach.</param>
-    /// <returns>True when an implements mark names a use case whose consistency mode is atomic.</returns>
-    private static bool IsAtomicGroupCommand(INamedTypeSymbol handler, CompilationRecords? records)
-    {
-        if (records is null)
-        {
-            return false;
-        }
-
-        foreach (var reference in handler.DeclaringSyntaxReferences)
-        {
-            if (reference.GetSyntax() is not MemberDeclarationSyntax member)
-            {
-                continue;
-            }
-
-            foreach (var mark in MarkReader.Read(member))
-            {
-                if (mark.Verb != MarkVerb.Implements
-                    || !mark.ProvesImplementation
-                    || !mark.RecordId.StartsWith(RecordTypes.UseCase + "/", StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                if (records.Index.ById(mark.RecordId) is IndexRecord page
-                    && page.Type == RecordTypes.UseCase
-                    && page.Tree.TryGetProperty(RecordFields.Consistency, out var consistency)
-                    && consistency.Kind == JsonKind.Object
-                    && consistency.TryGetProperty(RecordFields.Mode, out var mode)
-                    && mode.GetString() == "atomic")
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
 
     /// <summary>Returns true when the type is a command handler; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>

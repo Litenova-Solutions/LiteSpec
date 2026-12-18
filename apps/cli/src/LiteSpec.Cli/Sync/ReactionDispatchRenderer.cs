@@ -117,6 +117,7 @@ static class ReactionDispatchRenderer
     /// <param name="HasSkippedWhen">Whether the reaction declares a <c>skippedWhen</c> condition.</param>
     /// <param name="SubscriberNameAttribute">Whether the handler carries a <c>[SubscriberName]</c> attribute naming its module and reaction.</param>
     /// <param name="SystemIdentityExpression">Optional C# expression supplying the system mediation identity for dispatched commands.</param>
+    /// <param name="NotificationDispatchers">Optional notification dispatcher class names invoked by this handler.</param>
     public sealed record ReactionHandlerSpec(
         string ReactionId,
         string Title,
@@ -129,7 +130,8 @@ static class ReactionDispatchRenderer
         bool HasCustomEffects,
         bool HasSkippedWhen,
         bool SubscriberNameAttribute = false,
-        string? SystemIdentityExpression = null);
+        string? SystemIdentityExpression = null,
+        IReadOnlyList<string>? NotificationDispatchers = null);
 
     /// <summary>One resolved recurring or one-off job schedule specification.</summary>
     /// <param name="JobId">The job record identifier.</param>
@@ -220,6 +222,11 @@ static class ReactionDispatchRenderer
                 continue;
             }
 
+            if (!SyncPlan.MatchesModuleFilter(module))
+            {
+                continue;
+            }
+
             var triggerIds = reaction.Ids(RecordFields.TriggeredBy)
                 .Select(Naming.StripFragment)
                 .Where(value => value.Length > 0)
@@ -253,32 +260,99 @@ static class ReactionDispatchRenderer
                 continue;
             }
 
-            if (!TryReadReactionEffects(model, target, reaction, out var reactionEffects, out var hasCustomEffects, errors))
-            {
-                continue;
-            }
-
-            ValidateEffectsAgainstTriggers(reaction.Id, triggers, reactionEffects, errors, out var fromValid);
-
-            if (!fromValid)
-            {
-                continue;
-            }
-
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var rootNamespace = moduleNamespace.Split('.')[0];
             var reactionKeyTemplate = IdempotencyKeyTemplateOf(reaction);
             var hasSkippedWhen = !string.IsNullOrWhiteSpace(reaction.Field(RecordFields.SkippedWhen));
             var action = Naming.Pascal(name);
+            var notificationDispatchers = new List<string>();
             var takenClasses = new HashSet<string>(StringComparer.Ordinal);
+            var triggerPlans = new List<(ResolvedTrigger Trigger, string ClassName, string Dir, string GeneratedPath, (string File, string TypeName)? Suppressor)>();
 
-            foreach (var trigger in triggers)
+            foreach (var plannedTrigger in triggers)
             {
-                var stem = action.EndsWith(trigger.FactFolder, StringComparison.OrdinalIgnoreCase)
+                var plannedStem = action.EndsWith(plannedTrigger.FactFolder, StringComparison.OrdinalIgnoreCase)
                     ? action
-                    : action + trigger.FactFolder;
-                var className = SyncNaming.UniqueName(stem + "EventHandler", takenClasses);
+                    : action + plannedTrigger.FactFolder;
+                var plannedClassName = SyncNaming.UniqueName(plannedStem + "EventHandler", takenClasses);
+                var plannedDir = Path.Combine(moduleFolder, "Application", "Reactions", plannedTrigger.FactFolder);
+                var plannedGeneratedPath = Path.Combine(plannedDir, plannedClassName + ".generated.cs");
+                var plannedSuppressor = FindReactionSuppressor(plannedDir, plannedClassName, reaction.Id);
+                triggerPlans.Add((plannedTrigger, plannedClassName, plannedDir, plannedGeneratedPath, plannedSuppressor));
+            }
+
+            var effectErrors = new List<string>();
+
+            if (!TryReadReactionEffects(model, target, reaction, out var reactionEffects, out var hasCustomEffects, effectErrors))
+            {
+                ReportReactionMappingFailures(model, module, reaction.Id, triggerPlans, effectErrors, errors);
+                continue;
+            }
+
+            ValidateEffectsAgainstTriggers(reaction.Id, triggers, reactionEffects, effectErrors, out var fromValid);
+
+            if (!fromValid)
+            {
+                ReportReactionMappingFailures(model, module, reaction.Id, triggerPlans, effectErrors, errors);
+                continue;
+            }
+
+            foreach (var entry in reaction.Objects(RecordFields.Effects))
+            {
+                var sends = SyncPlan.EntryText(entry, RecordFields.Sends);
+
+                if (sends.StartsWith("notification/", StringComparison.Ordinal))
+                {
+                    var notificationName = sends["notification/".Length..];
+                    var dot = notificationName.IndexOf('.');
+
+                    if (dot >= 0)
+                    {
+                        notificationName = notificationName[(dot + 1)..];
+                    }
+
+                    var dispatcherName = Naming.Pascal(notificationName) + "NotificationDispatcher";
+
+                    if (!notificationDispatchers.Contains(dispatcherName, StringComparer.Ordinal))
+                    {
+                        notificationDispatchers.Add(dispatcherName);
+                    }
+                }
+            }
+
+            foreach (var (trigger, className, _, generatedPath, suppressor) in triggerPlans)
+            {
+                if (reactionEffects.Count == 0 && notificationDispatchers.Count == 0)
+                {
+                    RecordShapeRefused(
+                        model,
+                        module,
+                        reaction.Id,
+                        generatedPath,
+                        suppressor?.File,
+                        $"Reaction '{reaction.Id}' dispatches no command or notification; keep the hand-written handler.");
+                    continue;
+                }
+
+                if (suppressor is { } foundSuppressor)
+                {
+                    var unrenderedAttributes = UnrenderedClassAttributes(foundSuppressor.File, foundSuppressor.TypeName);
+
+                    if (unrenderedAttributes.Count > 0)
+                    {
+                        RecordShapeRefused(
+                            model,
+                            module,
+                            reaction.Id,
+                            generatedPath,
+                            foundSuppressor.File,
+                            $"Hand-written handler '{Path.GetFileName(foundSuppressor.File)}' declares unrendered attribute(s) ({string.Join(", ", unrenderedAttributes)}).");
+                        continue;
+                    }
+                }
+
+                var mappingErrors = new List<string>();
 
                 if (!TryMapReactionDispatches(
                         reaction.Id,
@@ -286,18 +360,47 @@ static class ReactionDispatchRenderer
                         reactionEffects,
                         reactionKeyTemplate,
                         out var mappedEffects,
-                        errors))
+                        mappingErrors))
                 {
+                    if (suppressor is { } mappingSuppressor && !SyncPlan.CurrentOptions.BypassSuppression)
+                    {
+                        RecordShapeRefused(
+                            model,
+                            module,
+                            reaction.Id,
+                            generatedPath,
+                            mappingSuppressor.File,
+                            string.Join("; ", mappingErrors));
+                    }
+                    else
+                    {
+                        errors.AddRange(mappingErrors);
+                    }
+
                     continue;
                 }
 
-                var dir = Path.Combine(moduleFolder, "Application", "Reactions", trigger.FactFolder);
-                var handFile = Path.Combine(dir, className + ".cs");
-
-                if (HandWrittenTypeOverrides(handFile, className, ["HandleAsync", "Handle"])
-                    && !SyncPlan.CurrentOptions.BypassSuppression)
+                if (HasUnmappedCommandShape(model, target, mappedEffects, out var unmappedReason))
                 {
-                    RecordSuppressed(model, module, reaction.Id, Path.Combine(dir, className + ".generated.cs"), handFile, "A hand-written handler already declares the generated handler type or its dispatch members.");
+                    RecordShapeRefused(
+                        model,
+                        module,
+                        reaction.Id,
+                        generatedPath,
+                        suppressor?.File,
+                        unmappedReason);
+                    continue;
+                }
+
+                if (suppressor is { } activeSuppressor && !SyncPlan.CurrentOptions.BypassSuppression)
+                {
+                    RecordSuppressed(
+                        model,
+                        module,
+                        reaction.Id,
+                        generatedPath,
+                        activeSuppressor.File,
+                        "A hand-written handler already declares the generated handler type or handles this trigger in the reaction folder.");
                     continue;
                 }
 
@@ -313,10 +416,11 @@ static class ReactionDispatchRenderer
                     hasCustomEffects,
                     hasSkippedWhen,
                     SubscriberNameAttribute: target.SubscriberNameAttribute,
-                    SystemIdentityExpression: target.SystemIdentityExpression);
+                    SystemIdentityExpression: target.SystemIdentityExpression,
+                    NotificationDispatchers: notificationDispatchers);
 
                 files.Add(new SyncPlan.SyncedFile(
-                    Path.Combine(dir, className + ".generated.cs"),
+                    generatedPath,
                     RenderReactionDotnet(spec)));
             }
         }
@@ -344,6 +448,11 @@ static class ReactionDispatchRenderer
                 continue;
             }
 
+            if (!SyncPlan.MatchesModuleFilter(module))
+            {
+                continue;
+            }
+
             if (!TryReadJobSpec(model, target, job, module, name, out var spec, errors) || spec is null)
             {
                 continue;
@@ -353,6 +462,13 @@ static class ReactionDispatchRenderer
             var dir = Path.Combine(moduleFolder, "Application", "Jobs", spec.Folder);
             var scheduleName = spec.Folder + "Schedule";
             var jobClassName = spec.Folder + "Job";
+
+            if (RecurringJobsRenderer.FindCustomBatchJobFile(dir) is { } customBatchFile)
+            {
+                RecordShapeRefused(model, module, job.Id, Path.Combine(dir, scheduleName + ".generated.cs"), customBatchFile, "Hand-written recurring batch job uses IRecurringCommandBatchSource or custom batch selection.");
+                RecordShapeRefused(model, module, job.Id, Path.Combine(dir, jobClassName + ".generated.cs"), customBatchFile, "Hand-written recurring batch job uses IRecurringCommandBatchSource or custom batch selection.");
+                continue;
+            }
 
             var bypassJobs = SyncPlan.CurrentOptions.BypassSuppression;
             var scheduleFile = Path.Combine(dir, scheduleName + ".cs");
@@ -436,6 +552,18 @@ static class ReactionDispatchRenderer
             }
         }
 
+        if (spec.NotificationDispatchers is { Count: > 0 })
+        {
+            var moduleNamespace = spec.HandlerNamespace.Split(".Application.", StringSplitOptions.None)[0];
+            foreach (var dispatcher in spec.NotificationDispatchers)
+            {
+                var notification = dispatcher.EndsWith("NotificationDispatcher", StringComparison.Ordinal)
+                    ? dispatcher[..^"NotificationDispatcher".Length]
+                    : dispatcher;
+                usings.Add($"{moduleNamespace}.Application.Notifications.{notification}");
+            }
+        }
+
         if (hasAnyRefusal)
         {
             usings.Add(spec.RootNamespace + ".Kernel.Domain");
@@ -473,16 +601,76 @@ static class ReactionDispatchRenderer
         lines.Add($"internal sealed partial class {spec.ClassName} : IEventHandler<{spec.Trigger.EventType}>");
         lines.Add("{");
 
-        if (hasCommands)
+        if (hasCommands || (spec.NotificationDispatchers is { Count: > 0 }))
         {
-            lines.Add("    /// <summary>The command mediator the handler dispatches its effect through.</summary>");
-            lines.Add("    private readonly ICommandMediator _commands;");
-            lines.Add("");
+            if (hasCommands)
+            {
+                lines.Add("    /// <summary>The command mediator the handler dispatches its effect through.</summary>");
+                lines.Add("    private readonly ICommandMediator _commands;");
+                lines.Add("");
+            }
+
+            if (spec.NotificationDispatchers is { Count: > 0 })
+            {
+                foreach (var dispatcher in spec.NotificationDispatchers)
+                {
+                    var fieldName = "_" + char.ToLowerInvariant(dispatcher[0]) + dispatcher[1..];
+                    lines.Add($"    /// <summary>The dispatcher for {dispatcher}.</summary>");
+                    lines.Add($"    private readonly {dispatcher} {fieldName};");
+                    lines.Add("");
+                }
+            }
+
             lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{spec.ClassName}\"/> class.</summary>");
-            lines.Add("    /// <param name=\"commands\">The command mediator the handler dispatches its effect through.</param>");
-            lines.Add($"    public {spec.ClassName}(ICommandMediator commands)");
+
+            if (hasCommands)
+            {
+                lines.Add("    /// <param name=\"commands\">The command mediator the handler dispatches its effect through.</param>");
+            }
+
+            if (spec.NotificationDispatchers is { Count: > 0 })
+            {
+                foreach (var dispatcher in spec.NotificationDispatchers)
+                {
+                    var paramName = char.ToLowerInvariant(dispatcher[0]) + dispatcher[1..];
+                    lines.Add($"    /// <param name=\"{paramName}\">The dispatcher for {dispatcher}.</param>");
+                }
+            }
+
+            var constructorParams = new List<string>();
+
+            if (hasCommands)
+            {
+                constructorParams.Add("ICommandMediator commands");
+            }
+
+            if (spec.NotificationDispatchers is { Count: > 0 })
+            {
+                foreach (var dispatcher in spec.NotificationDispatchers)
+                {
+                    var paramName = char.ToLowerInvariant(dispatcher[0]) + dispatcher[1..];
+                    constructorParams.Add($"{dispatcher} {paramName}");
+                }
+            }
+
+            lines.Add($"    public {spec.ClassName}({string.Join(", ", constructorParams)})");
             lines.Add("    {");
-            lines.Add("        _commands = commands ?? throw new global::System.ArgumentNullException(nameof(commands));");
+
+            if (hasCommands)
+            {
+                lines.Add("        _commands = commands ?? throw new global::System.ArgumentNullException(nameof(commands));");
+            }
+
+            if (spec.NotificationDispatchers is { Count: > 0 })
+            {
+                foreach (var dispatcher in spec.NotificationDispatchers)
+                {
+                    var fieldName = "_" + char.ToLowerInvariant(dispatcher[0]) + dispatcher[1..];
+                    var paramName = char.ToLowerInvariant(dispatcher[0]) + dispatcher[1..];
+                    lines.Add($"        {fieldName} = {paramName} ?? throw new global::System.ArgumentNullException(nameof({paramName}));");
+                }
+            }
+
             lines.Add("    }");
             lines.Add("");
         }
@@ -529,7 +717,7 @@ static class ReactionDispatchRenderer
                 lines.Add("        {");
                 lines.Add($"            await _commands.SendAsync({cmdVar}, {settingsVar}, cancellationToken).ConfigureAwait(false);");
                 lines.Add("        }");
-                lines.Add("        catch (DomainException refusal)");
+                lines.Add("        catch (LiteBusMessageDeniedException refusal)");
                 lines.Add("        {");
                 lines.Add($"            var {refusalCmdVar} = {BuildCommandConstruction(refusal.Command, refusal.ArgumentExpressions)};");
                 EmitSettingsBlock(lines, refusalSettingsVar, refusal.IdempotencyKeyExpression, refusal.TenantIdExpression, "            ", spec.SystemIdentityExpression);
@@ -590,13 +778,13 @@ static class ReactionDispatchRenderer
                 lines.Add("    /// <param name=\"commandUseCaseId\">The use case identifier of the refusal command being dispatched.</param>");
                 lines.Add("    /// <param name=\"refusal\">The domain refusal raised by the primary command.</param>");
                 lines.Add("    /// <param name=\"settings\">The mediation settings to customize.</param>");
-                lines.Add($"    partial void ConfigureRefusalSettings({spec.Trigger.EventType} @event, string commandUseCaseId, DomainException refusal, ref CommandMediationSettings settings);");
+                lines.Add($"    partial void ConfigureRefusalSettings({spec.Trigger.EventType} @event, string commandUseCaseId, LiteBusMessageDeniedException refusal, ref CommandMediationSettings settings);");
             }
             else
             {
                 lines.Add("    /// <param name=\"refusal\">The domain refusal raised by the primary command.</param>");
                 lines.Add("    /// <param name=\"settings\">The mediation settings to customize.</param>");
-                lines.Add($"    partial void ConfigureRefusalSettings({spec.Trigger.EventType} @event, DomainException refusal, ref CommandMediationSettings settings);");
+                lines.Add($"    partial void ConfigureRefusalSettings({spec.Trigger.EventType} @event, LiteBusMessageDeniedException refusal, ref CommandMediationSettings settings);");
             }
         }
 
@@ -837,11 +1025,10 @@ static class ReactionDispatchRenderer
                 lines.Add("            {");
                 lines.Add("                await _commands.SendAsync(command, settings, cancellationToken).ConfigureAwait(false);");
                 lines.Add("            }");
-                lines.Add("            catch (DomainException refusal)");
+                lines.Add("            catch (LiteBusMessageDeniedException refusal)");
                 lines.Add("            {");
                 lines.Add($"                {refusal.MessageName}? refusalCommand = null;");
-                var refusalIdentity = spec.SystemIdentityExpression?.Trim() is { Length: > 0 } configuredIdentity ? configuredIdentity : "ExecutionIdentity.System";
-                lines.Add($"                var refusalSettings = new CommandMediationSettings {{ Identity = {refusalIdentity} }};");
+                EmitSettingsBlock(lines, "refusalSettings", null, null, "            ", spec.SystemIdentityExpression);
                 lines.Add("                CreateRefusalCommand(item, refusal, ref refusalCommand, ref refusalSettings);");
                 lines.Add("");
                 lines.Add("                if (refusalCommand is not null)");
@@ -896,7 +1083,7 @@ static class ReactionDispatchRenderer
             lines.Add("    /// <param name=\"refusal\">The domain refusal exception.</param>");
             lines.Add("    /// <param name=\"command\">The refusal command to dispatch, or null to ignore.</param>");
             lines.Add("    /// <param name=\"settings\">The mediation settings for the refusal command.</param>");
-            lines.Add($"    partial void CreateRefusalCommand(object? item, DomainException refusal, ref {refusalCmd.MessageName}? command, ref CommandMediationSettings settings);");
+            lines.Add($"    partial void CreateRefusalCommand(object? item, LiteBusMessageDeniedException refusal, ref {refusalCmd.MessageName}? command, ref CommandMediationSettings settings);");
         }
 
         lines.Add("");
@@ -1237,6 +1424,276 @@ static class ReactionDispatchRenderer
             || name.Equals("tenant", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    ///     Reports the mapping failures of one reaction: a <c>shape-refused</c> audit entry for every
+    ///     trigger a hand-written handler already suppresses, and sync errors only when an unsuppressed
+    ///     trigger still needs the generated dispatch.
+    /// </summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="reactionId">The reaction record identifier.</param>
+    /// <param name="triggerPlans">The per-trigger generated paths and hand-written suppressors, computed before mapping.</param>
+    /// <param name="mappingErrors">The mapping failures collected locally instead of the sync error list.</param>
+    /// <param name="errors">The sync error list appended to when an unsuppressed trigger remains.</param>
+    private static void ReportReactionMappingFailures(
+        ProjectModel model,
+        string module,
+        string reactionId,
+        IReadOnlyList<(ResolvedTrigger Trigger, string ClassName, string Dir, string GeneratedPath, (string File, string TypeName)? Suppressor)> triggerPlans,
+        List<string> mappingErrors,
+        List<string> errors)
+    {
+        var bypass = SyncPlan.CurrentOptions.BypassSuppression;
+        var reason = string.Join("; ", mappingErrors);
+        var hasUnsuppressed = false;
+
+        foreach (var plan in triggerPlans)
+        {
+            if (plan.Suppressor is { } found && !bypass)
+            {
+                RecordShapeRefused(model, module, reactionId, plan.GeneratedPath, found.File, reason);
+            }
+            else
+            {
+                hasUnsuppressed = true;
+            }
+        }
+
+        if (hasUnsuppressed)
+        {
+            errors.AddRange(mappingErrors);
+        }
+    }
+
+    /// <summary>
+    ///     Collects generated process files through <see cref="ProcessDispatchRenderer" />, demoting a
+    ///     process mapping failure to a <c>shape-refused</c> audit entry when a hand-written
+    ///     <c>*ProcessOrchestrator.cs</c>, <c>*Orchestrator.cs</c>, or <c>*Saga.cs</c> file already
+    ///     handles the process, instead of reporting it as a sync error.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated <c>reaction-dispatch</c> sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The error list to append sync-time contract errors to.</param>
+    internal static void CollectProcesses(
+        ProjectModel model,
+        SyncTarget target,
+        List<SyncPlan.SyncedFile> files,
+        List<string> errors)
+    {
+        var suppressed = new Dictionary<string, (string Module, string GeneratedPath, string SuppressorPath)>(StringComparer.Ordinal);
+
+        if (!SyncPlan.CurrentOptions.BypassSuppression)
+        {
+            foreach (var process in model.Records
+                .Where(candidate => candidate.Type == RecordTypes.Process && !candidate.Derived)
+                .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+            {
+                if (!Identifiers.TrySplit(process.Id, out _, out var module, out var processName)
+                    || module is null
+                    || processName.Length == 0)
+                {
+                    continue;
+                }
+
+                if (!SyncPlan.MatchesModuleFilter(module))
+                {
+                    continue;
+                }
+
+                var stem = Naming.Pascal(processName);
+                var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
+                var dir = Path.Combine(moduleFolder, "Application", "Processes", stem);
+                var orchestratorName = stem + "ProcessOrchestrator";
+                var suppressorPath = FindProcessSuppressor(dir, orchestratorName, process.Id);
+
+                if (suppressorPath is not null)
+                {
+                    suppressed[process.Id] = (module, Path.Combine(dir, orchestratorName + ".generated.cs"), suppressorPath);
+                }
+            }
+        }
+
+        var processErrors = new List<string>();
+        ProcessDispatchRenderer.Collect(model, target, files, processErrors);
+        var refused = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var error in processErrors)
+        {
+            string? matchedId = null;
+
+            foreach (var candidateId in suppressed.Keys)
+            {
+                if (error.Contains(candidateId, StringComparison.Ordinal))
+                {
+                    matchedId = candidateId;
+                    break;
+                }
+            }
+
+            if (matchedId is null)
+            {
+                errors.Add(error);
+                continue;
+            }
+
+            if (refused.Add(matchedId))
+            {
+                var (module, generatedPath, suppressorPath) = suppressed[matchedId];
+                RecordShapeRefused(model, module, matchedId, generatedPath, suppressorPath, error);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Finds a hand-written process orchestrator file in <paramref name="dir"/> that handles
+    ///     <paramref name="processId"/>: the exact overriding <c>{Stem}ProcessOrchestrator.cs</c>, or any
+    ///     other non-generated <c>*Orchestrator.cs</c> or <c>*Saga.cs</c> file in the process folder that
+    ///     does not mark a different process. A thin partial companion of the generated orchestrator
+    ///     does not suppress, because the generated half is still needed.
+    /// </summary>
+    /// <param name="dir">The process folder under <c>Application/Processes/</c>.</param>
+    /// <param name="orchestratorName">The generated orchestrator class name.</param>
+    /// <param name="processId">The process record identifier.</param>
+    /// <returns>The hand-written orchestrator file path, or null when none handles the process.</returns>
+    private static string? FindProcessSuppressor(string dir, string orchestratorName, string processId)
+    {
+        var exactHandFile = Path.Combine(dir, orchestratorName + ".cs");
+
+        if (HandWrittenTypeOverrides(exactHandFile, orchestratorName, ["Steps", "CompleteAsync", "CorrelationKey", "CreateInitialState"]))
+        {
+            return exactHandFile;
+        }
+
+        if (!Directory.Exists(dir))
+        {
+            return null;
+        }
+
+        IEnumerable<string> candidates;
+
+        try
+        {
+            candidates = Directory.EnumerateFiles(dir, "*.cs", SearchOption.TopDirectoryOnly)
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        foreach (var candidate in candidates)
+        {
+            var fileName = Path.GetFileName(candidate);
+
+            if (candidate.Contains(".generated.", StringComparison.OrdinalIgnoreCase)
+                || SyncPlan.IsDeletedPath(candidate)
+                || (!fileName.EndsWith("Orchestrator.cs", StringComparison.OrdinalIgnoreCase)
+                    && !fileName.EndsWith("Saga.cs", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(candidate);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            var markedProcesses = ExtractImplementedProcessIds(text);
+
+            if (markedProcesses.Count > 0 && !markedProcesses.Contains(processId))
+            {
+                continue;
+            }
+
+            var root = CSharpSyntaxTree.ParseText(text, path: candidate).GetCompilationUnitRoot();
+            var orchestratorType = root.DescendantNodes()
+                .OfType<TypeDeclarationSyntax>()
+                .FirstOrDefault(type => type.Identifier.ValueText.EndsWith("Orchestrator", StringComparison.Ordinal)
+                    || type.Identifier.ValueText.EndsWith("Saga", StringComparison.Ordinal));
+
+            if (orchestratorType is null)
+            {
+                continue;
+            }
+
+            if (string.Equals(orchestratorType.Identifier.ValueText, orchestratorName, StringComparison.Ordinal)
+                && !HandWrittenTypeOverrides(candidate, orchestratorName, ["Steps", "CompleteAsync", "CorrelationKey", "CreateInitialState"]))
+            {
+                continue;
+            }
+
+            return candidate;
+        }
+
+        return null;
+    }
+
+    /// <summary>Extracts <c>&lt;implements&gt;process/...&lt;/implements&gt;</c> process identifiers from source text.</summary>
+    /// <param name="text">The C# source text.</param>
+    /// <returns>The normalized process identifiers declared in XML <c>&lt;implements&gt;</c> marks.</returns>
+    private static HashSet<string> ExtractImplementedProcessIds(string text)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        const string openTag = "<implements>";
+        const string closeTag = "</implements>";
+        var index = 0;
+
+        while (index < text.Length)
+        {
+            var start = text.IndexOf(openTag, index, StringComparison.Ordinal);
+
+            if (start < 0)
+            {
+                break;
+            }
+
+            start += openTag.Length;
+            var end = text.IndexOf(closeTag, start, StringComparison.Ordinal);
+
+            if (end < 0)
+            {
+                break;
+            }
+
+            var value = Naming.StripFragment(text[start..end].Trim());
+
+            if (value.StartsWith("process/", StringComparison.Ordinal))
+            {
+                ids.Add(value);
+            }
+
+            index = end + closeTag.Length;
+        }
+
+        return ids;
+    }
+
+    /// <summary>Records one shape-refused audit entry for a reaction-dispatch file that cannot be safely generated or adopted.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="recordId">The reaction or job record identifier.</param>
+    /// <param name="targetPath">The absolute generated file path.</param>
+    /// <param name="suppressorPath">The optional absolute hand-written file path.</param>
+    /// <param name="reason">The refusal reason.</param>
+    private static void RecordShapeRefused(ProjectModel model, string module, string recordId, string targetPath, string? suppressorPath, string reason) =>
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+            "reaction-dispatch",
+            module,
+            recordId,
+            RelativePathOf(model, targetPath),
+            "shape-refused",
+            suppressorPath is null ? null : RelativePathOf(model, suppressorPath),
+            "shape-gate",
+            reason));
+
     /// <summary>Records one suppressed audit entry for a reaction-dispatch file a hand-written file replaces.</summary>
     /// <param name="model">The built project model holding the consumer root.</param>
     /// <param name="module">The owning module name.</param>
@@ -1254,6 +1711,412 @@ static class ReactionDispatchRenderer
             RelativePathOf(model, suppressorPath),
             "non-partial-type",
             reason));
+
+    /// <summary>
+    ///     Finds an existing hand-written <c>*EventHandler.cs</c> in <paramref name="dir"/> that suppresses
+    ///     generating <paramref name="className"/>: either the exact <c>{className}.cs</c> overriding handler,
+    ///     or any non-generated <c>*EventHandler.cs</c> in the same trigger folder (unless it explicitly marks
+    ///     a different reaction or is a non-overriding partial companion of <paramref name="className"/>).
+    /// </summary>
+    /// <param name="dir">The trigger folder under <c>Application/Reactions/</c>.</param>
+    /// <param name="className">The generated handler class name.</param>
+    /// <param name="reactionId">The reaction record identifier.</param>
+    /// <returns>The suppressing file path and declared type name, or null when none suppresses.</returns>
+    private static (string File, string TypeName)? FindReactionSuppressor(string dir, string className, string reactionId)
+    {
+        var exactHandFile = Path.Combine(dir, className + ".cs");
+
+        if (HandWrittenTypeOverrides(exactHandFile, className, ["HandleAsync", "Handle"]))
+        {
+            return (exactHandFile, className);
+        }
+
+        if (!Directory.Exists(dir))
+        {
+            return null;
+        }
+
+        IEnumerable<string> candidates;
+        try
+        {
+            candidates = Directory.EnumerateFiles(dir, "*EventHandler.cs", SearchOption.TopDirectoryOnly)
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        foreach (var candidate in candidates)
+        {
+            if (candidate.Contains(".generated.", StringComparison.OrdinalIgnoreCase)
+                || SyncPlan.IsDeletedPath(candidate)
+                || string.Equals(candidate, exactHandFile, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string text;
+            try
+            {
+                text = File.ReadAllText(candidate);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            var markedReactions = ExtractImplementedReactionIds(text);
+            if (markedReactions.Count > 0 && !markedReactions.Contains(reactionId))
+            {
+                continue;
+            }
+
+            var root = CSharpSyntaxTree.ParseText(text, path: candidate).GetCompilationUnitRoot();
+            var handlerType = root.DescendantNodes()
+                .OfType<TypeDeclarationSyntax>()
+                .FirstOrDefault(type => type.Identifier.ValueText.EndsWith("EventHandler", StringComparison.Ordinal));
+
+            if (handlerType is null)
+            {
+                continue;
+            }
+
+            var declaredName = handlerType.Identifier.ValueText;
+
+            if (string.Equals(declaredName, className, StringComparison.Ordinal)
+                && !HandWrittenTypeOverrides(candidate, className, ["HandleAsync", "Handle"]))
+            {
+                continue;
+            }
+
+            return (candidate, declaredName);
+        }
+
+        return null;
+    }
+
+    /// <summary>Extracts <c>&lt;implements&gt;reaction/...&lt;/implements&gt;</c> reaction identifiers from source text.</summary>
+    /// <param name="text">The C# source text.</param>
+    /// <returns>The normalized reaction identifiers declared in XML <c>&lt;implements&gt;</c> marks.</returns>
+    private static HashSet<string> ExtractImplementedReactionIds(string text)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        const string openTag = "<implements>";
+        const string closeTag = "</implements>";
+        var index = 0;
+
+        while (index < text.Length)
+        {
+            var start = text.IndexOf(openTag, index, StringComparison.Ordinal);
+            if (start < 0)
+            {
+                break;
+            }
+
+            start += openTag.Length;
+            var end = text.IndexOf(closeTag, start, StringComparison.Ordinal);
+            if (end < 0)
+            {
+                break;
+            }
+
+            var value = Naming.StripFragment(text[start..end].Trim());
+            if (value.StartsWith("reaction/", StringComparison.Ordinal))
+            {
+                ids.Add(value);
+            }
+
+            index = end + closeTag.Length;
+        }
+
+        return ids;
+    }
+
+    /// <summary>Returns any class-level attributes on <paramref name="typeName"/> in <paramref name="filePath"/> that <c>reaction-dispatch</c> does not emit.</summary>
+    /// <param name="filePath">The hand-written handler file path.</param>
+    /// <param name="typeName">The handler type name.</param>
+    /// <returns>The unrendered attribute names in source order.</returns>
+    private static List<string> UnrenderedClassAttributes(string filePath, string typeName)
+    {
+        if (SyncPlan.IsDeletedPath(filePath) || !File.Exists(filePath))
+        {
+            return [];
+        }
+
+        string text;
+        try
+        {
+            text = File.ReadAllText(filePath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+
+        var root = CSharpSyntaxTree.ParseText(text, path: filePath).GetCompilationUnitRoot();
+        var declaration = root.DescendantNodes()
+            .OfType<TypeDeclarationSyntax>()
+            .FirstOrDefault(candidate => string.Equals(candidate.Identifier.ValueText, typeName, StringComparison.Ordinal));
+
+        if (declaration is null)
+        {
+            return [];
+        }
+
+        var unrendered = new List<string>();
+
+        foreach (var list in declaration.AttributeLists)
+        {
+            foreach (var attribute in list.Attributes)
+            {
+                var rawName = attribute.Name.ToString();
+                var dot = rawName.LastIndexOf('.');
+                var simple = dot >= 0 ? rawName[(dot + 1)..] : rawName;
+
+                if (simple is "SubscriberName" or "SubscriberNameAttribute"
+                    or "GeneratedCode" or "GeneratedCodeAttribute"
+                    or "Implements" or "ImplementsAttribute"
+                    or "CompilerGenerated" or "CompilerGeneratedAttribute")
+                {
+                    continue;
+                }
+
+                unrendered.Add(simple);
+            }
+        }
+
+        return unrendered;
+    }
+
+    /// <summary>Checks whether any dispatched command has required, positional, or declared inputs that reaction dispatch could not map from the event.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The active sync target.</param>
+    /// <param name="mappedEffects">The mapped dispatch pairs for one trigger.</param>
+    /// <param name="reason">The refusal reason when an unmappable command shape is found.</param>
+    /// <returns>True when any command construction would be incomplete or invalid; otherwise false.</returns>
+    private static bool HasUnmappedCommandShape(
+        ProjectModel model,
+        SyncTarget target,
+        IReadOnlyList<MappedEffectPair> mappedEffects,
+        out string reason)
+    {
+        foreach (var effect in mappedEffects)
+        {
+            if (IsUnmappedCommandDispatch(model, target, effect.Primary, out reason))
+            {
+                return true;
+            }
+
+            if (effect.Refusal is not null && IsUnmappedCommandDispatch(model, target, effect.Refusal, out reason))
+            {
+                return true;
+            }
+        }
+
+        reason = "";
+        return false;
+    }
+
+    /// <summary>Checks one mapped command dispatch against its YAML inputs and any on-disk C# message declaration.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The active sync target.</param>
+    /// <param name="dispatch">The mapped command dispatch.</param>
+    /// <param name="reason">The refusal reason when unmapped inputs or required/positional members exist.</param>
+    /// <returns>True when the dispatch cannot safely construct the target command; otherwise false.</returns>
+    private static bool IsUnmappedCommandDispatch(
+        ProjectModel model,
+        SyncTarget target,
+        MappedDispatch dispatch,
+        out string reason)
+    {
+        var command = dispatch.Command;
+        model.ById.TryGetValue(command.UseCaseId, out var cmdRecord);
+
+        if (dispatch.ArgumentExpressions.Count == 0
+            && cmdRecord is not null
+            && cmdRecord.Objects(RecordFields.Inputs).Any(node => SyncPlan.IsTopLevelFieldName(SyncPlan.EntryText(node, RecordFields.Name))))
+        {
+            reason = $"Command '{command.MessageName}' ({command.UseCaseId}) declares inputs omitted by reaction-dispatch (such as origin: derived inputs); refusing empty command construction.";
+            return true;
+        }
+
+        var mappedProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var passedProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        for (var index = 0; index < command.Inputs.Count; index++)
+        {
+            var propName = ScaffoldNaming.PropertyName(command.Inputs[index].Name);
+            passedProperties.Add(propName);
+
+            if (index < dispatch.ArgumentExpressions.Count
+                && !string.Equals(dispatch.ArgumentExpressions[index], "default", StringComparison.Ordinal))
+            {
+                mappedProperties.Add(propName);
+            }
+        }
+
+        foreach (var file in FindCommandMessageFiles(model, target, cmdRecord, command))
+        {
+            string text;
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            var root = CSharpSyntaxTree.ParseText(text, path: file).GetCompilationUnitRoot();
+
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (!string.Equals(declaration.Identifier.ValueText, command.MessageName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var positionalCount = 0;
+
+                if (declaration.ParameterList is { Parameters: var parameters })
+                {
+                    for (var index = 0; index < parameters.Count; index++)
+                    {
+                        var parameter = parameters[index];
+                        if (parameter.Default is not null)
+                        {
+                            continue;
+                        }
+
+                        positionalCount++;
+                        var paramName = parameter.Identifier.ValueText;
+
+                        if (index >= dispatch.ArgumentExpressions.Count)
+                        {
+                            reason = $"Command '{command.MessageName}' on disk declares positional parameter '{paramName}' that reaction-dispatch cannot populate.";
+                            return true;
+                        }
+                    }
+                }
+
+                var settableCount = 0;
+
+                foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                {
+                    if (property.ExplicitInterfaceSpecifier is not null
+                        || property.Identifier.IsMissing
+                        || property.ExpressionBody is not null
+                        || property.Initializer is not null
+                        || !property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword))
+                        || property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword)))
+                    {
+                        continue;
+                    }
+
+                    var hasSetOrInit = property.AccessorList is { Accessors: var accessors }
+                        && accessors.Any(accessor => accessor.IsKind(SyntaxKind.InitAccessorDeclaration) || accessor.IsKind(SyntaxKind.SetAccessorDeclaration));
+
+                    if (!hasSetOrInit)
+                    {
+                        continue;
+                    }
+
+                    var propName = property.Identifier.ValueText;
+
+                    if (string.Equals(propName, "IdempotencyKey", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    settableCount++;
+                    var isRequired = property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.RequiredKeyword));
+
+                    if (!passedProperties.Contains(propName) && (isRequired || !IsNullableTypeSyntax(property.Type)))
+                    {
+                        reason = $"Command '{command.MessageName}' on disk declares property '{propName}' that reaction-dispatch cannot populate.";
+                        return true;
+                    }
+
+                    if (isRequired && !mappedProperties.Contains(propName))
+                    {
+                        reason = $"Command '{command.MessageName}' on disk requires '{propName}', which is not mapped from the trigger event.";
+                        return true;
+                    }
+                }
+
+                if (dispatch.ArgumentExpressions.Count == 0 && (positionalCount > 0 || settableCount > 0))
+                {
+                    reason = $"Command '{command.MessageName}' on disk requires inputs; refusing empty command construction.";
+                    return true;
+                }
+            }
+        }
+
+        reason = "";
+        return false;
+    }
+
+    /// <summary>Returns whether a C# type syntax node is syntactically nullable (for example <c>string?</c> or <c>Nullable&lt;T&gt;</c>).</summary>
+    /// <param name="type">The type syntax node, or null.</param>
+    /// <returns>True when nullable; otherwise false.</returns>
+    private static bool IsNullableTypeSyntax(TypeSyntax? type) =>
+        type is NullableTypeSyntax
+        || (type is GenericNameSyntax generic && string.Equals(generic.Identifier.ValueText, "Nullable", StringComparison.Ordinal));
+
+    /// <summary>Locates non-deleted C# files declaring <paramref name="command"/>'s message type on disk.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The active sync target.</param>
+    /// <param name="cmdRecord">The target command use-case record, or null.</param>
+    /// <param name="command">The resolved command descriptor.</param>
+    /// <returns>The existing message source file paths in deterministic order.</returns>
+    private static List<string> FindCommandMessageFiles(ProjectModel model, SyncTarget target, Record? cmdRecord, ResolvedCommand command)
+    {
+        var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet")
+            ?? target;
+        var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, messagesTarget, command.Module);
+        var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+        var segment = cmdRecord is not null ? AggregateSegmentOf(model, cmdRecord) ?? "Module" : "Module";
+        var stem = command.MessageName.EndsWith("Command", StringComparison.Ordinal)
+            ? command.MessageName[..^"Command".Length]
+            : command.MessageName;
+
+        string[] folders =
+        [
+            Path.Combine(moduleFolder, "Application", "UseCases", segment, stem, "Inputs"),
+            Path.Combine(contractsFolder, segment, stem, "Inputs"),
+            Path.Combine(moduleFolder, "Contracts", segment, stem, "Inputs"),
+        ];
+
+        var found = new List<string>();
+
+        foreach (var folder in folders.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!Directory.Exists(folder))
+            {
+                continue;
+            }
+
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(folder, command.MessageName + "*.cs", SearchOption.TopDirectoryOnly)
+                    .OrderBy(path => path, StringComparer.Ordinal))
+                {
+                    if (!SyncPlan.IsDeletedPath(file))
+                    {
+                        found.Add(file);
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Ignore unreadable directories.
+            }
+        }
+
+        return found;
+    }
 
     /// <summary>The consumer-relative path of one absolute file path, with forward slashes.</summary>
     /// <param name="model">The built project model holding the consumer root.</param>
@@ -1284,7 +2147,7 @@ static class ReactionDispatchRenderer
     /// <returns>True when the hand-written file replaces the generated file; false when generation should proceed.</returns>
     internal static bool HandWrittenTypeOverrides(string handFile, string className, IReadOnlyList<string> generatedMembers)
     {
-        if (!File.Exists(handFile))
+        if (SyncPlan.IsDeletedPath(handFile) || !File.Exists(handFile))
         {
             return false;
         }
@@ -2158,7 +3021,7 @@ static partial class SyncPlan
     static partial void CollectReactionDispatch(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors)
     {
         ReactionDispatchRenderer.Collect(model, target, files, errors);
-        ProcessDispatchRenderer.Collect(model, target, files, errors);
+        ReactionDispatchRenderer.CollectProcesses(model, target, files, errors);
     }
 }
 #pragma warning restore SA1402

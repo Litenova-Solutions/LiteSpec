@@ -457,6 +457,11 @@ static partial class SyncPlan
             }
 
             var module = record.Module!;
+
+            if (!MatchesModuleFilter(module))
+            {
+                continue;
+            }
             var pascal = SyncNaming.ModulePascal(name);
             var transitions = record.Transitions();
             var stateNames = AggregateTransitionsRenderer.StateNamesOf(record.Objects(RecordFields.States));

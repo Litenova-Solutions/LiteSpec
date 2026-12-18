@@ -6,6 +6,10 @@ using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Scaffold;
 using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -96,6 +100,7 @@ static class UseCaseMessagesRenderer
     /// <param name="actingAccountMarker">The acting-account marker interface name (optionally namespace-qualified) the message implements, such as <c>IActingAccountCommand</c>, or null when the message carries no acting account.</param>
     /// <param name="actingAccountClaimInput">The claim input field name supplying the acting account value, or null.</param>
     /// <param name="actingAccountGuidMember">Optional explicit interface member (optionally namespace-qualified) forwarding the claim input as a <see cref="Guid"/>.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderMessageDotnet(
         string useCaseId,
@@ -113,9 +118,10 @@ static class UseCaseMessagesRenderer
         string? typedIdSegment = null,
         string? actingAccountMarker = null,
         string? actingAccountClaimInput = null,
-        string? actingAccountGuidMember = null)
+        string? actingAccountGuidMember = null,
+        ProjectModel? model = null)
     {
-        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment);
+        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model);
         usings.Add(kind == "command" ? "LiteBus.Commands.Abstractions" : "LiteBus.Queries.Abstractions");
         usings.Add("LiteBus.Messaging.Abstractions");
         usings.Add(outputsNamespace);
@@ -229,6 +235,8 @@ static class UseCaseMessagesRenderer
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <param name="tenantIdType">The tenant identifier parameter type (<c>Guid</c> or <c>TenantId</c>).</param>
     /// <param name="tenantIdNamespace">The optional namespace holding the typed tenant identifier.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
+    /// <param name="isTenantNone">Whether the command declares <c>access.tenant: none</c> and also exposes a tenantless system factory.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderDispatchDotnet(
         string messageName,
@@ -239,17 +247,37 @@ static class UseCaseMessagesRenderer
         bool isKeyed = false,
         string? typedIdSegment = null,
         string tenantIdType = "Guid",
-        string? tenantIdNamespace = null)
+        string? tenantIdNamespace = null,
+        ProjectModel? model = null,
+        bool isTenantNone = false)
     {
-        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment);
+        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model);
         usings.Add("LiteBus.Commands.Abstractions");
         usings.Add("LiteBus.Messaging.Abstractions");
         usings.Add("System");
         usings.Add("System.CodeDom.Compiler");
 
-        if (tenantIdNamespace is { Length: > 0 })
+        var effectiveTenantNamespace = tenantIdNamespace;
+
+        if (model is not null
+            && KernelTypeNamespaceOf(model, tenantIdType) is { Length: > 0 } kernelTenantNamespace)
         {
-            usings.Add(tenantIdNamespace);
+            if (effectiveTenantNamespace is { Length: > 0 })
+            {
+                usings.Remove(effectiveTenantNamespace);
+            }
+
+            effectiveTenantNamespace = kernelTenantNamespace;
+        }
+
+        foreach (var field in fields)
+        {
+            AddKernelFieldUsings(usings, model, field, @namespace, targetNamespace, typedIdSegment);
+        }
+
+        if (effectiveTenantNamespace is { Length: > 0 })
+        {
+            usings.Add(effectiveTenantNamespace);
         }
 
         var lines = new List<string>
@@ -386,9 +414,189 @@ static class UseCaseMessagesRenderer
         lines.Add("");
         lines.Add("        return (command, settings);");
         lines.Add("    }");
+
+        if (isTenantNone)
+        {
+            var tenantlessParams = methodParams.Skip(1).ToList();
+            lines.Add("");
+            lines.Add($"    /// <summary>Creates a <see cref=\"{SyncNaming.EscapeXml(messageName)}\"/> paired with global system mediation settings when no tenant applies.</summary>");
+            if (isKeyed)
+            {
+                lines.Add("    /// <param name=\"idempotencyKey\">The idempotency key supplied for the command dispatch.</param>");
+            }
+
+            for (var index = 0; index < fields.Count; index++)
+            {
+                var doc = fields[index].Meaning.Length > 0 ? fields[index].Meaning : $"The {fields[index].Name} input.";
+                var docParam = payloadParams[index].TrimStart('@');
+                lines.Add($"    /// <param name=\"{SyncNaming.EscapeXml(docParam)}\">{SyncNaming.EscapeXml(doc)}</param>");
+            }
+
+            lines.Add("    /// <returns>The constructed command and global system mediation settings.</returns>");
+            if (tenantlessParams.Count == 0)
+            {
+                lines.Add($"    public static ({messageName} Command, CommandMediationSettings Settings) ForSystem()");
+            }
+            else
+            {
+                lines.Add($"    public static ({messageName} Command, CommandMediationSettings Settings) ForSystem(");
+                for (var index = 0; index < tenantlessParams.Count; index++)
+                {
+                    var suffix = index + 1 < tenantlessParams.Count ? "," : ")";
+                    lines.Add($"        {tenantlessParams[index].Type} {tenantlessParams[index].Name}{suffix}");
+                }
+            }
+
+            lines.Add("    {");
+            if (isKeyed)
+            {
+                lines.Add("        ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);");
+                lines.Add("");
+            }
+
+            if (fields.Count == 0)
+            {
+                lines.Add($"        var command = new {messageName}();");
+            }
+            else if (UseInitProperties(recordStyle, fields))
+            {
+                lines.Add($"        var command = new {messageName}");
+                lines.Add("        {");
+                for (var index = 0; index < fields.Count; index++)
+                {
+                    lines.Add($"            {propertyNames[index]} = {payloadParams[index]},");
+                }
+
+                lines.Add("        };");
+            }
+            else if (fields.Count == 1)
+            {
+                lines.Add($"        var command = new {messageName}({payloadParams[0]});");
+            }
+            else
+            {
+                lines.Add($"        var command = new {messageName}(");
+                for (var index = 0; index < fields.Count; index++)
+                {
+                    var suffix = index + 1 < fields.Count ? "," : ");";
+                    lines.Add($"            {payloadParams[index]}{suffix}");
+                }
+            }
+
+            lines.Add("        var settings = new CommandMediationSettings");
+            lines.Add("        {");
+            lines.Add("            Identity = ExecutionIdentity.System,");
+            if (isKeyed)
+            {
+                lines.Add("            Items =");
+                lines.Add("            {");
+                lines.Add("                [nameof(SuppliedIdempotencyKey)] = new SuppliedIdempotencyKey(idempotencyKey),");
+                lines.Add("            },");
+            }
+
+            lines.Add("        };");
+            lines.Add("");
+            lines.Add("        return (command, settings);");
+            lines.Add("    }");
+        }
+
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The Kernel namespace declaring one simple type name, stripping a trailing nullable marker before resolving, or null when the Kernel declares no such type.</summary>
+    /// <param name="model">The built project model holding the Kernel sources.</param>
+    /// <param name="typeName">The simple C# type name, optionally nullable.</param>
+    /// <returns>The Kernel namespace of the type, or null.</returns>
+    private static string? KernelTypeNamespaceOf(ProjectModel model, string typeName)
+    {
+        var baseType = typeName.Trim();
+
+        if (baseType.EndsWith('?'))
+        {
+            baseType = baseType[..^1];
+        }
+
+        return baseType.Length > 0
+            && PlatformTypeLocator.ResolveKernelTypeNamespace(model, baseType) is { Length: > 0 } kernelNamespace
+                ? kernelNamespace
+                : null;
+    }
+
+    /// <summary>Adds the Kernel namespace of every Kernel-hosted typed identifier in one dispatch field type to the usings, removing the module identifier-folder using the same field would otherwise carry.</summary>
+    /// <param name="usings">The collected using namespaces to extend.</param>
+    /// <param name="model">The built project model, or null when no model resolves Kernel types.</param>
+    /// <param name="field">The dispatch field whose type tokens are resolved.</param>
+    /// <param name="namespace">The C# namespace of the dispatch record.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
+    private static void AddKernelFieldUsings(
+        SortedSet<string> usings,
+        ProjectModel? model,
+        MessageField field,
+        string @namespace,
+        string targetNamespace,
+        string? typedIdSegment)
+    {
+        if (model is null)
+        {
+            return;
+        }
+
+        var segment = typedIdSegment is { Length: > 0 } ? typedIdSegment : "Domain";
+        string? fallbackNamespace = null;
+        var fallbackComputed = false;
+
+        foreach (var token in field.CSharpType.Split(['<', '>', '[', ']', ' ', '.', '?', ','], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var baseType = token.EndsWith('?') ? token[..^1] : token;
+
+            if (baseType.Length == 0 || !baseType.EndsWith("Id", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (KernelTypeNamespaceOf(model, baseType) is not { Length: > 0 } kernelNamespace)
+            {
+                continue;
+            }
+
+            usings.Add(kernelNamespace);
+
+            if (!fallbackComputed)
+            {
+                fallbackComputed = true;
+
+                if (field.Identifies is { Length: > 0 } identifies
+                    && (identifies.StartsWith("aggregate/", StringComparison.Ordinal)
+                        || identifies.StartsWith("actor/", StringComparison.Ordinal)))
+                {
+                    var name = NameOfIdentifies(identifies);
+
+                    if (name.Length > 0)
+                    {
+                        var module = ModuleOf(identifies);
+                        var resolvedModuleNamespace = module.Length > 0
+                            ? SyncNaming.ResolveModule(targetNamespace, module)
+                            : ModuleNamespaceOf(@namespace);
+                        fallbackNamespace = resolvedModuleNamespace + "." + segment + "." + Naming.PluralPascal(name) + ".Identifiers";
+                    }
+                }
+            }
+
+            if (fallbackNamespace is { Length: > 0 })
+            {
+                usings.Remove(fallbackNamespace);
+            }
+
+            if (baseType.Length > 2 && baseType.EndsWith("Id", StringComparison.Ordinal))
+            {
+                var idStem = baseType[..^2];
+                var suffix = "." + Naming.PluralPascal(Naming.Kebab(idStem)) + ".Identifiers";
+                usings.RemoveWhere(candidate => candidate.EndsWith(suffix, StringComparison.Ordinal));
+            }
+        }
     }
 
     /// <summary>Formats a record field name as a safe camelCase C# parameter identifier.</summary>
@@ -530,6 +738,7 @@ static class UseCaseMessagesRenderer
     /// <param name="visibility">The accessibility of the result record: public in Contracts, internal in Application.</param>
     /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderResultDotnet(
         string useCaseId,
@@ -540,9 +749,10 @@ static class UseCaseMessagesRenderer
         string targetNamespace,
         string visibility = "public",
         string? recordStyle = null,
-        string? typedIdSegment = null)
+        string? typedIdSegment = null,
+        ProjectModel? model = null)
     {
-        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment);
+        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -617,6 +827,7 @@ static class UseCaseMessagesRenderer
     /// <param name="visibility">The accessibility of the part record, matching its holding record.</param>
     /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderMessagePartDotnet(
         string useCaseId,
@@ -627,8 +838,9 @@ static class UseCaseMessagesRenderer
         string targetNamespace,
         string visibility = "public",
         string? recordStyle = null,
-        string? typedIdSegment = null) =>
-        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "inputs", visibility, recordStyle, typedIdSegment);
+        string? typedIdSegment = null,
+        ProjectModel? model = null) =>
+        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "inputs", visibility, recordStyle, typedIdSegment, model);
 
     /// <summary>
     ///     Renders one top-level part record of a result as C#: its own file in the
@@ -645,6 +857,7 @@ static class UseCaseMessagesRenderer
     /// <param name="visibility">The accessibility of the part record, matching its holding record.</param>
     /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderResultPartDotnet(
         string useCaseId,
@@ -655,8 +868,9 @@ static class UseCaseMessagesRenderer
         string targetNamespace,
         string visibility = "public",
         string? recordStyle = null,
-        string? typedIdSegment = null) =>
-        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "outputs", visibility, recordStyle, typedIdSegment);
+        string? typedIdSegment = null,
+        ProjectModel? model = null) =>
+        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "outputs", visibility, recordStyle, typedIdSegment, model);
 
     /// <summary>Renders one top-level part record as C#: the header, the usings its direct fields need, and one sealed partial record with one positional parameter or init property per field.</summary>
     /// <param name="useCaseId">The use case identifier the part implements.</param>
@@ -669,6 +883,7 @@ static class UseCaseMessagesRenderer
     /// <param name="visibility">The accessibility of the part record, matching its holding record.</param>
     /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
     /// <returns>The file text with LF line endings.</returns>
     private static string RenderPartDotnet(
         string useCaseId,
@@ -680,9 +895,10 @@ static class UseCaseMessagesRenderer
         string facet,
         string visibility,
         string? recordStyle,
-        string? typedIdSegment)
+        string? typedIdSegment,
+        ProjectModel? model = null)
     {
-        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment);
+        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -747,6 +963,7 @@ static class UseCaseMessagesRenderer
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain.</param>
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="bypassSuppression">When true, render part files even when a hand-written file of the same name exists.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
     private static void AddPartFiles(
         string useCaseId,
         IReadOnlyList<MessageField> fields,
@@ -759,18 +976,20 @@ static class UseCaseMessagesRenderer
         string? recordStyle,
         string typedIdSegment,
         List<SyncPlan.SyncedFile> files,
-        bool bypassSuppression = false)
+        bool bypassSuppression = false,
+        ProjectModel? model = null)
     {
         foreach (var part in PartsOf(fields, ownerTypeName))
         {
-            if (!bypassSuppression && File.Exists(Path.Combine(folder, part.TypeName + ".cs")))
+            var handFile = Path.Combine(folder, part.TypeName + ".cs");
+            if (!bypassSuppression && File.Exists(handFile) && !SyncPlan.IsDeletedPath(handFile))
             {
                 continue;
             }
 
             var content = isResult
-                ? RenderResultPartDotnet(useCaseId, part.TypeName, part.Meaning, part.Fields, @namespace, targetNamespace, visibility, recordStyle, typedIdSegment)
-                : RenderMessagePartDotnet(useCaseId, part.TypeName, part.Meaning, part.Fields, @namespace, targetNamespace, visibility, recordStyle, typedIdSegment);
+                ? RenderResultPartDotnet(useCaseId, part.TypeName, part.Meaning, part.Fields, @namespace, targetNamespace, visibility, recordStyle, typedIdSegment, model)
+                : RenderMessagePartDotnet(useCaseId, part.TypeName, part.Meaning, part.Fields, @namespace, targetNamespace, visibility, recordStyle, typedIdSegment, model);
             files.Add(new SyncPlan.SyncedFile(Path.Combine(folder, part.TypeName + ".generated.cs"), content));
         }
     }
@@ -881,68 +1100,100 @@ static class UseCaseMessagesRenderer
             var inputFields = InputFieldsOf(record, messageName);
             var bypassSuppression = SyncPlan.CurrentOptions.BypassSuppression;
             var actingAccountMarker = ActingAccountMarkerOf(target, kind, inputFields);
-            var messagePath = Path.Combine(inputsFolder, messageName + ".generated.cs");
-            var messageSuppressor = bypassSuppression
-                ? null
-                : HandWrittenTypeFileOf(inputsFolder, messageName + ".cs", applicationRoot, contractsRoot, moduleContractsRoot);
+            var inSeparateContractsProject = isPublic
+                && !string.Equals(Path.GetFullPath(contractsRoot), Path.GetFullPath(moduleContractsRoot), StringComparison.OrdinalIgnoreCase);
 
-            if (messageSuppressor is null)
+            if (inSeparateContractsProject
+                && actingAccountMarker is { Length: > 0 }
+                && IsPlatformQualifiedType(actingAccountMarker)
+                && TryKernelInterfaceOfGuidMember(target.ActingAccountGuidMember, out var kernelMarker))
             {
-                files.Add(new SyncPlan.SyncedFile(
-                    messagePath,
-                    RenderMessageDotnet(
-                        record.Id,
-                        record.Title,
-                        kind,
-                        messageName,
-                        resultName,
-                        inputFields,
-                        inputsNamespace,
-                        outputsNamespace,
-                        target.Namespace,
-                        visibility,
-                        target.RecordStyle,
-                        IdempotencyKeyTemplateOf(record),
-                        typedIdSegment,
-                        actingAccountMarker,
-                        target.ActingAccountClaimInput,
-                        target.ActingAccountGuidMember)));
-                RecordAudit(model, module, record.Id, messagePath, "generated", null, "file-name");
-
-                AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, visibility, target.RecordStyle, typedIdSegment, files, bypassSuppression);
-
-                if (kind == "command"
-                    && isPublic
-                    && (bypassSuppression || !File.Exists(Path.Combine(inputsFolder, messageName + "Dispatch.cs"))))
-                {
-                    var (tenantIdType, tenantIdNamespace) = TenantIdSpecOf(model, target, inputFields, typedIdSegment);
-                    var dispatchPath = Path.Combine(inputsFolder, messageName + "Dispatch.generated.cs");
-                    files.Add(new SyncPlan.SyncedFile(
-                        dispatchPath,
-                        RenderDispatchDotnet(
-                            messageName,
-                            inputFields,
-                            inputsNamespace,
-                            target.Namespace,
-                            target.RecordStyle,
-                            IsKeyedIdempotency(record),
-                            typedIdSegment,
-                            tenantIdType,
-                            tenantIdNamespace)));
-                    RecordAudit(model, module, record.Id, dispatchPath, "generated", null, "file-name");
-                }
+                actingAccountMarker = kernelMarker;
             }
-            else
+            var messagePath = Path.Combine(inputsFolder, messageName + ".generated.cs");
+            var existingHandFile = HandWrittenTypeFileOf(inputsFolder, messageName + ".cs", applicationRoot, contractsRoot, moduleContractsRoot);
+            var idempotencyKeyTemplate = IdempotencyKeyTemplateOf(record);
+            var omittedProperties = existingHandFile is not null
+                ? OmittedPropertiesOnHandWrittenMessage(existingHandFile, messageName, inputFields, idempotencyKeyTemplate)
+                : [];
+
+            if (omittedProperties.Count > 0)
             {
                 RecordAudit(
                     model,
                     module,
                     record.Id,
                     messagePath,
-                    "suppressed",
-                    messageSuppressor,
-                    "file-name",
-                    "A hand-written message file replaces the generated message.");
+                    "shape-refused",
+                    existingHandFile,
+                    "shape-gate",
+                    $"Hand-written '{messageName}' declares {string.Join(", ", omittedProperties)} omitted by generated inputs.");
+            }
+            else
+            {
+                var messageSuppressor = bypassSuppression ? null : existingHandFile;
+
+                if (messageSuppressor is null)
+                {
+                    files.Add(new SyncPlan.SyncedFile(
+                        messagePath,
+                        RenderMessageDotnet(
+                            record.Id,
+                            record.Title,
+                            kind,
+                            messageName,
+                            resultName,
+                            inputFields,
+                            inputsNamespace,
+                            outputsNamespace,
+                            target.Namespace,
+                            visibility,
+                            target.RecordStyle,
+                            idempotencyKeyTemplate,
+                            typedIdSegment,
+                            actingAccountMarker,
+                            target.ActingAccountClaimInput,
+                            target.ActingAccountGuidMember,
+                            model)));
+                    RecordAudit(model, module, record.Id, messagePath, "generated", null, "file-name");
+
+                    AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, visibility, target.RecordStyle, typedIdSegment, files, bypassSuppression, model);
+
+                    if (kind == "command"
+                        && isPublic
+                        && (bypassSuppression || !File.Exists(Path.Combine(inputsFolder, messageName + "Dispatch.cs"))))
+                    {
+                        var (tenantIdType, tenantIdNamespace) = TenantIdSpecOf(model, target, inputFields, typedIdSegment);
+                        var dispatchPath = Path.Combine(inputsFolder, messageName + "Dispatch.generated.cs");
+                        files.Add(new SyncPlan.SyncedFile(
+                            dispatchPath,
+                            RenderDispatchDotnet(
+                                messageName,
+                                inputFields,
+                                inputsNamespace,
+                                target.Namespace,
+                                target.RecordStyle,
+                                IsKeyedIdempotency(record),
+                                typedIdSegment,
+                                tenantIdType,
+                                tenantIdNamespace,
+                                model,
+                                IsTenantNone(record))));
+                        RecordAudit(model, module, record.Id, dispatchPath, "generated", null, "file-name");
+                    }
+                }
+                else
+                {
+                    RecordAudit(
+                        model,
+                        module,
+                        record.Id,
+                        messagePath,
+                        "suppressed",
+                        messageSuppressor,
+                        "file-name",
+                        "A hand-written message file replaces the generated message.");
+                }
             }
 
             var declaredFields = DeclaredResultFieldsOf(record, kind, resultName);
@@ -953,39 +1204,58 @@ static class UseCaseMessagesRenderer
                     : ResultFieldsOf(record, kind, resultName, aggregateName);
 
             var resultPath = Path.Combine(outputsFolder, resultName + ".generated.cs");
-            var resultSuppressor = bypassSuppression
-                ? null
-                : HandWrittenTypeFileOf(outputsFolder, resultName + ".cs", applicationRoot, contractsRoot, moduleContractsRoot);
+            var existingResultFile = HandWrittenTypeFileOf(outputsFolder, resultName + ".cs", applicationRoot, contractsRoot, moduleContractsRoot);
+            var resultRefusalReason = existingResultFile is not null
+                ? ResultShapeRefusalReason(existingResultFile, resultName, resultFields, target.RecordStyle)
+                : null;
 
-            if (resultSuppressor is null)
-            {
-                files.Add(new SyncPlan.SyncedFile(
-                    resultPath,
-                    RenderResultDotnet(
-                        record.Id,
-                        ResultSummaryOf(model, record, kind, declaredFields),
-                        resultName,
-                        resultFields,
-                        outputsNamespace,
-                        target.Namespace,
-                        visibility,
-                        target.RecordStyle,
-                        typedIdSegment)));
-                RecordAudit(model, module, record.Id, resultPath, "generated", null, "file-name");
-
-                AddPartFiles(record.Id, resultFields, resultName, outputsFolder, outputsNamespace, target.Namespace, isResult: true, visibility, target.RecordStyle, typedIdSegment, files, bypassSuppression);
-            }
-            else
+            if (resultRefusalReason is not null)
             {
                 RecordAudit(
                     model,
                     module,
                     record.Id,
                     resultPath,
-                    "suppressed",
-                    resultSuppressor,
-                    "file-name",
-                    "A hand-written result file replaces the generated result.");
+                    "shape-refused",
+                    existingResultFile,
+                    "shape-gate",
+                    resultRefusalReason);
+            }
+            else
+            {
+                var resultSuppressor = bypassSuppression ? null : existingResultFile;
+
+                if (resultSuppressor is null)
+                {
+                    files.Add(new SyncPlan.SyncedFile(
+                        resultPath,
+                        RenderResultDotnet(
+                            record.Id,
+                            ResultSummaryOf(model, record, kind, declaredFields),
+                            resultName,
+                            resultFields,
+                            outputsNamespace,
+                            target.Namespace,
+                            visibility,
+                            target.RecordStyle,
+                            typedIdSegment,
+                            model)));
+                    RecordAudit(model, module, record.Id, resultPath, "generated", null, "file-name");
+
+                    AddPartFiles(record.Id, resultFields, resultName, outputsFolder, outputsNamespace, target.Namespace, isResult: true, visibility, target.RecordStyle, typedIdSegment, files, bypassSuppression, model);
+                }
+                else
+                {
+                    RecordAudit(
+                        model,
+                        module,
+                        record.Id,
+                        resultPath,
+                        "suppressed",
+                        resultSuppressor,
+                        "file-name",
+                        "A hand-written result file replaces the generated result.");
+                }
             }
         }
     }
@@ -1064,6 +1334,43 @@ static class UseCaseMessagesRenderer
         }
 
         return ActingAccountInterfaceNameOf(target.ActingAccountInterface, kind);
+    }
+
+    /// <summary>Whether a qualified type name sits in a <c>Platform</c> namespace.</summary>
+    /// <param name="qualified">The qualified type name.</param>
+    /// <returns>True when the type name belongs to a Platform namespace.</returns>
+    private static bool IsPlatformQualifiedType(string qualified) =>
+        qualified.Contains(".Platform.", StringComparison.Ordinal)
+        || qualified.StartsWith("Platform.", StringComparison.Ordinal);
+
+    /// <summary>Extracts the qualified interface name from an explicit acting-account Guid member when that interface sits in a <c>Kernel</c> namespace.</summary>
+    /// <param name="actingAccountGuidMember">The configured explicit interface member, such as <c>Claimwick.Kernel.Domain.IActingAccountMessage.ActingAccountGuid</c>.</param>
+    /// <param name="kernelInterface">The extracted Kernel interface name.</param>
+    /// <returns>True when the member names an interface in a Kernel namespace; otherwise false.</returns>
+    private static bool TryKernelInterfaceOfGuidMember(string? actingAccountGuidMember, out string kernelInterface)
+    {
+        kernelInterface = "";
+        if (string.IsNullOrWhiteSpace(actingAccountGuidMember))
+        {
+            return false;
+        }
+
+        var trimmed = actingAccountGuidMember.Trim();
+        var lastDot = trimmed.LastIndexOf('.');
+        if (lastDot <= 0 || lastDot == trimmed.Length - 1)
+        {
+            return false;
+        }
+
+        var iface = trimmed[..lastDot];
+        if (!iface.Contains(".Kernel.", StringComparison.Ordinal)
+            && !iface.StartsWith("Kernel.", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        kernelInterface = iface;
+        return true;
     }
 
     /// <summary>The marker interface name for one kind from the configured name: a name already ending in Command or Query names its own kind and swaps the suffix for the other kind, and any other name reads as a prefix that takes the kind suffix.</summary>
@@ -1162,6 +1469,17 @@ static class UseCaseMessagesRenderer
         && mode.ValueKind == JsonValueKind.String
         && mode.GetString() == "key";
 
+    /// <summary>Whether a command record explicitly declares <c>access.tenant: none</c>.</summary>
+    /// <param name="record">The use case record.</param>
+    /// <returns>True when <c>access.tenant</c> is <c>none</c>.</returns>
+    private static bool IsTenantNone(Record record) =>
+        record.Raw.ValueKind == JsonValueKind.Object
+        && record.Raw.TryGetProperty(RecordFields.Access, out var access)
+        && access.ValueKind == JsonValueKind.Object
+        && access.TryGetProperty("tenant", out var tenant)
+        && tenant.ValueKind == JsonValueKind.String
+        && tenant.GetString() == "none";
+
     /// <summary>Resolves the tenant identifier parameter type and optional Contracts namespace for a generated command dispatch factory.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The active sync target.</param>
@@ -1185,7 +1503,7 @@ static class UseCaseMessagesRenderer
                 && fieldAggregate == "tenant"
                 && fieldModule is { Length: > 0 })
             {
-                return ("TenantId", SyncPlan.TypedIdNamespaceOf(model, target, fieldModule, "tenant"));
+                return ("TenantId", KernelTypeNamespaceOf(model, "TenantId") ?? SyncPlan.TypedIdNamespaceOf(model, target, fieldModule, "tenant"));
             }
         }
 
@@ -1202,7 +1520,7 @@ static class UseCaseMessagesRenderer
 
             if (ownerModule is { Length: > 0 })
             {
-                return ("TenantId", SyncPlan.TypedIdNamespaceOf(model, target, ownerModule, "tenant"));
+                return ("TenantId", KernelTypeNamespaceOf(model, "TenantId") ?? SyncPlan.TypedIdNamespaceOf(model, target, ownerModule, "tenant"));
             }
         }
 
@@ -1233,7 +1551,7 @@ static class UseCaseMessagesRenderer
     {
         var inFolder = Path.Combine(targetFolder, fileName);
 
-        if (File.Exists(inFolder))
+        if (File.Exists(inFolder) && !SyncPlan.IsDeletedPath(inFolder))
         {
             return inFolder;
         }
@@ -1266,7 +1584,8 @@ static class UseCaseMessagesRenderer
                         continue;
                     }
 
-                    if (string.Equals(Path.GetFileName(file), fileName, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(Path.GetFileName(file), fileName, StringComparison.OrdinalIgnoreCase)
+                        && !SyncPlan.IsDeletedPath(file))
                     {
                         return file;
                     }
@@ -1279,6 +1598,281 @@ static class UseCaseMessagesRenderer
         }
 
         return null;
+    }
+
+    /// <summary>
+    ///     Returns the public constructor parameters or settable properties that a non-partial
+    ///     hand-written message file declares and that the generated message omits (for example,
+    ///     <c>origin: derived</c> fields), preventing adoption from dropping required message members.
+    /// </summary>
+    /// <param name="handFile">The existing hand-written message file.</param>
+    /// <param name="typeName">The expected message type name.</param>
+    /// <param name="inputFields">The generated input fields.</param>
+    /// <param name="idempotencyKeyTemplate">Optional idempotency key template adding <c>IdempotencyKey</c>.</param>
+    /// <returns>The omitted property names in ordinal order, or empty when none are omitted or the file is a non-positional partial companion.</returns>
+    private static List<string> OmittedPropertiesOnHandWrittenMessage(
+        string handFile,
+        string typeName,
+        IReadOnlyList<MessageField> inputFields,
+        string? idempotencyKeyTemplate)
+    {
+        string text;
+
+        try
+        {
+            text = File.ReadAllText(handFile);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+
+        var root = CSharpSyntaxTree.ParseText(text, path: handFile).GetRoot();
+        var declarations = root.DescendantNodes()
+            .OfType<TypeDeclarationSyntax>()
+            .Where(type => string.Equals(type.Identifier.ValueText, typeName, StringComparison.Ordinal))
+            .ToList();
+
+        if (declarations.Count == 0)
+        {
+            return [];
+        }
+
+        var hasNonCompanion = declarations.Any(declaration =>
+            !declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
+            || declaration is RecordDeclarationSyntax { ParameterList.Parameters.Count: > 0 });
+
+        if (!hasNonCompanion)
+        {
+            return [];
+        }
+
+        var expected = new HashSet<string>(ParameterNamesOf(inputFields), StringComparer.OrdinalIgnoreCase);
+
+        if (idempotencyKeyTemplate is not null)
+        {
+            expected.Add("IdempotencyKey");
+        }
+
+        var omitted = new SortedSet<string>(StringComparer.Ordinal);
+
+        foreach (var declaration in declarations)
+        {
+            if (declaration is RecordDeclarationSyntax { ParameterList: { } parameters })
+            {
+                foreach (var parameter in parameters.Parameters)
+                {
+                    if (!parameter.Identifier.IsMissing && !expected.Contains(parameter.Identifier.ValueText))
+                    {
+                        omitted.Add(parameter.Identifier.ValueText);
+                    }
+                }
+            }
+
+            foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+            {
+                if (property.ExplicitInterfaceSpecifier is not null
+                    || property.Identifier.IsMissing
+                    || property.ExpressionBody is not null
+                    || !property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword))
+                    || property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword)))
+                {
+                    continue;
+                }
+
+                var hasSetOrInit = property.AccessorList is { Accessors: var accessors }
+                    && accessors.Any(accessor => accessor.IsKind(SyntaxKind.InitAccessorDeclaration) || accessor.IsKind(SyntaxKind.SetAccessorDeclaration));
+
+                if (hasSetOrInit && !expected.Contains(property.Identifier.ValueText))
+                {
+                    omitted.Add(property.Identifier.ValueText);
+                }
+            }
+        }
+
+        return [.. omitted];
+    }
+
+    /// <summary>
+    ///     Returns a shape-gate refusal reason when a non-partial hand-written result file diverges
+    ///     from the generated result shape (constructor style mismatch, omitted public properties,
+    ///     or custom nested DTO property types), or null when adoption is safe or the file is a companion.
+    /// </summary>
+    /// <param name="handFile">The existing hand-written result file.</param>
+    /// <param name="resultName">The expected result type name.</param>
+    /// <param name="resultFields">The generated result fields.</param>
+    /// <param name="recordStyle">The configured target record style, or null.</param>
+    /// <returns>The shape-refusal reason, or null.</returns>
+    private static string? ResultShapeRefusalReason(
+        string handFile,
+        string resultName,
+        List<MessageField> resultFields,
+        string? recordStyle)
+    {
+        string text;
+
+        try
+        {
+            text = File.ReadAllText(handFile);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        var root = CSharpSyntaxTree.ParseText(text, path: handFile).GetRoot();
+        var declarations = root.DescendantNodes()
+            .OfType<TypeDeclarationSyntax>()
+            .Where(type => string.Equals(type.Identifier.ValueText, resultName, StringComparison.Ordinal))
+            .ToList();
+
+        if (declarations.Count == 0)
+        {
+            return null;
+        }
+
+        var hasNonCompanion = declarations.Any(declaration =>
+            !declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
+            || declaration is RecordDeclarationSyntax { ParameterList.Parameters.Count: > 0 });
+
+        if (!hasNonCompanion)
+        {
+            return null;
+        }
+
+        var expectedInitProperties = UseInitProperties(recordStyle, resultFields);
+        var hasPositionalCtor = declarations.Any(declaration =>
+            declaration is RecordDeclarationSyntax { ParameterList.Parameters.Count: > 0 }
+            || declaration.Members.OfType<ConstructorDeclarationSyntax>().Any(ctor =>
+                ctor.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword))
+                && ctor.ParameterList.Parameters.Count > 0));
+        var hasInitProps = declarations.Any(declaration =>
+            declaration.Members.OfType<PropertyDeclarationSyntax>().Any(property =>
+                property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword))
+                && !property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword))
+                && property.AccessorList is { Accessors: var accessors }
+                && accessors.Any(accessor => accessor.IsKind(SyntaxKind.InitAccessorDeclaration) || accessor.IsKind(SyntaxKind.SetAccessorDeclaration))));
+
+        if (expectedInitProperties && hasPositionalCtor)
+        {
+            return $"Hand-written '{resultName}' uses a positional constructor while target recordStyle is init-properties.";
+        }
+
+        if (!expectedInitProperties && !hasPositionalCtor && hasInitProps)
+        {
+            return $"Hand-written '{resultName}' uses init-properties while generated result uses a positional constructor.";
+        }
+
+        var expectedNames = ParameterNamesOf(resultFields);
+        var expectedSet = new HashSet<string>(expectedNames, StringComparer.OrdinalIgnoreCase);
+        var actualProperties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var omitted = new SortedSet<string>(StringComparer.Ordinal);
+
+        foreach (var declaration in declarations)
+        {
+            if (declaration is RecordDeclarationSyntax { ParameterList: { } parameters })
+            {
+                foreach (var parameter in parameters.Parameters)
+                {
+                    if (parameter.Identifier.IsMissing)
+                    {
+                        continue;
+                    }
+
+                    var paramName = parameter.Identifier.ValueText;
+                    actualProperties[paramName] = parameter.Type?.ToString() ?? "";
+
+                    if (!expectedSet.Contains(paramName))
+                    {
+                        omitted.Add(paramName);
+                    }
+                }
+            }
+
+            foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+            {
+                if (property.ExplicitInterfaceSpecifier is not null
+                    || property.Identifier.IsMissing
+                    || property.ExpressionBody is not null
+                    || !property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword))
+                    || property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword)))
+                {
+                    continue;
+                }
+
+                var hasSetOrInit = property.AccessorList is { Accessors: var accessors }
+                    && accessors.Any(accessor => accessor.IsKind(SyntaxKind.InitAccessorDeclaration) || accessor.IsKind(SyntaxKind.SetAccessorDeclaration));
+
+                if (!hasSetOrInit)
+                {
+                    continue;
+                }
+
+                var propName = property.Identifier.ValueText;
+                actualProperties[propName] = property.Type.ToString();
+
+                if (!expectedSet.Contains(propName))
+                {
+                    omitted.Add(propName);
+                }
+            }
+        }
+
+        if (omitted.Count > 0)
+        {
+            return $"Hand-written '{resultName}' declares {string.Join(", ", omitted)} omitted by generated outputs.";
+        }
+
+        for (var index = 0; index < resultFields.Count; index++)
+        {
+            var expectedField = resultFields[index];
+            var expectedProp = expectedNames[index];
+
+            if (!actualProperties.TryGetValue(expectedProp, out var actualType) || actualType.Length == 0)
+            {
+                continue;
+            }
+
+            if (!TypesMatchSimpleShape(actualType, expectedField.CSharpType))
+            {
+                return $"Hand-written '{resultName}' declares type '{actualType}' for '{expectedProp}' differing from '{expectedField.CSharpType}'.";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Compares an on-disk C# type annotation with a generated field type by simple name and generic argument simple name.</summary>
+    /// <param name="actualType">The declared type text on disk.</param>
+    /// <param name="expectedType">The generated field type text.</param>
+    /// <returns>True when both types share the same simple outer and generic-argument names.</returns>
+    private static bool TypesMatchSimpleShape(string actualType, string expectedType)
+    {
+        static string NormalizeSimple(string raw)
+        {
+            var trimmed = raw.Trim().TrimEnd('?');
+
+            if (trimmed.StartsWith("global::", StringComparison.Ordinal))
+            {
+                trimmed = trimmed["global::".Length..];
+            }
+
+            var genericAt = trimmed.IndexOf('<');
+
+            if (genericAt >= 0 && trimmed.EndsWith('>'))
+            {
+                var outer = trimmed[..genericAt];
+                var dot = outer.LastIndexOf('.');
+                var simpleOuter = dot >= 0 ? outer[(dot + 1)..] : outer;
+                var inner = NormalizeSimple(trimmed[(genericAt + 1)..^1]);
+                return $"{simpleOuter}<{inner}>";
+            }
+
+            var lastDot = trimmed.LastIndexOf('.');
+            return lastDot >= 0 ? trimmed[(lastDot + 1)..] : trimmed;
+        }
+
+        return string.Equals(NormalizeSimple(actualType), NormalizeSimple(expectedType), StringComparison.Ordinal);
     }
 
     /// <summary>The idempotency key template one command record declares, or null when it declares none in key mode.</summary>
@@ -1783,8 +2377,16 @@ static class UseCaseMessagesRenderer
                 nestedName);
         }
 
-        return new MessageField(name, meaning, ScalarTypeOf(node, context, required), IdentifiesOf(node));
+        var opaque = IsHeldOpaque(node);
+
+        return new MessageField(name, meaning, ScalarTypeOf(node, context, required), opaque ? null : IdentifiesOf(node));
     }
+
+    /// <summary>Whether a field node states <c>held: opaque</c>, keeping its identifier as a raw <see cref="Guid" /> without cross-module typed identifier references.</summary>
+    /// <param name="node">The field node as written.</param>
+    /// <returns>True when the field declares <c>held: opaque</c>.</returns>
+    private static bool IsHeldOpaque(JsonElement node) =>
+        string.Equals(TextOf(node, "held"), "opaque", StringComparison.Ordinal);
 
     /// <summary>Whether a field node is required in its context: an input only when it marks required, an output or a leaf unless it marks itself optional.</summary>
     /// <param name="node">The field node as written.</param>
@@ -1800,13 +2402,14 @@ static class UseCaseMessagesRenderer
         return context == FieldContext.Input ? stated == true : stated ?? true;
     }
 
-    /// <summary>The C# type of a scalar or scalar-list field node in its context, mapped as the scaffold maps it: outputs always present, inputs and leaves nullable when optional, identities as typed identifiers.</summary>
+    /// <summary>The C# type of a scalar or scalar-list field node in its context, mapped as the scaffold maps it: nullable when optional, non-nullable when required, and identities as typed identifiers.</summary>
     /// <param name="node">The field node as written.</param>
     /// <param name="context">Whether the field is an input, an output, or a row leaf.</param>
     /// <param name="required">Whether the field is required in its context.</param>
     /// <returns>The C# type text.</returns>
     private static string ScalarTypeOf(JsonElement node, FieldContext context, bool required)
     {
+        _ = context;
         var type = TextOf(node, RecordFields.Type);
 
         if (type == "list")
@@ -1815,17 +2418,19 @@ static class UseCaseMessagesRenderer
                 ? ScaffoldNaming.FieldType(itemType, true)
                 : "string";
 
-            return ScaffoldNaming.FieldType("list", context == FieldContext.Output || required, scalarType);
+            return ScaffoldNaming.FieldType("list", required, scalarType);
         }
 
         if (type == "id")
         {
-            var id = ScaffoldNaming.IdType(TextOf(node, RecordFields.Identifies) is { Length: > 0 } identifies ? identifies : null);
+            var id = IsHeldOpaque(node)
+                ? "Guid"
+                : ScaffoldNaming.IdType(TextOf(node, RecordFields.Identifies) is { Length: > 0 } identifies ? identifies : null);
 
-            return context == FieldContext.Output || required ? id : id + "?";
+            return required ? id : id + "?";
         }
 
-        return ScaffoldNaming.FieldType(type, context == FieldContext.Output || required);
+        return ScaffoldNaming.FieldType(type, required);
     }
 
     /// <summary>The row part name of a list field, such as LoanRow for loans, under its owner record name.</summary>
@@ -1911,12 +2516,14 @@ static class UseCaseMessagesRenderer
     /// <param name="namespace">The C# namespace of the synced record.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
     /// <returns>The using namespace names in sorted order.</returns>
     private static SortedSet<string> UsingsOf(
         IReadOnlyList<MessageField> fields,
         string @namespace,
         string targetNamespace,
-        string? typedIdSegment = null)
+        string? typedIdSegment = null,
+        ProjectModel? model = null)
     {
         var moduleNamespace = ModuleNamespaceOf(@namespace);
         var root = moduleNamespace.Split('.')[0];
@@ -1948,14 +2555,23 @@ static class UseCaseMessagesRenderer
                     || identifies.StartsWith("actor/", StringComparison.Ordinal)))
             {
                 var name = NameOfIdentifies(identifies);
+                var idType = ScaffoldNaming.IdType(identifies);
 
-                if (name.Length > 0 && HoldsType(field.CSharpType, ScaffoldNaming.IdType(identifies)))
+                if (name.Length > 0 && HoldsType(field.CSharpType, idType))
                 {
-                    var module = ModuleOf(identifies);
-                    var resolvedModuleNamespace = module.Length > 0
-                        ? SyncNaming.ResolveModule(targetNamespace, module)
-                        : moduleNamespace;
-                    usings.Add(resolvedModuleNamespace + "." + segment + "." + Naming.PluralPascal(name) + ".Identifiers");
+                    if (model is not null
+                        && PlatformTypeLocator.ResolveKernelTypeNamespace(model, idType) is { Length: > 0 } kernelNamespace)
+                    {
+                        usings.Add(kernelNamespace);
+                    }
+                    else
+                    {
+                        var module = ModuleOf(identifies);
+                        var resolvedModuleNamespace = module.Length > 0
+                            ? SyncNaming.ResolveModule(targetNamespace, module)
+                            : moduleNamespace;
+                        usings.Add(resolvedModuleNamespace + "." + segment + "." + Naming.PluralPascal(name) + ".Identifiers");
+                    }
                 }
             }
         }

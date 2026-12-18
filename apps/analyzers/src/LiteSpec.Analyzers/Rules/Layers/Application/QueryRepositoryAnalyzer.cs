@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
@@ -73,7 +74,7 @@ public sealed class QueryRepositoryAnalyzer : LayerAnalyzer
         }
 
         var dependency = Unwrap(held);
-        if (!IsForbiddenStore(dependency) || TypeLocation(symbol) is not Location location)
+        if (!IsForbiddenStoreOrWrapper(dependency) || TypeLocation(symbol) is not Location location)
         {
             return;
         }
@@ -105,7 +106,7 @@ public sealed class QueryRepositoryAnalyzer : LayerAnalyzer
         }
 
         var dependency = Unwrap(local.Type);
-        if (!IsForbiddenStore(dependency))
+        if (!IsForbiddenStoreOrWrapper(dependency))
         {
             return;
         }
@@ -219,6 +220,85 @@ public sealed class QueryRepositoryAnalyzer : LayerAnalyzer
         return type.TypeKind == TypeKind.Interface
             && type.Name.StartsWith("I", StringComparison.Ordinal)
             && type.Name.EndsWith("Repository", StringComparison.Ordinal);
+    }
+
+    /// <summary>Returns true when the type is a forbidden store or a wrapper that holds one; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type, an interface it extends, or a member within three steps is a forbidden store.</returns>
+    private static bool IsForbiddenStoreOrWrapper(ITypeSymbol type) =>
+        IsForbiddenStore(type)
+        || (type is INamedTypeSymbol named
+            && HoldsForbiddenStore(named, depth: 0, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default)));
+
+    /// <summary>Returns true when the type holds a forbidden store through its interfaces or members; otherwise false.</summary>
+    /// <param name="type">The wrapper type under inspection.</param>
+    /// <param name="depth">The current unwrapping depth.</param>
+    /// <param name="visited">The types already visited on this walk.</param>
+    /// <returns>True when an extended interface or a member within three steps is a forbidden store.</returns>
+    private static bool HoldsForbiddenStore(INamedTypeSymbol type, int depth, HashSet<INamedTypeSymbol> visited)
+    {
+        if (depth > 3 || !visited.Add(type.OriginalDefinition))
+        {
+            return false;
+        }
+
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (IsForbiddenStore(contract))
+            {
+                return true;
+            }
+        }
+
+        var isWrapperShape = type.TypeKind == TypeKind.Interface || type.IsRecord;
+        if (!isWrapperShape)
+        {
+            return false;
+        }
+
+        foreach (var member in type.GetMembers())
+        {
+            ITypeSymbol? held = member switch
+            {
+                IPropertySymbol { IsStatic: false } property => property.Type,
+                IFieldSymbol { IsStatic: false } field => field.Type,
+                _ => null,
+            };
+            if (held is null)
+            {
+                continue;
+            }
+
+            var memberType = Unwrap(held);
+            if (IsForbiddenStore(memberType))
+            {
+                return true;
+            }
+
+            if (memberType is INamedTypeSymbol nested && HoldsForbiddenStore(nested, depth + 1, visited))
+            {
+                return true;
+            }
+        }
+
+        foreach (var constructor in type.InstanceConstructors)
+        {
+            foreach (var parameter in constructor.Parameters)
+            {
+                var memberType = Unwrap(parameter.Type);
+                if (IsForbiddenStore(memberType))
+                {
+                    return true;
+                }
+
+                if (memberType is INamedTypeSymbol nested && HoldsForbiddenStore(nested, depth + 1, visited))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns the unwrapped type: the element type behind a nullable wrapper.</summary>

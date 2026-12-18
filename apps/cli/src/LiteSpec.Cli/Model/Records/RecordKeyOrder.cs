@@ -54,6 +54,7 @@ static class RecordKeyOrder
         foreach (var definition in definitions)
         {
             if (definition.Value?["properties"] is not JsonObject properties
+                || !properties.ContainsKey("id")
                 || properties["type"]?["const"] is not JsonValue constant
                 || !constant.TryGetValue<string>(out var type))
             {

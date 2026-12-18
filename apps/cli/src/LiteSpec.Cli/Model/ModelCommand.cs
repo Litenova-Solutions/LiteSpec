@@ -152,6 +152,13 @@ static partial class ModelCommand
 
                 var model = ModelBuilder.Build(config, parsed.Value("--module") is { Length: > 0 } readModule ? readModule : null, collectTimings);
 
+                if (onlyPaths.Paths.Count > 0 && model.OnlyModule is null)
+                {
+                    var (inferredModule, dotnetOnly) = InferSyncScopeFromOnlyPaths(config, onlyPaths.Paths);
+                    model.SyncFilterModule = inferredModule;
+                    model.SyncDotnetOnly = dotnetOnly;
+                }
+
                 if (changedFiles is not null)
                 {
                     ModelBuilder.SetChangedFiles(model, changedFiles);
@@ -804,6 +811,67 @@ static partial class ModelCommand
         if (SourceRoots.ModulePath(config, finding.Path) is { } segments && segments.Length > 0)
         {
             return SameModuleName(segments[0], module);
+        }
+
+        return false;
+    }
+
+    /// <summary>Infers a single module filter and whether only backend targets apply from <c>--only-paths</c>.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <param name="paths">The <c>--only-paths</c> arguments.</param>
+    /// <returns>The single inferred module name (or null) and whether every path sits outside frontend roots.</returns>
+    private static (string? Module, bool DotnetOnly) InferSyncScopeFromOnlyPaths(ConsumerConfig config, IReadOnlyList<string> paths)
+    {
+        string? singleModule = null;
+        var allSameModule = true;
+        var allBackend = true;
+
+        foreach (var path in paths)
+        {
+            var rooted = ModelOptions.Rooted(config, path);
+            var recordModule = LiteSpec.Cli.Model.Records.RecordPlacement.ModuleOf(rooted, config);
+            var codeModule = Readers.Dotnet.SourceRoots.ModulePath(config, rooted) is { Length: > 0 } segments
+                ? LiteSpec.Model.Naming.Kebab(segments[0])
+                : null;
+            var pathModule = recordModule ?? codeModule;
+
+            if (pathModule is null)
+            {
+                allSameModule = false;
+            }
+            else if (singleModule is null)
+            {
+                singleModule = pathModule;
+            }
+            else if (!ModelOptions.ModuleMatches(singleModule, pathModule))
+            {
+                allSameModule = false;
+            }
+
+            if (IsUnderFrontendRoot(config, rooted))
+            {
+                allBackend = false;
+            }
+        }
+
+        return (allSameModule ? singleModule : null, allBackend);
+    }
+
+    /// <summary>Whether <paramref name="fullPath"/> sits under any configured frontend root.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <param name="fullPath">The rooted path under test.</param>
+    /// <returns>True when the path sits inside or equals a frontend root.</returns>
+    private static bool IsUnderFrontendRoot(ConsumerConfig config, string fullPath)
+    {
+        foreach (var frontend in config.Frontends)
+        {
+            var root = Path.GetFullPath(frontend.Path);
+            var prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
+            if (fullPath.Equals(root, StringComparison.OrdinalIgnoreCase)
+                || fullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
         }
 
         return false;

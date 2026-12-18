@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Analyzers.Records;
 using LiteSpec.Model;
@@ -108,9 +110,10 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
                 continue;
             }
 
-            if (!IsPlumbing(Unwrap(parameter.Type)))
+            var unwrapped = Unwrap(parameter.Type);
+            if (!IsPlumbing(unwrapped))
             {
-                count++;
+                count += UnwrappedDependencyCount(unwrapped);
             }
         }
 
@@ -182,13 +185,132 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
         return allowance;
     }
 
-    /// <summary>Returns true when the type is execution context, parsed message, or audit scope plumbing; otherwise false.</summary>
+    /// <summary>Returns the true dependency count of a parameter type, unwrapping a dependency bag to its leaves.</summary>
+    /// <param name="type">The parameter type under inspection.</param>
+    /// <returns>The leaf dependency count for a bag holding at least two store dependencies, otherwise one.</returns>
+    private static int UnwrappedDependencyCount(ITypeSymbol type)
+    {
+        if (type is not INamedTypeSymbol named)
+        {
+            return 1;
+        }
+
+        var leafCount = BagLeafCount(named, depth: 0, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default));
+        return leafCount >= 2 ? leafCount : 1;
+    }
+
+    /// <summary>Returns the number of store leaves a dependency bag holds, or zero when the type is no bag.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type is IExecutionContext, IParsedMessage, or IAuditScope plumbing the pipeline supplies.</returns>
+    /// <param name="depth">The current unwrapping depth.</param>
+    /// <param name="visited">The types already visited on this walk.</param>
+    /// <returns>The store leaf count, counting a nested bag by its own leaves within three steps.</returns>
+    private static int BagLeafCount(INamedTypeSymbol type, int depth, HashSet<INamedTypeSymbol> visited)
+    {
+        if (depth > 3 || !visited.Add(type.OriginalDefinition))
+        {
+            return 0;
+        }
+
+        var leaves = 0;
+        foreach (var memberType in MemberTypesOf(type))
+        {
+            var member = Unwrap(memberType);
+            if (IsPlumbing(member))
+            {
+                continue;
+            }
+
+            if (IsStoreLeaf(member))
+            {
+                leaves++;
+            }
+            else if (member is INamedTypeSymbol nested)
+            {
+                var nestedLeaves = BagLeafCount(nested, depth + 1, visited);
+                if (nestedLeaves >= 2)
+                {
+                    leaves += nestedLeaves;
+                }
+            }
+        }
+
+        return leaves;
+    }
+
+    /// <summary>Returns the property, field, and constructor parameter types a bag exposes.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>The member types.</returns>
+    private static IEnumerable<ITypeSymbol> MemberTypesOf(INamedTypeSymbol type)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var member in type.GetMembers())
+        {
+            if (member is IPropertySymbol { IsStatic: false } property && seen.Add(property.Name + "|" + property.Type.ToDisplayString()))
+            {
+                yield return property.Type;
+            }
+            else if (member is IFieldSymbol { IsStatic: false } field && seen.Add(field.Name + "|" + field.Type.ToDisplayString()))
+            {
+                yield return field.Type;
+            }
+        }
+
+        foreach (var constructor in type.InstanceConstructors)
+        {
+            if (!constructor.IsImplicitlyDeclared)
+            {
+                foreach (var parameter in constructor.Parameters)
+                {
+                    if (seen.Add(parameter.Name + "|" + parameter.Type.ToDisplayString()))
+                    {
+                        yield return parameter.Type;
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>Returns true when the type is a store dependency a bag may hide; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True for a repository, session, database context, read context, or port type.</returns>
+    private static bool IsStoreLeaf(ITypeSymbol type)
+    {
+        if (type is IArrayTypeSymbol array)
+        {
+            return IsStoreLeaf(array.ElementType);
+        }
+
+        if (type.Name.Equals("IDocumentSession", StringComparison.Ordinal)
+            || type.Name.EndsWith("Repository", StringComparison.Ordinal)
+            || type.Name.EndsWith("Session", StringComparison.Ordinal)
+            || type.Name.EndsWith("DbContext", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (type is INamedTypeSymbol named)
+        {
+            for (var current = named; current != null; current = current.BaseType)
+            {
+                if (current.Name.Equals("DbContext", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return type.ContainingNamespace is { } space
+            && space.ToDisplayString().Split('.').Contains("Ports");
+    }
+
+    /// <summary>Returns true when the type is execution context, parsed message, message context, or audit scope plumbing; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type is IExecutionContext, IParsedMessage, IMessageContext, or IAuditScope plumbing the pipeline supplies.</returns>
     private static bool IsPlumbing(ITypeSymbol type) =>
         type is INamedTypeSymbol named
         && (named.Name.Equals("IExecutionContext", StringComparison.Ordinal)
             || named.Name.Equals("IParsedMessage", StringComparison.Ordinal)
+            || named.Name.Equals("IMessageContext", StringComparison.Ordinal)
             || named.Name.Equals("IAuditScope", StringComparison.Ordinal));
 
     /// <summary>Returns true when the type is command or query handler; otherwise false.</summary>

@@ -22,6 +22,8 @@ One mode covers one use case and stops there. A command writing one aggregate an
 
 A guarded command reads an aggregate its rule guards and names that aggregate in `guards`, so the guard holds at commit. A guard reaches no further than its own module. At large size, a scenario naming the competing command in `competesWith` walks the race, with `then` holding the refusal or the serialized outcome.
 
+A command writes only the aggregates listed in `writes` and observes aggregates listed in `reads` without mutating them. A command handler never calls `Store` on a `reads`-only aggregate and never issues a fake store call on a guarded aggregate for concurrency locking when `consistency.guards` applies.
+
 ### Use-Case Verbs
 
 A use-case name opens with a verb. Each verb keeps one meaning and one kind across the project: query, command, or either. The baseline vocabulary below gives each verb its kind, and each further project verb lives as a verb term in the project glossary.
@@ -101,11 +103,13 @@ Each input declares its name, meaning, type, origin, and classification. The typ
 
 An `id` field names the record it refers to in `identifies`, or an identified part of an aggregate as `aggregate/<module>.<aggregate>#<part>`. A `choice` field names its allowed values in `choices`. A `file` field names its media types in `contentTypes` with its limit in `maxSize`.
 
-A `list` field names its item shape in `items`, with each row field holding name, type, flag, and meaning, plus `minItems` and the unique key fields. An `object` field names its group in `fields`, with two or more scalar fields holding name, type, flag, and meaning. `required: true` on the object means the group is always present, and `required: false` means the whole group is present or absent together, with each field's own `required` applying when the group is present. A row field holds an `object` group the same way, with scalar fields only inside it. Other types carry no `identifies`, `items`, `fields`, or `choices`.
+A `list` field names its item shape in `items`, with each row field holding name, type, flag, and meaning, plus `minItems`, optional `maxItems`, and the unique key fields. An `object` field names its group in `fields`, with two or more scalar or bounded nested fields holding name, type, flag, and meaning. `required: true` on the object means the group is always present, and `required: false` means the whole group is present or absent together, with each field's own `required` applying when the group is present. Nested `list` and `object` inputs stay bounded in depth and cardinality.
+
+A module may declare reusable `input-shape` records and cite them on a use case through `usesShapes` or on an input field through `shape`, avoiding duplicate nested shapes across operations. A polymorphic input or `object` group may declare discriminated `variants` with a `discriminator` field and closed variant cases carrying typed `fields`. Cross-field and collection rules live in `inputConstraints`, using `all-or-none`, `exactly-one-of`, `min-items`, and `format`.
 
 An input carrying a claim a provider validated declares `origin: verified-claim`, with `verifiedBy` naming the entry point or external system validating it. A caller-asserted figure on a money or access path cites the rule bounding it, tying each such value to the guard holding it. In Claimwick, the replacement net amount cites its positivity rule.
 
-Each use case declares its grant and tenant scope in `access`: `permission/<name>`, `self(permission/<name>)`, `signed-in`, `anonymous`, or `system`, with tenant scope `own`, `cross`, `public`, or `none`. The `tenantReason` states why the call reaches no tenant or crosses tenants. The `scope: self` narrows the call to records identifying the caller, with `identityInput` naming the verified-claim input carrying the caller identity, and `preconditions` naming the precondition rules the authorization evaluates.
+Each use case declares its grant and tenant scope in `access`: `permission/<name>`, `self(permission/<name>)`, `signed-in`, `anonymous`, or `system`, with tenant scope `own`, `cross`, `public`, or `none`. The `tenantReason` states why the call reaches no tenant or crosses tenants. Beside the grant, `access` declares `callerKinds` (such as `person`, `service`, `system`, or `anonymous`), optional `deniedCallerKinds` for caller kinds explicitly refused, and optional `callerRefusal` naming the refusal a denied caller answers with. The `scope: self` narrows the call to records identifying the caller, with `identityInput` naming the verified-claim input carrying the caller identity, and `preconditions` naming the precondition rules the authorization evaluates.
 
 ```json
 "inputs": [
@@ -143,7 +147,7 @@ Each command with `idempotency` states what a recognized repeat brings: `returns
 
 A generated route creates the key input once per command run when no route parameter and no field supplies it.
 
-Each command declares its audit position: an `audit` object with its level and target kind, or an exemption with its justification in `exemptBecause`. The `target` names one input, a list of inputs forming one composite target, or the `outputs` field carrying the target where the handler determines it. A refusal carrying `recorded: true` stores the attempt with its reason: the self-checkout scan records unknown, retired, and already-lent barcodes with their reasons. A validating refusal stores nothing.
+Each command declares its audit position: an `audit` object with its level and target kind, or an exemption with its justification in `exemptBecause`. The `target` names one input, a list of inputs forming one composite target, an `outputs` field (`auditTargetFromOutput`), a conditional boolean choice (`auditTargetConditional`), or a formatted template (`auditTargetTemplate`, such as `{expenseId}:{lineId}`). Audit reasons use `reasonTemplate` over inputs or `reasonFromOutput` from an output field. A refusal carrying `recorded: true` stores the attempt with its reason: the self-checkout scan records unknown, retired, and already-lent barcodes with their reasons. A validating refusal stores nothing.
 
 ### Queries and Their Output
 
@@ -376,6 +380,38 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Checked by:** `litespec model check` reports `record-invalid` for a use-case input without name, meaning, or type, without `identifies` on an `id` field, without `items` on a `list` field, without `fields` on an `object` field, without `choices` on a `choice` field, or with `identifies`, `items`, `fields`, or `choices` on another type, and `reference-unknown` for an `identifies` naming an aggregate part the aggregate does not declare with identity.
 
+### Reuse Input Shapes and Bound Nested Inputs and Variants
+
+**ID:** `litespec/core/use-cases#reuse-input-shapes-and-bound-nested-inputs-and-variants`
+
+**Strength:** required
+
+**Applies to:** artifact: record:use-case
+
+**Statement:** A use case MUST declare shared input references through `usesShapes` or field `shape` citations, bound nested `list` and `object` inputs, and close polymorphic inputs as discriminated `variants` with explicit `inputConstraints` (`all-or-none`, `exactly-one-of`, `min-items`, or `format`).
+
+**Rationale:** Duplicated nested input blocks drift across sibling commands, while unbounded nesting and untyped polymorphic inputs hide shape rules from validators and generated clients. Reusing `input-shape` records, bounding nested `list` and `object` shapes, naming closed `variants`, and stating cross-field `inputConstraints` keep every input rule declarative and testable.
+
+**Example:** Claimwick shares line-item fields through an `input-shape` cited in `usesShapes`, bounds nested receipt lines with `minItems: 1`, discriminates payout destination `variants` by payment method, and pairs optional fields with an `all-or-none` constraint in `inputConstraints`.
+
+**Checked by:** `litespec model check` reports `record-invalid` for an unbounded or malformed nested input, variant, or constraint in `inputConstraints`, and `reference-unknown` for a `shape` or `usesShapes` reference naming no declared `input-shape`.
+
+### Declare Allowed and Denied Caller Kinds on Access
+
+**ID:** `litespec/core/use-cases#declare-allowed-and-denied-caller-kinds-on-access`
+
+**Strength:** required
+
+**Applies to:** artifact: record:use-case
+
+**Statement:** Each use case MUST declare permitted caller kinds in `access.callerKinds` and any explicitly refused caller kinds in `access.deniedCallerKinds` without overlap.
+
+**Rationale:** A permission string alone leaves unclear whether human users, service accounts, or background system callers may invoke the operation. Declaring `callerKinds` and `deniedCallerKinds` on `access` keeps caller-kind enforcement explicit at both entry points and the authorization pipeline.
+
+**Example:** Claimwick's approve-expense use case allows `person` in `access.callerKinds` and lists `service` in `access.deniedCallerKinds` so only an interactive approver can clear an expense.
+
+**Checked by:** `litespec model check` reports `record-invalid` for an invalid or overlapping caller kind in `access.callerKinds` or `access.deniedCallerKinds`.
+
 ### Mark Every Provider-Verified Input
 
 **ID:** `litespec/core/use-cases#mark-every-provider-verified-input`
@@ -422,6 +458,22 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Checked by:** `litespec model check` reports `write-undeclared` for a write outside `writes` and `reference-unknown` for an unknown aggregate.
 
+### Keep Reads-Only and Guarded Aggregates Free of Mutations
+
+**ID:** `litespec/core/use-cases#keep-reads-only-and-guarded-aggregates-free-of-mutations`
+
+**Strength:** required
+
+**Applies to:** artifact: record:use-case; when: command
+
+**Statement:** A command MUST NOT mutate or stage a write to an aggregate listed only in `reads` or `consistency.guards`, or issue a fake store call for concurrency locking when `consistency.guards` applies.
+
+**Rationale:** Listing an aggregate in `reads` or `consistency.guards` declares that the command observes it without modifying it. Calling `Store` on a read-only aggregate to bump a version or lock a row hides an undeclared mutation and subverts the consistency model; cross-aggregate concurrency belongs in `consistency.guards` and the command's hold definition.
+
+**Example:** The Claimwick submit-expense command reads the report in `reads` and names it in `consistency.guards`, so it takes a hold on the report without calling `Store` on the report repository.
+
+**Checked by:** `litespec model check` reports `write-undeclared` for a handler that writes or stages an aggregate outside `writes`.
+
 ### Change One Aggregate in Each Command
 
 **ID:** `litespec/core/use-cases#change-one-aggregate-in-each-command`
@@ -430,13 +482,13 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Applies to:** artifact: record:use-case; when: command
 
-**Statement:** Each command MUST name its written aggregates in `writes`, change one instance, and live under the aggregate it writes when it writes one, or at module level when a rule that governs the use case is named in its consistency `boundBy` and names in `basedOn` the decision recording the invariant needing more than one aggregate in one transaction; its record states `consistency: per-record` for independent instances, and it declares `writes: []` where it changes no aggregate.
+**Statement:** Each command MUST name its written aggregates in `writes`, change one instance, and live under the aggregate it writes when it writes one, or under its primary aggregate when `consistency.mode` is `atomic` and `writes` includes that primary aggregate, or at module level when a rule that governs the use case is named in its consistency `boundBy` and names in `basedOn` the decision recording the invariant needing more than one aggregate in one transaction; its record states `consistency: per-record` for independent instances, and it declares `writes: []` where it changes no aggregate.
 
 **Rationale:** A command changing two aggregate types in one transaction couples their consistency boundaries: one failing part rolls back work with no reason to fail with it. One aggregate type per command keeps each transaction on one boundary. A command writing two or more aggregates spans them, so it sits at the lowest scope node holding all of them, the module, instead of under one aggregate it only partly changes. A command changing nothing, because it verifies or reports and raises a fact, declares `writes: []`.
 
 **Example:** The reimburse-expense command names `aggregate/spending.expense` in `writes` and lives under the expenses aggregate. The reporting reaction to its reimbursed fact answers in its own transaction instead of joining the write. The attach-receipt command names two aggregates with its atomicity rule in `boundBy` naming the decision recording the invariant, and sits at module level.
 
-**Checked by:** `litespec model check` reports `use-case-writes-invalid` for a command whose `writes` names more than one aggregate without a `boundBy` rule that governs the use case and names a decision in `basedOn`, `record-placement-invalid` for a command writing one aggregate at module level, and `record-placement-invalid` for a command writing two or more aggregates under one aggregate.
+**Checked by:** `litespec model check` reports `use-case-writes-invalid` for a command whose `writes` names more than one aggregate without a `boundBy` rule that governs the use case and names a decision in `basedOn`, `record-placement-invalid` for a command writing one aggregate at module level or under another aggregate, and `record-placement-invalid` for a command writing two or more aggregates under one aggregate without `consistency.mode: atomic` or without that aggregate in `writes`.
 
 ### Cite the Invariants Most Writers Cite
 
@@ -590,7 +642,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** Each command MUST declare its audit level and target kind, or its exemption with its justification in `exemptBecause`.
 
-**Rationale:** An unaudited change with no exemption is a gap nobody admitted: money moves, holds lapse, and no record says who asked. Declaring the level with its target kind, or the exemption with its justification, states the audit beside the change.
+**Rationale:** An unaudited change with no exemption is a gap nobody admitted: money moves, holds lapse, and no record says who asked. Declaring the level with its target kind (referencing inputs, handler `outputs`, or formatted templates), or the exemption with its justification, states the audit beside the change.
 
 **Checked by:** `litespec model check` reports `audit-missing` for a command without an audit level and target kind or an exemption with its justification.
 
